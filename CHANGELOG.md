@@ -5,6 +5,8 @@ public release was not tracked as a stable release series.
 
 ## 1.7.0 — 2026-12-01
 
+- Update cookie and URL dependencies to include their latest security fixes.
+
 - Add Dropbox folder sync for project records and conversations, with
   conflict review and local file recovery.
 - Bring project files, conversations, and changes into one workspace, with
