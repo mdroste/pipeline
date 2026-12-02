@@ -58,8 +58,10 @@ describe("ReviewRunView", () => {
 
     expect(screen.getByText("draft.pdf")).toBeVisible();
     expect(
-      screen.getByText(/keeps running while you work elsewhere/),
-    ).toBeVisible();
+      screen.getByRole("button", { name: "Cancel review" }),
+    ).toHaveAccessibleDescription(
+      "Project jobs keep running when you cancel a review.",
+    );
     await user.click(screen.getByRole("button", { name: "Cancel review" }));
     expect(props.onCancel).toHaveBeenCalledOnce();
   });

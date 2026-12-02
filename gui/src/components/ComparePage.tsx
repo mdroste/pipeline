@@ -228,7 +228,7 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
           className="ui-button ui-button--sm ui-button--primary"
           title="Ask AI which concerns were addressed, which remain, and which are new. Uses one model call."
         >
-          {reconciling ? "Reconciling…" : "Compare findings with AI"}
+          {reconciling ? "Comparing findings…" : "Compare findings with AI"}
         </button>
       </div>
 
@@ -280,7 +280,7 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
                     <dd>{manifest?.provider || "Unknown"}</dd>
                     <dt className="text-gray-500">Review</dt>
                     <dd>{manifest?.profile_name || "Unknown"}</dd>
-                    <dt className="text-gray-500">Artifacts</dt>
+                    <dt className="text-gray-500">Saved files</dt>
                     <dd>{manifest?.artifacts.length ?? 0}</dd>
                   </dl>
                 </section>

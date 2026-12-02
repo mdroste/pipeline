@@ -21,7 +21,7 @@ it("points an empty context at the control that adds material", async () => {
       onOpenSettings={() => {}}
     />,
   );
-  const empty = await screen.findByText(/No project material is attached/);
-  expect(empty).toHaveTextContent("+ (Add to message)");
+  const empty = await screen.findByText(/No project material attached/);
+  expect(empty).toHaveTextContent("Add to message");
   expect(empty).not.toHaveTextContent("Sources");
 });

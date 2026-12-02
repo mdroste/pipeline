@@ -9,6 +9,7 @@ use super::page_quality::{
     find_suspect_pages, group_into_ranges, llm_initial_ranges, parse_page_sections,
     rebuild_from_sections, split_ranges,
 };
+use super::range_calls::{run_ranges, RangeBudget};
 use crate::models::ExtractionResult;
 use std::path::{Path, PathBuf};
 
@@ -131,97 +132,30 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
 /// which makes them suspects for the caller's targeted retry. Only
 /// cancellation aborts outright.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::pipeline::extract) async fn run_llm_ranges(
+pub(super) async fn run_llm_ranges(
     app: &crate::emit::EventBus,
     path: &Path,
     prompt_path: &str,
     ranges: &[(u32, u32)],
     attach: bool,
-    timeout_secs: u64,
+    budget: RangeBudget,
     read_dirs: &[String],
     settings: std::sync::Arc<crate::settings::Settings>,
 ) -> Result<(std::collections::BTreeMap<u32, String>, Vec<String>), String> {
-    let mut tasks = tokio::task::JoinSet::new();
-    let mut next = 0usize;
-    let mut sections = std::collections::BTreeMap::new();
-    let mut range_errors = Vec::new();
-    let mut budget_stop = None;
-    while next < ranges.len() && tasks.len() < LLM_EXTRACTION_CONCURRENCY {
-        let (start, end) = ranges[next];
-        crate::run_scope::spawn_in(
-            &mut tasks,
-            request_llm_pages(
-                app.clone(),
-                path.to_path_buf(),
-                prompt_path.to_string(),
-                start,
-                end,
-                attach,
-                timeout_secs,
-                read_dirs.to_vec(),
-                settings.clone(),
-            ),
-        );
-        next += 1;
-    }
-    while let Some(result) = tasks.join_next().await {
-        if crate::cancellation::is_cancelled() {
-            tasks.abort_all();
-            return Err("Pipeline cancelled".to_string());
-        }
-        match result {
-            Ok(Ok(range_sections)) => sections.extend(range_sections),
-            Ok(Err(error)) => {
-                if crate::pipeline::review_budget::stopped(&error) {
-                    budget_stop = Some(error);
-                    continue;
-                }
-                if crate::cancellation::is_pipeline_cancellation_error(&error) {
-                    tasks.abort_all();
-                    return Err(error);
-                }
-                if crate::pipeline::provider_error::is_usage_limit_error(&error)
-                    || crate::pipeline::provider_error::is_non_retryable_error(&error)
-                {
-                    tasks.abort_all();
-                    return Err(error);
-                }
-                extraction_log(app, format!("WARNING: extraction range failed: {error}"));
-                range_errors.push(error);
-            }
-            Err(join_error) => {
-                let error = format!("LLM extraction task failed: {join_error}");
-                extraction_log(app, format!("WARNING: {error}"));
-                range_errors.push(error);
-            }
-        }
-        if budget_stop.is_none() && next < ranges.len() {
-            if let Err(error) = crate::pipeline::review_budget::check() {
-                budget_stop = Some(error);
-                continue;
-            }
-            let (start, end) = ranges[next];
-            crate::run_scope::spawn_in(
-                &mut tasks,
-                request_llm_pages(
-                    app.clone(),
-                    path.to_path_buf(),
-                    prompt_path.to_string(),
-                    start,
-                    end,
-                    attach,
-                    timeout_secs,
-                    read_dirs.to_vec(),
-                    settings.clone(),
-                ),
-            );
-            next += 1;
-        }
-    }
-    if let Some(error) = budget_stop {
-        return Err(error);
-    }
-    Ok((sections, range_errors))
+    run_ranges(app, ranges, budget, |start, end, timeout| {
+        request_llm_pages(
+            app.clone(),
+            path.to_path_buf(),
+            prompt_path.to_string(),
+            start,
+            end,
+            attach,
+            timeout,
+            read_dirs.to_vec(),
+            settings.clone(),
+        )
+    })
+    .await
 }
 
 /// Extract from a PDF using an LLM (Claude, Codex, or Antigravity).
@@ -235,6 +169,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
     app: &crate::emit::EventBus,
     path: &Path,
     hash: &str,
+    deadline: tokio::time::Instant,
 ) -> Result<ExtractionResult, String> {
     let path_str = path
         .to_str()
@@ -250,7 +185,6 @@ pub(in crate::pipeline::extract) async fn extract_llm(
                 .to_string(),
         );
     }
-    let timeout = settings.pdf_extraction_timeout_secs;
     let settings = std::sync::Arc::new(settings);
 
     // Stage the PDF first: every helper child (pdftotext for the baseline,
@@ -359,7 +293,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         &prompt_path,
         &ranges,
         attach,
-        timeout,
+        RangeBudget::initial(deadline),
         &read_dirs,
         settings.clone(),
     )
@@ -385,7 +319,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
             &prompt_path,
             &retry_ranges,
             attach,
-            timeout,
+            RangeBudget::remaining(deadline),
             &read_dirs,
             settings,
         )
@@ -495,7 +429,9 @@ mod tests {
                     "paper.pdf",
                     &[(1, 1), (2, 2), (3, 3)],
                     false,
-                    20,
+                    RangeBudget::remaining(
+                        tokio::time::Instant::now() + std::time::Duration::from_secs(20),
+                    ),
                     &[],
                     Arc::new(settings),
                 )
@@ -537,7 +473,9 @@ mod tests {
                 "paper.pdf",
                 &[(1, 1), (2, 2)],
                 false,
-                300,
+                RangeBudget::remaining(
+                    tokio::time::Instant::now() + std::time::Duration::from_secs(300),
+                ),
                 &[],
                 std::sync::Arc::new(settings),
             ),

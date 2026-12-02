@@ -448,6 +448,44 @@ fn emit_usage_limit_event(
     );
 }
 
+fn announce_usage_fallback(
+    request: &OwnedRequest,
+    provider: &str,
+    error: &str,
+    fallback: Option<&str>,
+) -> std::result::Result<(), String> {
+    if let Some(target) = fallback {
+        let primary = crate::connections::ConnectionId::for_review(provider, &request.settings);
+        let backup = crate::connections::ConnectionId::for_review(target, &request.settings);
+        if matches!((primary, backup), (Ok(primary), Ok(backup)) if !primary.permits_usage_fallback(backup))
+        {
+            let blocked = format!("[claude-auth] {error}; Claude subscription mode cannot switch to an API-billed backup. Choose an API connection explicitly to use API billing. No API fallback was attempted.");
+            emit_usage_limit_event(
+                request,
+                provider,
+                &blocked,
+                "fallback_blocked",
+                fallback,
+                None,
+            );
+            return Err(blocked);
+        }
+    }
+    emit_usage_limit_event(
+        request,
+        provider,
+        error,
+        if fallback.is_some() {
+            "fallback_starting"
+        } else {
+            "exhausted"
+        },
+        fallback,
+        None,
+    );
+    Ok(())
+}
+
 async fn execute_inner(request: OwnedRequest) -> Result {
     let mut primary_overrides = LlmOverrides::from_step_strings(
         request.command_model.as_deref().unwrap_or(""),
@@ -513,18 +551,13 @@ async fn execute_inner(request: OwnedRequest) -> Result {
                 primary_provider, request.log_label, primary_error
             ),
         );
-        emit_usage_limit_event(
-            &request,
-            primary_provider,
-            &primary_error,
-            if fallback_provider.is_some() {
-                "fallback_starting"
-            } else {
-                "exhausted"
-            },
-            fallback_provider,
-            None,
-        );
+        if let Err(error) = announce_usage_fallback(&request, primary_provider, &primary_error, fallback_provider) {
+            return Result {
+                output: Err(error), usage: primary.usage,
+                duration_secs: total_started.elapsed().as_secs(),
+                reported_model: primary.reported_model, usage_limit_fallback: None,
+            };
+        }
 
         let Some(fallback_provider) = fallback_provider else {
             return Result {
@@ -535,20 +568,6 @@ async fn execute_inner(request: OwnedRequest) -> Result {
                 usage_limit_fallback: None,
             };
         };
-
-        let primary_connection = crate::connections::ConnectionId::for_review(primary_provider, &request.settings);
-        let fallback_connection = crate::connections::ConnectionId::for_review(fallback_provider, &request.settings);
-        if matches!((primary_connection, fallback_connection), (Ok(primary), Ok(target)) if !primary.permits_usage_fallback(target)) {
-            let error = format!("[claude-auth] {primary_error}; Claude subscription mode cannot switch to an API-billed backup. Choose an API connection explicitly to use API billing. No API fallback was attempted.");
-            emit_usage_limit_event(&request, primary_provider, &error, "fallback_blocked", Some(fallback_provider), None);
-            return Result {
-                output: Err(error),
-                usage: primary.usage,
-                duration_secs: total_started.elapsed().as_secs(),
-                reported_model: primary.reported_model,
-                usage_limit_fallback: None,
-            };
-        }
 
         if request.pdf_attachment.is_some() && fallback_provider == "local" {
             let fallback_error = "the Local fallback cannot receive the PDF attachment required by this call";
@@ -711,6 +730,37 @@ async fn execute_inner(request: OwnedRequest) -> Result {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_blocked_billing_switch_never_announces_starting() {
+        #[derive(Default)]
+        struct Events(std::sync::Mutex<Vec<serde_json::Value>>);
+        impl crate::emit::Events for Events {
+            fn emit_event(
+                &self,
+                _: &str,
+                payload: serde_json::Value,
+            ) -> std::result::Result<(), crate::emit::EmitError> {
+                self.0.lock().unwrap().push(payload);
+                Ok(())
+            }
+        }
+        let events = Arc::new(Events::default());
+        let app: crate::emit::EventBus = events.clone();
+        let mut req = OwnedRequest::new(&app, "test", "test", "test", 60);
+        let settings = crate::settings::Settings {
+            claude_access_mode: "subscription".into(),
+            codex_access_mode: "api".into(),
+            ..Default::default()
+        };
+        req.settings = Arc::new(settings);
+        assert!(
+            announce_usage_fallback(&req, "claude", "usage limit reached", Some("codex")).is_err()
+        );
+        let values = events.0.lock().unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0]["status"], "fallback_blocked");
+    }
 
     fn empty_result() -> Result {
         Result {

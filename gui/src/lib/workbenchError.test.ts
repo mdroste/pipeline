@@ -28,16 +28,16 @@ describe("workbenchErrorMessage", () => {
 
   it("does not pass on text left behind by coercing an object", () => {
     expect(workbenchErrorMessage("[object Object]")).toBe(
-      "An unexpected project error occurred.",
+      "Pipeline could not complete this action.",
     );
     expect(workbenchErrorMessage(new Error("[object Object]"))).toBe(
-      "An unexpected project error occurred.",
+      "Pipeline could not complete this action.",
     );
   });
 
   it("never exposes an object coercion placeholder", () => {
     expect(workbenchErrorMessage({ code: "unknown" })).toBe(
-      "An unexpected project error occurred.",
+      "Pipeline could not complete this action.",
     );
   });
 });

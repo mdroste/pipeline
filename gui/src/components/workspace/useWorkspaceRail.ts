@@ -9,6 +9,8 @@ export function useWorkspaceRail(
   createSession: () => Promise<unknown>,
   navigateProject: (destination: WorkspaceDestination) => void,
   setError: (message: string) => void,
+  destination?: WorkspaceDestination,
+  disabled = false,
 ) {
   // The sidebar's actions run the latest closures without re-reporting.
   const railActions = useRef({
@@ -30,9 +32,11 @@ export function useWorkspaceRail(
       projectName,
       newConversation: () => railActions.current.newConversation(),
       openView: (view) => railActions.current.openView(view),
+      destination,
+      disabled,
     });
     return () => setRailWorkspace?.(null);
-  }, [setRailWorkspace, workspaceId, projectName]);
+  }, [setRailWorkspace, workspaceId, projectName, destination, disabled]);
   const dismissRail = () => rail?.dismissRef.current?.();
   return { rail, dismissRail };
 }

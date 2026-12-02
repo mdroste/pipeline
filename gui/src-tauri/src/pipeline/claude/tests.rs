@@ -1,6 +1,33 @@
 use super::*;
 
 #[test]
+fn transient_warmup_failures_leave_sibling_units_free_to_verify_again() {
+    let mut slot = None;
+    for error in [
+        "[claude-auth-probe] Authentication check timed out",
+        "[claude-auth-probe] Could not read authentication status",
+        "[claude-auth-probe] unknown option --settings",
+        "Pipeline cancelled",
+        "Pipeline cancelled during --fork-session",
+        "[claude-auth] wrong account",
+        "[claude-auth] unknown option in account diagnostics",
+    ] {
+        claude_cli::remember_warmup_failure(&mut slot, error);
+        assert!(slot.is_none(), "later units must verify again: {error}");
+    }
+    assert!(
+        crate::pipeline::provider_error::Failure::from_legacy("[claude-auth] wrong account")
+            .stops_retries()
+    );
+    assert!(!crate::pipeline::provider_error::Failure::from_legacy(
+        "[claude-auth-probe] timed out"
+    )
+    .stops_retries());
+    claude_cli::remember_warmup_failure(&mut slot, "unknown option --fork-session");
+    assert!(slot.unwrap().contains("unknown option"));
+}
+
+#[test]
 fn read_only_calls_deny_every_write_tool() {
     // A read-only call (no producer write root) runs with acceptEdits and a
     // cwd that may be the user's real source folder. Edit/Write/NotebookEdit

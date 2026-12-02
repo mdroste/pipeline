@@ -745,7 +745,7 @@ export default function HistoryPage({
                               description={
                                 runInProgress
                                   ? "A report is already being generated"
-                                  : `Run ${r.profile_name || "this run's review design"} again using the saved document and document bundle preparation.`
+                                  : `Run ${r.profile_name || "this run's review design"} again using the saved document and its prepared text.`
                               }
                             >
                               Regenerate

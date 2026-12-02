@@ -1,4 +1,6 @@
 //! Process-tree ownership. Review scopes and independent children remain separate.
+mod scoped_child;
+pub(crate) use scoped_child::{ChildRegistration, ScopedChild};
 #[cfg(windows)]
 pub(crate) static CHILD_JOBS: std::sync::Mutex<Vec<(u32, usize)>> =
     std::sync::Mutex::new(Vec::new());
@@ -66,6 +68,7 @@ mod windows_job {
         ) -> i32;
         fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
         fn TerminateJobObject(job: Handle, exit_code: u32) -> i32;
+        fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
         fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
         fn CloseHandle(handle: Handle) -> i32;
     }
@@ -117,6 +120,18 @@ mod windows_job {
 
     pub fn close(handle: usize) {
         unsafe {
+            CloseHandle(handle as Handle);
+        }
+    }
+
+    pub fn open_process(pid: u32) -> Option<usize> {
+        let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+        (!handle.is_null()).then_some(handle as usize)
+    }
+
+    pub fn terminate_process(handle: usize) {
+        unsafe {
+            TerminateProcess(handle as Handle, 1);
             CloseHandle(handle as Handle);
         }
     }
@@ -196,14 +211,12 @@ pub fn register_child_pid(pid: u32) {
     if pid == 0 {
         return;
     }
-    register_process_job(pid);
     crate::run_scope::current().register_child(pid, crate::pipeline::logging::current_pass());
 }
 
 /// Unregister a child process PID after it exits.
 pub fn unregister_child_pid(pid: u32) {
     crate::run_scope::forget_child_everywhere(pid);
-    unregister_process_job(pid);
 }
 
 /// Register a managed-engine installer child for Windows job-object tracking
@@ -241,7 +254,7 @@ pub(crate) fn unregister_independent_child_pid(pid: u32) {
 /// Force-stop an independently owned process tree. It is deliberately absent
 /// from every run scope, so ordinary Pipeline cancellation cannot reach it.
 pub(crate) fn kill_independent_process(pid: u32) {
-    kill_process(pid);
+    kill_untracked_process(pid);
 }
 
 /// Terminate subprocesses attributed to one pass without marking the pass as
@@ -257,7 +270,17 @@ pub(crate) fn kill_all_children() {
 }
 
 pub(crate) fn kill_process(pid: u32) {
-    if pid == 0 {
+    let mut tracked = false;
+    for scope in crate::run_scope::all() {
+        tracked |= scope.terminate_child(pid);
+    }
+    if !tracked {
+        kill_untracked_process(pid);
+    }
+}
+
+fn kill_untracked_process(pid: u32) {
+    if pid == 0 || pid > i32::MAX as u32 {
         return;
     }
     #[cfg(unix)]

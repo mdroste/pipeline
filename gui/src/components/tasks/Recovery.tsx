@@ -26,10 +26,7 @@ export default function Recovery({
   return (
     <section className="task-attention" aria-label="Recover automation">
       <h3>Check the saved results first</h3>
-      <p>
-        Pipeline will look for results from the interrupted work and continue if
-        every action is resolved.
-      </p>
+      <p>Check saved results to see whether this automation can continue.</p>
       <button
         type="button"
         className="ui-button ui-button--primary"
@@ -85,9 +82,8 @@ export default function Recovery({
                   ))}
                 </ul>
                 <p>
-                  An action with an unrecorded result may repeat a file change
-                  or request. Check its output and the conversation before
-                  retrying.
+                  Retrying may repeat a file change or request. Check the output
+                  and conversation first.
                 </p>
               </>
             ) : (
@@ -136,9 +132,9 @@ export default function Recovery({
           <div aria-label="Conversation update preview">
             <h4>Use the conversation as it is now</h4>
             <p>
-              This replaces the saved conversation position, connection, folder,
-              tools, permissions, and check definitions with their current
-              settings. Review designs and completed results stay the same.
+              Use the conversation’s current messages, connection, folder,
+              tools, permissions, and checks. Keep saved review designs and
+              completed results.
             </p>
             <dl>
               <dt>Saved conversation</dt>

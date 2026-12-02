@@ -67,9 +67,8 @@ export default function StorageSettings({
         <span className="settings-status-badge ml-2">Requires restart</span>
       </h2>
       <p className="mt-1 text-sm text-gray-500 dark:text-neutral-400">
-        Pipeline saves your projects, reviews, automations, and activity in this
-        folder. Sign-ins, preferences, installed tools, and caches stay on this
-        computer.
+        Stores projects, reviews, automations, and activity. Sign-ins,
+        preferences, tools, and caches stay on this computer.
       </p>
       {location ? (
         <div className="mt-5 space-y-3">
@@ -158,8 +157,10 @@ export default function StorageSettings({
           Using Dropbox or another sync service
         </summary>
         <p className="mt-2">
-          Pause syncing while Pipeline is open, and use this folder on one
-          computer at a time. Pipeline doesn’t sync between computers.
+          Keep the live research data folder local. Use Dropbox sync below to
+          synchronize portable project and conversation data through a separate
+          folder. Do not point two running copies of Pipeline at the same live
+          database in Dropbox.
         </p>
       </details>
     </section>

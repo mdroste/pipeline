@@ -6,11 +6,54 @@ import {
   readFileDraft,
   removeFileDraft,
   writeFileDraft,
+  publishFileDraft,
+  subscribeFileDrafts,
 } from "./sharedFileDrafts";
 
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+});
+
+it("shares edits without serialization or storage and persists only on flush", () => {
+  const scope = "debounced-draft-test";
+  const listener = vi.fn();
+  const unsubscribe = subscribeFileDrafts(scope, listener);
+  const storage = vi.spyOn(localStorage, "setItem");
+  const serialize = vi.spyOn(JSON, "stringify");
+  const file = { path: "main.tex", hash: "h", text: "x".repeat(1024 * 1024) };
+  let value = { file, draft: file.text };
+  for (let i = 0; i < 10; i++) {
+    value = { file, draft: `${file.text}${i}` };
+    publishFileDraft(scope, value);
+  }
+  expect(listener).toHaveBeenCalledTimes(10);
+  expect(readFileDraft(scope, file.path)).toBe(value);
+  expect(serialize).not.toHaveBeenCalled();
+  expect(storage).not.toHaveBeenCalled();
+  writeFileDraft(scope, value);
+  expect(storage).toHaveBeenCalledOnce();
+  expect(serialize).toHaveBeenCalledOnce();
+  expect(listener).toHaveBeenCalledTimes(10);
+  unsubscribe();
+  removeFileDraft(scope, file.path);
+});
+
+it("moves a pending edit and lets a clean publication supersede a stored draft", () => {
+  const scope = "pending-move-test";
+  const file = { path: "old/main.tex", hash: "h", text: "base" };
+  writeFileDraft(scope, { file, draft: "older" });
+  publishFileDraft(scope, { file, draft: "latest" });
+  moveFileDrafts(scope, "old", "new");
+  expect(readFileDraft(scope, "new/main.tex")?.draft).toBe("latest");
+  expect(readFileDraft(scope, file.path)).toBeNull();
+  publishFileDraft(scope, {
+    file: { ...file, path: "new/main.tex" },
+    draft: "base",
+  });
+  expect(readFileDraft(scope, "new/main.tex")).toBeNull();
+  expect(listFileDraftPaths(scope)).toEqual([]);
+  removeFileDraft(scope, "new/main.tex");
 });
 
 it("keeps corrupt drafts visible to warnings without blocking a valid draft move", () => {

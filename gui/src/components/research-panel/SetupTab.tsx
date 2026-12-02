@@ -116,8 +116,8 @@ export default function SetupTab({
       </p>
       {successor && (
         <p className="rounded border border-blue-200 bg-blue-50 p-2 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
-          Your next message starts a new assistant session with these settings
-          and the saved project context. Earlier messages remain visible here.
+          Your next message starts a new assistant session using the saved
+          project context. Earlier messages remain visible.
         </p>
       )}
       {effective.diagnostics.map((item) => (

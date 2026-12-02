@@ -383,10 +383,7 @@ export default function Builder({
               {(!pristine || kind === "blank") && (
                 <div>
                   <h3>Custom steps</h3>
-                  <p className="task-muted">
-                    Edit the steps and limits to define what this automation
-                    does.
-                  </p>
+
                   <button type="button" onClick={() => setSection("steps")}>
                     Edit steps and limits
                   </button>
@@ -564,9 +561,6 @@ export default function Builder({
               {notice}
             </p>
           )}
-          <p className="task-muted">
-            You’ll review the exact scope before starting.
-          </p>
         </div>
         <button
           className="ui-button ui-button--primary"

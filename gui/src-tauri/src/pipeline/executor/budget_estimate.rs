@@ -46,6 +46,23 @@ const PROMPT_TOKENS: u64 = 3_000;
 const REPORT_TOKENS: u64 = 3_000;
 const MAX_UPSTREAM_TOKENS: u64 = 40_000;
 
+fn provider_pricing(provider: &str, settings: &Settings, model: String) -> ProviderPricing {
+    use crate::connections::ConnectionId;
+    let connection = ConnectionId::for_review(provider, settings).ok();
+    // The native agent's internal calls cannot be bounded by our token estimate.
+    let price = if connection == Some(ConnectionId::ClaudeCodeApi) {
+        None
+    } else {
+        crate::output::model_price(&model)
+    };
+    ProviderPricing {
+        provider: provider.into(),
+        model,
+        api: connection.is_some_and(ConnectionId::is_api_billed),
+        price,
+    }
+}
+
 struct Calls {
     low: u64,
     high: u64,
@@ -337,12 +354,7 @@ pub async fn preview_estimate(
             if !selections.borrow().contains(&entry) {
                 selections.borrow_mut().push(entry);
             }
-            ProviderPricing {
-                provider: provider.into(),
-                model: String::new(),
-                api: settings.model_transport(provider) == "api",
-                price: None,
-            }
+            provider_pricing(provider, settings, String::new())
         };
         estimate_usage(
             config,
@@ -365,13 +377,7 @@ pub async fn preview_estimate(
         .and_then(Result::ok)
         .map(|r| r.resolved_model)
         .unwrap_or_default();
-        let price = crate::output::model_price(&model);
-        let pricing = ProviderPricing {
-            api: settings.model_transport(&provider) == "api",
-            provider: provider.clone(),
-            model,
-            price,
-        };
+        let pricing = provider_pricing(&provider, settings, model);
         resolved.push((provider, selection, pricing));
     }
     let pricing = |provider: &str, selection: Option<&ModelSelection>| {
@@ -389,4 +395,25 @@ pub async fn preview_estimate(
         RunBudget::from_settings(settings),
         author_note,
     )
+}
+
+#[cfg(test)]
+mod billing_tests {
+    use super::*;
+    #[test]
+    fn native_api_pricing_never_uses_subscription_or_direct_api_estimates() {
+        for (mode, api, priced) in [
+            ("subscription", false, true),
+            ("api", true, true),
+            ("code_api", true, false),
+        ] {
+            let settings = Settings {
+                claude_access_mode: mode.into(),
+                ..Default::default()
+            };
+            let price = provider_pricing("claude", &settings, "claude-sonnet-4-6".into());
+            assert_eq!(price.api, api, "{mode}");
+            assert_eq!(price.price.is_some(), priced, "{mode}");
+        }
+    }
 }

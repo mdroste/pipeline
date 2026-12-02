@@ -351,6 +351,8 @@ fn restore_reconciles_unfinished_turns_and_discards_foreign_trash_authority() {
     fs::write(&db_path, bytes).unwrap();
     let db = Connection::open(&db_path).unwrap();
     db.execute("INSERT INTO storage_trash(id,category,original_path,trash_path,size_bytes,reason,moved_at,state) VALUES('legacy','context_unreferenced',?1,?2,4,'test','t','trashed')", params![original.to_string_lossy(), external.path().join("trash/sentinel").to_string_lossy()]).unwrap();
+    db.execute("INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled) VALUES(1,?1,'foreign','Another computer',1)",[external.path().to_string_lossy().as_ref()]).unwrap();
+    db.execute("INSERT INTO sync_versions(id,kind,entity_id,body_json,published) VALUES('foreign','layout','foreign','{}',0)",[]).unwrap();
     db.close().unwrap();
     replace_entry(
         &path,
@@ -361,6 +363,14 @@ fn restore_reconciles_unfinished_turns_and_discards_foreign_trash_authority() {
     let target = Store::open_at(target.path()).unwrap();
     import(&target, &path).unwrap();
     let db = target.connection().unwrap();
+    for table in ["sync_config", "sync_versions", "sync_applied"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
     assert_eq!(
         db.query_row("SELECT count(*) FROM storage_trash", [], |r| r
             .get::<_, u32>(0))

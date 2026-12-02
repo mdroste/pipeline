@@ -45,12 +45,11 @@ export default function ReportNotices({
       )}
       {preamble && (
         <div className="mt-1 flex flex-wrap items-center gap-3">
-          <p>
-            {raw
-              ? "Showing the full model output."
-              : "Model process notes are hidden from the report."}
-          </p>
-          <button className="underline" onClick={() => onRaw(!raw)}>
+          <button
+            className="underline"
+            title="Raw responses include model process notes"
+            onClick={() => onRaw(!raw)}
+          >
             {raw ? "Clean view" : "Raw output"}
           </button>
         </div>

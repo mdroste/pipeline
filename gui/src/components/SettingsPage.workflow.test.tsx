@@ -293,9 +293,7 @@ describe("SettingsPage workflow", () => {
     expect(screen.getByText("Best quality")).toBeVisible();
     expect(screen.getByText("High quality")).toBeVisible();
     expect(screen.getByText("Basic quality")).toBeVisible();
-    expect(
-      screen.getByText(/It can lose more detail than PaddleOCR-VL/),
-    ).toBeVisible();
+    expect(screen.getByText(/may add API charges/)).toBeVisible();
     expect(
       paddle.compareDocumentPosition(llm) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -317,7 +315,7 @@ describe("SettingsPage workflow", () => {
       await screen.findByRole("button", { name: "PDF extraction" }),
     );
     expect(await screen.findByText("Document structure")).not.toBeVisible();
-    await userEvent.click(await screen.findByText("Advanced parser settings"));
+    await userEvent.click(await screen.findByText("PaddleOCR settings"));
 
     const engineHeading = screen.getByRole("heading", {
       name: "Local parser",
@@ -376,7 +374,7 @@ describe("SettingsPage workflow", () => {
     await user.click(
       await screen.findByRole("button", { name: "PDF extraction" }),
     );
-    await userEvent.click(await screen.findByText("Advanced parser settings"));
+    await userEvent.click(await screen.findByText("PaddleOCR settings"));
     await user.click(
       screen.getByRole("radio", {
         name: /Local parser: PaddleOCR-VL 1\.6 Full Parser/,
@@ -432,7 +430,7 @@ describe("SettingsPage workflow", () => {
     await user.click(
       await screen.findByRole("button", { name: "PDF extraction" }),
     );
-    await userEvent.click(await screen.findByText("Advanced parser settings"));
+    await userEvent.click(await screen.findByText("PaddleOCR settings"));
     await user.click(
       screen.getByRole("radio", {
         name: /Local parser: PaddleOCR-VL 1\.6 Full Parser/,

@@ -100,8 +100,7 @@ export default function WorkspaceContextInspector({
               </pre>
             ) : (
               <p className="mt-1 text-gray-500">
-                No project material is attached to this conversation yet. Choose
-                + (Add to message) in the message box to add some.
+                No project material attached. Use Add to message to attach it.
               </p>
             )}
           </div>

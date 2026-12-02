@@ -11,6 +11,7 @@ import { appClient } from "../lib/appClient";
 import { isMac } from "../lib/platform";
 
 const MODE_KEY = "pipeline.ui.navRailMode";
+const WORKSPACE_MODE_KEY = "pipeline.ui.workspaceNavRailMode";
 /** Older builds stored only whether the rail was hidden. */
 const LEGACY_KEY = "pipeline.ui.navRailCollapsed";
 /** Below this window width the sidebar folds to icons unless told otherwise. */
@@ -51,8 +52,18 @@ function subscribeNarrow(notify: () => void) {
  * Settings folds the rail temporarily. Toggles there affect only that visit,
  * leaving the saved preference intact for the rest of the app.
  */
-export default function useNavRailCollapse(settingsOpen = false) {
+export default function useNavRailCollapse(
+  settingsOpen = false,
+  workspaceOpen = false,
+) {
   const [mode, setMode] = useState<NavRailMode>(readMode);
+  const [workspaceCollapsed, setWorkspaceCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(WORKSPACE_MODE_KEY) !== "expanded";
+    } catch {
+      return true;
+    }
+  });
   const [settingsCollapsed, setSettingsCollapsed] = useState(true);
   const narrow = useSyncExternalStore(
     subscribeNarrow,
@@ -60,9 +71,11 @@ export default function useNavRailCollapse(settingsOpen = false) {
   );
   const collapsed = settingsOpen
     ? settingsCollapsed
-    : mode === "auto"
-      ? narrow
-      : mode === "collapsed";
+    : workspaceOpen
+      ? workspaceCollapsed
+      : mode === "auto"
+        ? narrow
+        : mode === "collapsed";
   const toggleRef = useRef<HTMLButtonElement>(null);
   const toggled = useRef(false);
 
@@ -82,6 +95,18 @@ export default function useNavRailCollapse(settingsOpen = false) {
       setSettingsCollapsed(next);
       return;
     }
+    if (workspaceOpen) {
+      setWorkspaceCollapsed(next);
+      try {
+        localStorage.setItem(
+          WORKSPACE_MODE_KEY,
+          next ? "collapsed" : "expanded",
+        );
+      } catch {
+        /* The workspace keeps its choice in memory. */
+      }
+      return;
+    }
     const nextMode: NavRailMode =
       next === narrow ? "auto" : next ? "collapsed" : "expanded";
     setMode(nextMode);
@@ -90,7 +115,7 @@ export default function useNavRailCollapse(settingsOpen = false) {
     } catch {
       /* Optional view preference. */
     }
-  }, [collapsed, narrow, settingsOpen]);
+  }, [collapsed, narrow, settingsOpen, workspaceOpen]);
 
   const toggle = useCallback(() => {
     toggled.current = true;

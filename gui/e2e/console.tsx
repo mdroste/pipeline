@@ -1,6 +1,8 @@
 // Development fixture for the run console. `?theme=dark` and `?width=640`
 // preview the console in a dark or narrow window.
 import { createRoot } from "react-dom/client";
+import { useState } from "react";
+import ConsoleWorkspace from "../src/components/console/ConsoleWorkspace";
 import Console from "../src/components/Console";
 import type {
   LlmRequestDetails,
@@ -186,12 +188,104 @@ const sum = Object.values(bySession).reduce(
 );
 const usage: UsageState = { total: sum, bySession };
 
-createRoot(document.getElementById("root")!).render(
-  <div
-    className="flex h-screen flex-col bg-white dark:bg-gray-950"
-    style={{ width }}
-  >
-    <div className="flex-1" />
-    <Console logs={logs} usage={usage} active />
-  </div>,
-);
+const responseText = `# Technical review
+
+The main result is promising. Two issues need attention before the next revision.
+
+## 1. Clarify the identifying assumption
+
+The argument in **Section 3.2** depends on treatment assignment being independent of potential outcomes, conditional on the reported covariates.
+
+- State the assumption beside Equation 4.
+- Explain how the pre-treatment measurements support it.
+- Include a sensitivity analysis for unobserved confounding.
+
+## 2. Report uncertainty consistently
+
+| Estimate | Current reporting | Suggested addition |
+| --- | --- | --- |
+| Main effect | Point estimate | 95% confidence interval |
+| Robustness | Standard error | Clustering level |
+
+These changes would make the evidence easier to assess and reproduce.`;
+logs.push({
+  line: "Model response available",
+  session: 3,
+  label: sessions[2][1],
+  level: "info",
+  t: Date.now(),
+  response: { text: responseText, state: "complete" },
+});
+logs.push({
+  line: "Model response available",
+  session: 4,
+  label: sessions[3][1],
+  level: "info",
+  t: Date.now(),
+  response: {
+    text: JSON.stringify({
+      summary: "Two findings need attention before revision.",
+      findings: [
+        {
+          title: "Identifying assumption",
+          severity: "major",
+          location: "Section 3.2",
+          suggestion: "State the assumption beside Equation 4.",
+        },
+        {
+          title: "Missing uncertainty",
+          severity: "minor",
+          location: "Table 2",
+          suggestion: "Include confidence intervals.",
+        },
+      ],
+    }),
+    state: "complete",
+  },
+});
+function Fixture() {
+  const [active, setActive] = useState(true);
+  return (
+    <div
+      className="flex h-screen flex-col bg-white text-gray-800 dark:bg-gray-950 dark:text-gray-200"
+      style={{ width }}
+    >
+      <ConsoleWorkspace
+        console={
+          <Console
+            logs={logs}
+            usage={usage}
+            active={active}
+            initialView="output"
+          />
+        }
+      >
+        <div className="min-h-0 flex-1 overflow-auto p-8">
+          <p className="text-xs uppercase tracking-widest text-gray-500">
+            Review workspace
+          </p>
+          <h1 className="mt-3 text-2xl font-semibold">
+            Production networks and adjustment
+          </h1>
+          <p className="mt-3 max-w-xl text-sm leading-7 text-gray-500">
+            Review the paper and follow each model’s response beside it. Drag
+            the console grip to either edge, or below the document.
+          </p>
+          <button
+            className="my-6 rounded border px-3 py-2 text-sm"
+            onClick={() => setActive((value) => !value)}
+          >
+            {active ? "Finish review" : "Resume fixture"}
+          </button>
+          <article className="max-w-xl rounded-xl border border-gray-200 p-8 text-sm leading-8 dark:border-gray-800">
+            <h2 className="mb-4 text-lg font-semibold">Review in progress</h2>
+            <p>Technical review · 2 model sessions</p>
+            <p>Writing review · 1 model session</p>
+            <p>Synthesis · waiting for reviewers</p>
+          </article>
+        </div>
+      </ConsoleWorkspace>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Fixture />);

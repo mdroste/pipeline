@@ -52,17 +52,15 @@ pub fn verbose_log(app: &crate::emit::EventBus, line: impl Into<String>) {
     }
 }
 
-pub fn track_child_started(
+pub(crate) fn track_child_started(
     child: &Child,
     app: &crate::emit::EventBus,
     label: &str,
-) -> (u32, Instant) {
+) -> (crate::process_tree::ChildRegistration, Instant) {
     let pid = child.id().unwrap_or(0);
-    if pid > 0 {
-        crate::process_tree::register_child_pid(pid);
-    }
+    let registration = crate::process_tree::ChildRegistration::new(pid);
     log(app, format!("{label} started (PID {pid})"));
-    (pid, Instant::now())
+    (registration, Instant::now())
 }
 
 pub fn capture_stderr(
@@ -145,20 +143,21 @@ pub fn capture_text_stdout(
     }))
 }
 
-pub async fn wait_for_child(
+pub(crate) async fn wait_for_child(
     child: &mut Child,
-    pid: u32,
+    registration: &crate::process_tree::ChildRegistration,
     timeout_secs: u64,
     provider: &str,
     binary: &str,
     label: &str,
     app: &crate::emit::EventBus,
 ) -> Result<ExitStatus, String> {
+    let pid = registration.pid();
     match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await {
         Ok(result) => result.map_err(|error| format!("Failed waiting for {binary}: {error}")),
         Err(_) => {
             if pid > 0 {
-                crate::process_tree::kill_process(pid);
+                registration.terminate();
             }
             let _ = child.kill().await;
             let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
@@ -197,25 +196,26 @@ async fn wait_for_stream_tasks<A, B>(
     }
 }
 
-pub async fn finish_streams<A, B>(
+pub(crate) async fn finish_streams<A, B>(
     stdout_task: JoinHandle<A>,
     stderr_task: JoinHandle<B>,
-    pid: u32,
+    registration: &crate::process_tree::ChildRegistration,
     provider: &str,
 ) -> Result<(A, B), String>
 where
     A: Send + 'static,
     B: Send + 'static,
 {
+    let pid = registration.pid();
     if !wait_for_stream_tasks(&stdout_task, &stderr_task, Duration::from_secs(1)).await {
         if pid > 0 {
-            crate::process_tree::kill_process(pid);
+            registration.terminate();
         }
         if !wait_for_stream_tasks(&stdout_task, &stderr_task, Duration::from_secs(2)).await {
             stdout_task.abort();
             stderr_task.abort();
             if pid > 0 {
-                crate::process_tree::unregister_child_pid(pid);
+                registration.finish();
             }
             return Err(format!(
                 "{provider} output pipes did not close after termination"
@@ -223,7 +223,7 @@ where
         }
     }
     if pid > 0 {
-        crate::process_tree::unregister_child_pid(pid);
+        registration.finish();
     }
     let stdout = stdout_task.await;
     let stderr = stderr_task.await;

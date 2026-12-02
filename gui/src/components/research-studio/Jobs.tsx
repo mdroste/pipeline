@@ -187,11 +187,15 @@ export default function Jobs({
       </summary>
       <ErrorNotice error={error} />
       <p className="text-xs text-gray-500">
-        Up to two jobs can run at once. Jobs in the same project wait and run
-        one at a time, and files a waiting or running job uses stay locked until
-        it ends. Keep Pipeline open; interrupted jobs do not restart
-        automatically.
+        Keep Pipeline open. Interrupted jobs do not restart automatically.
       </p>
+      <details className="text-xs text-gray-500">
+        <summary>Queue details</summary>
+        <p>
+          Up to two jobs run at once, one per project. Files used by waiting or
+          running jobs stay locked until the job ends.
+        </p>
+      </details>
       <div className="max-h-64 space-y-2 overflow-auto">
         {jobs.map((j) => (
           <div
@@ -243,10 +247,7 @@ export default function Jobs({
             {j.execution.inputManifest.snapshotConsistency ===
               "captured_inputs_verified" && (
               <div className="w-full space-y-1 text-gray-600 dark:text-gray-400">
-                <p>
-                  Saved inputs checked · listed dependencies · runs with your
-                  computer’s permissions
-                </p>
+                <p>Listed inputs checked · Uses your computer’s permissions</p>
                 <Inspect
                   label="Run details and saved inputs"
                   value={{

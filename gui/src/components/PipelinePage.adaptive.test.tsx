@@ -319,7 +319,7 @@ describe("PipelinePage", () => {
       screen.getByRole("heading", { name: "Document bundle preparation" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Prepares the document.s text and structure/),
+      screen.getByText(/Prepare the document overview/),
     ).toBeInTheDocument();
     const promptEditor = screen.getByRole("textbox", {
       name: "Document overview prompt",

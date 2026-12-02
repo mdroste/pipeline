@@ -23,6 +23,30 @@ const base: UsageEstimate = {
 };
 
 describe("RunUsageEstimate", () => {
+  it("does not present wholly unpriced API work as a zero-dollar estimate", () => {
+    render(
+      <RunUsageEstimate
+        estimate={{ ...base, apiCostLow: 0, apiCostHigh: 0, unpricedCalls: 2 }}
+      />,
+    );
+    expect(screen.queryByText(/at API list price/)).not.toBeInTheDocument();
+    expect(screen.getByText(/no bounded price estimate/)).toBeVisible();
+  });
+  it("explains before launch that a cost cap stops unpriced native API calls", () => {
+    render(
+      <RunUsageEstimate
+        estimate={{ ...base, unpricedCalls: 2, maxCostUsd: 5 }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /Your cost limit will stop unpriced API calls before they start/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/Subscription calls count/),
+    ).not.toBeInTheDocument();
+  });
   it("shows ranges and list price, and omits limits that are not set", () => {
     render(<RunUsageEstimate estimate={base} />);
     expect(
@@ -57,7 +81,7 @@ describe("RunUsageEstimate", () => {
     expect(screen.getByText("10 model calls · 30 minutes")).toBeInTheDocument();
     expect(screen.getByText(/not billed per token/)).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "saved as a partial report",
+      "saves completed results as a partial report",
     );
   });
 

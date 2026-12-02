@@ -109,7 +109,8 @@ pub(super) fn stage_document_index(
     let bundle: crate::document_bundle::DocumentBundle = serde_json::from_str(&raw)
         .map_err(|error| format!("Failed to parse DocumentBundle for model index: {error}"))?;
     bundle.validate()?;
-    let index = bundle.to_model_index_pretty()?;
+    let mut indexes = bundle.to_model_index_files()?.into_iter();
+    let (_, index) = indexes.next().expect("main document index");
     let destination = root.join(relative);
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent)
@@ -117,6 +118,13 @@ pub(super) fn stage_document_index(
     }
     std::fs::write(&destination, index)
         .map_err(|error| format!("Failed to stage document index: {error}"))?;
+    let parent = destination.parent().expect("document index parent");
+    for (name, text) in indexes {
+        let path = parent.join(name);
+        std::fs::create_dir_all(path.parent().expect("index page parent"))
+            .and_then(|_| std::fs::write(&path, text))
+            .map_err(|error| format!("Failed to stage document index page: {error}"))?;
+    }
     Ok(normalized_path(&destination))
 }
 
@@ -191,8 +199,23 @@ pub(super) fn resolve_artifact_context(
             index,
             std::path::Path::new("input/main/document_index.json"),
         )?;
+        let pages = std::path::Path::new(index)
+            .parent()
+            .expect("index parent")
+            .join("document_index_parts");
+        if pages.is_dir() {
+            for entry in std::fs::read_dir(&pages).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                stage_artifact_file(
+                    view.path(),
+                    &entry.path().to_string_lossy(),
+                    &std::path::Path::new("input/main/document_index_parts")
+                        .join(entry.file_name()),
+                )?;
+            }
+        }
         manifest_lines.push(format!(
-            "- Compact primary document structure index: {path}"
+            "- Compact primary document structure index: {path}. Follow any paged-detail references relative to this index directory."
         ));
         path
     } else {

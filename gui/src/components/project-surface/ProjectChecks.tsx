@@ -39,8 +39,7 @@ export default function ProjectChecks({
     <section className="project-section space-y-3">
       <h3>Research checks</h3>
       <p className="text-xs text-ink-muted">
-        Optional local citation validation. Builds, analyses, and model reviews
-        still use their existing launch and cancellation controls.
+        Check citation keys in your TeX files and bibliographies.
       </p>
       <button
         className="ui-button"
@@ -84,10 +83,8 @@ export default function ProjectChecks({
             Check after saving one of these files in Pipeline
           </label>
           <p className="text-xs">
-            Parser v1 checks missing and duplicate keys in the selected source
-            and bibliographies. Changes settle for 500 ms, identical inputs
-            reuse their receipt, and generated outputs do not trigger checks.
-            Opening a project launches nothing. No network or model is used.
+            Checks for missing and duplicate citation keys on this computer. No
+            model or network access needed.
           </p>
           <button
             className="ui-button"
@@ -106,9 +103,7 @@ export default function ProjectChecks({
                 );
                 setPolicy(saved.body);
                 setRevision(saved.revision);
-                setNotice(
-                  "Check settings saved. Saving settings does not run a check.",
-                );
+                setNotice("Settings saved.");
               })
             }
           >
@@ -121,9 +116,7 @@ export default function ProjectChecks({
               void run(async () => {
                 await projectIntegrations.runCheck(workspaceId);
                 await load();
-                setNotice(
-                  "Checked the saved files using the saved configuration.",
-                );
+                setNotice("Checked saved files.");
               })
             }
           >

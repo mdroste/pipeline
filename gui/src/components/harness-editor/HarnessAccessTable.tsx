@@ -286,7 +286,7 @@ function HarnessAccessTable({
         Access changes apply to your next message. Current permissions:{" "}
         <span className="font-mono">{effective.permissionProfile}</span>.
         {successor &&
-          " Your next message starts a new assistant session with these settings and the saved project context. Earlier messages remain visible here."}
+          " Your next message starts a new assistant session using the saved project context. Earlier messages remain visible."}
       </p>
     </div>
   );

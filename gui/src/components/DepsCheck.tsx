@@ -351,7 +351,7 @@ export default function DepsCheck({
           {checking ? (
             <Spinner inline label="Checking dependencies…" />
           ) : failed ? (
-            "Pipeline could not finish checking its dependencies."
+            "Could not finish checking setup."
           ) : hasBlockers ? (
             system ? (
               "Complete the highlighted setup to get started."
@@ -359,7 +359,7 @@ export default function DepsCheck({
               "Complete the highlighted setup before running this review."
             )
           ) : (
-            "Pipeline has the model access and parsing tools it needs."
+            "Models and document tools are ready."
           )}
         </p>
 

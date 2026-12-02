@@ -34,7 +34,7 @@ export default function AuthorNoteSummary({
       <p className="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">
         {batchCount > 1
           ? `Shared with every review agent for all ${batchCount} documents.`
-          : "Included at the start of every review agent’s context."}
+          : "Sent to every reviewer."}
       </p>
     </section>
   );

@@ -30,6 +30,8 @@ import { movedPath } from "../../lib/fileTree";
 import { FileNavigationScope } from "./FileNavigation";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import FileBrowser from "./FileBrowser";
+import FileWorkspaceLayout from "./FileWorkspaceLayout";
+import useFileExplorer from "./useFileExplorer";
 import FileIcon from "./FileIcon";
 import { isDirty, useFileBuffers } from "./useFileBuffers";
 import useFileChanges from "./useFileChanges";
@@ -118,7 +120,6 @@ export default function FileWorkspace({
   onAddToDocuments,
   onFileDrag,
 }: Props) {
-  const workspaceRoot = useRef<HTMLDivElement>(null);
   const navigationListener = useRef(onNavigate);
   navigationListener.current = onNavigate;
   const [layout] = useState(() => restoredLayout(adapter.id, allowSplit));
@@ -138,9 +139,12 @@ export default function FileWorkspace({
   const active = groups[focus]?.active ?? null;
   const [history, setHistory] = useState<FileLocation[]>([]);
   const [forward, setForward] = useState<FileLocation[]>([]);
-  const [browserOpen, setBrowserOpen] = useState(
-    initialFileListOpen ?? layout.browser,
-  );
+  const explorer = useFileExplorer(initialFileListOpen ?? layout.browser);
+  const {
+    root: workspaceRoot,
+    open: browserOpen,
+    setOpen: setBrowserOpen,
+  } = explorer;
   const search = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [passage, setPassage] = useState<FilePassage | null>(null);
@@ -249,15 +253,16 @@ export default function FileWorkspace({
     try {
       localStorage.setItem(
         `pipeline.files.layout.${adapter.id}`,
-        JSON.stringify({ ...files, browser: browserOpen }),
+        JSON.stringify({ ...files, browser: explorer.preferred }),
       );
     } catch {
       /* Layout is optional. */
     }
-  }, [files, browserOpen, adapter.id]);
+  }, [files, explorer.preferred, adapter.id]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
+        if (workspaceRoot.current?.closest("[hidden]")) return;
         e.preventDefault();
         setBrowserOpen(true);
         requestAnimationFrame(() => search.current?.focus());
@@ -265,7 +270,7 @@ export default function FileWorkspace({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [setBrowserOpen]);
   const navigation = useMemo(
     () => ({
       path: active?.path ?? "",
@@ -742,12 +747,9 @@ export default function FileWorkspace({
               <EmptyState
                 icon={<Icon name="file" className="h-8 w-8" />}
                 title="No file open"
-                description={[
-                  hasBrowser && "Choose a file from the list.",
-                  adapter.save && "Unsaved drafts stay when you switch files.",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
+                description={
+                  hasBrowser ? "Choose a file from the list." : undefined
+                }
               />
             </div>
           )}
@@ -783,17 +785,26 @@ export default function FileWorkspace({
       aria-label="File workspace"
     >
       {hasBrowser ? (
-        <div
-          className="file-workspace-body"
-          data-browser={browserOpen ? "open" : "closed"}
-        >
-          <div className="file-browser-slot" hidden={!browserOpen}>
+        <FileWorkspaceLayout
+          id={adapter.id}
+          open={browserOpen}
+          compact={explorer.compact}
+          onClose={() => {
+            setBrowserOpen(false);
+            workspaceRoot.current
+              ?.querySelector<HTMLButtonElement>(".file-tabbar button")
+              ?.focus();
+          }}
+          browser={
             <FileBrowser
               adapter={adapter}
               label={fileListLabel}
               paths={paths}
               activePath={active?.path}
-              onOpen={openReporting}
+              onOpen={(location) => {
+                openReporting(location);
+                explorer.closeOverlay();
+              }}
               onChanged={onSaved}
               onMoved={followMove}
               onTrashed={followTrash}
@@ -802,9 +813,10 @@ export default function FileWorkspace({
               onFileDrag={onFileDrag}
               searchRef={search}
             />
-          </div>
+          }
+        >
           {editor}
-        </div>
+        </FileWorkspaceLayout>
       ) : (
         editor
       )}

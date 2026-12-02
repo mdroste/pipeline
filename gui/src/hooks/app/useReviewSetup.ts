@@ -1,3 +1,4 @@
+import type { ReviewUpdatesError } from "../../lib/reviewRuntimeTypes";
 import {
   useCallback,
   useEffect,
@@ -45,7 +46,9 @@ export function useReviewSetup() {
     string | null
   >(null);
   const [runConfigLoading, setRunConfigLoading] = useState(true);
-  const [runConfigError, setRunConfigError] = useState<string | null>(null);
+  const [runConfigError, setRunConfigError] = useState<
+    string | ReviewUpdatesError | null
+  >(null);
   const [parallelOverrides, setParallelOverrides] =
     useState<RunParallelOverrides | null>(null);
   // Variables and extra input slots the active profile declares; both drive
@@ -223,7 +226,7 @@ const STARTUP_DEPENDENCY_CHECK_DELAY = 2500;
 // Kept at the shell's original lifecycle position relative to route commits.
 export function useReviewSetupLifecycle(
   setup: ReviewSetup,
-  runEventsError: string | null,
+  runEventsError: ReviewUpdatesError | null,
 ) {
   const { configVersion, loadRunSetup, checkDependencies, setRunConfigError } =
     setup;

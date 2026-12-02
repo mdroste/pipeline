@@ -362,9 +362,7 @@ it("explains the context replacement before applying it", async () => {
   );
   expect(
     screen.getByLabelText("Conversation update preview"),
-  ).toHaveTextContent(
-    "connection, folder, tools, permissions, and check definitions",
-  );
+  ).toHaveTextContent("connection, folder, tools, permissions, and checks");
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "task_control"),
   ).toBe(false);

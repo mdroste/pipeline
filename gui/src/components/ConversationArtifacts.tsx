@@ -213,7 +213,7 @@ export default function ConversationArtifacts({
               editOnDemand
               onOpenInFiles={projectId ? openInFiles : undefined}
               fileListLabel={
-                privateFolder || paths.length ? "Artifact files" : undefined
+                privateFolder || paths.length ? "Files" : undefined
               }
             />
           </div>
@@ -240,7 +240,7 @@ export default function ConversationArtifacts({
         </div>
       ) : (
         <p className="px-4 py-2 text-ui-meta" role="status">
-          Loading artifacts…
+          Loading files…
         </p>
       )}
     </div>

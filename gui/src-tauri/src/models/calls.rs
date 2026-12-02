@@ -71,6 +71,9 @@ impl ToolCallCounts {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StepCallRecord {
+    /// Saved connection identity distinguishes native API billing from subscriptions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<crate::connections::ConnectionId>,
     #[serde(default)]
     pub role: String,
     #[serde(default)]

@@ -1,4 +1,74 @@
 use super::*;
+
+#[tokio::test]
+async fn terminal_failure_never_accepts_or_retries_a_compatibility_report() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for error in [
+        "[codex-outcome-unknown] submission uncertain",
+        "[codex-capability] unsupported",
+        "[codex-auth] rejected",
+        "[claude-auth] rejected",
+        crate::pipeline::provider_error::ARTIFACT_LIMIT_PREFIX,
+        crate::pipeline::executor::budget::BUDGET_STOP_PREFIX,
+    ] {
+        for report in [r#"{"content":"Complete report"}"#, "invalid report"] {
+            let t = tempfile::tempdir().unwrap();
+            let unit = t.path().join("unit");
+            std::fs::create_dir(&unit).unwrap();
+            let settings = crate::settings::Settings {
+                max_retries: 2,
+                ..Default::default()
+            };
+            let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+            let mut req = request(&app, &settings, Some(t.path().to_str().unwrap()));
+            req.write_dir = Some(unit.to_str().unwrap());
+            let calls = Arc::new(AtomicUsize::new(0));
+            let count = calls.clone();
+            let caller: Box<StepCaller> = Box::new(move |req| {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::fs::write(
+                    std::path::Path::new(req.write_dir.unwrap()).join("report.md"),
+                    report,
+                )
+                .unwrap();
+                Box::pin(async move {
+                    crate::pipeline::call::Result {
+                        output: Err(error.into()),
+                        usage: Default::default(),
+                        duration_secs: 0,
+                        reported_model: None,
+                        usage_limit_fallback: None,
+                    }
+                })
+            });
+            let run = crate::run_scope::ActiveScope::begin("terminal-report-regression");
+            let result = crate::run_scope::scoped(
+                run.scope().clone(),
+                execute_metered_step_call_using(req, &*caller),
+            )
+            .await;
+            let Err(failure) = result else {
+                panic!("terminal failure accepted: {error}")
+            };
+            assert_eq!(failure.error, error);
+            assert!(failure.spent.text.is_empty());
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            let journal = t.path().join("agent-responses");
+            let entries: Vec<_> = std::fs::read_dir(journal)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            assert_eq!(entries.len(), 1, "one diagnostic response retained");
+            assert!(entries[0].to_string_lossy().ends_with("-ignored.md"));
+            let evidence = std::fs::read_to_string(&entries[0]).unwrap();
+            assert!(
+                evidence.ends_with(report),
+                "original response retained verbatim"
+            );
+            assert!(evidence.contains(error), "terminal reason retained");
+        }
+    }
+}
 fn request<'a>(
     app: &'a crate::emit::EventBus,
     settings: &'a crate::settings::Settings,

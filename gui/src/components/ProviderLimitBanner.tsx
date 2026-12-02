@@ -21,7 +21,9 @@ export default function ProviderLimitBanner({
     .reverse()
     .find(
       (notice) =>
-        notice.status === "exhausted" || notice.status === "fallback_failed",
+        notice.status === "exhausted" ||
+        notice.status === "fallback_failed" ||
+        notice.status === "fallback_blocked",
     );
   const latest = blocking ?? notices[notices.length - 1];
   if (!latest) return null;
@@ -32,9 +34,11 @@ export default function ProviderLimitBanner({
     ? `${providerName(latest.fallback_provider)}${latest.fallback_model ? ` (${latest.fallback_model})` : ""}`
     : null;
   const summary = blocking
-    ? latest.status === "fallback_failed"
-      ? `${providerName(latest.provider)} reached its account usage limit, and ${fallback ?? "the fallback"} also failed.`
-      : `${providerName(latest.provider)} reached its account usage limit. No backup provider is set.`
+    ? latest.status === "fallback_blocked"
+      ? `${providerName(latest.provider)} reached its account usage limit. No backup call was attempted. ${latest.message}`
+      : latest.status === "fallback_failed"
+        ? `${providerName(latest.provider)} reached its account usage limit, and ${fallback ?? "the fallback"} also failed.`
+        : `${providerName(latest.provider)} reached its account usage limit. No backup provider is set.`
     : latest.status === "recovered"
       ? `${providerName(latest.provider)} reached its account usage limit. Pipeline continued with ${fallback}.`
       : `${providerName(latest.provider)} reached its account usage limit. Switching this call to ${fallback}.`;

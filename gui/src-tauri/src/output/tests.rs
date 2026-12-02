@@ -280,6 +280,43 @@ fn provider_api_mode_follows_explicit_access_modes() {
     assert!(provider_in_api_mode(&s, "antigravity"));
 }
 
+#[test]
+fn native_api_saved_calls_and_legacy_outputs_have_api_billing() {
+    use crate::connections::ConnectionId;
+    for records in [false, true] {
+        for (connection, mode, billed) in [
+            (ConnectionId::ClaudeCode, "subscription", false),
+            (ConnectionId::ClaudeCodeApi, "code_api", true),
+            (ConnectionId::AnthropicApi, "api", true),
+        ] {
+            let settings = Settings {
+                claude_access_mode: mode.into(),
+                ..Default::default()
+            };
+            let mut output = metric_output("Review", "sonnet", "claude", 1, 1000, 100);
+            if records {
+                output.calls = vec![crate::models::StepCallRecord {
+                    connection: Some(connection),
+                    provider: "claude".into(),
+                    model: "sonnet".into(),
+                    model_transport: connection.legacy_transport().into(),
+                    input_tokens: 1000,
+                    output_tokens: 100,
+                    ..Default::default()
+                }];
+            }
+            let (cost, unknown) = super::summary::api_cost_of(&output, &settings);
+            assert_eq!(cost > 0.0, billed, "{mode}, records={records}");
+            assert_eq!(unknown, 0);
+            let summary = render_run_summary(&report_with(vec![output]), &settings).unwrap();
+            assert_eq!(
+                summary.contains("amount charged to the subscription"),
+                !billed
+            );
+        }
+    }
+}
+
 fn metric_output(
     label: &str,
     model: &str,
@@ -429,7 +466,7 @@ fn run_summary_labels_api_and_cli_cost_estimates() {
     };
     let api = render_run_summary(&report, &s).unwrap();
     assert!(api.contains("$15.00"));
-    assert!(api.contains("direct API calls"));
+    assert!(api.contains("API-billed calls"));
 }
 
 #[test]

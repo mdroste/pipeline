@@ -260,6 +260,8 @@ export default function WorkspacePage({
     createSession,
     navigateProject,
     setError,
+    destination,
+    contextBusy || harnessEditor,
   );
   // The project pane is memoized, so typing here leaves it alone. Its callbacks
   // stay stable and run the latest closures.
@@ -312,11 +314,18 @@ export default function WorkspacePage({
     return moved;
   };
   const closeTab = (id: string) => {
+    if (contextBusy || harnessEditor) return;
     const next =
       id === sessionId ? neighbourTab(conversationTabs.tabs, id) : undefined;
-    conversationTabs.close(id);
-    if (next) void selectSession(next).catch(reportError);
-    else if (next === null) void closeSession().catch(reportError);
+    if (next === undefined) {
+      conversationTabs.close(id);
+      return;
+    }
+    void (next ? selectSession(next) : closeSession())
+      .then((changed) => {
+        if (changed) conversationTabs.close(id);
+      })
+      .catch(reportError);
   };
   return (
     <div className="workspace-chat-shell flex h-full min-h-0 min-w-0 bg-surface">
@@ -402,7 +411,11 @@ export default function WorkspacePage({
         key={workspaceId ?? "unfiled"}
         workspaceId={workspaceId}
         projectName={currentWorkspace?.name}
-        toolLabel={workspaceDestinations[destination].label}
+        toolLabel={
+          destination === "edits" || destination === "version-control"
+            ? "Changes"
+            : workspaceDestinations[destination].label
+        }
         onTools={workspaceId ? () => setToolPickerOpen(true) : undefined}
         toolsDisabled={contextBusy || harnessEditor}
         attentionCount={visibleRequests.length + (backgroundTurn?.waiting ?? 0)}
@@ -491,7 +504,9 @@ export default function WorkspacePage({
                       workspaceId={workspaceId}
                       sessionId={sessionId}
                       sessions={paneSessions}
-                      onResumeSession={selectSession}
+                      onResumeSession={async (id) => {
+                        await selectSession(id);
+                      }}
                       onStartConversation={startConversation}
                       onAllProjects={
                         onAllProjects ? showAllProjects : undefined

@@ -53,7 +53,7 @@ it("keeps an installation failure visible and allows retry", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("unowned");
   await user.click(screen.getByRole("button", { name: "Install command" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
-    "Command installed",
+    "pipeline-cli installed",
   );
 });
 

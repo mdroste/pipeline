@@ -150,9 +150,7 @@ it("loading check configuration and saving opt-in do not run analysis", async ()
   expect(optIn).not.toBeChecked();
   fireEvent.click(optIn);
   fireEvent.click(screen.getByText("Save check settings"));
-  await screen.findByText(
-    "Check settings saved. Saving settings does not run a check.",
-  );
+  await screen.findByText("Settings saved.");
   expect(invoke).not.toHaveBeenCalledWith(
     "workbench_check_run",
     expect.anything(),

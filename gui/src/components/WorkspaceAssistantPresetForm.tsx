@@ -73,10 +73,7 @@ export default function WorkspaceAssistantPresetForm({
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <p>
-          Use this copy for this conversation. Changing its settings may start a
-          new assistant session; earlier messages remain visible here.
-        </p>
+        <p>Use this profile copy for this conversation.</p>
         <button
           type="button"
           disabled={disabled || !name.trim()}

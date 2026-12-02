@@ -10,6 +10,9 @@ import {
   summarizeLogs,
   usageDescription,
 } from "../lib/consolePresentation";
+import useConsoleSize from "./console/useConsoleSize";
+import { ConsoleDockControls } from "./console/ConsoleWorkspace";
+import SessionOutput from "./console/SessionOutput";
 import RequestDetails from "./console/RequestDetails";
 import TokenUsage from "./console/TokenUsage";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
@@ -21,6 +24,8 @@ interface Props {
   usage: UsageState;
   /** True only while the foreground or batch run that owns these logs is active. */
   active?: boolean;
+  runId?: string | null;
+  initialView?: "activity" | "output";
 }
 
 type LevelFilter = "all" | "warn" | "error";
@@ -31,34 +36,30 @@ interface WindowAnchor {
   filter: string;
 }
 
-const DEFAULT_CONSOLE_HEIGHT = 192;
-const MIN_CONSOLE_HEIGHT = 96;
-const CONSOLE_VIEWPORT_MARGIN = 96;
 const MAX_RENDERED_LOG_LINES = 600;
-
-/** The console leaves room in the column it shares with the review view, which
- *  banners can make shorter than the window. */
-function maxConsoleHeight(panel: HTMLElement | null): number {
-  const column = panel?.parentElement?.clientHeight || window.innerHeight;
-  return Math.max(
-    MIN_CONSOLE_HEIGHT,
-    Math.min(column, window.innerHeight) - CONSOLE_VIEWPORT_MARGIN,
-  );
-}
-
-function clampConsoleHeight(height: number, panel: HTMLElement | null): number {
-  return Math.min(
-    maxConsoleHeight(panel),
-    Math.max(MIN_CONSOLE_HEIGHT, height),
-  );
-}
 
 /** The pipeline console: session filter, text search, level filter, timestamps,
  *  per-line copy, jump-to-error, auto-scroll that pauses when scrolled up, and
  *  copy of the visible lines. */
-export default function Console({ logs, usage, active = true }: Props) {
+export default function Console({
+  logs,
+  usage,
+  active = true,
+  runId,
+  initialView = "activity",
+}: Props) {
   const [open, setOpen] = useState(true);
-  const [height, setHeight] = useState(DEFAULT_CONSOLE_HEIGHT);
+  const [view, setView] = useState(initialView);
+  const {
+    panelRef,
+    position,
+    min,
+    max,
+    size,
+    side,
+    startResizing,
+    resizeWithKeyboard,
+  } = useConsoleSize(open);
   const [selectedSession, setSelectedSession] = useState<number | "master">(
     "master",
   );
@@ -75,82 +76,8 @@ export default function Console({ logs, usage, active = true }: Props) {
   // Each "jump to first error" request scrolls exactly once.
   const [errorJump, setErrorJump] = useState(0);
 
-  const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const resizeCleanupRef = useRef<(() => void) | null>(null);
-  const previousActiveRef = useRef(active);
-
-  useEffect(() => () => resizeCleanupRef.current?.(), []);
-
-  useEffect(() => {
-    const fitWindow = () =>
-      setHeight((current) => clampConsoleHeight(current, panelRef.current));
-    window.addEventListener("resize", fitWindow);
-    return () => window.removeEventListener("resize", fitWindow);
-  }, []);
-
-  useEffect(() => {
-    if (previousActiveRef.current && !active) setOpen(false);
-    previousActiveRef.current = active;
-  }, [active]);
-
-  const stopResizing = useCallback(() => {
-    document.body.style.cursor = "";
-    document.body.style.userSelect = "";
-  }, []);
-
-  const startResizing = useCallback(
-    (event: React.MouseEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      resizeCleanupRef.current?.();
-
-      const consoleElement = event.currentTarget.parentElement;
-      const measuredHeight =
-        consoleElement?.getBoundingClientRect().height ?? 0;
-      const startHeight = measuredHeight > 0 ? measuredHeight : height;
-      const startY = event.clientY;
-
-      const onMouseMove = (moveEvent: MouseEvent) => {
-        setHeight(
-          clampConsoleHeight(
-            startHeight + startY - moveEvent.clientY,
-            panelRef.current,
-          ),
-        );
-      };
-      const onMouseUp = () => {
-        document.removeEventListener("mousemove", onMouseMove);
-        document.removeEventListener("mouseup", onMouseUp);
-        stopResizing();
-        resizeCleanupRef.current = null;
-      };
-
-      document.addEventListener("mousemove", onMouseMove);
-      document.addEventListener("mouseup", onMouseUp);
-      document.body.style.cursor = "row-resize";
-      document.body.style.userSelect = "none";
-      resizeCleanupRef.current = onMouseUp;
-    },
-    [height, stopResizing],
-  );
-
-  const resizeWithKeyboard = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      const delta = event.shiftKey ? 48 : 16;
-      let next: number | null = null;
-      if (event.key === "ArrowUp") next = height + delta;
-      if (event.key === "ArrowDown") next = height - delta;
-      if (event.key === "Home") next = MIN_CONSOLE_HEIGHT;
-      if (event.key === "End") next = maxConsoleHeight(panelRef.current);
-      if (next == null) return;
-      event.preventDefault();
-      setHeight(clampConsoleHeight(next, panelRef.current));
-    },
-    [height],
-  );
-
   // Build the session summary and global error count in one pass. This runs
   // whenever the buffered log snapshot changes, so avoid separate full-log
   // scans for header metadata.
@@ -253,6 +180,7 @@ export default function Console({ logs, usage, active = true }: Props) {
       Math.min(firstError, visibleLogs.length - MAX_RENDERED_LOG_LINES),
     );
     setOpen(true);
+    setView("activity");
     setFollow(false);
     setAnchor({ entry: visibleLogs[start], filter: filterKey });
     setErrorJump((count) => count + 1);
@@ -309,27 +237,28 @@ export default function Console({ logs, usage, active = true }: Props) {
       ref={panelRef}
       data-testid="console-panel"
       className="console-panel relative flex shrink-0 flex-col border-t border-gray-200 bg-white text-gray-700 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300"
-      style={{ height: open ? `${height}px` : undefined }}
+      data-position={position}
+      style={open ? (side ? { width: size } : { height: size }) : undefined}
     >
       {open && (
         <div
           role="separator"
           aria-label="Resize console"
-          aria-orientation="horizontal"
-          aria-valuemin={MIN_CONSOLE_HEIGHT}
-          aria-valuemax={maxConsoleHeight(panelRef.current)}
-          aria-valuenow={Math.round(height)}
+          aria-orientation={side ? "vertical" : "horizontal"}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={Math.round(size)}
           tabIndex={0}
           title="Drag to resize the console"
           onMouseDown={startResizing}
           onKeyDown={resizeWithKeyboard}
-          className="group absolute -top-1 left-0 z-20 h-2 w-full cursor-row-resize focus:outline-none"
-        >
-          <div className="absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-transparent transition-colors group-hover:bg-blue-400 group-focus:bg-blue-400 group-active:bg-blue-500" />
-        </div>
+          className="console-resizer"
+          data-position={position}
+        />
       )}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-1.5 text-ui-meta text-ink-muted">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <ConsoleDockControls />
           <button
             onClick={() => setOpen(!open)}
             aria-expanded={open}
@@ -343,7 +272,23 @@ export default function Console({ logs, usage, active = true }: Props) {
               {active ? "Active run console" : "Completed run console"}
             </span>
           </button>
-          {sessions.length > 0 && (
+          <div className="flex items-center gap-1" aria-label="Console view">
+            {(["output", "activity"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={view === item}
+                onClick={() => {
+                  setView(item);
+                  setOpen(true);
+                }}
+                className="console-view-button"
+              >
+                {item === "output" ? "Output" : "Activity"}
+              </button>
+            ))}
+          </div>
+          {view === "activity" && sessions.length > 0 && (
             <select
               aria-label="Console session"
               value={
@@ -383,7 +328,7 @@ export default function Console({ logs, usage, active = true }: Props) {
               ))}
             </select>
           )}
-          {open && (
+          {open && view === "activity" && (
             <>
               <input
                 aria-label="Search active run console"
@@ -420,64 +365,69 @@ export default function Console({ logs, usage, active = true }: Props) {
           )}
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center justify-end gap-2 tabular-nums">
-          {!open && hasTokenUsage(usage.total) && (
-            <span
-              className="text-gray-500 dark:text-gray-400"
-              title={usageDescription(usage.total)}
-            >
-              {fmtTokens(usage.total.input)} → {fmtTokens(usage.total.output)}{" "}
-              tokens
-            </span>
-          )}
-          {errorCount > 0 && (
+        {view === "activity" && (
+          <div className="ml-auto flex shrink-0 items-center justify-end gap-2 tabular-nums">
+            {!open && hasTokenUsage(usage.total) && (
+              <span
+                className="text-gray-500 dark:text-gray-400"
+                title={usageDescription(usage.total)}
+              >
+                {fmtTokens(usage.total.input)} → {fmtTokens(usage.total.output)}{" "}
+                tokens
+              </span>
+            )}
+            {errorCount > 0 && (
+              <button
+                onClick={jumpToFirstError}
+                className="cursor-pointer text-danger transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
+                title="Scroll to the first error"
+              >
+                {errorCount} {errorCount === 1 ? "error" : "errors"}
+              </button>
+            )}
+            <span>{visibleLogs.length} lines</span>
+            {open && (
+              <button
+                onClick={() => setShowTimestamps((v) => !v)}
+                aria-label="Show console timestamps"
+                aria-pressed={showTimestamps}
+                className={`cursor-pointer rounded-md border border-gray-300 px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 dark:border-gray-700 ${
+                  showTimestamps
+                    ? "ui-selected"
+                    : "bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+                }`}
+                title="Toggle timestamps"
+              >
+                🕑
+              </button>
+            )}
             <button
-              onClick={jumpToFirstError}
-              className="cursor-pointer text-danger transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
-              title="Scroll to the first error"
+              onClick={copyAll}
+              disabled={visibleLogs.length === 0}
+              className="cursor-pointer rounded-md border border-gray-300 bg-white px-1.5 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+              title={
+                activeSession === "master"
+                  ? "Copy all shown lines"
+                  : "Copy this session's lines"
+              }
             >
-              {errorCount} {errorCount === 1 ? "error" : "errors"}
+              {copied ? "Copied ✓" : "Copy"}
             </button>
-          )}
-          <span>{visibleLogs.length} lines</span>
-          {open && (
-            <button
-              onClick={() => setShowTimestamps((v) => !v)}
-              aria-label="Show console timestamps"
-              aria-pressed={showTimestamps}
-              className={`cursor-pointer rounded-md border border-gray-300 px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 dark:border-gray-700 ${
-                showTimestamps
-                  ? "ui-selected"
-                  : "bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-              }`}
-              title="Toggle timestamps"
-            >
-              🕑
-            </button>
-          )}
-          <button
-            onClick={copyAll}
-            disabled={visibleLogs.length === 0}
-            className="cursor-pointer rounded-md border border-gray-300 bg-white px-1.5 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-            title={
-              activeSession === "master"
-                ? "Copy all shown lines"
-                : "Copy this session's lines"
-            }
-          >
-            {copied ? "Copied ✓" : "Copy"}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
-      {open && stripUsage && hasTokenUsage(stripUsage) && (
-        <div className="shrink-0 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-800">
-          <TokenUsage
-            usage={stripUsage}
-            label={activeSession === "master" ? "Run total" : "Tokens"}
-          />
-        </div>
-      )}
+      {open &&
+        view === "activity" &&
+        stripUsage &&
+        hasTokenUsage(stripUsage) && (
+          <div className="shrink-0 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-800">
+            <TokenUsage
+              usage={stripUsage}
+              label={activeSession === "master" ? "Run total" : "Tokens"}
+            />
+          </div>
+        )}
 
       {copyError && (
         <div
@@ -489,7 +439,17 @@ export default function Console({ logs, usage, active = true }: Props) {
         </div>
       )}
 
-      {open && (
+      {open && view === "output" && (
+        <SessionOutput
+          sessions={sessions}
+          selected={activeSession}
+          onSelect={setSelectedSession}
+          active={active}
+          runId={runId}
+          copyText={copyText}
+        />
+      )}
+      {open && view === "activity" && (
         <div
           ref={scrollRef}
           onScroll={onScroll}

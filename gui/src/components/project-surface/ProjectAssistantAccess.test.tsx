@@ -72,14 +72,14 @@ it("shows the inherited access until the project chooses its own", async () => {
     await screen.findByRole("radio", { name: /Allow edits/ }),
   ).toBeChecked();
   expect(screen.getByRole("note")).toHaveTextContent(
-    "Make sure this folder is backed up",
+    "Back up this folder before allowing edits",
   );
 });
 
 it("shows the project's own choice over the global default", async () => {
   mount({ mode: "edit" }, { mode: "inspect" });
   expect(await screen.findByRole("note")).toHaveTextContent(
-    "undo any changes an assistant makes to code or files",
+    "Back up this folder before allowing edits",
   );
   expect(screen.getByRole("radio", { name: /Allow edits/ })).toBeChecked();
 });

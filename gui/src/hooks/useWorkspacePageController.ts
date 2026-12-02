@@ -1,4 +1,8 @@
 import { useConversationTransitions } from "./workspace/useConversationTransitions";
+import {
+  readOptionalPreference,
+  writeOptionalPreference,
+} from "../lib/optionalPreference";
 import { useWorkspaceConversationRuntime } from "./workspace/useWorkspaceConversationRuntime";
 import { useWorkspaceConversationEvents } from "./workspace/useWorkspaceConversationEvents";
 import { createWorkspaceSubmission } from "./workspace/createWorkspaceSubmission";
@@ -67,13 +71,13 @@ export function useWorkspacePageController({
       entryTarget?.projectId ??
       (entryTarget?.sessionId
         ? null
-        : localStorage.getItem("pipeline.workspace.workspaceId")),
+        : readOptionalPreference("pipeline.workspace.workspaceId")),
   );
   const [sessions, setSessions] = useState<WorkbenchSession[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(() =>
     entryTarget?.sessionId || entryTarget?.projectId
       ? null
-      : localStorage.getItem("pipeline.workspace.sessionId"),
+      : readOptionalPreference("pipeline.workspace.sessionId"),
   );
   const [contextBusy, setContextBusy] = useState(false);
   const contextBusyRef = useRef(false);
@@ -250,15 +254,11 @@ export function useWorkspacePageController({
   }, [loadSessions, workspaceId]);
 
   useEffect(() => {
-    if (workspaceId)
-      localStorage.setItem("pipeline.workspace.workspaceId", workspaceId);
-    else localStorage.removeItem("pipeline.workspace.workspaceId");
+    writeOptionalPreference("pipeline.workspace.workspaceId", workspaceId);
   }, [workspaceId]);
 
   useEffect(() => {
-    if (sessionId)
-      localStorage.setItem("pipeline.workspace.sessionId", sessionId);
-    else localStorage.removeItem("pipeline.workspace.sessionId");
+    writeOptionalPreference("pipeline.workspace.sessionId", sessionId);
   }, [sessionId]);
 
   useEffect(() => {
@@ -349,10 +349,10 @@ export function useWorkspacePageController({
 
   const selectSession = useCallback(
     async (id: string) => {
-      if (contextBusyRef.current || harnessEditor) return;
+      if (contextBusyRef.current || harnessEditor) return false;
       const generation = ++navigationGeneration.current;
       await saveCurrentDraft();
-      if (generation !== navigationGeneration.current) return;
+      if (generation !== navigationGeneration.current) return false;
       if (id !== sessionId) {
         composerFocusFor.current = id;
         setSnapshot(null);
@@ -362,19 +362,21 @@ export function useWorkspacePageController({
       if (id === sessionId) retryFailedLoad(id);
       if (!workspaceId) setSurface("chat");
       setAssistantRequest((value) => value + 1);
+      return true;
     },
     [harnessEditor, retryFailedLoad, saveCurrentDraft, sessionId, workspaceId],
   );
 
   /** Leaves no conversation selected, as when its last tab closes. */
   const closeSession = async () => {
-    if (contextBusyRef.current || harnessEditor) return;
+    if (contextBusyRef.current || harnessEditor) return false;
     const generation = ++navigationGeneration.current;
     await saveCurrentDraft();
-    if (generation !== navigationGeneration.current) return;
+    if (generation !== navigationGeneration.current) return false;
     setSnapshot(null);
     setDraft("");
     setSessionId(null);
+    return true;
   };
 
   const createSession = async () => {

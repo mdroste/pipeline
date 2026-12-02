@@ -1,0 +1,595 @@
+use super::*;
+use serde_json::json;
+use std::fs;
+use tempfile::TempDir;
+
+struct Device {
+    _temp: TempDir,
+    store: Store,
+}
+impl Device {
+    fn new(folder: &Path, name: &str) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temp.path().join("library")).unwrap();
+        configure(
+            &store,
+            ConfigureRequest {
+                folder: Some(folder.to_string_lossy().into_owned()),
+                device_name: name.into(),
+                enabled: true,
+            },
+        )
+        .unwrap();
+        Self { _temp: temp, store }
+    }
+    fn sql(&self, sql: &str) {
+        self.store.connection().unwrap().execute_batch(sql).unwrap();
+    }
+    fn run(&self) -> Status {
+        cycle(&self.store, json!({}), None).unwrap()
+    }
+    fn title(&self) -> String {
+        self.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT title FROM sessions WHERE id='chat'", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    }
+}
+fn seed(device: &Device) {
+    device.sql("INSERT INTO workspaces(id,name,created_at,updated_at) VALUES('project','Study','2026-12-01','2026-12-01'); INSERT INTO sessions(id,workspace_id,title,draft,created_at,updated_at) VALUES('chat','project','Analysis','local draft','2026-12-01','2026-12-01');");
+}
+
+#[test]
+fn projects_conversations_and_device_layout_round_trip_without_roots_or_permissions() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "Laptop");
+    let b = Device::new(folder.path(), "Desktop");
+    seed(&a);
+    a.sql("UPDATE workspaces SET root='/local/research',root_identity='local-only'; UPDATE sessions SET overrides_json='{\"permission\":\"unrestricted\"}';");
+    cycle(
+        &a.store,
+        json!({"pipeline.workspace.workspaceId":"project"}),
+        None,
+    )
+    .unwrap();
+    let result = b.run();
+    assert!(result.received >= 2);
+    assert_eq!(b.title(), "Analysis");
+    let conn = b.store.connection().unwrap();
+    assert!(conn
+        .query_row("SELECT root FROM workspaces WHERE id='project'", [], |r| {
+            r.get::<_, Option<String>>(0)
+        })
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        conn.query_row(
+            "SELECT overrides_json FROM sessions WHERE id='chat'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "{}"
+    );
+    let device = result
+        .devices
+        .iter()
+        .find(|d| d.device_name == "Laptop")
+        .unwrap();
+    assert_eq!(
+        read_version(&b.store, &device.version_id).unwrap()["pipeline.workspace.workspaceId"],
+        "project"
+    );
+    assert_eq!(b.run().received, 0);
+}
+
+#[test]
+fn concurrent_edits_are_preserved_and_resolution_converges() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    a.sql("UPDATE sessions SET title='A revision' WHERE id='chat'");
+    b.sql("UPDATE sessions SET title='B revision' WHERE id='chat'");
+    a.run();
+    let conflict = b.run();
+    assert_eq!(b.title(), "B revision");
+    assert_eq!(conflict.conflict_count, 1);
+    let conflict = &conflict.conflicts[0];
+    let incoming = conflict
+        .versions
+        .iter()
+        .find(|v| v.device_name == "A")
+        .unwrap();
+    let resolved = cycle(
+        &b.store,
+        json!({}),
+        Some(ResolveRequest {
+            kind: conflict.kind.clone(),
+            entity_id: conflict.entity_id.clone(),
+            expected_heads: conflict.heads.clone(),
+            version_id: Some(incoming.id.clone()),
+        }),
+    )
+    .unwrap();
+    assert_eq!(resolved.conflict_count, 0);
+    assert_eq!(b.title(), "A revision");
+    a.run();
+    assert_eq!(a.title(), "A revision");
+    assert!(versions(&a.store.connection().unwrap())
+        .unwrap()
+        .iter()
+        .any(|v| v.value["title"] == "B revision"));
+}
+
+#[test]
+fn independent_records_merge_and_stale_conflict_choices_are_rejected() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    a.sql("UPDATE workspaces SET name='New study' WHERE id='project'");
+    b.sql("UPDATE sessions SET title='New chat' WHERE id='chat'");
+    a.run();
+    assert_eq!(b.run().conflict_count, 0);
+    a.run();
+    assert_eq!(a.title(), "New chat");
+    a.sql("UPDATE sessions SET title='A' WHERE id='chat'");
+    b.sql("UPDATE sessions SET title='B' WHERE id='chat'");
+    a.run();
+    let result = b.run();
+    let c = &result.conflicts[0];
+    b.sql("UPDATE sessions SET title='Changed after preview' WHERE id='chat'");
+    let error = cycle(
+        &b.store,
+        json!({}),
+        Some(ResolveRequest {
+            kind: c.kind.clone(),
+            entity_id: c.entity_id.clone(),
+            expected_heads: c.heads.clone(),
+            version_id: None,
+        }),
+    )
+    .unwrap_err();
+    assert!(error.message.contains("changed since"));
+    assert_eq!(b.title(), "Changed after preview");
+}
+
+#[test]
+fn synced_transcripts_use_retired_bindings_and_never_resume_remote_provider_ids() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('binding','chat','claude','secret-native-thread',1,'2026-12-01'); INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at,terminal_at) VALUES('turn','binding','submission','completed','2026-12-01','2026-12-01','2026-12-01'); INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('message','binding','turn','native-message','agentMessage','{\"text\":\"The estimate is 0.5\"}',1,'2026-12-01','2026-12-01');");
+    a.run();
+    b.run();
+    let conn = b.store.connection().unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM transcript_items", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(conn.query_row("SELECT COUNT(*) FROM session_bindings WHERE retired_at IS NULL OR provider_thread_id='secret-native-thread'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    let body = versions(&conn)
+        .unwrap()
+        .iter()
+        .map(|v| serde_json::to_string(v).unwrap())
+        .collect::<String>();
+    assert!(!body.contains("secret-native-thread"));
+    assert_eq!(a.run().conflict_count, 0);
+    assert_eq!(b.run().received, 0);
+}
+
+#[test]
+fn incomplete_history_waits_and_malformed_delivery_cannot_change_local_data() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    let root = Path::new(&status(&a.store).unwrap().config.unwrap().folder).to_path_buf();
+    let initial = versions(&a.store.connection().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|v| v.kind == "sessions")
+        .unwrap();
+    a.sql("UPDATE sessions SET title='New title' WHERE id='chat'");
+    a.run();
+    let parent = root.join("revisions").join(format!("{}.json", initial.id));
+    fs::remove_file(&parent).unwrap();
+    let result = b.run();
+    assert!(!result.pending.is_empty());
+    assert_eq!(
+        b.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    a.run();
+    assert!(parent.exists());
+    b.run();
+    assert_eq!(b.title(), "New title");
+    fs::write(root.join("revisions/broken.json"), b"{partial").unwrap();
+    assert!(cycle(&b.store, json!({}), None).is_err());
+    assert_eq!(b.title(), "New title");
+}
+
+#[test]
+fn deletion_requires_review_and_keep_local_restores_the_record() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    a.sql("DELETE FROM sessions WHERE id='chat'");
+    a.run();
+    let result = b.run();
+    assert_eq!(b.title(), "Analysis");
+    assert_eq!(result.conflict_count, 1);
+    let c = &result.conflicts[0];
+    cycle(
+        &b.store,
+        json!({}),
+        Some(ResolveRequest {
+            kind: c.kind.clone(),
+            entity_id: c.entity_id.clone(),
+            expected_heads: c.heads.clone(),
+            version_id: None,
+        }),
+    )
+    .unwrap();
+    a.run();
+    assert_eq!(a.title(), "Analysis");
+}
+
+#[test]
+fn failed_publication_retries_the_durable_outbox_without_duplicates() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    a.store
+        .connection()
+        .unwrap()
+        .execute("UPDATE sync_versions SET published=0", [])
+        .unwrap();
+    let before = versions(&a.store.connection().unwrap()).unwrap().len();
+    let result = a.run();
+    assert_eq!(result.unpublished, 0);
+    assert!(result.published > 0);
+    assert_eq!(
+        versions(&a.store.connection().unwrap()).unwrap().len(),
+        before
+    );
+}
+
+#[test]
+fn document_blobs_are_content_checked_and_paths_are_portable() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let blob = a.store.root_path().join("blobs/document.txt");
+    fs::write(&blob, b"portable document").unwrap();
+    a.store.connection().unwrap().execute("INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES('artifact','project','hash','text',17,'import',?1,'2026-12-01')",[blob.to_string_lossy().as_ref()]).unwrap();
+    a.run();
+    b.run();
+    let restored: String = b
+        .store
+        .connection()
+        .unwrap()
+        .query_row("SELECT storage_reference FROM artifacts", [], |r| r.get(0))
+        .unwrap();
+    assert!(Path::new(&restored).starts_with(b.store.root_path()));
+    assert_eq!(fs::read(restored).unwrap(), b"portable document");
+    assert_eq!(a.run().conflict_count, 0);
+}
+
+#[test]
+fn protocol_rejects_tampering_unknown_authorities_and_layout_credentials() {
+    let mut v =
+        protocol::Version::new("layout", "device", vec![], json!({}), "device", "Laptop").unwrap();
+    v.value = json!({"secret":"token"});
+    assert!(v.validate().is_err());
+    assert!(protocol::Version::new(
+        "execution_authorizations",
+        "authorization",
+        vec![],
+        json!({}),
+        "device",
+        "Laptop"
+    )
+    .is_err());
+    assert!(records::validate_layout(&json!({"openai_api_key":"secret"})).is_err());
+    assert!(records::validate_layout(&json!({"pipeline.files.draft.ws":"unsaved text"})).is_err());
+}
+
+#[test]
+fn paused_or_missing_folder_does_not_publish_or_replace_data() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    configure(
+        &a.store,
+        ConfigureRequest {
+            folder: None,
+            device_name: "A".into(),
+            enabled: false,
+        },
+    )
+    .unwrap();
+    assert!(cycle(&a.store, json!({}), None)
+        .unwrap_err()
+        .message
+        .contains("paused"));
+    configure(
+        &a.store,
+        ConfigureRequest {
+            folder: None,
+            device_name: "A".into(),
+            enabled: true,
+        },
+    )
+    .unwrap();
+    let root = status(&a.store).unwrap().config.unwrap().folder;
+    fs::rename(&root, folder.path().join("offline")).unwrap();
+    assert!(cycle(&a.store, json!({}), None).is_err());
+    assert_eq!(a.title(), "Analysis");
+}
+
+#[test]
+fn identical_concurrent_edits_coalesce_and_three_devices_converge() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    let c = Device::new(folder.path(), "C");
+    seed(&a);
+    a.run();
+    b.run();
+    c.run();
+    a.sql("UPDATE sessions SET title='Same choice' WHERE id='chat'");
+    b.sql("UPDATE sessions SET title='Same choice' WHERE id='chat'");
+    a.run();
+    assert_eq!(b.run().conflict_count, 0);
+    c.run();
+    a.run();
+    assert_eq!(a.title(), "Same choice");
+    assert_eq!(c.title(), "Same choice");
+    assert_eq!(c.run().received, 0);
+    assert_eq!(a.run().conflict_count, 0);
+}
+
+#[test]
+fn missing_or_corrupt_document_bytes_wait_without_replacing_existing_research() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let blob = a.store.root_path().join("blobs/document.txt");
+    fs::write(&blob, b"document").unwrap();
+    a.store.connection().unwrap().execute("INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES('artifact','project','hash','text',8,'import',?1,'2026-12-01')",[blob.to_string_lossy().as_ref()]).unwrap();
+    a.run();
+    let root = Path::new(&status(&a.store).unwrap().config.unwrap().folder).to_path_buf();
+    let transport_blob = root.join("blobs").join(protocol::digest(b"document"));
+    fs::remove_file(&transport_blob).unwrap();
+    let result = b.run();
+    assert!(!result.pending.is_empty());
+    assert!(!status(&b.store).unwrap().pending.is_empty());
+    fs::write(&transport_blob, b"tampered").unwrap();
+    assert!(!b.run().pending.is_empty());
+    assert_eq!(
+        b.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM artifacts", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    fs::remove_file(&transport_blob).unwrap();
+    a.run();
+    assert!(b.run().pending.is_empty());
+    assert_eq!(
+        b.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM artifacts", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn incoming_edits_preserve_local_root_and_seed_fresh_assistant_history() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    b.sql("UPDATE workspaces SET root='/my/local/copy',root_identity='local-identity'; INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('local-binding','chat','codex','local-provider-thread',1,'now');");
+    a.sql("UPDATE workspaces SET name='Renamed'; UPDATE sessions SET title='Renamed chat'; INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('binding','chat','claude','remote-thread',1,'now'); INSERT INTO transcript_items(id,binding_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('history','binding','native-message','agentMessage','{\"text\":\"The estimate is 0.5\"}',1,'now','now');");
+    a.run();
+    b.run();
+    let connection = b.store.connection().unwrap();
+    assert_eq!(
+        connection
+            .query_row("SELECT root FROM workspaces", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "/my/local/copy"
+    );
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM session_bindings WHERE retired_at IS NULL",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    assert!(
+        crate::workbench::history::codex_context(&b.store, "chat", None, "new-local-session")
+            .unwrap()
+            .unwrap()
+            .contains("The estimate is 0.5")
+    );
+}
+
+#[test]
+fn partial_files_are_ignored_and_verified_dropbox_conflicted_copies_are_idempotent() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    let root = Path::new(&status(&a.store).unwrap().config.unwrap().folder).to_path_buf();
+    let version = versions(&a.store.connection().unwrap()).unwrap().remove(0);
+    let path = root.join("revisions").join(format!("{}.json", version.id));
+    fs::copy(
+        &path,
+        root.join("revisions")
+            .join(format!("{} (Laptop's conflicted copy).json", version.id)),
+    )
+    .unwrap();
+    fs::write(root.join("revisions/.partial.tmp"), b"incomplete").unwrap();
+    assert_eq!(b.run().conflict_count, 0);
+    assert_eq!(b.title(), "Analysis");
+    assert_eq!(b.run().received, 0);
+}
+
+#[test]
+fn publication_failure_keeps_the_outbox_and_retries_after_transport_repair() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    let root = Path::new(&status(&a.store).unwrap().config.unwrap().folder).to_path_buf();
+    let version = versions(&a.store.connection().unwrap()).unwrap().remove(0);
+    let path = root.join("revisions").join(format!("{}.json", version.id));
+    let original = fs::read(&path).unwrap();
+    fs::write(&path, b"corrupt").unwrap();
+    a.store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE sync_versions SET published=0 WHERE id=?1",
+            [&version.id],
+        )
+        .unwrap();
+    a.sql("UPDATE sessions SET title='Durably pending' WHERE id='chat'");
+    assert!(cycle(&a.store, json!({}), None).is_err());
+    assert!(status(&a.store).unwrap().unpublished > 0);
+    assert_eq!(a.title(), "Durably pending");
+    fs::write(&path, original).unwrap();
+    assert_eq!(a.run().unpublished, 0);
+    let b = Device::new(folder.path(), "B");
+    b.run();
+    assert_eq!(b.title(), "Durably pending");
+}
+
+#[test]
+fn research_archives_do_not_clone_sync_identity_or_reenable_sync() {
+    use crate::workbench::release::{
+        export_archive, import_archive, ExportArchiveRequest, ImportArchiveRequest,
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    let path = folder
+        .path()
+        .join("backup.pwrx")
+        .to_string_lossy()
+        .into_owned();
+    export_archive(&a.store, ExportArchiveRequest { path: path.clone() }).unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    let restored = Store::open_at(destination.path()).unwrap();
+    import_archive(
+        &restored,
+        ImportArchiveRequest {
+            path,
+            root_mappings: Default::default(),
+        },
+    )
+    .unwrap();
+    assert!(status(&restored).unwrap().config.is_none());
+    assert!(versions(&restored.connection().unwrap())
+        .unwrap()
+        .is_empty());
+    assert!(status(&a.store).unwrap().config.unwrap().enabled);
+}
+
+#[test]
+fn provider_history_replay_does_not_duplicate_or_delete_synced_messages() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at,retired_at) VALUES('first','chat','codex','thread',1,'1','2'); INSERT INTO turns(id,binding_id,client_submission_id,provider_turn_id,state,created_at,updated_at,terminal_at) VALUES('turn','first','submission','native-turn','completed','1','1','2'); INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('message','first','turn','native-message','agentMessage','{\"text\":\"original\"}',1,'1','1');");
+    a.run();
+    b.run();
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('second','chat','codex-reconnected','thread',2,'3'); INSERT INTO turns(id,binding_id,client_submission_id,provider_turn_id,state,created_at,updated_at,terminal_at) VALUES('replay-turn','second','replay-submission','native-turn','completed','3','3','4'); INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('replay-message','second','replay-turn','native-message','agentMessage','{\"text\":\"original\"}',1,'3','3');");
+    assert_eq!(a.run().conflict_count, 0);
+    let result = b.run();
+    assert_eq!(result.conflict_count, 0);
+    assert_eq!(result.received, 0);
+    assert_eq!(
+        b.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM transcript_items", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    b.sql(
+        "UPDATE transcript_items SET payload_json='{\"text\":\"correction\"}' WHERE id='message'",
+    );
+    b.run();
+    a.run();
+    assert!(crate::workbench::history::recent_context(&a.store, "chat")
+        .unwrap()
+        .contains("correction"));
+    assert_eq!(a.run().received, 0);
+    assert_eq!(b.run().conflict_count, 0);
+}
+
+#[test]
+fn unsent_drafts_stay_local_and_cannot_create_sync_conflicts_or_overwrites() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    b.sql("UPDATE sessions SET draft='Unsent on B' WHERE id='chat'");
+    a.sql("UPDATE sessions SET title='New conversation title',draft='Unsent on A' WHERE id='chat'");
+    a.run();
+    assert_eq!(b.run().conflict_count, 0);
+    assert_eq!(b.title(), "New conversation title");
+    assert_eq!(
+        b.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT draft FROM sessions", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "Unsent on B"
+    );
+    assert!(!versions(&a.store.connection().unwrap())
+        .unwrap()
+        .iter()
+        .any(|v| v.value.get("draft").is_some()));
+}

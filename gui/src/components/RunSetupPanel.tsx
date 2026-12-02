@@ -1,3 +1,4 @@
+import type { ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import ReviewPdfOptions from "./ReviewPdfOptions";
 import AuthorNoteField from "./AuthorNoteField";
 import { authorNoteLength, AUTHOR_NOTE_MAX_CHARS } from "../lib/authorNote";
@@ -25,7 +26,7 @@ interface Props {
   matchWriting?: boolean;
   onMatchWritingChange?: (value: boolean) => void;
   configVersion: number;
-  configError: string | null;
+  configError: string | ReviewUpdatesError | null;
   configLoading: boolean;
   dependenciesError: string | null;
   /** What readiness last saw, for labeling providers. */
@@ -96,7 +97,9 @@ export default function RunSetupPanel({
     : configLoading
       ? "Loading review design…"
       : configError
-        ? "Reload the review design to continue."
+        ? typeof configError === "string"
+          ? "Reload the review design to continue."
+          : "Reload the window to reconnect."
         : missingInput
           ? "Choose a document to preview this review."
           : noteTooLong
@@ -105,7 +108,9 @@ export default function RunSetupPanel({
               ? "Connecting to the review service…"
               : null;
   const target = configError
-    ? "review-workflow"
+    ? typeof configError === "string"
+      ? "review-workflow"
+      : undefined
     : missingInput
       ? "review-input"
       : noteTooLong
@@ -199,8 +204,8 @@ export default function RunSetupPanel({
                     id="match-writing-help"
                     className="block text-ui-meta text-ink-muted"
                   >
-                    Editors suggest replacement text in your voice, from your
-                    style notes and the papers you marked in About you.
+                    Use your style notes and writing samples from About you for
+                    suggested edits.
                   </span>
                 </span>
               </label>
@@ -232,8 +237,20 @@ export default function RunSetupPanel({
         <div role="alert" className="review-setup-errors">
           {configError && (
             <div>
-              <p>Couldn't load the review design. {configError}</p>
-              <button onClick={onRetryConfig}>Retry review design</button>
+              {typeof configError === "string" ? (
+                <>
+                  <p>Couldn't load the review design. {configError}</p>
+                  <button onClick={onRetryConfig}>Retry review design</button>
+                </>
+              ) : (
+                <>
+                  <p>{configError.message}</p>
+                  <details>
+                    <summary>Error details</summary>
+                    <p>{configError.details}</p>
+                  </details>
+                </>
+              )}
             </div>
           )}
           {launchError && <p>Couldn't prepare the review. {launchError}</p>}

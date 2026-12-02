@@ -97,7 +97,7 @@ const BACKGROUND: NoteCopy = {
   description: "Your field, the kind of work you do, and who you write for.",
   placeholder:
     "Labor economist. Applied micro with administrative data, mostly difference-in-differences and event studies. I write for general-interest economics journals. British spelling.",
-  hint: "Sent with every conversation as additional context. To see what an assistant receives, choose Context in a conversation’s menu.",
+  hint: "Shared with conversations that use About you.",
   save: "Save background",
 };
 
@@ -143,7 +143,7 @@ function NoteCard({
         text: trimmed,
       });
       onSaved(next);
-      setDraft(next[note.note]);
+      setDraft((current) => (current === draft ? next[note.note] : current));
       setSaved(true);
     } catch (cause) {
       setError(`Could not save ${note.title}: ${message(cause)}`);
@@ -172,11 +172,16 @@ function NoteCard({
       />
       {tooLong ? (
         <p id={hintId} role="alert" className={fieldError}>
-          Shorten this to 4 KiB or less, about 4,000 characters.
+          Text exceeds the 4 KiB limit (about 4,000 English characters). Shorten
+          it to continue.
         </p>
       ) : (
         note.hint && (
-          <p id={hintId} className={`${muted} mt-1`}>
+          <p
+            id={hintId}
+            className={`${muted} mt-1`}
+            title="View what is shared in the conversation’s Context menu."
+          >
             {note.hint}
           </p>
         )
@@ -268,7 +273,7 @@ function StyleDraftPanel({
           {examples === 0
             ? "Mark a paper in Your writing as a style example to draft from it."
             : drafting
-              ? "Reading your papers with your default model. This can take a minute."
+              ? "Reading your writing samples with your default model…"
               : "Uses your default model and the papers marked as style examples."}
         </span>
       </div>
@@ -380,7 +385,7 @@ function Writing({
     <>
       <SectionHeader
         title="Your writing"
-        description="Finished papers and other writing, kept as examples of how you write."
+        description="Papers and other examples of your writing."
       />
       {profile.samples.length > 0 && (
         <ul className="mt-3 space-y-3" aria-label="Your writing">

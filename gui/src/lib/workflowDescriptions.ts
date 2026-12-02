@@ -45,7 +45,7 @@ export function workflowDescription(profile: ProfileSummary) {
         }
       : {
           category: "Custom",
-          outcome: "A saved workflow. Open its steps to see what it produces.",
+          outcome: "Custom review design",
           inputs: "Defined by this workflow",
         })
   );

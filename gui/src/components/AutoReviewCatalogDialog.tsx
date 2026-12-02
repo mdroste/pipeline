@@ -298,7 +298,7 @@ export default function AutoReviewCatalogDialog({
               navLabel="Method categories"
               selectedGroup={selectedFamily}
               onSelectGroup={setSelectedFamily}
-              hint="The review uses a specialist when one fits. A general reviewer covers other methods or work that spans several approaches."
+              hint="A general reviewer covers methods without a matching specialist."
             />
           )}
           {catalog && tab === "methods" && normalizedQuery && (
@@ -306,10 +306,7 @@ export default function AutoReviewCatalogDialog({
           )}
         </div>
 
-        <footer className="flex items-center justify-between border-t border-gray-200 bg-white px-5 py-3 dark:border-gray-800 dark:bg-gray-900 sm:px-6">
-          <p className="text-[0.625rem] text-gray-500 dark:text-gray-400">
-            Reviewers check both the subject matter and the methods.
-          </p>
+        <footer className="flex items-center justify-end border-t border-gray-200 bg-white px-5 py-3 dark:border-gray-800 dark:bg-gray-900 sm:px-6">
           <button
             type="button"
             onClick={onClose}

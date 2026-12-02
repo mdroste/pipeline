@@ -24,8 +24,7 @@ export default function OverviewSources({
       <summary>Sources and freshness</summary>
       {tasksPartial && (
         <p className="my-2">
-          Attention shows the first page of action items. Open All action items
-          to load more; this is not the project total.
+          More action items may be available in All action items.
         </p>
       )}
       {(Object.keys(labels) as SignalSource[]).map((key) => {

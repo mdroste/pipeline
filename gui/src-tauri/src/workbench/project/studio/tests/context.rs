@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn asking_about_a_large_source_captures_metadata_without_reading_it() {
+    let f = fixture();
+    let file = fs::File::create(f.root.join("large.csv")).unwrap();
+    file.set_len(MAX_FILE + 1024).unwrap();
+    drop(file);
+    let snapshot = capture_context(
+        &f.store,
+        &f.ws,
+        SourceContextRequest {
+            path: "large.csv".into(),
+            checkpoint_id: None,
+            expected_hash: None,
+            selection: None,
+        },
+        "large-context",
+    )
+    .unwrap();
+    assert_eq!(snapshot.body["text"], "");
+    assert_eq!(snapshot.body["fileHash"], Value::Null);
+    assert_eq!(snapshot.body["fileMetadata"]["sizeBytes"], MAX_FILE + 1024);
+    assert_eq!(snapshot.body["producingRuns"], json!([]));
+    assert!(snapshot.body["basis"]
+        .as_str()
+        .unwrap()
+        .starts_with("metadata only"));
+    let error = files::SafeRoot::open(&f.root)
+        .unwrap()
+        .read("large.csv")
+        .unwrap_err();
+    #[cfg(windows)]
+    assert!(error.message.contains("capture limit"), "{}", error.message);
+    assert!(!error.message.contains("changed while being read"));
+    assert_ne!(error.code, "conflict");
+}
+
+#[test]
 fn source_context_preserves_exact_bytes_and_refuses_changed_files() {
     let f = fixture();
     fs::write(f.root.join("main.tex"), "α beta").unwrap();

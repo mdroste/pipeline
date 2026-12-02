@@ -23,8 +23,8 @@ export default function WorkspaceBackgroundTurnNotice({
         {waiting > 0
           ? `A response in ${conversation} is waiting for your approval.`
           : automation
-            ? `An automation is running in ${conversation}. You can send a message here when it finishes.`
-            : `A response is still running in ${conversation}. You can send a message here when it finishes.`}
+            ? `Wait for the automation in ${conversation} before sending here.`
+            : `Wait for the response in ${conversation} before sending here.`}
       </p>
       <button
         type="button"

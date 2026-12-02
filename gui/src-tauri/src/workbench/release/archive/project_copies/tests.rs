@@ -6,6 +6,220 @@ use crate::workbench::{
 };
 use std::collections::BTreeMap;
 
+fn copy_directory(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_directory(&entry.path(), &dest);
+        } else {
+            fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}
+
+#[test]
+fn copied_data_folders_explicitly_recover_private_and_git_edits_without_losing_work() {
+    for git in [false, true] {
+        let f = fixture();
+        fs::write(f.copy.join("main.tex"), "uncaptured edit").unwrap();
+        fs::write(f.copy.join("new.txt"), "unreviewed work").unwrap();
+        if git {
+            fs::write(
+                f.copy.join(".git"),
+                "gitdir: /old/repository/worktrees/edit",
+            )
+            .unwrap();
+            f.store.connection().unwrap().execute("UPDATE project_records SET revision=revision+1,body_json=json_set(body_json,'$.backend','git') WHERE id=?1", [&f.cp]).unwrap();
+        }
+        let old = f.store.root_path().to_path_buf();
+        let identity = root_identity(&f.copy).unwrap();
+        drop(f.store);
+        let copied = f.temp.path().join("copied");
+        copy_directory(&old, &copied);
+        let store = Store::open_at(&copied).unwrap();
+        let target = copied.join("project-copies").join(&f.ws).join(&f.cp);
+        assert_ne!(root_identity(&target).unwrap(), identity);
+        assert!(project::session_task_root(&store, &f.ws, &f.cp).is_err());
+        let recovered = mutate(
+            &store,
+            &f.ws,
+            ProjectAction::RecoverCopy {
+                checkpoint_id: f.cp.clone(),
+                expected_revision: if git { 2 } else { 1 },
+            },
+        );
+        assert_eq!(recovered["body"]["backend"], "copy");
+        assert!(recovered["body"]["checkedExecutionIds"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            fs::read_to_string(
+                project::session_task_root(&store, &f.ws, &f.cp)
+                    .unwrap()
+                    .join("new.txt")
+            )
+            .unwrap(),
+            "unreviewed work"
+        );
+        if git {
+            assert!(!target.join(".git").exists());
+            assert!(f.copy.join(".git").exists());
+        }
+        export(&store, &f.temp.path().join("recovered.pwrx")).unwrap();
+        apply_and_undo(&store, &f.ws, &f.cp, &f.root);
+    }
+}
+
+#[test]
+fn explicit_discard_of_a_settled_oversized_copy_unblocks_backup_and_preserves_snapshots() {
+    let f = fixture();
+    let oversized = fs::File::create(f.copy.join("huge.bin")).unwrap();
+    oversized.set_len(MAX_ENTRY_BYTES + 1).unwrap();
+    drop(oversized);
+    let refused = project::mutate(
+        &f.store,
+        ProjectMutation {
+            workspace_id: f.ws.clone(),
+            operation_id: "unfinished-discard".into(),
+            action: ProjectAction::DiscardCopy {
+                checkpoint_id: f.cp.clone(),
+                expected_revision: 1,
+            },
+        },
+    );
+    assert!(refused.is_err());
+    assert!(f.copy.exists());
+    let rejected = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::Reject {
+            checkpoint_id: f.cp.clone(),
+        },
+    );
+    let error = export(&f.store, &f.temp.path().join("blocked.pwrx")).unwrap_err();
+    assert!(error.message.contains(&f.cp));
+    let discarded = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::DiscardCopy {
+            checkpoint_id: f.cp.clone(),
+            expected_revision: rejected["revision"].as_i64().unwrap(),
+        },
+    );
+    assert_eq!(discarded["body"]["copyDiscarded"], true);
+    assert_eq!(discarded["body"]["base"], rejected["body"]["base"]);
+    assert!(!f.copy.exists());
+    assert_eq!(
+        fs::read_to_string(f.root.join("main.tex")).unwrap(),
+        "original"
+    );
+    backup(&f);
+}
+
+#[test]
+fn explicitly_removing_an_accepted_copy_preserves_undo_after_backup_restore() {
+    let f = fixture();
+    fs::write(f.copy.join("main.tex"), "accepted edit").unwrap();
+    let captured = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::CaptureChanges {
+            checkpoint_id: f.cp.clone(),
+        },
+    );
+    let application = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::Apply {
+            checkpoint_id: f.cp.clone(),
+            paths: vec!["main.tex".into()],
+            expected_revision: captured["revision"].as_i64().unwrap(),
+        },
+    );
+    let revision = f
+        .store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT revision FROM project_records WHERE workspace_id=?1 AND id=?2",
+            [&f.ws, &f.cp],
+            |row| row.get(0),
+        )
+        .unwrap();
+    mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::DiscardCopy {
+            checkpoint_id: f.cp.clone(),
+            expected_revision: revision,
+        },
+    );
+    assert!(!f.copy.exists());
+    assert_eq!(
+        fs::read_to_string(f.root.join("main.tex")).unwrap(),
+        "accepted edit"
+    );
+    let restored = restore(&f, &backup(&f));
+    mutate(
+        &restored,
+        &f.ws,
+        ProjectAction::Undo {
+            application_id: application["id"].as_str().unwrap().into(),
+        },
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.join("main.tex")).unwrap(),
+        "original"
+    );
+    export(
+        &restored,
+        &f.temp.path().join("after-explicit-removal-undo.pwrx"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn recovery_and_discard_refuse_a_replacement_at_the_original_path() {
+    let f = fixture();
+    let rejected = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::Reject {
+            checkpoint_id: f.cp.clone(),
+        },
+    );
+    fs::rename(&f.copy, f.copy.with_extension("original")).unwrap();
+    fs::create_dir(&f.copy).unwrap();
+    fs::write(f.copy.join("unrelated.txt"), "keep").unwrap();
+    for action in [
+        ProjectAction::RecoverCopy {
+            checkpoint_id: f.cp.clone(),
+            expected_revision: rejected["revision"].as_i64().unwrap(),
+        },
+        ProjectAction::DiscardCopy {
+            checkpoint_id: f.cp.clone(),
+            expected_revision: rejected["revision"].as_i64().unwrap(),
+        },
+    ] {
+        assert!(project::mutate(
+            &f.store,
+            ProjectMutation {
+                workspace_id: f.ws.clone(),
+                operation_id: release::new_id("test").unwrap(),
+                action
+            }
+        )
+        .is_err());
+    }
+    assert_eq!(
+        fs::read_to_string(f.copy.join("unrelated.txt")).unwrap(),
+        "keep"
+    );
+}
+
 struct Fixture {
     temp: tempfile::TempDir,
     store: Store,

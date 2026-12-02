@@ -251,8 +251,7 @@ export function DocumentBundleView({
           </div>
         </div>
         <p className="mt-1 text-xs text-gray-500">
-          Open Readable document for the full extracted text. This view shows
-          the document’s sections, text blocks, and source details.
+          For the full text, open Readable document.
         </p>
         <div className="mt-3 space-y-2">
           {visibleNodes.map((node) => (

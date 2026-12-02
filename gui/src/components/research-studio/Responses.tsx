@@ -46,6 +46,7 @@ export default function Responses({
   onReviewHandoff,
   active,
   responseTargetId,
+  responseTargetRequest = 0,
   onResponseOpen,
   onAsk,
   onRelatedTarget,
@@ -102,17 +103,19 @@ export default function Responses({
     });
   const handledTarget = useRef("");
   useEffect(() => {
-    if (active === false) {
-      handledTarget.current = "";
-      return;
-    }
-    if (!responseTargetId || handledTarget.current === responseTargetId) return;
+    if (active === false || !responseTargetId) return;
+    const request = JSON.stringify([
+      workspaceId,
+      responseTargetId,
+      responseTargetRequest,
+    ]);
+    if (handledTarget.current === request) return;
     const target = records.find((record) => record.id === responseTargetId);
     if (target) {
-      handledTarget.current = responseTargetId;
+      handledTarget.current = request;
       openResponse(target);
     }
-  }, [active, responseTargetId, records]);
+  }, [active, workspaceId, responseTargetId, responseTargetRequest, records]);
   // A preview answers for this selection, format and these saved decisions only.
   const letterInputs = JSON.stringify([
     format,
@@ -395,9 +398,8 @@ export default function Responses({
             </>
           )}
           <p className="text-xs text-gray-500">
-            Imported findings link to the original reports. Your existing
-            decisions are preserved; edits here do not change the review
-            reports.
+            Imported findings keep your existing decisions and link to the
+            original reports. Response edits do not change those reports.
           </p>
         </section>
       </div>

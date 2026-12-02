@@ -115,8 +115,8 @@ export function describeStep(
   const fanOut = !step.for_each
     ? ""
     : fanOutSource
-      ? ` Fans out over up to ${step.for_each.max} items from ${stepLabel(fanOutSource.step, config)}.`
-      : ` Fans out over up to ${step.for_each.max} files matching ${step.for_each.glob}.`;
+      ? ` Runs once per item from ${stepLabel(fanOutSource.step, config)}, up to ${step.for_each.max} items.`
+      : ` Runs once per file matching ${step.for_each.glob}, up to ${step.for_each.max} files.`;
   const calls =
     maxCalls === 1
       ? "One provider call before retries."

@@ -130,6 +130,8 @@ async fn scenario(mode: &'static str) {
                     send(&mut write, tool).await;
                     assert_eq!(receive_reply(&mut read, &mut write).await, first);
                     send(&mut write, json!({"method":"item/completed","params":{"threadId":"other","turnId":"other","item":{"id":"foreign","type":"agentMessage","phase":"final_answer","text":"WRONG"}}})).await;
+                    send(&mut write, json!({"method":"item/agentMessage/delta","params":{"threadId":"other","turnId":"other","itemId":"foreign","delta":"WRONG DELTA"}})).await;
+                    send(&mut write, json!({"method":"item/agentMessage/delta","params":{"threadId":"thread-1","turnId":"turn-1","itemId":"comment","delta":"Live preview"}})).await;
                     for (id, phase, text) in [
                         ("comment", "commentary", "Working"),
                         ("final", "final_answer", "Report"),
@@ -162,7 +164,16 @@ async fn scenario(mode: &'static str) {
             send(&mut write, json!({"id":request["id"],"result":result})).await;
         }
     });
-    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    #[derive(Default)]
+    struct CapturedEvents(std::sync::Mutex<Vec<Value>>);
+    impl crate::emit::Events for CapturedEvents {
+        fn emit_event(&self, _: &str, payload: Value) -> Result<(), crate::emit::EmitError> {
+            self.0.lock().unwrap().push(payload);
+            Ok(())
+        }
+    }
+    let captured = Arc::new(CapturedEvents::default());
+    let app: crate::emit::EventBus = captured.clone();
     let overrides = LlmOverrides {
         model: Some("fixture"),
         effort: Some("high"),
@@ -179,6 +190,7 @@ async fn scenario(mode: &'static str) {
         &[],
         &overrides,
     );
+    let operation = crate::pipeline::logging::with_session(99, "Fixture", operation);
     let result = if mode == "cancel" || mode == "cancel_before_start" {
         let mut operation = Box::pin(operation);
         tokio::select! {
@@ -241,6 +253,22 @@ async fn scenario(mode: &'static str) {
     }
     assert_eq!(record["turn_id"], "turn-1");
     if mode == "success" {
+        let events = captured.0.lock().unwrap();
+        let responses: Vec<_> = events
+            .iter()
+            .filter(|event| event.get("response").is_some())
+            .collect();
+        assert!(responses
+            .iter()
+            .any(|event| event["response"]["text"] == "Live preview"));
+        assert!(responses
+            .iter()
+            .any(|event| event["response"]["text"] == "Report"));
+        assert!(responses.iter().all(|event| event["session"] == 99
+            && !event["response"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("WRONG")));
         assert_eq!(record["output"], "Report");
         assert_eq!(record["usage"]["input_tokens"], 100);
     } else if mode == "lagged" {

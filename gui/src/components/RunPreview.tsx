@@ -344,9 +344,7 @@ export default function RunPreview({
             </SummaryRow>
             <SummaryRow label="Providers">
               {providerList(plan.providers ?? [])}
-              <p className={SUMMARY_NOTE}>
-                See below for what each step can send.
-              </p>
+
               {plan.backupUnavailable && (
                 <p className="mt-1 text-xs leading-5 text-warning">
                   Your backup, {providerList([plan.backupUnavailable])}, isn’t

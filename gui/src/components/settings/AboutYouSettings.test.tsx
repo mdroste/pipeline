@@ -63,6 +63,45 @@ const saveButton = () =>
   screen.getByRole("button", { name: "Save background" });
 
 describe("AboutYouSettings", () => {
+  it.each([
+    ["Background", "Save background", "about"],
+    ["Style notes", "Save style notes", "style"],
+  ] as const)(
+    "preserves typing during a pending %s save",
+    async (label, button, note) => {
+      let finish!: (value: ResearcherProfile) => void;
+      let first = true;
+      serve(profile(), {
+        researcher_save_note: ({ text }: { text: string }) => {
+          if (!first) return profile({ [note]: text });
+          first = false;
+          return new Promise<ResearcherProfile>((resolve) => {
+            finish = resolve;
+          });
+        },
+      });
+      render(<AboutYouSettings />);
+      const field = await screen.findByRole("textbox", { name: label });
+      fireEvent.change(field, { target: { value: "First revision" } });
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      fireEvent.change(field, {
+        target: { value: "First revision plus later work" },
+      });
+      finish(profile({ [note]: "First revision" }));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: button })).toBeEnabled(),
+      );
+      expect(field).toHaveValue("First revision plus later work");
+      expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await screen.findByText("Saved");
+      expect(invoke).toHaveBeenLastCalledWith("researcher_save_note", {
+        note,
+        text: "First revision plus later work",
+      });
+    },
+  );
+
   beforeEach(() => {
     invoke.mockReset();
     open.mockReset();
@@ -77,7 +116,9 @@ describe("AboutYouSettings", () => {
     render(<AboutYouSettings />);
     const field = await background();
     expect(field).toHaveValue("Economist.");
-    expect(field).toHaveAccessibleDescription(/Sent with every conversation/);
+    expect(field).toHaveAccessibleDescription(
+      /Shared with conversations that use About you/,
+    );
     expect(saveButton()).toBeDisabled();
     fireEvent.change(field, {
       target: { value: "  Labor economist. British spelling.\n" },

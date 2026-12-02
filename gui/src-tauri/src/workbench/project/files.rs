@@ -249,13 +249,19 @@ impl SafeRoot {
                 Err(e) => return Err(err(e)),
             };
             let mut bytes = Vec::new();
-            ensure_available(&f)?;
             let before = f.metadata().map_err(err)?;
+            if before.len() > MAX_FILE {
+                return Err(WorkbenchError::invalid("File exceeds capture limit"));
+            }
+            ensure_available(&f)?;
             Read::by_ref(&mut f)
                 .take(MAX_FILE + 1)
                 .read_to_end(&mut bytes)
                 .map_err(err)?;
             let after = f.metadata().map_err(err)?;
+            if bytes.len() as u64 > MAX_FILE {
+                return Err(WorkbenchError::invalid("File exceeds capture limit"));
+            }
             if before.len() != after.len()
                 || before.modified().ok() != after.modified().ok()
                 || bytes.len() as u64 != before.len()
@@ -263,9 +269,6 @@ impl SafeRoot {
                 return Err(WorkbenchError::conflict(
                     "File changed while being read; retry when synchronization finishes",
                 ));
-            }
-            if bytes.len() as u64 > MAX_FILE {
-                return Err(WorkbenchError::invalid("File exceeds capture limit"));
             }
             Ok(Some(bytes))
         }

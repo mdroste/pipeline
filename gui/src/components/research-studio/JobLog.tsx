@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { studioClient, type JobStatus } from "../../lib/studioClient";
+import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { button } from "./shared";
 
@@ -48,12 +49,15 @@ export default function JobLog({
   workspaceId,
   executionId,
   job,
+  execution,
   live,
   onError,
 }: {
   workspaceId: string;
   executionId: string;
   job: JobStatus | undefined;
+  /** A script launched outside the job manager can supply its receipt directly. */
+  execution?: ResearchExecution;
   /** The panel is visible and expanded. */
   live: boolean;
   onError: (message: string) => void;
@@ -62,7 +66,8 @@ export default function JobLog({
   const key = `${workspaceId}\n${executionId}\n${stream}`;
   const [log, setLog] = useState(() => emptyLog(key));
   const logRef = useRef(log);
-  const ended = !!job && !ACTIVE_JOB_STATES.includes(job.state);
+  const state = job?.state ?? execution?.outcome;
+  const ended = !!state && !ACTIVE_JOB_STATES.includes(state);
   const endedRef = useRef(ended);
   endedRef.current = ended;
   const errorRef = useRef(onError);
@@ -131,7 +136,9 @@ export default function JobLog({
   }, [shown.text, live]);
 
   // The saved receipt records truncation per stream once the job has ended.
-  const savedFlag = job?.execution.validation[`${stream}Truncated`];
+  const savedFlag = (job?.execution ?? execution)?.validation[
+    `${stream}Truncated`
+  ];
   const limitReached =
     ended && typeof savedFlag === "boolean" ? savedFlag : shown.limitReached;
   return (

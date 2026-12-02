@@ -261,7 +261,7 @@ export default function Manuscript({
     await openFile(target, checkpoint);
     revealLine(line);
     setNotice(
-      "Opened the source location recorded in this build. The file may have changed since then. Unsaved drafts are still available for each file.",
+      "Opened the source location saved with this build. The file may have changed since then.",
     );
   };
   useEffect(() => {
@@ -712,7 +712,7 @@ export default function Manuscript({
                   void run(async () => {
                     await navigateSource(target, line);
                     setNotice(
-                      `Exact build maps to ${target}:${line}. The file may have changed since that build. Unsaved drafts are still available for each file.`,
+                      `Source at build time: ${target}:${line}. The file may have changed.`,
                     );
                   });
                 }}

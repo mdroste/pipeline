@@ -35,7 +35,14 @@ last working view. Choose **Overview** on the row to open the dashboard. **Pin**
 to the recent list. When projects have deadlines, choose **Deadline** in
 **Sort projects** to put the nearest first and see each deadline. Approaching deadlines and interrupted edits also appear on the row.
 
-Inside a project, the sidebar lists its six areas and its conversations:
+Inside a project, navigation starts as a compact icon rail to leave more room
+for your work. Files, Documents, Changes, Project reviews, and Notes open
+directly from the rail. **Projects** opens the full project navigation and
+conversation list. Expand the sidebar if you prefer labels; Pipeline remembers
+that choice separately from the rest of the app. **All reviews** opens reviews
+across projects.
+
+The project has six areas:
 
 | Area | What it holds |
 | --- | --- |
@@ -46,7 +53,8 @@ Inside a project, the sidebar lists its six areas and its conversations:
 | **Changes** | Edits the assistant proposed, and version control |
 | **Notes** | Notes the assistant can use, and action items |
 
-Each area's views are tabs at the top of the page. Choose the project's name in
+Each area's views appear at the top of the page. **Changes** has **Assistant
+edits**, **Working tree**, and **History**. Choose the project's name in
 the sidebar or desk toolbar to move to another project or open **Project settings**.
 The desk toolbar keeps the project name visible when the sidebar is collapsed. Press
 Command/Ctrl+K, or choose **Search** in the sidebar, to find any project,
@@ -377,10 +385,16 @@ commit, push, and pull.
 
 **Files** shows the attached folder as a list on the left. Click a folder to
 open it and a file to read it. Type in **Find a file**, or press Command/Ctrl+P
-from anywhere, to find a file by name. Press Enter to open the first match, or
+while Files is visible, to find a file by name. Press Enter to open the first match, or
 choose **Search inside files** to search its text. Use tabs or **Split pane** to
 see two files, and **Hide file list** for more room. A file link can point to a
 line, heading, or PDF page. Conversation links open in **Artifacts**.
+
+Drag the file list's right edge to resize it. Its width is remembered for this
+workspace. In a narrow pane, **Show file list** opens it over the editor; choosing
+a file dismisses it. Widening the pane restores your usual file list layout.
+The conversation starts narrower, and you can resize it or choose **Project
+only** from the layout menu when you need the full editor width.
 
 The **+** button offers **New file**, **New folder**, and **Add files**, which
 act on the folder you selected. You can also drop files from your desktop onto
@@ -391,6 +405,10 @@ Items go to your computer's Trash and are never deleted permanently. On Windows,
 a network or removable drive has no Recycle Bin, so Pipeline says so and leaves
 the item in place. **Add to Documents** copies a file into [Saved versions](analysis-and-writing.md#documents-and-versions), where you can keep notes on it. File
 changes wait while a response is running.
+
+For a file larger than 64 KiB, **Ask about this** adds its path, size, and
+modification time without reading the whole file. Select a passage to include
+its contents in the conversation.
 
 Files opens these types:
 
@@ -468,6 +486,13 @@ action item**. **Start an edit** opens
 [Review edits](analysis-and-writing.md#review-edits) for that item.
 
 ## Back up and share
+
+For ongoing use across your own computers, configure
+[Dropbox sync](settings.md#dropbox-sync). It shares project records, saved
+documents, notes, conversations, and workspace layouts while each computer
+keeps its own live database. Editable source folders and datasets use normal
+Dropbox file sync; attach the local project copy on each computer. Competing
+record edits are retained for review in **Settings → Data & Storage**.
 
 Pipeline has two export formats. Each shows a preview before you save.
 Exports are copies, so export again to pass on later changes.
@@ -562,11 +587,19 @@ reclassified, or removed. Unsaved selections are labeled as drafts. In
 and draft a reply from an accepted change. Accepting an edit does not resolve
 the original objection automatically.
 
-In **Files**, **Run…** prepares an execution profile for a supported script.
-Review the program, individual arguments, inputs, and expected outputs before
-launching. **Runs** connects files to recorded executions using path and hash.
-Execution details can compare current inputs with the recorded input versions;
-these checks cover declared dependencies only.
+In **Files**, **Run…** opens configuration over the Files pane for a supported
+script. Review the program, arguments, inputs, and expected outputs before
+launching. Play uses a saved profile and keeps its command review and test
+requirements. Save the script before running it.
+
+Starting a run, or choosing its status beside the file tabs, opens **Output**
+below the editor. Drag the divider to resize it, switch between standard output
+and errors, or inspect earlier runs of the same profile. **Stop run** requests
+cancellation; collapsing or closing output leaves the run running. **Refresh**
+and **Retry** reload unavailable output. Command details show the working folder,
+exit status, input comparisons, and saved outputs. Input comparisons cover
+declared dependencies only. The project-wide command settings remain available
+from the project views menu.
 
 **Project options → Git** connects an existing source folder through one active
 transport. Version control can clone into an empty attached folder, add a remote

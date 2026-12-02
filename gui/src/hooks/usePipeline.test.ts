@@ -40,6 +40,7 @@ function emitLog(
     label?: string;
     level?: string;
     request?: Record<string, unknown>;
+    response?: { text: string; state: "streaming" | "complete" };
   },
   runKey: string | null = RUN,
 ) {
@@ -112,6 +113,37 @@ describe("usePipeline run queue", () => {
         handlers[name] = cb;
         return Promise.resolve(unlisten);
       },
+    );
+  });
+
+  it("buffers response snapshots independently for concurrent runs", async () => {
+    showPage("main");
+    const { result } = await renderReady();
+    act(() => {
+      emitLog("Output", {
+        session: 1,
+        response: { text: "first", state: "streaming" },
+      });
+      emitLog(
+        "Output",
+        { session: 1, response: { text: "other run", state: "complete" } },
+        "run-b",
+      );
+      emitLog("Output", {
+        session: 1,
+        response: { text: "final", state: "complete" },
+      });
+      emitLog("Output", {
+        session: 1,
+        response: { text: "late", state: "streaming" },
+      });
+    });
+    await waitFor(() =>
+      expect(result.current.views[RUN]?.logs[0]?.response?.text).toBe("final"),
+    );
+    expect(result.current.views[RUN].logs).toHaveLength(1);
+    expect(result.current.views["run-b"].logs[0].response?.text).toBe(
+      "other run",
     );
   });
 
@@ -449,7 +481,11 @@ describe("usePipeline run queue", () => {
     const { result, unmount } = renderHook(() => usePipeline());
 
     await waitFor(() =>
-      expect(result.current.setupError).toContain("event permission denied"),
+      expect(result.current.setupError).toEqual({
+        message:
+          "Could not receive review updates. Reload the window to reconnect.",
+        details: "event permission denied",
+      }),
     );
     expect(result.current.listenersReady).toBe(false);
     for (const [index, cleanup] of cleanups.entries())

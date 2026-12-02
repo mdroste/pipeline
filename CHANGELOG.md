@@ -3,6 +3,28 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## 1.7.0 — 2026-12-01
+
+- Add Dropbox folder sync for project records and conversations, with
+  conflict review and local file recovery.
+- Bring project files, conversations, and changes into one workspace, with
+  project shortcuts and a dock for active runs.
+- Keep saved review responses and session output in the review console.
+- Preserve edits made while settings save, and keep conversation tabs open
+  when their drafts cannot be saved.
+- Recover moved edit copies and remove settled copies to unblock backups.
+- Improve review cancellation, provider authentication retries, cost previews,
+  PDF extraction retries, and LaTeX slide attachments.
+- Keep Dropbox sync file publication compatible with filesystems that lack
+  exclusive renames, while refusing conflicting existing contents.
+- Keep verbose command results available to assistants, and stop cancelled
+  jobs that never started from claiming existing files as their outputs.
+- Release review subprocess ownership when a call is dropped or cancelled,
+  and let large document structure indexes use readable detail pages.
+- Retry temporary research automation polling failures without stopping the
+  active action. Asking about a large file captures its metadata.
+- Preserve response drafts when returning to their tab. Share file edits
+  between editors immediately and save recovery copies after typing pauses.
 ## 1.6.0 — 2026-11-27
 
 - Add **Settings → About you**: a background note that assistants receive in

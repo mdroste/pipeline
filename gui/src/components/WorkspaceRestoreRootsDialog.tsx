@@ -93,9 +93,8 @@ export default function WorkspaceRestoreRootsDialog({
           id="restore-roots-description"
           className="text-sm leading-6 text-gray-600 dark:text-gray-300"
         >
-          This backup links projects to the folders below. Choose where each
-          folder is on this computer, or leave a field empty to restore that
-          project without a linked folder. You can link a folder later.
+          Choose each project’s folder on this computer. Leave a field blank to
+          attach a folder later.
         </p>
         {roots.map((root, index) => (
           <div key={root} className="space-y-1">

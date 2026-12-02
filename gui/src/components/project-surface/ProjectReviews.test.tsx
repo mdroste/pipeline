@@ -233,7 +233,7 @@ it("shows why tracking failed", async () => {
 it("asks for a folder when the project has none", async () => {
   render(<ProjectReviews workspaceRoot={null} />);
   expect(
-    await screen.findByText(/Reviews started from papers/),
+    await screen.findByText(/Reviews of this project’s documents/),
   ).toBeInTheDocument();
   expect(
     screen.getByText("No reviews of this project's documents yet."),

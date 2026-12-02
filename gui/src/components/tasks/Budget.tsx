@@ -29,8 +29,8 @@ export function AllowanceField({
         }
       />
       <small>
-        Applies to priced API requests across retries and Reviews. With an
-        allowance, an unknown price prevents dispatch.
+        Includes API use for reviews and retries. When you set an allowance,
+        calls with unknown prices cannot run.
       </small>
     </label>
   );
@@ -64,29 +64,41 @@ export function ReviewEstimate({
   }, [profile, taskId]);
   if (!profile) return null;
   return (
-    <p>
+    <div className="space-y-1">
       {result ? (
         <>
-          Per structured Review: {result.callsLow}–{result.callsHigh} model
-          calls; up to {result.subscriptionCallsHigh} subscription and{" "}
-          {result.localCallsHigh ?? 0} local calls.{" "}
-          {result.apiCostHigh != null && (
-            <>
-              Priced API estimate {formatUsd(result.apiCostLow ?? 0)}–
-              {formatUsd(result.apiCostHigh)}.{" "}
-            </>
-          )}
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            <dt>Per review</dt>
+            <dd>
+              {result.callsLow}–{result.callsHigh} model calls
+            </dd>
+            <dt>Subscription</dt>
+            <dd>Up to {result.subscriptionCallsHigh} calls</dd>
+            <dt>Local</dt>
+            <dd>Up to {result.localCallsHigh ?? 0} calls</dd>
+            {result.apiCostHigh != null && (
+              <>
+                <dt>Estimated API cost</dt>
+                <dd>
+                  {formatUsd(result.apiCostLow ?? 0)}–
+                  {formatUsd(result.apiCostHigh)}
+                </dd>
+              </>
+            )}
+          </dl>
           {result.unpricedCalls > 0 && (
-            <>{result.unpricedCalls} calls have no known price. </>
+            <p>{result.unpricedCalls} calls have unknown prices.</p>
           )}
-          The manuscript length is not yet known.
+          <p>Manuscript length is not known yet.</p>
         </>
-      ) : error ? (
-        "The Review estimate is unavailable: " + error
       ) : (
-        "Estimating the selected Review…"
+        <p>
+          {error
+            ? "Review estimate unavailable: " + error
+            : "Estimating the review…"}
+        </p>
       )}
-    </p>
+    </div>
   );
 }
 

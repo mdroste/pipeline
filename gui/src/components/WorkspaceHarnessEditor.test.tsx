@@ -298,7 +298,7 @@ it("lists presets, opens the preset in use as read-only, and flags the successor
   expect(heading).toBeInTheDocument();
   expect(screen.getByText("In use by this conversation")).toBeInTheDocument();
   expect(
-    screen.getByText(/Built-in profiles are read-only/),
+    screen.getByText(/Duplicate a built-in profile to customize it/),
   ).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Use in this conversation" }),
@@ -748,7 +748,7 @@ it("lets a custom profile start from a viewable native template with its provena
     await screen.findByLabelText("Codex native base prompt"),
   ).toHaveTextContent("Cached base template");
   expect(
-    screen.getByText(/may differ from the ones Pipeline uses/),
+    screen.getByText(/may differ from the prompts Pipeline uses/),
   ).toBeVisible();
   fireEvent.click(
     screen.getByRole("button", { name: "Use this template as replacement" }),

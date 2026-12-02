@@ -285,7 +285,6 @@ export default function TasksPage({
       <PageHeader
         variant="standard"
         title="All automations"
-        description="Schedule project work, review and revise papers, or investigate a research question."
         action={
           !creating && (
             <button className="ui-button ui-button--primary" onClick={create}>

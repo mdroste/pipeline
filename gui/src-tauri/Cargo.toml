@@ -1,6 +1,6 @@
 [package]
 name = "pipeline-gui"
-version = "1.6.0"
+version = "1.7.0"
 description = "Desktop agent orchestration suite for academic research and review"
 homepage = "https://github.com/mdroste/pipeline"
 repository = "https://github.com/mdroste/pipeline"
@@ -101,6 +101,9 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
 # Full per-variable debuginfo made target/debug grow ~1 GB per rebuild cycle;
 # line tables keep backtraces and profiling usable at a fraction of the size.
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
 [profile.dev]
 debug = "line-tables-only"
 # Incremental state accumulated tens of GB across local rebuilds. Tests inherit

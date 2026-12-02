@@ -3,6 +3,8 @@
 mod application;
 mod copies;
 mod records;
+mod recovery;
+pub(super) use recovery::{discard_settled_copy, recover_copy};
 
 pub(super) use application::{accept_changes, apply, recover, undo};
 #[cfg(all(test, unix))]

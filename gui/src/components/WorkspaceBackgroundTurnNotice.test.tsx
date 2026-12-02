@@ -15,7 +15,7 @@ it("links a running automation to Automations, where it can be stopped", () => {
   );
   expect(
     screen.getByText(
-      "An automation is running in “Tariff paper”. You can send a message here when it finishes.",
+      "Wait for the automation in “Tariff paper” before sending here.",
     ),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open Automations" }));

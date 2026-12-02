@@ -40,7 +40,7 @@ pub(super) fn copy_project(root: &Path, destination: &Path) -> Result<(), String
 
 pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), String> {
     let mut pending = vec![destination.to_path_buf()];
-    let reference = Regex::new(r"\\(?:input|include|subfile|includegraphics\*?|addbibresource|lstinputlisting|verbatiminput)(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}|\\input\s+([^\s{}%\\]+)").unwrap();
+    let reference = Regex::new(&format!(r"{}|\\(?:input|include|subfile|addbibresource|lstinputlisting|verbatiminput)(?:\s*\[[^\]]*\])?\s*\{{([^}}]+)\}}|\\input\s+([^\s{{}}%\\]+)", latex::TEX_GRAPHICS_PATTERN)).unwrap();
     let imports =
         Regex::new(r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}")
             .unwrap();
@@ -81,7 +81,11 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
             };
             let mut edits = Vec::new();
             for capture in reference.captures_iter(&source) {
-                let value = capture.get(1).or_else(|| capture.get(2)).unwrap();
+                let value = capture
+                    .get(1)
+                    .or_else(|| capture.get(2))
+                    .or_else(|| capture.get(3))
+                    .unwrap();
                 if let Some(mut target) = mapped(value.as_str().trim()) {
                     if capture[0]
                         .strip_prefix(r"\include")

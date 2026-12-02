@@ -70,8 +70,7 @@ export default function ProjectSnapshots({
     <section className="project-section space-y-3">
       <h3>Milestones and packages</h3>
       <p className="text-xs text-ink-muted">
-        Retain exactly what you shared or submitted. Later edits leave these
-        snapshots intact.
+        Save a fixed copy of what you share or submit.
       </p>
       <button className="ui-button" disabled={busy} onClick={load}>
         Load snapshots and evidence
@@ -116,8 +115,7 @@ export default function ProjectSnapshots({
           <details>
             <summary>Select saved working files</summary>
             <p className="text-xs">
-              Choose manuscript, appendix, response letter, bibliography, and
-              code as needed. Unsaved buffers are excluded.
+              Choose files to include. Save any drafts first.
             </p>
             <div className="max-h-64 overflow-auto">
               {data.inventory?.body.files

@@ -1,0 +1,135 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ProjectRunDock from "./ProjectRunDock";
+import type { ResearchExecution } from "../../lib/workbench/executionTypes";
+
+const mocks = vi.hoisted(() => ({
+  listExecutions: vi.fn(),
+  cancelExecution: vi.fn(),
+  log: vi.fn(),
+}));
+vi.mock("../../lib/workbench/executionClient", () => ({
+  executionClient: mocks,
+}));
+vi.mock("../../lib/studioClient", () => ({ studioClient: mocks }));
+vi.mock("../research-panel/ExecutionEvidence", () => ({
+  default: () => <span>Saved outputs</span>,
+}));
+
+const run = (outcome: ResearchExecution["outcome"] = "running", id = "run") =>
+  ({
+    id,
+    outcome,
+    profileId: "profile",
+    command: ["python", "analysis.py"],
+    cwd: "/study",
+    validation: {},
+    outputManifest: {},
+    exitStatus: outcome === "completed" ? 0 : null,
+    createdAt: "2026-12-01T12:00:00Z",
+  }) as ResearchExecution;
+const props = {
+  workspaceId: "ws",
+  runId: "run",
+  path: "analysis.py",
+  active: true,
+  onClose: vi.fn(),
+};
+const advance = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  localStorage.clear();
+  mocks.listExecutions.mockResolvedValue([run()]);
+  mocks.cancelExecution.mockResolvedValue(undefined);
+  mocks.log.mockImplementation(async (_ws, id, stream, offset) =>
+    offset
+      ? { text: "", nextOffset: offset, truncated: false }
+      : { text: `${id} ${stream} line\n`, nextOffset: 20, truncated: false },
+  );
+});
+afterEach(() => vi.useRealTimers());
+
+it("reveals a collapsed output pane when the same run is requested again", async () => {
+  const view = render(<ProjectRunDock {...props} request={1} />);
+  await advance();
+  fireEvent.keyDown(
+    screen.getByRole("separator", { name: "Resize run output" }),
+    { key: "ArrowUp" },
+  );
+  expect(localStorage.getItem("pipeline.files.outputHeight")).toBe("248");
+  fireEvent.click(screen.getByRole("button", { name: "Output" }));
+  expect(screen.getByRole("button", { name: "Output" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  view.rerender(<ProjectRunDock {...props} request={2} />);
+  expect(screen.getByRole("button", { name: "Output" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  expect(
+    screen.getByRole("separator", { name: "Resize run output" }),
+  ).toHaveAttribute("aria-valuenow", "248");
+});
+
+it("streams output beside code, pauses when hidden, and stops polling completed runs", async () => {
+  const view = render(<ProjectRunDock {...props} />);
+  await advance();
+  expect(screen.getByLabelText("Job log")).toHaveTextContent("run stdout line");
+  fireEvent.click(screen.getByRole("button", { name: "Errors and warnings" }));
+  await advance();
+  expect(screen.getByLabelText("Job log")).toHaveTextContent("run stderr line");
+  fireEvent.click(screen.getByRole("button", { name: "Output" }));
+  const calls = mocks.log.mock.calls.length;
+  await advance(1500);
+  expect(mocks.log).toHaveBeenCalledTimes(calls);
+  expect(mocks.cancelExecution).not.toHaveBeenCalled();
+  view.rerender(<ProjectRunDock {...props} active={false} />);
+  const loads = mocks.listExecutions.mock.calls.length;
+  await advance(1500);
+  expect(mocks.listExecutions).toHaveBeenCalledTimes(loads);
+  mocks.listExecutions.mockResolvedValue([run("completed")]);
+  view.rerender(<ProjectRunDock {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Output" }));
+  await advance();
+  await advance(1500);
+  const endedLoads = mocks.listExecutions.mock.calls.length;
+  const endedLogs = mocks.log.mock.calls.length;
+  await advance(2000);
+  expect(mocks.listExecutions).toHaveBeenCalledTimes(endedLoads);
+  expect(mocks.log).toHaveBeenCalledTimes(endedLogs);
+  expect(screen.getByRole("status")).toHaveTextContent("completed");
+});
+
+it("shows load failures with retry and keeps closing separate from cancellation", async () => {
+  mocks.listExecutions.mockRejectedValueOnce(new Error("Disk offline"));
+  render(<ProjectRunDock {...props} />);
+  await advance();
+  expect(screen.getByRole("alert")).toHaveTextContent("Disk offline");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await advance();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Stop run" }));
+  await advance();
+  expect(mocks.cancelExecution).toHaveBeenCalledExactlyOnceWith("run");
+  fireEvent.click(screen.getByRole("button", { name: "Close run output" }));
+  expect(props.onClose).toHaveBeenCalledOnce();
+  expect(mocks.cancelExecution).toHaveBeenCalledTimes(1);
+});
+
+it("replaces the selected run without mixing its logs with another run", async () => {
+  const view = render(<ProjectRunDock {...props} />);
+  await advance();
+  mocks.listExecutions.mockResolvedValue([run("completed", "next"), run()]);
+  view.rerender(<ProjectRunDock {...props} runId="next" path="second.py" />);
+  await advance();
+  expect(screen.getByLabelText("Job log")).toHaveTextContent(
+    "next stdout line",
+  );
+  expect(screen.getByLabelText("Job log")).not.toHaveTextContent(
+    "run stdout line",
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("completed");
+});

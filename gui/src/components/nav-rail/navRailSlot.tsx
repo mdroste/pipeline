@@ -16,6 +16,8 @@ export interface WorkspaceRailReport {
   projectName: string | null;
   newConversation: () => void;
   openView: (destination: WorkspaceDestination) => void;
+  destination?: WorkspaceDestination;
+  disabled?: boolean;
 }
 
 interface NavRailSlotValue {

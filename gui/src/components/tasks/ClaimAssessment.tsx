@@ -26,8 +26,8 @@ export default function ClaimAssessment({
   if (!record)
     return earlier ? (
       <p>
-        Earlier assessment: claim-level support and researcher acceptance were
-        not recorded.
+        This older assessment has no saved evidence or researcher decisions for
+        individual claims.
       </p>
     ) : null;
   if (record.schemaVersion !== 1)

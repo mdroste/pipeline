@@ -250,7 +250,10 @@ pub fn task_binding(scope: &Scope) -> Result<tasks::TaskBinding> {
 
 pub fn available(action: &Action, scope: &Scope) -> bool {
     match action {
-        Action::Workspace { .. } | Action::Check { .. } | Action::CapturedCheck { .. } => {
+        Action::Workspace { .. }
+        | Action::Check { .. }
+        | Action::CapturedCheck { .. }
+        | Action::Deliver { .. } => {
             crate::workbench::runtime::task_turn_available()
                 && !scope
                     .workspace_id

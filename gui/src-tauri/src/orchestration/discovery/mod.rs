@@ -123,6 +123,18 @@ pub(crate) async fn tick(c: &Arc<Coordinator>) -> Result<()> {
 async fn tick_run(c: &Arc<Coordinator>, id: &str) -> Result<()> {
     let id = id.to_string();
     let mut p = c.db(move |s| storage::load(&s, &id)).await?;
+    // Polling a live child is bookkeeping, not a rejected research action.
+    // Keep failures here outside advance's semantic-failure recovery: tick
+    // reschedules them without cancelling the child or revoking its grants.
+    if !p.run.terminal() && !(p.run.deadline_passed() && p.run.state != "stopping") {
+        if let Some(id) = p.run.active_child.clone() {
+            let child = c.db(move |s| s.get(&id)).await?;
+            if !["finished", "attention", "failed", "cancelled"].contains(&child.state.as_str()) {
+                p.run.due_at = Some(now() + 60);
+                return touch(c, &p).await;
+            }
+        }
+    }
     if let Err(e) = advance(c, &mut p).await {
         // A rejected capture or database transaction must not become the
         // basis for recovery. Retain the last committed portfolio.

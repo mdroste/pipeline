@@ -3,6 +3,76 @@
 use super::*;
 
 #[test]
+fn large_accepted_structure_is_staged_with_all_detail_pages_for_each_reviewer() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle: crate::document_bundle::DocumentBundle = serde_json::from_value(serde_json::json!({
+        "schema_version":"1.0", "bundle_id":"large", "source_kind":"text",
+        "origins":[{"id":"primary","kind":"file","path":"paper.md","role":"primary"}],
+        "pages":[], "assets":[], "links":[], "quality":[],
+        "extraction":{"method":"text","source_path":"paper.md","paper_hash":"hash"},
+        "nodes":[{"id":"equation-1","kind":"equation","order":0,"text":"α".repeat(3 * 1024 * 1024),
+            "provenance":{"origin_id":"primary","method":"text"}}]
+    })).unwrap();
+    bundle.validate().unwrap();
+    let path = temp.path().join("bundle.json");
+    std::fs::write(&path, bundle.to_json_pretty().unwrap()).unwrap();
+    let mut step = make_step("large-structure-reader", Phase::Parallel);
+    step.context.include = vec![ArtifactSelector::Primary {
+        parts: vec![PrimaryArtifactPart::Structure],
+    }];
+    let pool = Default::default();
+    for _ in 0..2 {
+        let resolved = resolve_artifact_context(
+            &step,
+            ArtifactRuntime {
+                orientation_path: "",
+                paper_text_path: "",
+                document_bundle_path: path.to_str().unwrap(),
+                source_path: "",
+                extra_inputs: &Default::default(),
+                extra_input_sources: &Default::default(),
+                outputs: &[],
+                run_artifact_dir: None,
+                context_pool: &pool,
+            },
+        )
+        .unwrap();
+        let index: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&resolved.document_bundle_path).unwrap())
+                .unwrap();
+        assert_eq!(index["format"], "pipeline.document-index.paged.v1");
+        let directory = std::path::Path::new(&resolved.document_bundle_path)
+            .parent()
+            .unwrap();
+        fn verify(value: &serde_json::Value, directory: &std::path::Path) {
+            match value {
+                serde_json::Value::String(name) if name.starts_with("document_index_parts/") => {
+                    let text = std::fs::read_to_string(directory.join(name)).unwrap();
+                    assert!(text.len() < 5 * 1024 * 1024);
+                    verify(&serde_json::from_str(&text).unwrap(), directory);
+                }
+                serde_json::Value::Array(values) => {
+                    for v in values {
+                        verify(v, directory);
+                    }
+                }
+                serde_json::Value::Object(values) => {
+                    for v in values.values() {
+                        verify(v, directory);
+                    }
+                }
+                _ => {}
+            }
+        }
+        verify(&index, directory);
+        assert!(resolved
+            .read_dirs
+            .iter()
+            .any(|root| directory.starts_with(root)));
+    }
+}
+
+#[test]
 fn selected_artifacts_are_staged_without_exposing_unselected_inputs() {
     let runtime_dir = tempfile::tempdir().unwrap();
     let paper = runtime_dir.path().join("paper.md");

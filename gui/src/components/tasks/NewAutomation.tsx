@@ -38,7 +38,7 @@ const options: { id: Kind; title: string; description: string }[] = [
     id: "research",
     title: "Investigate a question",
     description:
-      "Plan, investigate, and challenge findings over several research rounds.",
+      "Investigate a research question and review the findings in repeated rounds.",
   },
   {
     id: "discovery",

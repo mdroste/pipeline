@@ -284,10 +284,6 @@ export default function ExportControls({
           </div>
           {purpose === "read" ? (
             <>
-              <p className="mb-3 text-sm text-ink-muted">
-                Choose a report format or add findings to a copy of your
-                document.
-              </p>
               <button
                 onClick={() => void handleSavePdf()}
                 disabled={Boolean(progress)}
@@ -453,9 +449,8 @@ export default function ExportControls({
                       Complete review archive · Includes private material
                     </span>
                     <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      All review files, including source documents, raw model
-                      responses, logs, the review design, settings, and file
-                      list.
+                      All review files, including source documents, raw
+                      responses, logs, and settings.
                     </span>
                   </button>
                   <button

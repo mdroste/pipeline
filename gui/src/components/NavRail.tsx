@@ -18,6 +18,7 @@ import { useNavRailSlot } from "./nav-rail/navRailSlot";
 import useNavSections, { type NavSection } from "./nav-rail/useNavSections";
 import "./nav-rail/NavRail.css";
 import ResizeHandle from "./ResizeHandle";
+import ProjectShortcuts from "./nav-rail/ProjectShortcuts";
 
 export const NAV_RAIL_WIDTH = { default: 216, min: 208, max: 320 };
 
@@ -316,7 +317,7 @@ export default function NavRail({
       children: projectChildren,
     },
     reviews: {
-      label: "Reviews",
+      label: workspace?.projectId ? "All reviews" : "Reviews",
       icon: "review",
       current: false,
       suffix: reviewStatus,
@@ -437,7 +438,7 @@ export default function NavRail({
       >
         <nav
           aria-label="Primary"
-          className="flex min-h-0 flex-1 flex-col items-center gap-0.5"
+          className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden"
         >
           {newMenu}
           {onSearch && (
@@ -457,6 +458,7 @@ export default function NavRail({
             onClick={() => onNavigate("home")}
           />
           {groupIcon("projects")}
+          {workspace?.projectId && <ProjectShortcuts workspace={workspace} />}
           {groupIcon("reviews")}
           <NavIcon
             icon="tasks"

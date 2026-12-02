@@ -40,10 +40,7 @@ export default function GitHubCollaboration({
     <details className="border-b p-3 text-sm">
       <summary>GitHub collaboration</summary>
       <div className="mt-3 space-y-3">
-        <p className="text-xs text-ink-muted">
-          Uses your signed-in GitHub CLI. Reading collaboration does not require
-          permission to publish.
-        </p>
+        <p className="text-xs text-ink-muted">Uses your GitHub CLI sign-in.</p>
         <button
           className="ui-button"
           disabled={busy}

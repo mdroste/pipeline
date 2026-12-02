@@ -139,8 +139,8 @@ export default function Builder({
         </div>
       </div>
       <p className="task-muted">
-        Describe a research area in any academic field. Pipeline identifies the
-        relevant methods, evidence standards, and reviewers.
+        Describe the research topic, methods, and constraints you want Pipeline
+        to explore.
       </p>
       <fieldset disabled={busy} className="ds-layout">
         <div className="ds-brief">

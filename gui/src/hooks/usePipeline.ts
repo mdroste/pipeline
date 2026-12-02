@@ -7,6 +7,8 @@ import type {
   LogEntry,
   ProviderLimitNotice,
   ReviewRoutingSummary,
+  ReviewUpdatesError,
+  SessionResponse,
 } from "../lib/reviewRuntimeTypes";
 import {
   appendLogs,
@@ -44,7 +46,7 @@ export function usePipeline() {
   const [queue, setQueue] = useState<RunQueueSnapshot>({ limit: 1, runs: [] });
   const [views, setViews] = useState<Record<string, RunView>>({});
   const [listenersReady, setListenersReady] = useState(false);
-  const [setupError, setSetupError] = useState<string | null>(null);
+  const [setupError, setSetupError] = useState<ReviewUpdatesError | null>(null);
   // Buffer incoming log lines per run to avoid O(n) array copies per event.
   // The first line after a flush arms a timer, which then moves every buffer
   // into state in a single update.
@@ -140,6 +142,7 @@ export function usePipeline() {
             label?: string | null;
             level?: string;
             request?: LlmRequestDetails;
+            response?: SessionResponse;
           }>
         >("pipeline:log", (event) => {
           if (!mounted || !event.payload.runKey) return;
@@ -152,6 +155,9 @@ export function usePipeline() {
             t: Date.now(),
             ...(event.payload.request
               ? { request: event.payload.request }
+              : {}),
+            ...(event.payload.response
+              ? { response: event.payload.response }
               : {}),
           });
           logBuffer.current.set(event.payload.runKey, pending);
@@ -212,9 +218,11 @@ export function usePipeline() {
       if (!mounted) return;
       const message = workbenchErrorMessage(e);
       console.error("Failed to register Tauri event listeners:", e);
-      setSetupError(
-        `Failed to register event listeners: ${message}. Reload the window to retry.`,
-      );
+      setSetupError({
+        message:
+          "Could not receive review updates. Reload the window to reconnect.",
+        details: message,
+      });
     });
 
     return () => {

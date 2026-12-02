@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Console from "./Console";
@@ -75,7 +75,8 @@ function scrollTo(element: Element, top: number) {
 }
 
 describe("Console", () => {
-  it("collapses when its active run reaches a terminal state", () => {
+  beforeEach(() => localStorage.clear());
+  it("keeps output accessible when its active run reaches a terminal state", () => {
     const { rerender } = render(
       <Console logs={[log("done")]} usage={EMPTY_USAGE} active />,
     );
@@ -87,7 +88,7 @@ describe("Console", () => {
     );
     expect(
       screen.queryByRole("separator", { name: "Resize console" }),
-    ).not.toBeInTheDocument();
+    ).toBeVisible();
     expect(
       screen.getByRole("button", { name: /Completed run console/ }),
     ).toBeVisible();
@@ -318,6 +319,9 @@ describe("Console", () => {
         active={false}
       />,
     );
+    fireEvent.click(
+      screen.getByRole("button", { name: /Completed run console/ }),
+    );
     expect(screen.queryByText("ERROR: boom")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Scroll to the first error"));
     expect(screen.getByText("ERROR: boom")).toBeVisible();
@@ -364,7 +368,7 @@ describe("Console", () => {
     fireEvent.mouseMove(document, { clientY: 200 });
     fireEvent.mouseUp(document);
 
-    expect(consoleElement).toHaveStyle({ height: "292px" });
+    expect(consoleElement).toHaveStyle({ height: "340px" });
     expect(document.body.style.cursor).toBe("");
     expect(document.body.style.userSelect).toBe("");
   });
@@ -375,9 +379,9 @@ describe("Console", () => {
     const consoleElement = handle.parentElement;
 
     fireEvent.keyDown(handle, { key: "ArrowUp" });
-    expect(consoleElement).toHaveStyle({ height: "208px" });
+    expect(consoleElement).toHaveStyle({ height: "256px" });
     fireEvent.keyDown(handle, { key: "Home" });
-    expect(consoleElement).toHaveStyle({ height: "96px" });
+    expect(consoleElement).toHaveStyle({ height: "160px" });
   });
 
   it("shows effective request settings and reveals the prompt for a selected session", async () => {

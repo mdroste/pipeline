@@ -351,6 +351,7 @@ pub(super) async fn run_connected(
     let mut usage_available = false;
     let mut output_bytes = 0usize;
     let mut lagged = false;
+    let mut response_preview = logging::ResponsePreview::default();
     loop {
         let next = tokio::select! {
             biased;
@@ -358,6 +359,15 @@ pub(super) async fn run_connected(
             event = events.recv() => event,
         };
         match next {
+            Ok(NormalizedEvent::AgentMessageDelta {
+                thread_id,
+                turn_id,
+                item_id,
+                delta,
+                ..
+            }) if thread_id == thread && turn_id == turn => {
+                response_preview.delta(app, &item_id, &delta);
+            }
             Ok(NormalizedEvent::ItemCompleted {
                 thread_id,
                 turn_id,
@@ -373,6 +383,9 @@ pub(super) async fn run_connected(
                     ));
                 }
                 if item_kind == "agentMessage" {
+                    if let Some(text) = item.get("text").and_then(Value::as_str) {
+                        logging::emit_response(app, text, "streaming");
+                    }
                     items.insert(item_id.clone(), item.clone());
                 }
                 if completed_tools.insert(item_id)

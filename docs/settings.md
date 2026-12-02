@@ -14,7 +14,7 @@ your previous sidebar preference.
 | Models | Your default model, review-stage models, backup provider, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
 | Conversations | Send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
 | Reviews | Parallel calls, simultaneous reviews, review limits, timeouts, retries, and PDF extraction |
-| Data & Storage | Research data folder, disk use, retention, cleanup, backups, and Trash |
+| Data & Storage | Dropbox sync, research data folder, disk use, retention, cleanup, backups, and Trash |
 | Notifications | Completion, failure, and attention notices, desktop notifications, and sound |
 | Advanced & About | Logging, research tools, command-line tools, diagnostics, app version, and updates |
 
@@ -228,7 +228,7 @@ API keys, provider sign-ins, installed parsers and caches.
 
 **Choosing a folder doesn't move your existing data.** To get back to earlier
 work, choose the previous folder and restart. To move projects and
-conversations to another computer, use a research backup or project package.
+conversations to another computer, use Dropbox sync, a research backup, or a project package.
 Reviews and automations aren't included. See
 [Back up and share](projects.md#back-up-and-share).
 
@@ -237,10 +237,80 @@ file locations when it opens. If any files didn't come across, **Disk use**
 keeps every research file until they're back. Temporary command files and
 database backups can still be removed.
 
-Use the folder on one computer at a time, and pause cloud sync while Pipeline
-is open. If the folder goes missing, for example because an external drive is
+Private edit copies keep their directory identity after a rename. After copying
+the data folder to a different location, open the project's **Edits**, select
+each retained edit, and choose **Recover moved copy**. Inspect its files before
+accepting changes and rerun its checks. Recovered Git working copies become
+ordinary isolated copies; your original repository stays unchanged. A replaced
+folder at its original location cannot be recovered this way.
+
+If a finished or discarded edit prevents a backup because its retained copy
+contains unsupported or oversized files, choose **Remove retained copy** in
+**Edits**. Confirm only after saving any files you still need. This deletes that
+private copy, including uncaptured files; saved snapshots and Undo remain.
+
+Keep this live data folder local to one computer. Use **Dropbox sync** below
+for ongoing sharing between computers. If the data folder goes missing, for example because an external drive is
 unplugged, Pipeline shows an error. Reconnect the drive or choose another
 folder, then restart.
+
+## Dropbox sync
+
+Use **Settings → Data & Storage → Dropbox sync** on each computer:
+
+1. Install and sign in to the Dropbox desktop app. Make the chosen folder
+   available offline on each computer.
+2. Enter a recognizable computer name, then choose **Enable Dropbox sync…**.
+3. Select the same Dropbox folder on every computer. Pipeline creates a
+   separate `Pipeline Sync` subfolder; you can select that subfolder directly.
+4. Wait for Dropbox to finish uploading before switching computers. Choose
+   **Sync now** on the destination computer after Dropbox downloads its files.
+
+Each computer keeps its own live research database. Pipeline exchanges verified
+revisions and saved document contents through the selected folder. **Last local
+sync** reports Pipeline's work with local files, not Dropbox's cloud status.
+Check upload and download progress in Dropbox.
+
+Sync includes projects, saved documents, notes, action items, bibliography
+records, conversation metadata, completed conversation history, and workspace
+layouts. Keep editable source files and datasets in ordinary Dropbox project
+folders, separate from `Pipeline Sync`, and attach each local copy in Project
+settings. Imported projects initially have no attached source folder.
+
+Sign-ins, API keys, tool permissions, execution profiles, running jobs, provider
+sessions, automations, private edit copies, unsent messages, and unsaved file
+buffers stay local.
+Continuing a synced conversation starts a local provider session with the saved
+conversation history. Choose the local model and project permissions before
+running work on another computer.
+
+Background sync checks every 30 seconds while the app is visible and no editor
+input, dialog, assistant turn, or local research job is active. **Pause sync**
+pauses this computer only. Incoming changes show a notice; reopen the project
+to load them. **Resume workspace** adopts another computer's open files,
+conversation tabs, and pane layout. **Undo workspace resume** restores your
+previous layout without changing research records or local file drafts.
+
+Independent record changes merge automatically. Competing changes to the same
+record appear under **Sync conflicts**. Expand a record, inspect both versions,
+then choose **Keep this computer** or a version from another computer. Earlier
+versions remain in sync history. A choice is rejected if the record changes
+again before it is applied. Permanent deletions never erase another computer's
+research automatically; use **Archive** to hide a project or conversation
+everywhere, or keep the existing version when reviewing a deletion.
+
+Missing files, incomplete history, and failed checksums leave affected data
+pending. Retry after Dropbox finishes downloading. Do not edit or prune the
+files inside `Pipeline Sync`. Saved document contents are limited to 128 MiB per
+file; revisions to 8 MiB each. History is retained, with a limit of 100,000
+revisions or 256 MiB of revision data per pass. Limits produce an error instead
+of silently omitting data. Sync files contain readable research and conversation
+text, so share the Dropbox folder only with people who should have access.
+
+Research backups omit the sync connection and device identity. After restoring
+a backup, set up sync again and review any differences. Once a library has sync
+history, reconnect its original folder; switching it to a different sync
+library is not supported.
 
 ## Storage and cleanup
 

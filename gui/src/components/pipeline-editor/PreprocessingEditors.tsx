@@ -244,11 +244,8 @@ function OrientationEditor({
           <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
             {autoReview ? (
               <>
-                Prepares the document's text and structure, then chooses subject
-                and method reviewers. The planner starts with relevant
-                candidates and can look up more reviewers or supporting passages
-                together. The document overview and review plan are saved
-                separately.
+                Prepare the document overview and choose subject and methods
+                reviewers.
               </>
             ) : (
               <>
@@ -257,9 +254,18 @@ function OrientationEditor({
                 The prompt and output schema determine what it contains.
               </>
             )}
-          </p>
-        </div>
-
+          </p>{" "}
+          {autoReview && (
+            <details className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              <summary>Preparation details</summary>
+              <p className="mt-1">
+                The planner starts with relevant reviewers and can look up more
+                reviewers or supporting passages. Pipeline saves the document
+                overview and review plan separately.
+              </p>
+            </details>
+          )}{" "}
+        </div>{" "}
         <div className="flex items-center gap-2">
           <span className="rounded bg-success-soft px-1.5 py-0.5 text-[0.625rem] font-medium text-success dark:bg-gray-800 dark:text-gray-300">
             Required

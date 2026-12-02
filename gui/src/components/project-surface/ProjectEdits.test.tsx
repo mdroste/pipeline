@@ -265,6 +265,37 @@ describe("accepting selected changes", () => {
     );
   });
 
+  it.each([
+    ["Recover moved copy", "recoverCopy", "review"],
+    ["Remove retained copy", "discardCopy", "rejected"],
+  ])(
+    "confirms %s and binds it to the displayed edit revision",
+    async (label, action, state) => {
+      const api = surface(home("after", { state, revision: 3 }));
+      render(<ProjectEdits {...api} />);
+      mocks.confirm.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      await waitFor(() => expect(mocks.confirm).toHaveBeenCalled());
+      expect(api.act).not.toHaveBeenCalled();
+      mocks.confirm.mockResolvedValueOnce(true);
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      await waitFor(() =>
+        expect(api.act).toHaveBeenCalledWith({
+          action,
+          checkpointId: "edit",
+          expectedRevision: 3,
+        }),
+      );
+    },
+  );
+
+  it("does not offer removal of an unreviewed private copy", () => {
+    render(<ProjectEdits {...surface(home())} />);
+    expect(
+      screen.queryByRole("button", { name: "Remove retained copy" }),
+    ).toBeNull();
+  });
+
   it("offers no change selection once the edit is no longer under review", async () => {
     render(
       <ProjectEdits

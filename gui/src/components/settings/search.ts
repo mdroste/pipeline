@@ -348,7 +348,14 @@ export function settingsSearchEntries(
     "storage",
     "general-storage",
     "Research data folder",
-    "Storage directory, Dropbox, restart, active and pending folder",
+    "Storage directory, restart, active and pending folder",
+    "",
+  );
+  add(
+    "storage",
+    "dropbox-sync",
+    "Dropbox sync",
+    "Sync projects, conversations, documents, workspace layouts across computers; conflicts, offline folders, resume workspace",
     "",
   );
   add(

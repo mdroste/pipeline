@@ -88,8 +88,7 @@ function HarnessModulesEditor({
   return (
     <div className="space-y-4">
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Choose the project sources and tools this profile can use. Some tools
-        require a project, permission to edit files, or a tested command.
+        Choose the sources and tools this profile can use.
       </p>
 
       <div>

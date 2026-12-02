@@ -17,6 +17,8 @@ use std::future::Future;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+mod response;
+pub use response::{emit_response, ResponsePreview};
 
 pub const MAX_CLI_LINE_BYTES: usize = 8 * 1024 * 1024;
 

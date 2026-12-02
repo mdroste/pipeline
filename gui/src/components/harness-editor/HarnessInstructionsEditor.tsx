@@ -168,9 +168,7 @@ function HarnessInstructionsEditor({
       </details>
       <h3 className="text-xs font-semibold">Additional instructions</h3>
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Add instructions to send with every message that uses this profile.
-        Pipeline includes these alongside its standard instructions and the base
-        prompt above.
+        Add instructions for every message that uses this profile.
       </p>
       {!readOnly && blocks.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[0.625rem]">

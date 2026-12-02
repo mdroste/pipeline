@@ -248,30 +248,74 @@ export function appendLogs(
   pending: LogEntry[],
   now = Date.now(),
 ): LogEntry[] {
-  const next = logs.concat(pending);
-  if (next.length <= LOG_MAX) return next;
-  const tail = next.slice(-LOG_KEEP);
-  const retainedSessions = new Set(
-    tail
-      .filter((entry) => entry.request && entry.session != null)
-      .map((entry) => entry.session as number),
+  // Response events are snapshots, not an ever-growing token transcript.
+  const replacements = new Map<number, LogEntry>();
+  const terminal = new Set(
+    logs
+      .filter((entry) => entry.response && entry.response.state !== "streaming")
+      .map((entry) => entry.session),
   );
-  const earlierRequests = new Map<number, LogEntry>();
-  for (const entry of next.slice(0, -LOG_KEEP)) {
-    if (
-      entry.request &&
-      entry.session != null &&
-      !retainedSessions.has(entry.session)
-    ) {
-      earlierRequests.set(entry.session, entry);
+  for (const entry of pending)
+    if (entry.response && entry.session != null) {
+      if (entry.response.state === "streaming" && terminal.has(entry.session))
+        continue;
+      replacements.set(entry.session, entry);
+      if (entry.response.state !== "streaming") terminal.add(entry.session);
+    }
+  let next = logs
+    .filter(
+      (entry) =>
+        !entry.response ||
+        entry.session == null ||
+        !replacements.has(entry.session),
+    )
+    .concat(
+      pending.filter(
+        (entry) =>
+          !entry.response ||
+          entry.session == null ||
+          replacements.get(entry.session) === entry,
+      ),
+    );
+  // At most 128 previews (8 MiB from the backend) per run. Older complete
+  // responses remain available through the lazy saved-artifact reader.
+  const responseEntries = next.filter((entry) => entry.response);
+  if (responseEntries.length > 128) {
+    const retained = new Set(responseEntries.slice(-128));
+    next = next.map((entry) => {
+      if (!entry.response || retained.has(entry)) return entry;
+      const { response: _response, ...summary } = entry;
+      return {
+        ...summary,
+        line: "Earlier response preview released; open Saved responses after the review.",
+      };
+    });
+  }
+  if (next.length <= LOG_MAX) return next;
+  // Reserve session records before choosing recent activity, including records
+  // at the tail boundary. Slicing the tail again could silently lose those.
+  const records = new Map<string, LogEntry>();
+  for (const entry of next) {
+    if ((entry.request || entry.response) && entry.session != null)
+      records.set(
+        `${entry.session}:${entry.response ? "response" : "request"}`,
+        entry,
+      );
+  }
+  const protectedEntries = new Set(
+    Array.from(records.values()).slice(-LOG_KEEP),
+  );
+  let activityRoom = LOG_KEEP - protectedEntries.size;
+  const retained: LogEntry[] = [];
+  for (let index = next.length - 1; index >= 0; index--) {
+    const entry = next[index];
+    if (protectedEntries.has(entry)) retained.push(entry);
+    else if (activityRoom > 0) {
+      retained.push(entry);
+      activityRoom--;
     }
   }
-  const protectedRequests = Array.from(earlierRequests.values()).slice(
-    -LOG_KEEP,
-  );
-  const retained = protectedRequests.concat(
-    tail.slice(protectedRequests.length),
-  );
+  retained.reverse();
   return [
     {
       line: `… earlier log lines dropped (${LOG_KEEP} recent lines kept; request summaries retained) …`,

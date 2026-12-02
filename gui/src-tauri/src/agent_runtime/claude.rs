@@ -138,17 +138,15 @@ pub(crate) fn auth_status(
     process.current_dir(std::env::temp_dir());
     let output =
         crate::process::run_bounded_independent(&mut process, Duration::from_secs(15), 64 * 1024)
-            .map_err(|e| format!("{} Authentication check failed: {e}", mode.error()))?;
+            .map_err(|e| format!("{AUTH_PROBE_ERROR} Authentication check failed: {e}"))?;
     if output.stdout_truncated || output.stderr_truncated {
         return Err(format!(
-            "{} Authentication status exceeded its output limit.",
-            mode.error()
+            "{AUTH_PROBE_ERROR} Authentication status exceeded its output limit."
         ));
     }
     let value: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
         format!(
-            "{} Update Claude Code if its authentication status is unsupported.",
-            mode.error()
+            "{AUTH_PROBE_ERROR} Could not read authentication status. Update Claude Code if this persists."
         )
     })?;
     validate_auth_status(mode, &value, output.status.success())?;
@@ -179,11 +177,34 @@ pub(crate) async fn verified_resolved_auth(
     resolved: crate::deps::ResolvedCommand,
     mode: AuthMode,
 ) -> Result<(crate::deps::ResolvedCommand, Value), String> {
-    let probe = resolved.clone();
-    let status = tokio::task::spawn_blocking(move || auth_status(&probe, mode))
-        .await
-        .map_err(|e| format!("{} Authentication check failed: {e}", mode.error()))??;
+    let status = retry_auth_probe(|| {
+        let probe = resolved.clone();
+        async move {
+            tokio::task::spawn_blocking(move || auth_status(&probe, mode))
+                .await
+                .map_err(|e| format!("{AUTH_PROBE_ERROR} Authentication check failed: {e}"))?
+        }
+    })
+    .await?;
     Ok((resolved, status))
+}
+
+const AUTH_PROBE_ERROR: &str = "[claude-auth-probe]";
+
+/// Infrastructure failures do not establish an account mismatch. Recheck once,
+/// still requiring positive account verification before any model process.
+async fn retry_auth_probe<F, Fut>(mut probe: F) -> Result<Value, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<Value, String>>,
+{
+    match probe().await {
+        Err(error) if error.starts_with(AUTH_PROBE_ERROR) => {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            probe().await
+        }
+        result => result,
+    }
 }
 
 pub(crate) fn verified_auth_command(

@@ -90,9 +90,6 @@ export default function ProjectChats({
     <section className="project-index-chats" aria-label="Conversations">
       <div className="project-index-section-heading">
         <h2>Conversations</h2>
-        <p className="project-home-meta">
-          Pick up any conversation, with or without a project.
-        </p>
       </div>
       <div
         role="group"
@@ -128,8 +125,8 @@ export default function ProjectChats({
             : filter === "archived"
               ? "No archived conversations."
               : filter === "unfiled"
-                ? "No conversations without a project. Start a new conversation here anytime."
-                : "No conversations yet. Start a new conversation, or open a project to continue there."}
+                ? "No unfiled conversations"
+                : "No conversations yet"}
         </p>
       )}
       {visible.map(({ session, projectName }) => (

@@ -1,0 +1,60 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface SyncConfig {
+  folder: string;
+  deviceId: string;
+  deviceName: string;
+  enabled: boolean;
+  lastSyncAt: string | null;
+}
+export interface SyncVersion {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  createdAt: string;
+  deleted: boolean;
+  preview: string;
+}
+export interface SyncConflict {
+  kind: string;
+  entityId: string;
+  title: string;
+  heads: string[];
+  versions: SyncVersion[];
+}
+export interface SyncDevice {
+  deviceId: string;
+  deviceName: string;
+  createdAt: string;
+  versionId: string;
+}
+export interface SyncStatus {
+  config: SyncConfig | null;
+  conflicts: SyncConflict[];
+  conflictCount: number;
+  devices: SyncDevice[];
+  pending: string[];
+  unpublished: number;
+  received: number;
+  published: number;
+}
+export interface SyncResolution {
+  kind: string;
+  entityId: string;
+  expectedHeads: string[];
+  versionId: string | null;
+}
+export type WorkspaceLayout = Record<string, string>;
+
+export const dropboxSyncClient = {
+  status: () => invoke<SyncStatus>("workbench_sync_status"),
+  configure: (request: {
+    folder: string | null;
+    deviceName: string;
+    enabled: boolean;
+  }) => invoke<SyncStatus>("workbench_sync_configure", { request }),
+  sync: (layout: WorkspaceLayout, resolution: SyncResolution | null = null) =>
+    invoke<SyncStatus>("workbench_sync_now", { layout, resolution }),
+  version: (versionId: string) =>
+    invoke<unknown>("workbench_sync_read_version", { versionId }),
+};

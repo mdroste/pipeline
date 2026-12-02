@@ -1,14 +1,26 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ResultsTab from "./ResultsTab";
-import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
+import type {
+  ExecutionProfile,
+  ResearchExecution,
+} from "../../lib/workbench/executionTypes";
 
-const mocks = vi.hoisted(() => ({ save: vi.fn() }));
-vi.mock("../../lib/workbench/executionClient", () => ({
-  executionClient: { saveExecutionProfile: mocks.save },
+const mocks = vi.hoisted(() => ({
+  save: vi.fn(),
+  authorizeExecution: vi.fn(),
+  runExecution: vi.fn(),
 }));
-vi.mock("../../lib/projectClient", () => ({ projectClient: {} }));
+vi.mock("../../lib/workbench/executionClient", () => ({
+  executionClient: {
+    saveExecutionProfile: mocks.save,
+    runExecution: mocks.runExecution,
+  },
+}));
+vi.mock("../../lib/projectClient", () => ({
+  projectClient: { authorizeExecution: mocks.authorizeExecution },
+}));
 vi.mock("./ToolchainPicker", () => ({ default: () => null }));
 
 const profile: ExecutionProfile = {
@@ -43,9 +55,13 @@ const preview = {
 function Tab({
   reviewing = false,
   executions = [],
+  script,
+  onExecutionStarted,
 }: {
   reviewing?: boolean;
   executions?: unknown[];
+  script?: string;
+  onExecutionStarted?: (run: ResearchExecution) => void;
 }) {
   const [profileName, setProfileName] = useState("Research command");
   const [adapter, setAdapter] =
@@ -53,8 +69,14 @@ function Tab({
   const [argv, setArgv] = useState('["/usr/bin/true"]');
   const [inputs, setInputs] = useState("");
   const [outputs, setOutputs] = useState("");
+  const initialScript = useMemo(
+    () => (script ? { path: script, request: 1 } : undefined),
+    [script],
+  );
   return (
     <ResultsTab
+      initialScript={initialScript}
+      onExecutionStarted={onExecutionStarted}
       busy={false}
       act={async (fn) => {
         await fn().catch((e) => document.body.append(String(e.message)));
@@ -89,6 +111,33 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.textContent = "";
+});
+
+it("limits script configuration to profiles associated with that script", () => {
+  const view = render(<Tab script="different.do" />);
+  expect(
+    screen.queryByRole("button", { name: "Edit" }),
+  ).not.toBeInTheDocument();
+  view.rerender(<Tab script="main.do" />);
+  expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+});
+
+it("reports the launched execution only after command authorization", async () => {
+  const started = { id: "execution" } as ResearchExecution;
+  mocks.authorizeExecution.mockResolvedValue(undefined);
+  mocks.runExecution.mockResolvedValue(started);
+  const onExecutionStarted = vi.fn();
+  render(<Tab reviewing onExecutionStarted={onExecutionStarted} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Authorize this command and test" }),
+  );
+  await vi.waitFor(() =>
+    expect(onExecutionStarted).toHaveBeenCalledWith(started),
+  );
+  expect(mocks.authorizeExecution).toHaveBeenCalledWith("profile", "f");
+  expect(mocks.authorizeExecution.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.runExecution.mock.invocationCallOrder[0],
+  );
 });
 
 it("saves the time limit the researcher chose", async () => {

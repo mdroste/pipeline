@@ -83,7 +83,7 @@ export default function ConversationTabs({
                     : undefined;
                 if (event.key === "Delete") {
                   event.preventDefault();
-                  onClose(tab.id);
+                  if (!disabled) onClose(tab.id);
                 } else if (step) {
                   event.preventDefault();
                   onMove(tab.id, position + step);

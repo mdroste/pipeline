@@ -104,6 +104,8 @@ pub async fn workbench_project_mutate(
             | crate::workbench::project::ProjectAction::Undo { .. }
             | crate::workbench::project::ProjectAction::Recover { .. }
             | crate::workbench::project::ProjectAction::Reject { .. }
+            | crate::workbench::project::ProjectAction::RecoverCopy { .. }
+            | crate::workbench::project::ProjectAction::DiscardCopy { .. }
     ) {
         Some(turn_queue().clone().try_acquire_owned().map_err(|_| WorkbenchError::conflict("Wait for the active Workspace turn to finish or stop it before changing a task's files"))?)
     } else {

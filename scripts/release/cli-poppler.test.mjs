@@ -99,6 +99,10 @@ test("packaged CLI forwards arguments, streams and exit codes at old and user-in
         encoding: "utf8", windowsHide: true, timeout: 60_000,
       });
       assert.ifError(signal.error); assert.equal(signal.status, 0, signal.stdout + signal.stderr);
+      const lifetime = spawnSync(python.command, [...python.args, path.join(root, "scripts/release/test-cli-launcher-lifetime.py"), bundled], {
+        encoding: "utf8", windowsHide: true, timeout: 60_000,
+      });
+      assert.ifError(lifetime.error); assert.equal(lifetime.status, 0, lifetime.stdout + lifetime.stderr);
     }
     const large = path.join(temporary, "large.exe"); fs.writeFileSync(large, Buffer.alloc(2_000_001));
     assert.throws(() => verifyCliLauncher(large, "1.0.0"), /full CLI/);

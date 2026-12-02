@@ -29,9 +29,9 @@ pub struct RunScope {
     /// wakeup that races with their subscription.
     epoch: AtomicU64,
     signal: tokio::sync::watch::Sender<u64>,
-    child_pids: Mutex<Vec<u32>>,
-    /// (pass key, pid) for per-pass cancellation.
-    pass_pids: Mutex<Vec<(String, u32)>>,
+    /// One registry keeps run and pass cancellation in sync. Each entry owns
+    /// one process lifetime, including its captured Windows job handle.
+    children: Mutex<Vec<(Option<String>, Arc<crate::process_tree::ScopedChild>)>>,
     /// Pass keys the user cancelled in this run. The executor's retry loop
     /// checks them so a cancelled pass fails instead of retrying.
     cancelled_passes: Mutex<Vec<String>>,
@@ -194,8 +194,7 @@ impl RunScope {
             cancelled: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             signal: tokio::sync::watch::channel(0).0,
-            child_pids: Mutex::new(Vec::new()),
-            pass_pids: Mutex::new(Vec::new()),
+            children: Mutex::new(Vec::new()),
             cancelled_passes: Mutex::new(Vec::new()),
             allowance: Default::default(),
             dispatch_budget: Mutex::default(),
@@ -269,48 +268,86 @@ impl RunScope {
 
     pub fn reset_pass_cancels(&self) {
         lock(&self.cancelled_passes).clear();
-        lock(&self.pass_pids).clear();
     }
 
     // --- Child processes ---
 
-    pub fn register_child(&self, pid: u32, pass: Option<String>) {
-        lock(&self.child_pids).push(pid);
-        if let Some(pass) = pass {
-            lock(&self.pass_pids).push((pass.clone(), pid));
-            // Close the race where cancel_pass observes no PID immediately
-            // before this child is registered. A cancelled pass may never
-            // acquire a new live subprocess after that decision committed.
-            if self.is_pass_cancelled(&pass) {
-                crate::process_tree::kill_process(pid);
-            }
+    pub(crate) fn register_child(
+        &self,
+        pid: u32,
+        pass: Option<String>,
+    ) -> Arc<crate::process_tree::ScopedChild> {
+        let child = crate::process_tree::ScopedChild::new(pid);
+        lock(&self.children).push((pass.clone(), child.clone()));
+        // Close registration races with both run and pass cancellation.
+        if self.is_cancelled()
+            || pass
+                .as_ref()
+                .is_some_and(|pass| self.is_pass_cancelled(pass))
+        {
+            self.release_child(&child, true);
         }
+        child
     }
 
     pub fn forget_child(&self, pid: u32) {
-        lock(&self.child_pids).retain(|&p| p != pid);
-        lock(&self.pass_pids).retain(|(_, p)| *p != pid);
+        for child in self.take_children(|_, child| child.pid == pid) {
+            child.finish();
+        }
     }
 
     pub fn has_child(&self, pid: u32) -> bool {
-        lock(&self.child_pids).contains(&pid)
+        lock(&self.children)
+            .iter()
+            .any(|(_, child)| child.pid == pid)
     }
 
     pub fn kill_children(&self) {
-        let pids = std::mem::take(&mut *lock(&self.child_pids));
-        for pid in pids {
-            crate::process_tree::kill_process(pid);
+        for child in self.take_children(|_, _| true) {
+            child.terminate();
         }
     }
 
     pub fn kill_pass_children(&self, pass_key: &str) {
-        let pids: Vec<u32> = lock(&self.pass_pids)
-            .iter()
-            .filter(|(k, _)| k == pass_key)
-            .map(|(_, p)| *p)
-            .collect();
-        for pid in pids {
-            crate::process_tree::kill_process(pid);
+        for child in self.take_children(|pass, _| pass.as_deref() == Some(pass_key)) {
+            child.terminate();
+        }
+    }
+
+    fn take_children(
+        &self,
+        matches: impl Fn(&Option<String>, &crate::process_tree::ScopedChild) -> bool,
+    ) -> Vec<Arc<crate::process_tree::ScopedChild>> {
+        let mut taken = Vec::new();
+        lock(&self.children).retain(|(pass, child)| {
+            if !matches(pass, child) {
+                return true;
+            }
+            taken.push(child.clone());
+            false
+        });
+        taken
+    }
+
+    pub(crate) fn terminate_child(&self, pid: u32) -> bool {
+        let children = self.take_children(|_, child| child.pid == pid);
+        let found = !children.is_empty();
+        for child in children {
+            child.terminate();
+        }
+        found
+    }
+
+    pub(crate) fn release_child(
+        &self,
+        child: &Arc<crate::process_tree::ScopedChild>,
+        terminate: bool,
+    ) {
+        lock(&self.children).retain(|(_, registered)| !Arc::ptr_eq(registered, child));
+        if terminate {
+            child.terminate();
+        } else {
+            child.finish();
         }
     }
 

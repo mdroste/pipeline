@@ -275,9 +275,7 @@ describe("PipelinePage editor", () => {
     await user.click(
       screen.getByRole("button", { name: "Economics — Macroeconomics" }),
     );
-    expect(
-      screen.getByText(/Add a copy you can edit for this review design/i),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy step" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Copy step" }));
 
     const prompt = await screen.findByRole("textbox", {

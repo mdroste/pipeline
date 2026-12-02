@@ -202,7 +202,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       reportProblem(
         conversation,
         sessionId,
-        `Pipeline could not confirm whether the message was received. It was preserved as a draft and will not be retried automatically. ${workbenchErrorMessage(cause)}`,
+        `Delivery is unconfirmed. Your message is saved as a draft; Pipeline will not resend it automatically. ${workbenchErrorMessage(cause)}`,
       );
       await hydrate(sessionId);
       if (

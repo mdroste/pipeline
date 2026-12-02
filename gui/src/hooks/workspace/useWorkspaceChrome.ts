@@ -1,4 +1,8 @@
 import { flushDrafts } from "../../lib/flushDrafts";
+import {
+  readOptionalPreference,
+  writeOptionalPreference,
+} from "../../lib/optionalPreference";
 import { notify } from "../../components/DialogService";
 import {
   useCallback,
@@ -48,7 +52,7 @@ export function useWorkspaceChrome(
   const [surface, setSurface] = useState<"chat" | "project">(
     () =>
       entrySurface ??
-      (Boolean(localStorage.getItem("pipeline.workspace.workspaceId"))
+      (Boolean(readOptionalPreference("pipeline.workspace.workspaceId"))
         ? "project"
         : "chat"),
   );
@@ -131,7 +135,7 @@ export function useWorkspaceChromeSession(
 
 export function useWorkspaceSurfacePreference(surface: "chat" | "project") {
   useEffect(() => {
-    localStorage.setItem("pipeline.workspace.surface", surface);
+    writeOptionalPreference("pipeline.workspace.surface", surface);
   }, [surface]);
 }
 

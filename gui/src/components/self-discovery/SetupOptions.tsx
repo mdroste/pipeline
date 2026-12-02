@@ -169,9 +169,8 @@ export default function SetupOptions({
           onChange={(ideaAgents) => patch({ ideaAgents })}
         />
         <p>
-          Choose 1–8 to have ChatGPT or Claude Code divide the topic among
-          subagents once, before proposals are developed. Use 0 to skip
-          delegation.
+          Use 1–8 subagents to explore the topic before developing proposals.
+          Requires ChatGPT or Claude Code. Set 0 to skip.
         </p>
         <div className="ds-count-grid">
           {count("proposalReviewers", "Detailed proposal reviewers", 0, 4)}

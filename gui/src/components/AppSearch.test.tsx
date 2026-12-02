@@ -305,11 +305,11 @@ it("separates project scope from global actions and discloses unavailable conten
   ).not.toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Type"), "Notes");
   expect(
-    await screen.findByText(/No matches in the available results/),
+    await screen.findByText(/No matches in the results loaded so far/),
   ).toBeVisible();
   await user.selectOptions(screen.getByLabelText("Type"), "Actions");
   await user.click(
-    screen.getByRole("option", { name: /New reviewOpen setup/ }),
+    screen.getByRole("option", { name: /New reviewSet up a new review/ }),
   );
   expect(mocks.navigate).toHaveBeenLastCalledWith({ page: "main" });
   await user.selectOptions(screen.getByLabelText("Scope"), "all");

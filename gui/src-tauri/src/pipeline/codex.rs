@@ -313,7 +313,7 @@ async fn call_codex_inner(
         .spawn()
         .map_err(|e| format!("Failed to spawn codex: {e}. Is Codex CLI installed?"))?;
 
-    let (pid, start_time) = track_child_started(&child, app, label);
+    let (registration, start_time) = track_child_started(&child, app, label);
     let mut prompt_stdin = child
         .stdin
         .take()
@@ -401,11 +401,17 @@ async fn call_codex_inner(
                             if let Some(kind) = codex_completed_tool_kind(&event) {
                                 tool_calls.add_kind(kind, 1);
                             }
-                            if let Err(error) =
-                                update_last_agent_message(&event, &mut last_agent_text)
-                            {
-                                log(&app_stdout, format!("ERROR: {error}"));
-                                overflowed = true;
+                            match update_last_agent_message(&event, &mut last_agent_text) {
+                                Ok(true) => super::logging::emit_response(
+                                    &app_stdout,
+                                    &last_agent_text,
+                                    "streaming",
+                                ),
+                                Err(error) => {
+                                    log(&app_stdout, format!("ERROR: {error}"));
+                                    overflowed = true;
+                                }
+                                Ok(false) => {}
                             }
                         }
                         Some("turn.completed") => {
@@ -465,9 +471,17 @@ async fn call_codex_inner(
         )
     }));
 
-    let wait_result =
-        wait_for_child(&mut child, pid, timeout_secs, "Codex", "codex", label, app).await;
-    let streams = finish_streams(stdout_task, stderr_task, pid, "Codex").await;
+    let wait_result = wait_for_child(
+        &mut child,
+        &registration,
+        timeout_secs,
+        "Codex",
+        "codex",
+        label,
+        app,
+    )
+    .await;
+    let streams = finish_streams(stdout_task, stderr_task, &registration, "Codex").await;
     let status = wait_result?;
     let stdin_result = stdin_task
         .await

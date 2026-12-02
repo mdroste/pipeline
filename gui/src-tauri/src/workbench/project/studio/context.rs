@@ -36,7 +36,35 @@ pub fn capture_context(
         Some(id) => session_task_root(store, ws, id)?,
         None => root(store, ws)?,
     };
-    let bytes = files::SafeRoot::open(&directory)?.read(&request.path)?;
+    let safe = files::SafeRoot::open(&directory)?;
+    let stat = safe
+        .stat(&request.path)?
+        .ok_or_else(|| WorkbenchError::invalid("Source file is missing"))?;
+    if stat.kind != files::EntryKind::File {
+        return Err(WorkbenchError::invalid(
+            "Choose a regular project source file",
+        ));
+    }
+    // Asking about a large file needs its locator, not a full capture or a
+    // download of a cloud placeholder. Exact selections still verify identity.
+    if request.selection.is_none() && request.expected_hash.is_none() && stat.size > 64 * 1024 {
+        return desk::insert(
+            store,
+            ws,
+            "source_selection",
+            &request.path,
+            json!({
+                "path":request.path, "fileHash":null, "checkpointId":request.checkpoint_id,
+                "fileMetadata":{"sizeBytes":stat.size,"modifiedMs":stat.modified_ms},
+                "selection":null, "text":"", "basis":"metadata only; select a passage to include content",
+                "producingRuns":[],
+                "scope":"Selected source metadata only. File contents and content identity have not been captured."
+            }),
+            None,
+            operation,
+        );
+    }
+    let bytes = safe.read(&request.path)?;
     let content_hash = hash(&bytes);
     if request
         .expected_hash
@@ -88,6 +116,9 @@ pub fn capture_context(
         vec![]
     } else {
         research::list_executions(store, ws)?.into_iter().filter_map(|run| {
+            // Also exclude receipts saved before unstarted jobs stopped adopting
+            // pre-existing outputs. Older receipts without this field still work.
+            if run.validation["processStarted"] == false { return None; }
             let artifacts = run.output_manifest["artifacts"].as_array()?;
             let artifact = artifacts.iter().find(|artifact| {
                 artifact["contentHash"] == content_hash && artifact["path"].as_str().is_some_and(|path|

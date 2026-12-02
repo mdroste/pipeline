@@ -241,8 +241,7 @@ function HarnessPresetPanel({
         </div>
         {readOnly && (
           <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
-            Built-in profiles are read-only. Duplicate a profile to make an
-            independent copy that Pipeline updates never overwrite.
+            Duplicate a built-in profile to customize it.
           </p>
         )}
       </header>

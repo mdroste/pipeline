@@ -332,9 +332,7 @@ it("warns instead of calling an uncertain send unsent after a remount", async ()
     sendError: { code: "transport_lost", message: "Connection lost" },
   });
   await waitFor(() =>
-    expect(result.current.feedback.error).toContain(
-      "could not confirm whether the message was received",
-    ),
+    expect(result.current.feedback.error).toContain("Delivery is unconfirmed"),
   );
   expect(result.current.persistence.draft).toBe("Question");
   expect(mocks.sendTurn).not.toHaveBeenCalled();
@@ -908,7 +906,9 @@ describe("a send reopened near the end of its setup", () => {
     mocks.conversationSnapshot.mockRejectedValue(new Error("offline"));
     await emit({ epoch: 0, kind: "activeTurnChanged" });
     await waitFor(() =>
-      expect(result.current.feedback.error).toContain("stays locked"),
+      expect(result.current.feedback.error).toContain(
+        "Reopen the conversation to send it",
+      ),
     );
     expect(result.current.conversation.submitting).toBe(true);
 
@@ -942,7 +942,9 @@ describe("a send reopened near the end of its setup", () => {
     mocks.conversationSnapshot.mockRejectedValue(new Error("offline"));
     await emit({ epoch: 0, kind: "activeTurnChanged" });
     await waitFor(() =>
-      expect(result.current.feedback.error).toContain("stays locked"),
+      expect(result.current.feedback.error).toContain(
+        "Reopen the conversation to send it",
+      ),
     );
     mocks.conversationSnapshot.mockImplementation(
       async (id: string) => saved[id],

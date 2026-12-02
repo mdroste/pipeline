@@ -58,6 +58,7 @@ import type { ThemePreference } from "../lib/theme";
 import { useAppPreferences } from "../lib/appPreferences";
 import { router } from "../lib/router";
 import StorageSettings from "./StorageSettings";
+import DropboxSyncSettings from "./sync/DropboxSyncSettings";
 import WorkspaceResearchDataSettings from "./WorkspaceResearchDataSettings";
 import "./SettingsPage.css";
 import ReportIssueLink from "./ReportIssueLink";
@@ -529,6 +530,7 @@ export default function SettingsPage({
                 {section === "storage" && (
                   <>
                     <StorageSettings onSavingChange={setStorageSaving} />
+                    <DropboxSyncSettings onSavingChange={setStorageSaving} />
                     <SettingsCard id="workflow-history">
                       <SectionHeader
                         title="Review history"

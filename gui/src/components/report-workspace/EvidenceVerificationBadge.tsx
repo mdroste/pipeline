@@ -12,7 +12,7 @@ const LABELS: Record<
   verified_with_normalization: {
     label: "Quote found",
     detail:
-      "Pipeline found this text where it is cited after ignoring punctuation, case, hyphenation, LaTeX markup, or an ellipsis.",
+      "Quote found at the cited location, allowing for formatting differences or an ellipsis.",
     tone: "border-success text-success",
   },
   partially_verified: {
@@ -43,7 +43,7 @@ export function EvidenceVerificationBadge({
 }) {
   if (!status) return null;
   const { label, detail, tone } = LABELS[status];
-  const title = `${detail} This checks the quotation only, not whether the comment is correct.`;
+  const title = `${detail} Checks the quote, not the finding’s correctness.`;
   return (
     <span
       className={`inline-flex rounded-md border px-1.5 py-0.5 text-[0.625rem] font-medium ${tone}`}

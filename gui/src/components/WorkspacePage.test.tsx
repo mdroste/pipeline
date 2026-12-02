@@ -184,6 +184,25 @@ const mount = async () => {
   return view;
 };
 
+it("keeps the active tab and draft when closing cannot save", async () => {
+  localStorage.setItem("pipeline.workspace.sessionId", "conversation");
+  await mount();
+  const field = screen.getByRole("textbox", { name: "Message" });
+  fireEvent.change(field, { target: { value: "Do not lose this" } });
+  mocks.updateSession.mockRejectedValue(new Error("Cannot save draft"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Close Policy discussion" }),
+  );
+  await waitFor(() => expect(mocks.updateSession).toHaveBeenCalled());
+  expect(
+    screen.getByRole("tab", { name: "Policy discussion" }),
+  ).toHaveAttribute("aria-selected", "true");
+  expect(field).toHaveValue("Do not lose this");
+  expect(
+    localStorage.getItem("pipeline.workspace.openConversations.unfiled"),
+  ).toContain("conversation");
+});
+
 it.each(["chat", "project"])(
   "reports a failed Stop from the %s view and allows retry without claiming cancellation",
   async (surface) => {

@@ -565,6 +565,12 @@ pub(super) fn copy_docx_media(
 
 pub fn companion_pdf(source_path: &str) -> Option<PathBuf> {
     let source = Path::new(source_path);
+    let resolved = if source.is_dir() {
+        crate::pipeline::extract::find_main_tex(source)?
+    } else {
+        source.to_path_buf()
+    };
+    let source = resolved.as_path();
     if !source
         .extension()
         .and_then(|value| value.to_str())

@@ -52,8 +52,7 @@ export default function AssistantAccessChoice({
       ))}
       {value === "edit" && (
         <p role="note" className={notice}>
-          Make sure this folder is backed up, for example with Git or Dropbox,
-          so you can undo any changes an assistant makes to code or files.
+          Back up this folder before allowing edits.
         </p>
       )}
       {hint && <p className={muted}>{hint}</p>}

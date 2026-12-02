@@ -508,9 +508,8 @@ export default function WorkspaceHarnessEditor({
           </SidebarHeader>
           {successor && (
             <p className="m-2 rounded border border-blue-200 bg-blue-50 p-2 text-[0.6875rem] text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
-              Your next message starts a new assistant session with these
-              settings and the saved project context. Earlier messages remain
-              visible here.
+              Your next message starts a new assistant session using the saved
+              project context. Earlier messages remain visible.
             </p>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -610,7 +609,7 @@ export default function WorkspaceHarnessEditor({
                 workspaceName={snapshot.workspace?.name ?? null}
                 conversationOverrides={snapshot.session.overrides}
                 busy={busy || disabled}
-                successor={successor}
+                successor={compact && successor}
                 onSet={setAccess}
               />
             </div>

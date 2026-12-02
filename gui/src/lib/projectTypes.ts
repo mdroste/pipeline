@@ -80,6 +80,7 @@ export interface ResearchTask {
   status: string;
 }
 export interface Checkpoint {
+  copyDiscarded?: boolean;
   taskId: string;
   backend: string;
   rootIdentity: string;
@@ -183,7 +184,12 @@ export type ProjectAction =
       expectedRevision: number;
     }
   | { action: "undo" | "recover"; applicationId: string }
-  | { action: "reject"; checkpointId: string };
+  | { action: "reject"; checkpointId: string }
+  | {
+      action: "recoverCopy" | "discardCopy";
+      checkpointId: string;
+      expectedRevision: number;
+    };
 export interface DocumentView {
   revision: NonNullable<PaperWithRevision["revision"]>;
   title: string;

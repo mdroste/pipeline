@@ -133,7 +133,7 @@ describe("DepsCheck", () => {
       "The workflow could not be read.",
     );
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-      "Pipeline could not finish checking its dependencies.",
+      "Could not finish checking setup.",
     );
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();

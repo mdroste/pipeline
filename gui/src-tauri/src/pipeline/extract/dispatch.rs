@@ -89,17 +89,16 @@ pub async fn extract(
                     .await
                     .map_err(|e| format!("Hash computation failed: {e}"))??
             };
-            return tokio::time::timeout(
-                std::time::Duration::from_secs(settings.pdf_extraction_timeout_secs),
-                extract_llm(app, &pdf, &hash),
-            )
-            .await
-            .map_err(|_| {
-                format!(
-                    "LLM PDF extraction exceeded the {} second document budget",
-                    settings.pdf_extraction_timeout_secs
-                )
-            })?;
+            let deadline = tokio::time::Instant::now()
+                + std::time::Duration::from_secs(settings.pdf_extraction_timeout_secs);
+            return tokio::time::timeout_at(deadline, extract_llm(app, &pdf, &hash, deadline))
+                .await
+                .map_err(|_| {
+                    format!(
+                        "LLM PDF extraction exceeded the {} second document budget",
+                        settings.pdf_extraction_timeout_secs
+                    )
+                })?;
         }
     }
 

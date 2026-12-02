@@ -239,9 +239,8 @@ function StartEdit({ api }: { api: SurfaceApi }) {
   return (
     <Card title="Start an edit">
       <p className={muted}>
-        Choose the files the assistant may change. They are copied into a
-        separate working copy, so nothing in your folder changes until you
-        accept the edits below.
+        Choose files for the assistant to edit in a separate copy. Your folder
+        changes only when you accept the edits.
       </p>
       {!workspace?.root && (
         <p className={notice}>
@@ -423,9 +422,8 @@ function StartEdit({ api }: { api: SurfaceApi }) {
           </div>
           {backend === "git" && (
             <p className={muted}>
-              Copies the selected files to a separate worktree on a new codex/
-              branch. Your existing work stays unchanged. You decide what to
-              commit or push.
+              Edit selected files in a separate Git worktree on a new codex/
+              branch. You choose what to commit or push.
             </p>
           )}
         </>
@@ -504,7 +502,7 @@ export default function ProjectEdits(props: Props) {
               </p>
               <p className={`mt-2 ${muted}`}>
                 {selected.body.backend === "git"
-                  ? "Working copy on a separate Git branch; your own branch and index are untouched."
+                  ? "Separate Git working copy"
                   : "A separate copy of the files you selected."}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -554,6 +552,62 @@ export default function ProjectEdits(props: Props) {
                 >
                   Discard this edit
                 </button>
+                {!selected.body.copyDiscarded && (
+                  <button
+                    className={button}
+                    onClick={() =>
+                      void confirmDialog(
+                        "Use the files for this edit in the currently selected research data folder? Choose this only after moving or copying that folder. Inspect the recovered files before accepting changes; Git working copies become ordinary edit copies and checks must be rerun.",
+                        {
+                          title: "Recover a moved edit copy?",
+                          confirmLabel: "Recover copy",
+                        },
+                      ).then((confirmed) => {
+                        if (confirmed)
+                          void act({
+                            action: "recoverCopy",
+                            checkpointId: selected.id,
+                            expectedRevision: selected.revision,
+                          });
+                      })
+                    }
+                  >
+                    Recover moved copy
+                  </button>
+                )}
+                {!selected.body.copyDiscarded &&
+                  ["accepted", "rejected", "undone"].includes(
+                    selected.body.state,
+                  ) && (
+                    <button
+                      className={button}
+                      onClick={() =>
+                        void confirmDialog(
+                          "Permanently remove this edit's separate copy, including files not captured in its history? Saved snapshots and Undo remain available. Your project folder is unchanged. This can unblock backups when the copy contains unsupported or oversized files.",
+                          {
+                            title: "Remove retained edit copy?",
+                            confirmLabel: "Remove copy",
+                            destructive: true,
+                          },
+                        ).then((confirmed) => {
+                          if (confirmed)
+                            void act({
+                              action: "discardCopy",
+                              checkpointId: selected.id,
+                              expectedRevision: selected.revision,
+                            });
+                        })
+                      }
+                    >
+                      Remove retained copy
+                    </button>
+                  )}
+                {selected.body.copyDiscarded && (
+                  <p className={muted}>
+                    The retained copy was removed. Saved snapshots remain
+                    available.
+                  </p>
+                )}
               </div>
             </div>
             {selected.body.state !== "isolated" && (
@@ -561,8 +615,7 @@ export default function ProjectEdits(props: Props) {
                 <div className="grid gap-4 xl:grid-cols-[18rem_1fr]">
                   <div className="space-y-2">
                     <p className={muted}>
-                      Tick the files to copy back into your folder. Files you
-                      did not select are left alone.
+                      Select the files to copy back into your folder.
                     </p>
                     <button
                       className={button}

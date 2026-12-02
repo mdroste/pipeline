@@ -71,6 +71,7 @@ fn fallback_records_partition_usage_without_changing_effective_provenance() {
     use crate::pipeline::{call::UsageLimitFallback, logging::CallUsage};
     use crate::settings::ModelSelection;
     let resolution = |model: &str| ResolvedModel {
+        connection: None,
         selection: ModelSelection::Pinned {
             model: model.into(),
         },

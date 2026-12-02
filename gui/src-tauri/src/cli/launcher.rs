@@ -6,6 +6,72 @@ use std::process::{Command, Stdio};
 const MARKER: &str = "pipeline-cli-launcher-v1";
 const LOCATOR: &str = "pipeline-cli-app";
 
+#[cfg(windows)]
+fn own_process_tree() -> std::io::Result<()> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct BasicLimits {
+        process_time: i64,
+        job_time: i64,
+        flags: u32,
+        minimum_working_set: usize,
+        maximum_working_set: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority: u32,
+        scheduling: u32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct ExtendedLimits {
+        basic: BasicLimits,
+        io_counters: [u64; 6],
+        process_memory: usize,
+        job_memory: usize,
+        peak_process_memory: usize,
+        peak_job_memory: usize,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            class: i32,
+            info: *const c_void,
+            size: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    // Assign the launcher before spawning: Windows then assigns every child
+    // atomically, before its first instruction. The job handle is NOT inheritable.
+    // Keep it open until process exit, including abrupt termination. Closing it
+    // sooner would terminate this process as well as the engine and descendants.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut limits = ExtendedLimits::default();
+        limits.basic.flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if SetInformationJobObject(
+            job,
+            9,
+            (&limits as *const ExtendedLimits).cast(),
+            std::mem::size_of::<ExtendedLimits>() as u32,
+        ) == 0
+            || AssignProcessToJobObject(job, GetCurrentProcess()) == 0
+        {
+            let error = std::io::Error::last_os_error();
+            CloseHandle(job);
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 fn application(executable: &Path) -> Result<PathBuf, String> {
     let directory = executable.parent().ok_or("Missing command directory")?;
     // Bundled commands and symlinks to them preserve their original location.
@@ -66,6 +132,10 @@ pub fn main() {
     }
     #[cfg(windows)]
     {
+        if let Err(error) = own_process_tree() {
+            eprintln!("pipeline-cli: could not own the engine process tree: {error}");
+            std::process::exit(1);
+        }
         // Ctrl+C belongs to the engine. Do not let the waiting launcher exit
         // early or set the inheritable CTRL_C_EVENT-ignore process flag.
         unsafe extern "system" fn control(event: u32) -> i32 {

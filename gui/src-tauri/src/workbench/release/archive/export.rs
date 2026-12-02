@@ -192,6 +192,15 @@ pub fn export_archive_without(
     snapshot_database(&source, &snapshot_path)?;
     let snapshot = Connection::open(&snapshot_path)
         .map_err(|error| WorkbenchError::storage("Failed to open archive snapshot", error))?;
+    // Sync identity, folder paths, and outbox bookkeeping belong to this
+    // installation. A restored archive must opt in as a new sync device.
+    snapshot
+        .execute_batch(
+            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied;",
+        )
+        .map_err(|error| {
+            WorkbenchError::storage("Failed to remove local sync settings from archive", error)
+        })?;
     let workspace_count = snapshot
         .query_row("SELECT COUNT(*) FROM workspaces", [], |row| {
             row.get::<_, i64>(0)

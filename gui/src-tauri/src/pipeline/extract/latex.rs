@@ -14,7 +14,7 @@ pub(super) struct LatexReference {
 /// `\includegraphics` in every form TeX accepts. Staging and the bundle must
 /// agree, or a figure is copied but never attached to its node.
 pub(crate) const TEX_GRAPHICS_PATTERN: &str =
-    r"\\includegraphics\*?(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}";
+    r"\\includegraphics\*?(?:\s*(?:<[^>]*>|\[[^\]]*\]))*\s*\{([^}]+)\}";
 
 /// `\input name`, which TeX reads up to the next space.
 const BARE_INPUT_PATTERN: &str = r"\\input\s+([^\s{}%\\]+)";

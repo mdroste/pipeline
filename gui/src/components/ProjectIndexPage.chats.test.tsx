@@ -253,9 +253,7 @@ it("moves an unfiled chat into a project and refreshes its membership", async ()
     operationId: expect.any(String),
   });
   await user.click(screen.getByRole("button", { name: "No project" }));
-  expect(
-    await screen.findByText(/No conversations without a project/),
-  ).toBeVisible();
+  expect(await screen.findByText(/No unfiled conversations/)).toBeVisible();
 });
 
 it("keeps a failed move retryable and can remove a chat's project", async () => {

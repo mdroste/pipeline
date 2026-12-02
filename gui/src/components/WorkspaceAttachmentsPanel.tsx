@@ -195,7 +195,7 @@ export default function WorkspaceAttachmentsPanel({
           Using a document in the conversation switches to the Research
           assistant profile so ChatGPT can read it.
           {snapshot.activeBinding &&
-            " The assistant will use this document in your next message. Earlier messages stay in the conversation."}
+            " Include this document with your next message."}
         </p>
       )}
       {mode === "import" && (

@@ -258,8 +258,8 @@ export default function ResponseLinks({
           Linked edit: {linked.body.state} ·{" "}
           {linked.body.files.map((file) => file.path).join(", ")}.{" "}
           {linked.body.checksValid
-            ? "Recorded checks match the accepted combination."
-            : "Checks do not establish the accepted combination; inspect or rerun."}
+            ? "Checks match the accepted changes."
+            : "Checks do not confirm the accepted changes. Inspect the results or rerun the checks."}
         </p>
       )}
       {check && (

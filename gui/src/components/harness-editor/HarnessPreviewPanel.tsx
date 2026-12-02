@@ -53,9 +53,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Preview the settings and instructions for your next message. To change
-        them, edit the profile or permissions. Pipeline saves a copy with each
-        message.
+        Settings and instructions for your next message.
       </p>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-3">
         {facts.map(([label, value]) => (

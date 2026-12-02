@@ -50,6 +50,14 @@ export interface LogEntry {
   t: number;
   /** Present on the first line for an LLM session. */
   request?: LlmRequestDetails;
+  /** Bounded, provider-decoded response snapshot; independent of verbose logs. */
+  response?: SessionResponse;
+}
+
+export interface SessionResponse {
+  text: string;
+  state: "streaming" | "complete" | "error";
+  truncated?: boolean;
 }
 
 /** Start/end times (ms epoch) of a single pass, for elapsed-time display. */
@@ -96,7 +104,12 @@ export interface ProviderLimitNotice {
   label: string;
   provider: string;
   message: string;
-  status: "fallback_starting" | "recovered" | "fallback_failed" | "exhausted";
+  status:
+    | "fallback_starting"
+    | "recovered"
+    | "fallback_failed"
+    | "fallback_blocked"
+    | "exhausted";
   fallback_provider: string | null;
   fallback_model: string | null;
 }
@@ -133,3 +146,9 @@ export type PipelineState =
       runId: string | null;
     }
   | { kind: "error"; message: string; failedAt?: string };
+
+/** Review updates could not connect; keep diagnostics separate from the next action. */
+export interface ReviewUpdatesError {
+  message: string;
+  details: string;
+}

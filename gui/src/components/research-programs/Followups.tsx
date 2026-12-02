@@ -96,9 +96,8 @@ export default function Followups({
           : ""}
       </summary>
       <p className={muted}>
-        Draft your next message while the assistant works. Save it with Queue
-        next message, then choose Run next when you’re ready to send it.
-        Pipeline checks whether its sources have changed first.
+        Queue a draft while the assistant works. Run next sends it after
+        checking for source changes.
       </p>
       <textarea
         className={input}
@@ -288,8 +287,7 @@ export default function Followups({
                   value={review.request.context.items}
                 />
                 <p>
-                  This updates the queued message. Run next remains a separate
-                  action.
+                  Update the queued draft here, then choose Run next to send it.
                 </p>
                 <button
                   className={button}
@@ -345,8 +343,8 @@ export default function Followups({
       <details className="space-y-2">
         <summary>New conversation from selected context</summary>
         <p className={muted}>
-          Start a new conversation with the selected sources. Conversation
-          history and task permissions are not copied.
+          Start a new conversation with these sources. History and task
+          permissions are not copied.
         </p>
         <button
           className={button}

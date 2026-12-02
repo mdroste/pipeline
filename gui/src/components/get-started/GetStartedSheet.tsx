@@ -69,8 +69,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
                 id={descriptionId}
                 className="mt-0.5 text-ui-label text-ink-muted"
               >
-                Choose what you want to do. You can add connections and tools as
-                you need them.
+                Choose a starting point.
               </p>
             </div>
             <IconButton label="Close setup guide" onClick={onClose}>
@@ -140,8 +139,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
                 Explore an example review
               </button>
               <p className="text-ui-meta text-ink-muted">
-                The example uses a saved report. No account or model call is
-                needed.
+                Try a saved example without an account.
               </p>
             </section>
           ) : step === 1 ? (

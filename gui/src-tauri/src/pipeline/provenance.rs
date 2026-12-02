@@ -38,6 +38,7 @@ pub(super) fn call_record(
 ) -> StepCallRecord {
     let (model, model_basis) = recorded_model(provider, resolution, reported_model);
     StepCallRecord {
+        connection: resolution.connection,
         role: role.to_string(),
         provider: provider.to_string(),
         agent: agent.to_string(),
@@ -80,6 +81,7 @@ pub(super) fn call_records_for_output(output: &StepOutput) -> Vec<StepCallRecord
     }
 
     vec![StepCallRecord {
+        connection: None,
         role: output.phase.clone(),
         provider: output.provider.clone(),
         agent: output.agent.clone(),

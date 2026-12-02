@@ -143,9 +143,15 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
     if let Some((state, result, error)) = existing {
         return match (state.as_str(), result, error) {
             ("completed", Some(result), _) => serde_json::from_str(&result)
-                .map(|response| with_page_images(store, &workspace_id, response))
                 .map_err(|error| {
                     WorkbenchError::storage("Failed to decode recorded tool result", error)
+                })
+                .and_then(|response| {
+                    if matches!(tool, "workbench_research_run" | "workbench_run_lookup") {
+                        execution::compact_tool_replay(response)
+                    } else {
+                        Ok(with_page_images(store, &workspace_id, response))
+                    }
                 }),
             ("failed", _, Some(error)) => Ok(tool_response(
                 false,
@@ -405,9 +411,14 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                         "Execution receipt belongs to another workspace",
                     ));
                 }
-                Ok(serde_json::to_value(execution).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode execution receipt", error)
-                })?)
+                match arguments.get("section").and_then(Value::as_str) {
+                    Some(section) => execution::tool_detail(
+                        &execution,
+                        section,
+                        arguments.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
+                    ),
+                    None => execution::tool_summary(&execution),
+                }
             }
             "workbench_research_run" => {
                 let profile_id = required_argument(&arguments, "profileId")?.to_string();
@@ -431,9 +442,7 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                     "turn",
                     Some((&binding_id, turn_id, call_id)),
                 )?;
-                Ok(serde_json::to_value(execution).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode research execution", error)
-                })?)
+                execution::tool_summary(&execution)
             }
             _ => Err(WorkbenchError::invalid("Unknown dynamic research tool")),
         }

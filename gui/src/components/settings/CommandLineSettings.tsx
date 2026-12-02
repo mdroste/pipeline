@@ -35,13 +35,15 @@ export default function CommandLineSettings() {
     <SettingsCard id="command-line-tools">
       <SectionHeader
         title="Command-line tools"
-        description="Run Pipeline from a terminal or script. Optional; the desktop app works without installing this command."
+        description="Install pipeline-cli to run Pipeline from a terminal or script. It uses this app’s tools, models, and research data."
       />
-      <p className="settings-row-description">
-        Uses this app’s engine, PDF tools, and installed models. Installs
-        immediately without another download and stays current with the app.
-        Existing bundled command paths continue to work.
-      </p>
+      <details className="settings-disclosure">
+        <summary>Command details</summary>
+        <p className="settings-row-description mt-2">
+          No additional download is needed. The command updates with the app.
+          Existing bundled command paths continue to work.
+        </p>
+      </details>
       {error && (
         <p role="alert" className="settings-error">
           {error}
@@ -87,8 +89,7 @@ export default function CommandLineSettings() {
       {status?.installed && (
         <div className="mt-4 space-y-3">
           <p role="status" className="settings-row-description">
-            Command installed. Your research data and models are shared with the
-            app.
+            pipeline-cli installed.
           </p>
           <label className="block text-sm">
             Try it in a terminal

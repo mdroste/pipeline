@@ -101,7 +101,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
     <div className="ui-page ui-page--index">
       <PageHeader
         title="Review design gallery"
-        description="Start from a review design. Add a review design you can edit. Check its prompts, models, step order, and file access before running it."
+        description="Add a review design, then check its prompts, models, steps, and file access."
       />
 
       {error && (

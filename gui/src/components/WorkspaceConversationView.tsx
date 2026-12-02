@@ -286,15 +286,9 @@ export default function WorkspaceConversationView({
                 style={{ margin: "0 auto" }}
               />
               <h2>
-                {snapshot
-                  ? "What are you working on?"
-                  : "A place to think things through"}
+                {snapshot ? "What are you working on?" : "Start a conversation"}
               </h2>
-              <p>
-                {snapshot
-                  ? "Ask a question, explore an idea, or add files to work from."
-                  : "Start a conversation to explore an idea or work through your research."}
-              </p>
+              {snapshot && <p>Ask a question or add files.</p>}
               {onNewConversation && (
                 <button
                   type="button"

@@ -195,7 +195,7 @@ it("finds assistant-linked files in the working copy and pages through earlier m
       onClose={vi.fn()}
     />,
   );
-  const tree = await screen.findByRole("tree", { name: "Artifact files" });
+  const tree = await screen.findByRole("tree", { name: "Files" });
   fireEvent.click(
     await within(tree).findByRole("treeitem", { name: "results.md" }),
   );

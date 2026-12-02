@@ -58,7 +58,7 @@ export default function NotificationSettings() {
       <div id="desktop-notifications" className="settings-anchor">
         <Toggle
           label="Desktop notifications"
-          description="Also show notifications outside Pipeline. Your system may ask for permission first."
+          description="Show system notifications."
           checked={p.desktopNotifications}
           onChange={async (value) => {
             if (busy) return;

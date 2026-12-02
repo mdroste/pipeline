@@ -171,7 +171,7 @@ it("commits the checked files with the summary and clears the box", async () => 
       },
     ]),
   );
-  expect(await screen.findByText(/Nothing to commit/)).toBeVisible();
+  expect(await screen.findByText(/No changes to commit/)).toBeVisible();
 });
 
 /** Writes a summary and commits whatever is checked. */
@@ -462,7 +462,7 @@ it("asks before Git passes over an unsaved draft", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   expect(vi.mocked(confirmDialog).mock.calls[0][0]).toContain(
-    "unsaved draft of paper.tex",
+    "unsaved drafts of paper.tex",
   );
   await vi.mocked(confirmDialog).mock.results[0].value;
   expect(actions()).toEqual([]);
@@ -489,7 +489,7 @@ it("asks about a draft in Write, but not one in a working copy", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   const question = vi.mocked(confirmDialog).mock.calls[0][0];
-  expect(question).toContain("unsaved draft of paper.tex.");
+  expect(question).toContain("unsaved drafts of paper.tex will stay");
   expect(question).not.toContain("notes.txt");
 });
 

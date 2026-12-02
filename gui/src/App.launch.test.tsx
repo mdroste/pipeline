@@ -301,7 +301,7 @@ describe("App launch", () => {
     await act(async () => finishCheck?.());
     await waitFor(() =>
       expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-        "Pipeline has the model access and parsing tools it needs.",
+        "Models and document tools are ready.",
       ),
     );
   });

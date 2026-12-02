@@ -272,7 +272,10 @@ impl Coordinator {
                         Action::Delay { .. } | Action::Until { .. } | Action::Input { .. }
                     );
                     let kind = match pending.step.action {
-                        Action::Workspace { .. } => "workspace",
+                        Action::Workspace { .. }
+                        | Action::Check { .. }
+                        | Action::CapturedCheck { .. }
+                        | Action::Deliver { .. } => "workspace",
                         Action::Review { .. } => "review",
                         _ => "other",
                     };

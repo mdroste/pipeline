@@ -338,8 +338,12 @@ export default function VersionControl({
   onAttachFolder,
   onFilesChanged,
   data,
+  view: controlledView,
+  onViewChange,
 }: {
   data?: ProjectHome;
+  view?: "changes" | "history";
+  onViewChange?: (view: "changes" | "history") => void;
   workspaceId: string;
   active: boolean;
   onAttachFolder: () => void;
@@ -352,7 +356,15 @@ export default function VersionControl({
   // clears on the next good one.
   const [loadError, setLoadError] = useState("");
   const error = actionError || loadError;
-  const [view, setView] = useState<"changes" | "history">("changes");
+  const [localView, setLocalView] = useState<"changes" | "history">("changes");
+  const view = controlledView ?? localView;
+  const setView = useCallback(
+    (next: "changes" | "history") => {
+      setLocalView(next);
+      onViewChange?.(next);
+    },
+    [onViewChange],
+  );
   const [connecting, setConnecting] = useState(false);
   const setMessage = useCallback(
     (next: { summary: string; description: string }) =>
@@ -414,7 +426,7 @@ export default function VersionControl({
       if (
         drafts.length &&
         !(await confirmDialog(
-          `Git uses the saved copy of a file, not your unsaved draft of ${drafts.join(", ")}. Your draft stays where you wrote it, in Files or Write, and you can compare it with the file afterwards.`,
+          `Git will use the saved files. Your unsaved drafts of ${drafts.join(", ")} will stay in Files or Write.`,
           { title: "Unsaved draft", confirmLabel: "Continue" },
         ))
       )
@@ -461,7 +473,7 @@ export default function VersionControl({
         update({ busy: false, running: null });
       }
     },
-    [workspaceId, update, onFilesChanged],
+    [workspaceId, update, onFilesChanged, setView],
   );
 
   const openFile = (path: string) =>
@@ -579,25 +591,29 @@ export default function VersionControl({
           onRefresh={onFilesChanged}
         />
       )}
-      <div className="vc-tabs">
-        <SegmentedControl
-          label="Version control view"
-          value={view}
-          onChange={setView}
-          options={[
-            {
-              value: "changes",
-              label: changeCount ? `Changes (${changeCount})` : "Changes",
-            },
-            { value: "history", label: "History" },
-          ]}
-        />
-        {state.folderPrefix && (
-          <span className="vc-checked">
-            Showing only this project&rsquo;s folder in the repository
-          </span>
-        )}
-      </div>
+      {(!controlledView || state.folderPrefix) && (
+        <div className="vc-tabs">
+          {!controlledView && (
+            <SegmentedControl
+              label="Version control view"
+              value={view}
+              onChange={setView}
+              options={[
+                {
+                  value: "changes",
+                  label: changeCount ? `Changes (${changeCount})` : "Changes",
+                },
+                { value: "history", label: "History" },
+              ]}
+            />
+          )}
+          {state.folderPrefix && (
+            <span className="vc-checked">
+              Showing only this project&rsquo;s folder in the repository
+            </span>
+          )}
+        </div>
+      )}
       <div className="vc-split">
         {view === "changes" ? (
           <ChangesPane

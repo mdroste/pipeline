@@ -2,6 +2,44 @@
 use super::*;
 use crate::agent_runtime::events::NormalizedEvent;
 
+#[tokio::test]
+async fn a_poll_write_failure_keeps_the_live_child_and_retries_bookkeeping() {
+    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
+    let temp = tempfile::tempdir().unwrap();
+    let c = coordinator(&temp);
+    let (_w, p, child, _) = author_turn(&c, crate::workbench::api::NAMESPACE);
+    storage::touch_due(&c.store, &p.run.id, Some(now() - 1)).unwrap();
+    c.store
+        .connection()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER reject_poll BEFORE UPDATE OF due_at ON discovery_runs
+         WHEN NEW.state = OLD.state AND NEW.due_at != OLD.due_at
+         BEGIN SELECT RAISE(FAIL, 'temporary poll write failure'); END;",
+        )
+        .unwrap();
+    assert!(tick(&c)
+        .await
+        .unwrap_err()
+        .contains("temporary poll write failure"));
+    let kept = storage::load(&c.store, &p.run.id).unwrap();
+    assert_eq!(kept.run.state, p.run.state);
+    assert_eq!(kept.run.active_child.as_ref(), Some(&child.id));
+    assert_eq!(kept.run.stop_outcome, None);
+    assert_eq!(c.store.get(&child.id).unwrap().state, child.state);
+    assert_eq!(kept.run.actions_reserved, p.run.actions_reserved);
+    c.store
+        .connection()
+        .unwrap()
+        .execute_batch("DROP TRIGGER reject_poll;")
+        .unwrap();
+    tick(&c).await.unwrap();
+    let retried = storage::load(&c.store, &p.run.id).unwrap();
+    assert!(retried.run.due_at.unwrap() > now());
+    assert_eq!(retried.run.active_child, kept.run.active_child);
+    assert_eq!(retried.run.actions_reserved, kept.run.actions_reserved);
+}
+
 /// Finishes the active child with this reply, as the coordinator would.
 fn reply(c: &Coordinator, p: &Portfolio, text: &str) -> TaskRun {
     let mut child = c.store.get(p.run.active_child.as_ref().unwrap()).unwrap();

@@ -58,7 +58,7 @@ export function RepositorySetup({
       }
       description={
         state.problem ??
-        "Git keeps a history of your files, so you can see what changed, go back, and work with coauthors. Nothing leaves your computer until you connect a remote and push."
+        "Git records file versions. Connect a remote and push when you want to share them."
       }
       action={
         !state.problem && (
@@ -158,9 +158,8 @@ export function ConnectRemote({
         </label>
       )}
       <p>
-        A remote keeps a copy of this repository online, where coauthors can
-        reach it. Create an empty repository on your host, with no README or
-        license, then paste its address here.
+        Create an empty remote repository, without a README or license, and
+        paste its address here.
       </p>
       <div className="vc-connect-hosts">
         {HOSTS.map((host) => (

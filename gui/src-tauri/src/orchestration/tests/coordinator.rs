@@ -17,6 +17,93 @@ pub(super) fn coordinator_fixture() -> (tempfile::TempDir, Arc<Coordinator>) {
     });
     (temp, manager)
 }
+
+#[tokio::test]
+async fn delivery_waits_for_the_workspace_slot_without_creating_attempts() {
+    let (_temp, m) = coordinator_fixture();
+    let run = m
+        .store
+        .create(
+            "busy-delivery",
+            chain(vec![step(
+                "deliver",
+                Action::Deliver {
+                    input: Binding::Literal {
+                        value: json!("result"),
+                    },
+                },
+            )]),
+            Scope::default(),
+            json!({}),
+            now(),
+            true,
+        )
+        .unwrap();
+    let (stop, _) = watch::channel(false);
+    m.active
+        .lock()
+        .unwrap()
+        .insert("other/turn".into(), ("workspace".into(), stop));
+    for _ in 0..12 {
+        m.store
+            .connection()
+            .unwrap()
+            .execute("UPDATE runs SET due_at=0 WHERE id=?1", [&run.id])
+            .unwrap();
+        m.tick().await.unwrap();
+        let waiting = m.store.get(&run.id).unwrap();
+        assert!(waiting.progress.receipts.is_empty());
+        assert_eq!(waiting.progress.actions, 0);
+    }
+    let actions = m.store.root.join("actions");
+    assert!(!actions.exists() || std::fs::read_dir(actions).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn a_busy_attempt_keeps_its_directory_owned_until_retention() {
+    let (_temp, m) = coordinator_fixture();
+    let mut run = m
+        .store
+        .create(
+            "busy-race",
+            chain(vec![delay("step")]),
+            Scope::default(),
+            json!({}),
+            now(),
+            true,
+        )
+        .unwrap();
+    let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &run.inputs) else {
+        panic!()
+    };
+    done(&mut run.progress, &ready[0], json!({}));
+    let receipt = run.progress.receipts.get_mut("step").unwrap();
+    receipt.state = "running".into();
+    receipt.operation = store::id();
+    let operation = receipt.operation.clone();
+    adapters::contract::mark(&m.store, &operation, adapters::contract::Kind::Deliver).unwrap();
+    run.state = "running".into();
+    m.store.save(&mut run, "stepStarted", "Started").unwrap();
+    m.complete(&run.id, "step", Err("task_busy: active turn".into()))
+        .await
+        .unwrap();
+    let mut run = m.store.get(&run.id).unwrap();
+    assert!(run.progress.receipts.is_empty());
+    run.state = "cancelled".into();
+    run.due_at = None;
+    m.store.save(&mut run, "cancelled", "Cancelled").unwrap();
+    m.store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET updated_at=?2 WHERE id=?1",
+            rusqlite::params![run.id, now() - 40 * 86400],
+        )
+        .unwrap();
+    m.store.set_preference("retentionAt", &json!(0)).unwrap();
+    m.tick().await.unwrap();
+    assert!(!m.store.root.join("actions").join(operation).exists());
+}
 pub(super) async fn drive(manager: &Arc<Coordinator>, id: &str, state: &str) -> TaskRun {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {

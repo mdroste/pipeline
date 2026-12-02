@@ -112,10 +112,7 @@ export default function ResearchActivity({
       }
     >
       {asPage ? (
-        <PageHeader
-          title="All activity"
-          description="See work in progress, completed work, and items that need your attention."
-        />
+        <PageHeader title="All activity" />
       ) : (
         <div className="flex justify-between">
           <h2 className="font-semibold">Suite activity</h2>
@@ -233,8 +230,7 @@ export default function ResearchActivity({
         </section>
       )}
       <p className={`${muted} ${asPage ? "mt-6 px-3" : "mt-4"}`}>
-        Stop or resume work from its own page. Stopping a review leaves project
-        jobs running.
+        Open an item to stop or resume it.
       </p>
     </aside>
   );

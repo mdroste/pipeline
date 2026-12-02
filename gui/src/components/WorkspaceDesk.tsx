@@ -54,9 +54,9 @@ function subscribeVisibility(listener: () => void) {
 const windowVisible = () => document.visibilityState !== "hidden";
 
 /** The conversation pane's default and smallest size, in pixels. */
-const ASSISTANT = { width: 440, height: 320, minWidth: 320, minHeight: 200 };
+const ASSISTANT = { width: 360, height: 320, minWidth: 320, minHeight: 200 };
 /** The project keeps at least this much room; the conversation may take the rest. */
-const PROJECT_MIN = { width: 400, height: 180 };
+const PROJECT_MIN = { width: 560, height: 180 };
 /** Sizes are bounded by the desk, not by a fixed maximum. */
 const UNBOUNDED = 10_000;
 

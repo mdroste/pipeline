@@ -739,11 +739,7 @@ pub async fn shutdown() {
 pub(crate) fn complete_tool_result(store: &Store, execution_id: &str) -> WorkbenchResult<Value> {
     reconcile_abandoned(store)?;
     let e = get_execution(store, execution_id)?;
-    let response = tool_response(
-        true,
-        &serde_json::to_value(&e)
-            .map_err(|e| WorkbenchError::storage("Failed to encode execution", e))?,
-    );
+    let response = tool_response(true, &super::execution::tool_summary(&e)?);
     open_connection(store)?.execute("UPDATE tool_receipts SET result_json=?2,ended_at=?3 WHERE (binding_id,provider_turn_id,call_id) IN (SELECT binding_id,provider_turn_id,tool_call_id FROM research_executions WHERE id=?1) AND state='completed'",params![execution_id,response.to_string(),now()]).map_err(|e|WorkbenchError::storage("Failed to finish execution tool receipt",e))?;
     Ok(response)
 }

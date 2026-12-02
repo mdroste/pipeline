@@ -4,6 +4,32 @@ import ProviderLimitBanner from "./ProviderLimitBanner";
 
 vi.mock("../lib/platform", () => ({ isMac: true }));
 
+it("explains a blocked fallback without promising a switch", () => {
+  render(
+    <ProviderLimitBanner
+      notices={[
+        {
+          pass_key: "review",
+          label: "Review",
+          provider: "claude",
+          message: "Subscription calls cannot fall back to API billing.",
+          status: "fallback_blocked",
+          fallback_provider: "codex",
+          fallback_model: null,
+        },
+      ]}
+      onOpenSettings={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "No backup call was attempted",
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Subscription calls cannot fall back to API billing",
+  );
+  expect(screen.getByRole("alert")).not.toHaveTextContent("Switching");
+});
+
 it("drags the macOS window from the banner row without capturing its button", () => {
   render(
     <ProviderLimitBanner

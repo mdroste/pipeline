@@ -21,6 +21,7 @@ pub(crate) mod shell;
 mod shell_policy;
 pub mod store;
 pub(crate) mod submission;
+pub(crate) mod sync;
 pub(crate) mod tasks;
 pub mod titles;
 mod transcript_text;

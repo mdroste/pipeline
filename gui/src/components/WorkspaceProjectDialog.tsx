@@ -70,7 +70,7 @@ export default function WorkspaceProjectDialog({
   const created = useRef<Workspace | null>(null);
   const paperImported = useRef(false);
   const titleId = useId();
-  const descriptionId = useId();
+
   const dialogRef = useModalDialog<HTMLDivElement>(
     () => {
       if (!busy) onClose();
@@ -203,7 +203,6 @@ export default function WorkspaceProjectDialog({
       role={embeddedDialogs ? "group" : "dialog"}
       aria-modal={embeddedDialogs ? undefined : true}
       aria-labelledby={titleId}
-      aria-describedby={descriptionId}
       aria-busy={busy}
       className="fixed inset-0 z-40 flex items-center justify-center bg-[var(--ui-scrim)] p-4"
       onPointerDown={(event) => {
@@ -221,12 +220,6 @@ export default function WorkspaceProjectDialog({
           <h2 id={titleId} className="text-base font-semibold">
             New project
           </h2>
-          <p
-            id={descriptionId}
-            className="mt-1 text-xs text-gray-500 dark:text-neutral-400"
-          >
-            Keep papers, slides, files, and conversations together.
-          </p>
         </div>
         <label className="block text-xs">
           Name
@@ -306,7 +299,7 @@ export default function WorkspaceProjectDialog({
             setAccess(value);
           }}
           disabled={busy || accessSaved.current}
-          hint="Change it later in Project settings. A single conversation can also choose in its Assistant settings."
+          hint="Change this in Project settings, or override it for a conversation in Assistant settings."
         />
         <div className="text-xs">
           <span className="block">
@@ -379,9 +372,6 @@ export default function WorkspaceProjectDialog({
                 </option>
               ))}
             </select>
-            <span className="block mt-1 text-gray-500">
-              Opening a file does not build or execute it.
-            </span>
           </label>
         )}
         {scanNotice && (

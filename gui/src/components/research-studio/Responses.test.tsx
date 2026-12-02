@@ -121,6 +121,52 @@ it("opens the requested response after loading and preserves the existing draft 
   );
 });
 
+it("consumes a deep link once across tab changes but honors a new request for the same response", async () => {
+  const onResponseOpen = vi.fn();
+  const target = (active: boolean, request = 1) => (
+    <Responses
+      workspaceId="ws"
+      data={data}
+      onRefresh={async () => {}}
+      onDocument={vi.fn()}
+      active={active}
+      responseTargetId="r1"
+      responseTargetRequest={request}
+      onResponseOpen={onResponseOpen}
+    />
+  );
+  const mounted = render(target(true));
+  expect(await screen.findByLabelText("Draft response")).toHaveValue(
+    "First draft",
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^2\./ }));
+  fireEvent.change(screen.getByLabelText("Draft response"), {
+    target: { value: "Keep response two" },
+  });
+  mounted.rerender(target(false));
+  mounted.rerender(target(true));
+  await act(async () => {});
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Draft response")).toHaveValue(
+    "Keep response two",
+  );
+  mocks.confirm.mockResolvedValueOnce(false);
+  mounted.rerender(target(true, 2));
+  await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+  mounted.rerender(target(false, 2));
+  mounted.rerender(target(true, 2));
+  await act(async () => {});
+  expect(mocks.confirm).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Draft response")).toHaveValue(
+    "Keep response two",
+  );
+  mocks.confirm.mockResolvedValueOnce(true);
+  mounted.rerender(target(true, 3));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Draft response")).toHaveValue("First draft"),
+  );
+});
+
 it("keeps an unsaved reply when the prompt for another comment is cancelled", async () => {
   render(view());
   fireEvent.click(await screen.findByRole("button", { name: /^1\./ }));

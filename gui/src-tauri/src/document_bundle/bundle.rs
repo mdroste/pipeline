@@ -346,6 +346,12 @@ impl DocumentBundle {
     /// semantic content (equations, results, captions, tables, figures) while
     /// omitting duplicate page/paragraph/footer nodes entirely.
     pub fn to_model_index_pretty(&self) -> Result<String, String> {
+        Ok(self.to_model_index_files()?.remove(0).1)
+    }
+
+    /// Stage all returned files together. Large indexes reference bounded
+    /// detail pages relative to document_index.json.
+    pub fn to_model_index_files(&self) -> Result<Vec<(String, String)>, String> {
         let keep_node = |node: &DocumentNode| {
             !matches!(
                 node.kind.as_str(),
@@ -404,14 +410,7 @@ impl DocumentBundle {
         };
         let json = serde_json::to_string_pretty(&index)
             .map_err(|error| format!("Failed to serialize document index: {error}"))?;
-        if json.len() > MAX_MODEL_DOCUMENT_INDEX_BYTES {
-            return Err(format!(
-                "Document index is {} MB; the model-readable limit is {} MB",
-                json.len().div_ceil(1024 * 1024),
-                MAX_MODEL_DOCUMENT_INDEX_BYTES / (1024 * 1024)
-            ));
-        }
-        Ok(json)
+        super::model_index::files(json)
     }
 
     pub fn to_jsonl(&self) -> Result<String, String> {

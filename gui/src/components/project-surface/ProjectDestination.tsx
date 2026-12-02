@@ -24,18 +24,16 @@ import ObjectPane from "../research-desk/ObjectPane";
 import ProjectOverview from "./ProjectOverview";
 import ProjectSettings from "./ProjectSettings";
 import OverviewOptions from "./OverviewOptions";
-import { Icon } from "../../ui/icons";
 import ProjectActionItems from "./ProjectActionItems";
 import ProjectReviews from "./ProjectReviews";
-import ProjectEdits from "./ProjectEdits";
+import ProjectChanges from "./ProjectChanges";
+import ProjectFileWorkspace from "./ProjectFileWorkspace";
 import ProjectDocuments from "./ProjectDocuments";
 import ProjectPage from "./ProjectPage";
 import type { SurfaceApi, ProjectTab } from "./shared";
 import type { ProjectReadingState } from "./useProjectReadingState";
 import type { ProjectSelectionActions } from "./useProjectSelectionActions";
 import type { WorkspaceProjectSurfaceProps } from "./types";
-const ProjectFiles = lazy(() => import("../file-workspace/ProjectFiles"));
-const VersionControl = lazy(() => import("../version-control/VersionControl"));
 const ResearchStudio = lazy(() => import("../WorkspaceResearchStudio"));
 const ResearchPanel = lazy(() => import("../WorkspaceResearchPanel"));
 
@@ -114,17 +112,11 @@ export default function ProjectDestination({
   const { workspaceId, data, workspace, run, reportError, setTab } = api;
   const [checkpointId, setCheckpointId] = useState<string>();
   const [reviewsBeside, setReviewsBeside] = useState(false);
-  const [responseId, setResponseId] = useState<string>();
-  const [initialScript, setInitialScript] = useState<{
-    path: string;
+  const [responseTarget, setResponseTarget] = useState<{
+    id?: string;
     request: number;
-  }>();
+  }>({ request: 0 });
   const [executionTargetId, setExecutionTargetId] = useState<string>();
-  /** The script whose run setup or output is open, to go back to. */
-  const [runSource, setRunSource] = useState<string | null>(null);
-  useEffect(() => {
-    if (tab !== "execution") setRunSource(null);
-  }, [tab]);
   const askSource = async (
     passage: FilePassage & { checkpointId?: string | null },
   ) => {
@@ -162,7 +154,11 @@ export default function ProjectDestination({
       if (action.tab === "tasks" && action.targetId)
         api.setTaskId(action.targetId);
       if (action.tab === "edits") setCheckpointId(action.targetId);
-      if (action.tab === "responses") setResponseId(action.targetId);
+      if (action.tab === "responses")
+        setResponseTarget((previous) => ({
+          id: action.targetId,
+          request: previous.request + 1,
+        }));
       if (action.tab === "execution") setExecutionTargetId(action.targetId);
       setTab(action.tab);
     }
@@ -278,7 +274,8 @@ export default function ProjectDestination({
           workspaceId={workspaceId}
           data={data}
           onRefresh={refresh}
-          responseTargetId={responseId}
+          responseTargetId={responseTarget.id}
+          responseTargetRequest={responseTarget.request}
           onResponseOpen={(id, title) =>
             rememberWork(workspaceId, {
               id: `response:${id}`,
@@ -433,52 +430,46 @@ export default function ProjectDestination({
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "files"}>
-        <div className="min-h-0 flex-1">
-          <Suspense fallback={<p>Loading files…</p>}>
-            <ProjectFiles
-              onRunFile={(path) => {
-                setInitialScript({ path, request: Date.now() });
-                setRunSource(path);
-                setTab("execution");
-              }}
-              onShowRun={(path, runId) => {
-                setExecutionTargetId(runId);
-                setRunSource(path);
-                setTab("execution");
-              }}
-              workspaceId={workspaceId}
-              paths={filePaths}
-              initial={fileLocation}
-              onNavigate={(location) => {
-                if (tab === "files")
-                  rememberWork(workspaceId, {
-                    id: `file:${location.path}`,
-                    title: location.path.split("/").at(-1) ?? location.path,
-                    tab: "files",
-                    location,
-                  });
-              }}
-              onSaved={() => void refresh()}
-              onAsk={(passage) => void askSource(passage).catch(reportError)}
-              onAskFile={(path) => void askFile(path).catch(reportError)}
-            />
-          </Suspense>
-        </div>
+        <ProjectFileWorkspace
+          key={workspaceId}
+          workspace={workspace}
+          snapshot={
+            snapshot?.session.workspaceId === workspaceId ? snapshot : null
+          }
+          active={!object && tab === "files"}
+          onSnapshot={onSnapshot}
+          onError={reportError}
+          onChanged={onChanged}
+          workspaceId={workspaceId}
+          paths={filePaths}
+          initial={fileLocation}
+          onNavigate={(location) => {
+            if (tab === "files")
+              rememberWork(workspaceId, {
+                id: `file:${location.path}`,
+                title: location.path.split("/").at(-1) ?? location.path,
+                tab: "files",
+                location,
+              });
+          }}
+          onSaved={() => void refresh()}
+          onAsk={(passage) => void askSource(passage).catch(reportError)}
+          onAskFile={(path) => void askFile(path).catch(reportError)}
+        />
       </RetainedWorkspaceView>
-      <RetainedWorkspaceView active={!object && tab === "version-control"}>
-        {tab === "version-control" && (
-          <div className="min-h-0 flex-1">
-            <Suspense fallback={<p>Loading version control…</p>}>
-              <VersionControl
-                data={data}
-                workspaceId={workspaceId}
-                active={!object}
-                onAttachFolder={() => void attachFolder()}
-                onFilesChanged={() => void refresh()}
-              />
-            </Suspense>
-          </div>
-        )}
+      <RetainedWorkspaceView
+        active={!object && (tab === "edits" || tab === "version-control")}
+      >
+        <ProjectChanges
+          key={workspaceId}
+          api={api}
+          tab={tab}
+          active={!object && (tab === "edits" || tab === "version-control")}
+          selectedCheckpointId={checkpointId}
+          onConversation={onConversation}
+          onAttachFolder={() => void attachFolder()}
+          onFilesChanged={() => void refresh()}
+        />
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "documents"}>
         <ProjectDocuments
@@ -499,15 +490,6 @@ export default function ProjectDestination({
           onImport={() => void importPaper()}
           onAddVersion={() => void addVersion()}
         />
-      </RetainedWorkspaceView>
-      <RetainedWorkspaceView active={!object && tab === "edits"}>
-        <ProjectPage view="edits">
-          <ProjectEdits
-            {...api}
-            selectedCheckpointId={checkpointId}
-            onConversation={onConversation}
-          />
-        </ProjectPage>
       </RetainedWorkspaceView>
       {(["writing", "responses"] as const).map((view) => (
         <RetainedWorkspaceView key={view} active={!object && tab === view}>
@@ -549,16 +531,6 @@ export default function ProjectDestination({
       {(["memory", "execution", "review", "exchange"] as const).map((view) => (
         <RetainedWorkspaceView key={view} active={!object && tab === view}>
           <div className="project-panel">
-            {view === "execution" && runSource && (
-              <button
-                type="button"
-                className="project-run-back"
-                onClick={() => setTab("files")}
-              >
-                <Icon name="arrow-left" className="h-4 w-4" />
-                Back to {runSource.split("/").pop()}
-              </button>
-            )}
             <Suspense
               fallback={
                 <section className="workspace-panel-loading">
@@ -585,7 +557,6 @@ export default function ProjectDestination({
                 initialTab={panelTab[view]}
                 allowedTabs={[panelTab[view]]}
                 resultsView="all"
-                initialScript={view === "execution" ? initialScript : undefined}
                 executionTargetId={
                   view === "execution" ? executionTargetId : undefined
                 }

@@ -62,6 +62,8 @@ it("names the source step of an artifact fan-out", () => {
     steps: [source, step],
   } as unknown as PipelineConfig);
 
-  expect(sentence).toContain("Fans out over up to 20 items from Synthesis.");
+  expect(sentence).toContain(
+    "Runs once per item from Synthesis, up to 20 items.",
+  );
   expect(sentence).not.toContain("files matching");
 });

@@ -138,7 +138,8 @@ export default function ProjectAssistantAccess({
       </label>
       {tooLong ? (
         <p id={hintId} role="alert" className={fieldError}>
-          Shorten this to 4 KiB or less, about 4,000 characters.
+          Text exceeds the 4 KiB limit (about 4,000 English characters). Shorten
+          it to continue.
         </p>
       ) : (
         <p id={hintId} className={muted}>

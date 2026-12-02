@@ -18,15 +18,15 @@ export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
     },
     stata: {
       name: "Stata",
-      use: "Run do-files as local checks in a project. Pipeline reads the log for error codes and records the Stata version.",
+      use: "Run Stata do-files.",
     },
     r: {
       name: "R",
-      use: "Run R scripts as local checks. Pipeline records the R version and the hash of renv.lock.",
+      use: "Run R scripts.",
     },
     python: {
       name: "Python",
-      use: "Run Python scripts with the project's environment. Pipeline records the version and lockfile hashes.",
+      use: "Run Python scripts in your project’s environment.",
     },
     jupyter: {
       name: "Jupyter",
@@ -34,7 +34,7 @@ export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
     },
     julia: {
       name: "Julia",
-      use: "Run Julia scripts with the project's environment. Pipeline records Project.toml and Manifest.toml.",
+      use: "Run Julia scripts in your project’s environment.",
     },
     quarto: {
       name: "Quarto",
@@ -47,7 +47,7 @@ export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
   };
 
 export const REPLICATION_NOTE =
-  "A captured check can be replayed later in a fresh folder, which shows whether the results still reproduce.";
+  "Rerun saved checks in a fresh folder to compare the results.";
 
 export type Tone = "ok" | "attention" | "error" | "idle";
 

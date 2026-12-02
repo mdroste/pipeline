@@ -191,11 +191,14 @@ export default function WorkspaceReleasePanel({
           <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
             Research backup
           </h3>
-          <p className="mt-1 text-xs text-gray-500">
-            Saves your projects, research files, and conversations to one file.
-            It leaves out attached project folders, reviews, automations, Trash,
-            and sign-ins. Back up attached folders separately.
-          </p>
+          <div className="mt-1 space-y-1 text-xs text-gray-500">
+            <p>Back up projects, research files, and conversations.</p>
+            <p>
+              <strong>Excluded:</strong> Attached project folders, reviews,
+              automations, Trash, and sign-ins.
+            </p>
+            <p>Back up attached folders separately.</p>
+          </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"

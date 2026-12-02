@@ -181,7 +181,7 @@ pub(super) fn stage(
         let recorded = Path::new(body["taskRoot"].as_str().unwrap_or(""));
         if recorded != root {
             if recorded.ends_with(&relative) || root.try_exists().map_err(err)? {
-                return Err(err("Private project copy has moved. Reopen the research data folder before backing up."));
+                return Err(err(format!("Private project copy {}/{} has moved. In the project's Edits, choose Recover moved copy before backing up.", copy.workspace_id, copy.checkpoint_id)));
             }
             continue; // Legacy external project copies are not private-store files.
         }
@@ -192,7 +192,7 @@ pub(super) fn stage(
         if body["taskRootIdentity"].as_str() != Some(identity.as_str()) {
             return Err(err("Private project copy was replaced"));
         }
-        let (directories, files) = listing(&root, git_worktree)?;
+        let (directories, files) = listing(&root, git_worktree).map_err(|error| err(format!("Project {}, edit {}: {}. For a finished or discarded edit, choose Remove retained copy in Edits to remove its working files explicitly.", copy.workspace_id, copy.checkpoint_id, error.message)))?;
         entries += directories.len() + files.len() + 1;
         if entries > MAX_ARCHIVE_ENTRIES {
             return Err(err("Private copies exceed the archive entry limit"));
@@ -200,6 +200,10 @@ pub(super) fn stage(
         for path in &files {
             let source = crate::safety::open_regular_file(&root.join(path)).map_err(err)?;
             let meta = source.metadata().map_err(err)?;
+            if meta.len() > MAX_ENTRY_BYTES || total.saturating_add(meta.len()) > MAX_ARCHIVE_BYTES
+            {
+                return Err(err(format!("Project {}, edit {}: private copies exceed the archive size limit. For a finished or discarded edit, choose Remove retained copy in Edits.", copy.workspace_id, copy.checkpoint_id)));
+            }
             let name = format!(
                 "project-copies/{}/{}/{path}",
                 copy.workspace_id, copy.checkpoint_id
@@ -213,7 +217,7 @@ pub(super) fn stage(
             .map_err(err)?;
             total = total.saturating_add(size_bytes);
             if size_bytes > MAX_ENTRY_BYTES || total > MAX_ARCHIVE_BYTES {
-                return Err(err("Private copies exceed the archive size limit"));
+                return Err(err(format!("Project {}, edit {}: private copies exceed the archive size limit. For a finished or discarded edit, choose Remove retained copy in Edits.", copy.workspace_id, copy.checkpoint_id)));
             }
             copy.files.push(CopyFile {
                 path: path.clone(),

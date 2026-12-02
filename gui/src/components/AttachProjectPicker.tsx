@@ -91,11 +91,11 @@ export default function AttachProjectPicker({
   return (
     <div className="space-y-3 text-ui-meta">
       <p>
-        Choose where to save these files. This chat and your draft move with
-        you.
+        Choose a project for these files and this conversation. Your draft moves
+        with it.
       </p>
       <p className="text-ink-muted">
-        The chat will use the project's settings and saved context.
+        The conversation will use the project’s settings and saved context.
       </p>
       {loading ? (
         <p role="status">Loading projects…</p>

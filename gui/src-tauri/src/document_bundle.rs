@@ -622,6 +622,7 @@ pub(crate) mod beamer;
 mod bundle;
 mod docx_symbols;
 mod docx_xml;
+mod model_index;
 mod paddle;
 mod pptx;
 

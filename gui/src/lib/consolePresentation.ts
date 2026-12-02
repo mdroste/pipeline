@@ -2,6 +2,7 @@ import type {
   LlmRequestDetails,
   LogEntry,
   TokenTotals,
+  SessionResponse,
 } from "./reviewRuntimeTypes";
 
 // Compact token count: 1_234_567 → "1.2M", 45_678 → "45.7k", 832 → "832".
@@ -132,6 +133,7 @@ export function summarizeLogs(logs: LogEntry[]) {
       count: number;
       hasError: boolean;
       request?: LlmRequestDetails;
+      response?: SessionResponse;
     }
   >();
   let errors = 0;
@@ -152,6 +154,7 @@ export function summarizeLogs(logs: LogEntry[]) {
     if (s.label.startsWith("Session ") && e.label) s.label = e.label;
     if (isError(e)) s.hasError = true;
     if (e.request) s.request = e.request;
+    if (e.response) s.response = e.response;
   }
   return {
     sessions: Array.from(map.values()).sort((a, b) => a.id - b.id),

@@ -1,5 +1,37 @@
 use super::*;
 
+#[tokio::test]
+async fn transient_auth_probes_retry_but_wrong_accounts_do_not() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = AtomicUsize::new(0);
+    let status = retry_auth_probe(|| {
+        let attempt = calls.fetch_add(1, Ordering::SeqCst);
+        async move {
+            if attempt == 0 {
+                Err(format!("{AUTH_PROBE_ERROR} timed out"))
+            } else {
+                Ok(subscription())
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    validate_auth_status(AuthMode::Subscription, &status, true).unwrap();
+    calls.store(0, Ordering::SeqCst);
+    let error = retry_auth_probe(|| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        async {
+            validate_auth_status(AuthMode::Subscription, &json!({"loggedIn":false}), true)
+                .map(|()| Value::Null)
+        }
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(error.starts_with("[claude-auth]"));
+}
+
 fn subscription() -> Value {
     json!({"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","forcedLoginMethod":"claudeai","subscriptionType":"max"})
 }

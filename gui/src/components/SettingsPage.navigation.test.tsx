@@ -77,7 +77,7 @@ describe("SettingsPage navigation", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "Steps that run at the same time use the default review model. Add another model to run a second opinion of each step.",
+        "Parallel steps use the default review model. Add a model for a second opinion on each step.",
       ),
     ).toBeInTheDocument();
     expect(

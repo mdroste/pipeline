@@ -66,7 +66,7 @@ export function useAppController() {
     NAV_RAIL_WIDTH.min,
     NAV_RAIL_WIDTH.max,
   );
-  const navRail = useNavRailCollapse(page === "settings");
+  const navRail = useNavRailCollapse(page === "settings", page === "workspace");
   // Release smoke tests set a private environment variable and wait for this
   // IPC round trip. Normal app launches take the no-op path in Rust.
   useEffect(() => {

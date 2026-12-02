@@ -192,7 +192,7 @@ function TablePages({ adapter, path, version }: Props) {
   const marker = (
     <span
       className="file-table-clipped"
-      title="This cell is longer than Pipeline shows here. The file is unchanged."
+      title="Cell preview shortened. Open the file externally to read the full value."
     >
       Clipped
     </span>

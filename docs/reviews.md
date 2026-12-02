@@ -9,6 +9,26 @@ Choose your document, review design, and model on **New review**. Use **Preview*
 below the setup choices to check model calls, estimated use, and data sharing
 before starting.
 
+## Follow model output
+
+The review console opens on **Output**. Choose a session to read its response;
+Markdown is formatted and JSON fields expand individually. **Source** shows
+its text, and **Copy output** copies the response. Some providers expose live
+messages; others return text only when their call finishes. **Activity** keeps
+the searchable logs, request details, errors, and token counts.
+
+Drag the grip beside the console title to the left, right, or bottom of the
+review. A highlighted area previews the placement. The **Console position**
+selector offers the same choices without dragging. Resize the dividing edge
+with the mouse or focus it and use the arrow keys. Placement and size are
+remembered; narrow windows place the console below the document.
+
+The console stays open when a review finishes. **Saved responses** reads the
+retained model outputs, including rejected attempts, one at a time. Live
+previews have a size limit; large responses use pages, and truncated saved previews
+provide **Open full response**. Older reviews may only have their report and
+activity log available in Review history.
+
 ## Choose an input
 
 Choose a PDF, Word `.docx`, PowerPoint `.pptx`, `.tex` file, or LaTeX project folder.
@@ -64,6 +84,10 @@ Generated PDFs can be up to 64 MiB.
 If conversion or compilation fails, the review continues with source content
 and explains the missing visual evidence. Open **Slide rendering log**
 for details. Successful runs include **Rendered slide deck** and page images.
+
+Large document structure indexes are split into pages that reviewers can
+read as needed. Equations, tables, and source references remain available
+even when they do not fit in one index file.
 
 ## Choose a review
 

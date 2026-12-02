@@ -141,14 +141,14 @@ export default function ScriptRunControls({
   const launch = async (profile: ExecutionProfile) => {
     const testOnly = profile.testStatus !== "passed";
     setTest(testOnly);
-    setRun(
-      await executionClient.runExecution({
-        profileId: profile.id,
-        sessionId: null,
-        testOnly,
-        operationId: `play-${crypto.randomUUID()}`,
-      }),
-    );
+    const started = await executionClient.runExecution({
+      profileId: profile.id,
+      sessionId: null,
+      testOnly,
+      operationId: `play-${crypto.randomUUID()}`,
+    });
+    setRun(started);
+    onShowRun(path, started.id);
   };
   const play = () =>
     attempt(async () => {

@@ -431,7 +431,7 @@ export default function MissionDetail({
                     <strong>{criterion}</strong>
                     <span className="task-muted">
                       {assessment
-                        ? `${assessment.status === "met" ? "Challenger reported met" : assessment.status}: ${assessment.explanation}`
+                        ? `${assessment.status === "met" ? "AI reviewer marked this criterion met" : assessment.status}: ${assessment.explanation}`
                         : "Awaiting assessment"}
                     </span>
                     {assessment?.evidenceIds.map((id) => (
@@ -589,64 +589,57 @@ export default function MissionDetail({
                 />
               ))
             ) : (
-              <p className="task-muted">
-                No researcher decisions are pending. Pipeline can continue
-                independent work while another branch awaits input.
-              </p>
+              <p className="task-muted">No decisions need your input.</p>
             )}
           </>
         )}
         {tab === "methods" && (
           <>
-            {m.methods.length ? (
-              m.methods.map((method) => (
-                <article className="mission-goal" key={method.id}>
-                  <h3>{method.name}</h3>
-                  <p>
-                    <strong>Use when:</strong> {method.whenToUse}
-                  </p>
-                  <p>{method.procedure}</p>
-                  <p>
-                    <strong>Limitations:</strong> {method.limitations}
-                  </p>
-                  <div className="task-actions">
-                    {method.evidenceIds.map((id) => (
+            {m.methods.length
+              ? m.methods.map((method) => (
+                  <article className="mission-goal" key={method.id}>
+                    <h3>{method.name}</h3>
+                    <p>
+                      <strong>Use when:</strong> {method.whenToUse}
+                    </p>
+                    <p>{method.procedure}</p>
+                    <p>
+                      <strong>Limitations:</strong> {method.limitations}
+                    </p>
+                    <div className="task-actions">
+                      {method.evidenceIds.map((id) => (
+                        <button
+                          key={id}
+                          onClick={(e) =>
+                            void openEvidence(id, e.currentTarget)
+                          }
+                        >
+                          {id}
+                        </button>
+                      ))}
                       <button
-                        key={id}
-                        onClick={(e) => void openEvidence(id, e.currentTarget)}
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true);
+                          void missionClient
+                            .retainMethod(m, method.id, !method.retained)
+                            .then(onUpdated)
+                            .catch((e) => setError(String(e)))
+                            .finally(() => setBusy(false));
+                        }}
                       >
-                        {id}
+                        {method.retained
+                          ? "Remove from retained methods"
+                          : "Save for reuse"}
                       </button>
-                    ))}
-                    <button
-                      disabled={busy}
-                      onClick={() => {
-                        setBusy(true);
-                        void missionClient
-                          .retainMethod(m, method.id, !method.retained)
-                          .then(onUpdated)
-                          .catch((e) => setError(String(e)))
-                          .finally(() => setBusy(false));
-                      }}
-                    >
-                      {method.retained
-                        ? "Remove from retained methods"
-                        : "Save for reuse"}
-                    </button>
-                  </div>
-                </article>
-              ))
-            ) : (
-              <p className="task-muted">
-                Useful methods may be proposed after an investigation. Retaining
-                one makes it selectable for future research automations in this
-                project.
-              </p>
-            )}
+                    </div>
+                  </article>
+                ))
+              : null}
             <p className="task-muted">
-              Saved methods include their original evidence and limitations.
-              Review them before reuse; saving a method does not make it a
-              default.
+              Save a proposed method to reuse it in this project. Its evidence
+              and limitations stay attached; review them before reuse. Select a
+              method for each automation.
             </p>
           </>
         )}

@@ -115,6 +115,32 @@ async function mount() {
   return hook;
 }
 
+it.each(["getItem", "setItem", "removeItem"] as const)(
+  "keeps conversations usable when optional storage %s fails",
+  async (method) => {
+    const spy = vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+      throw new DOMException("Storage unavailable", "QuotaExceededError");
+    });
+    try {
+      const entryTarget = { page: "workspace" as const, sessionId: "A" };
+      const { result, unmount } = renderHook(() =>
+        useWorkspacePageController({ entryTarget }),
+      );
+      await waitFor(() =>
+        expect(result.current.conversation.snapshot?.session.id).toBe("A"),
+      );
+      type(result, "Keep my draft");
+      await open(result, "B");
+      expect(mocks.updateSession).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: "A", draft: "Keep my draft" }),
+      );
+      unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);
+
 it("does not let one failed model save block Send afterwards", async () => {
   const { result, unmount } = await mount();
   mocks.updateSession.mockRejectedValueOnce(new Error("revision conflict"));
@@ -208,9 +234,7 @@ it("keeps an unconfirmed send as a draft after the researcher left its conversat
   });
   expect(mocks.notify).toHaveBeenCalledTimes(1);
   await open(result, "A");
-  expect(result.current.feedback.error).toContain(
-    "could not confirm whether the message was received",
-  );
+  expect(result.current.feedback.error).toContain("Delivery is unconfirmed");
   expect(result.current.persistence.draft).toBe("Question");
   unmount();
 });

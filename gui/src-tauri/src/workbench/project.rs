@@ -240,6 +240,14 @@ pub enum ProjectAction {
     Reject {
         checkpoint_id: String,
     },
+    RecoverCopy {
+        checkpoint_id: String,
+        expected_revision: i64,
+    },
+    DiscardCopy {
+        checkpoint_id: String,
+        expected_revision: i64,
+    },
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -328,6 +336,14 @@ pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value>
         ProjectAction::Undo { application_id } => tasks::undo(store, ws, &application_id),
         ProjectAction::Recover { application_id } => tasks::recover(store, ws, &application_id),
         ProjectAction::Reject { checkpoint_id } => tasks::reject(store, ws, &checkpoint_id),
+        ProjectAction::RecoverCopy {
+            checkpoint_id,
+            expected_revision,
+        } => tasks::recover_copy(store, ws, &checkpoint_id, expected_revision),
+        ProjectAction::DiscardCopy {
+            checkpoint_id,
+            expected_revision,
+        } => tasks::discard_settled_copy(store, ws, &checkpoint_id, expected_revision),
     }?;
     let value = serde_json::to_value(record).map_err(err)?;
     if let Some(receipt) = receipt {

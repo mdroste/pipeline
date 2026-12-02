@@ -93,7 +93,6 @@ export default function AboutPage({
       <div className="ui-page ui-page--index">
         <PageHeader
           title="Help"
-          description="How to get set up, what each part of the app does, and where your data goes."
           action={
             showBack ? (
               <button type="button" className="ui-button" onClick={onClose}>
@@ -140,7 +139,7 @@ const BUILTIN_REVIEWS = [
     id: "slide-review",
     name: "Slide Review",
     description:
-      "Assesses a deck's argument, figures, readability, and slide order. Export your slides as a PDF first.",
+      "Review a presentation’s argument, figures, readability, and order. Add PDF, PowerPoint, or Beamer slides.",
   },
   {
     id: "grant-review",
@@ -330,6 +329,13 @@ function HelpContent({
             description: section.description,
           }))}
         />
+        <Collapsible title="Saved versions">
+          <p>
+            The manuscript uses its latest saved version. The reference stays on
+            the version you select. Working files, builds, and reviews keep
+            their own versions.
+          </p>
+        </Collapsible>
         <p>
           To review a saved version of a paper, open{" "}
           <Label>Reviews → Send for review</Label>, choose the{" "}

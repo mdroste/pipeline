@@ -154,9 +154,7 @@ export default function ProjectReviews({
         <div>
           <h2 className="text-lg font-semibold">Reviews</h2>
           <p className={`${muted} mt-1`}>
-            {workspaceRoot
-              ? "See reviews of this project’s documents and track findings across drafts."
-              : "Reviews started from papers in this project appear here."}
+            Reviews of this project’s documents.
           </p>
         </div>
         <Button

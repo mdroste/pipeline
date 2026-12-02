@@ -72,7 +72,9 @@ it("command approval shows the command and its context, not only the assistant's
   expect(
     screen.getByText("example.org over HTTPS", { exact: false }),
   ).toBeTruthy();
-  expect(screen.getByText(/Allow once\s+does not apply it/)).toBeTruthy();
+  expect(
+    screen.getByText(/Suggested command rule — not applied by Allow once/),
+  ).toBeTruthy();
   expect(screen.getByText("curl https://example.org")).toBeTruthy();
   expect(
     screen.queryByText("Review this request before continuing."),
@@ -164,7 +166,7 @@ it("command approval shows the extra permissions Allow once would grant", () => 
   });
   render(<RequestCard event={event} onResolve={onResolve} />);
   expect(
-    screen.getByText("Allow once also grants this command these permissions"),
+    screen.getByText("Additional access granted by Allow once"),
   ).toBeTruthy();
   expect(screen.getByText(/\/private\/keys/)).toBeTruthy();
   expect(screen.getByText(/\/data\/survey/)).toBeTruthy();
@@ -182,7 +184,9 @@ it("withholds Allow once from a grant it can't describe", () => {
     />,
   );
   expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull();
-  expect(screen.getByText(/cannot describe everything/)).toBeTruthy();
+  expect(
+    screen.getByText(/cannot show the full access requested/),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Decline" })).toBeTruthy();
 });
 
@@ -203,7 +207,7 @@ it("shows no extra permissions when Allow once adds none", () => {
   render(<RequestCard event={commandApproval({})} onResolve={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Allow once" })).toBeTruthy();
   expect(
-    screen.queryByText("Allow once also grants this command these permissions"),
+    screen.queryByText("Additional access granted by Allow once"),
   ).toBeNull();
 });
 

@@ -59,8 +59,7 @@ export default function HomePage({
     },
     {
       title: "Review",
-      description:
-        "Review papers, slides, or other documents using a team of agents.",
+      description: "Get feedback on papers, slides, and other documents.",
       // Reviews run side by side, so this always sets up a new one; the
       // banner above returns to running reviews.
       label: "New review",
@@ -71,7 +70,7 @@ export default function HomePage({
     },
     {
       title: "Automate",
-      description: "Chain tasks together in sequence or on a schedule.",
+      description: "Run tasks in sequence or on a schedule.",
       label: "Open automations",
       icon: "tasks" as const,
       accent:
@@ -103,7 +102,7 @@ export default function HomePage({
               </span>
               <span className="mt-0.5 block text-xs text-gray-500 dark:text-neutral-400">
                 {runningReviews > 1
-                  ? "Open the earliest; Activity lists the rest"
+                  ? "Open the earliest review · View all in Activity"
                   : "Open review"}
               </span>
             </span>

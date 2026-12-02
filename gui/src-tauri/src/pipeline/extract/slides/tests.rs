@@ -1,6 +1,40 @@
 use super::*;
 
 #[test]
+fn overlay_graphics_are_captured_and_rebased_in_the_private_build() {
+    let live = tempfile::tempdir().unwrap();
+    let project = live.path().join("deck");
+    fs::create_dir(&project).unwrap();
+    fs::write(live.path().join("figure.png"), b"image fixture").unwrap();
+    let source = project.join("main.tex");
+    fs::write(
+        &source,
+        r"\documentclass{beamer}\begin{document}\input{chapter}\end{document}",
+    )
+    .unwrap();
+    fs::write(project.join("chapter.tex"), r"\begin{frame}\includegraphics<2>[width=2in]{../figure.png}\includegraphics[scale=1]<3->{../figure.png}\end{frame}").unwrap();
+    let captured = tempfile::tempdir().unwrap();
+    let scoped = stage_selected_source(&source, "document", captured.path()).unwrap();
+    let root = scoped.read_root.unwrap();
+    let build = captured.path().join("build");
+    latex_source::copy_project(&root, &build).unwrap();
+    latex_source::rebase_references(&root, &build).unwrap();
+    let chapter = fs::read_to_string(build.join("chapter.tex")).unwrap();
+    assert!(
+        chapter.contains(r"\includegraphics<2>[width=2in]{_external/up1/figure.png}"),
+        "{chapter}"
+    );
+    assert!(
+        chapter.contains(r"\includegraphics[scale=1]<3->{_external/up1/figure.png}"),
+        "{chapter}"
+    );
+    assert_eq!(
+        fs::read(build.join("_external/up1/figure.png")).unwrap(),
+        b"image fixture"
+    );
+}
+
+#[test]
 fn converters_have_fixed_safe_arguments_and_support_space_paths() {
     let root = tempfile::tempdir().unwrap();
     let profile = root.path().join("profile with spaces");

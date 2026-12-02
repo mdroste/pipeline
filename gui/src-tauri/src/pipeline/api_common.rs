@@ -8,7 +8,7 @@ const MAX_TOOL_ITERATIONS: usize = 15;
 
 /// Minimum remaining seconds before starting another API request.
 /// Avoids wasting tokens on a request that will almost certainly time out.
-const MIN_REMAINING_SECS: u64 = 10;
+pub(crate) const MIN_REMAINING_SECS: u64 = 10;
 const MAX_API_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_API_ERROR_BYTES: usize = 1024 * 1024;
 const MAX_TOOL_CALLS: usize = 64;

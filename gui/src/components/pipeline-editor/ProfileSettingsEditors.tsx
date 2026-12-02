@@ -44,9 +44,7 @@ function CalibrateSection({
         Calibrate from feedback
       </label>
       <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-2 leading-relaxed">
-        Draft an instruction from the findings you've rejected (in the Findings
-        view) so this review stops flagging them, and append it to the synthesis
-        step.
+        Use rejected findings to draft an instruction for the synthesis step.
       </p>
       <button
         type="button"

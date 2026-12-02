@@ -325,8 +325,8 @@ export function ConversationBehavior() {
       </SettingRow>
       <div id="composer-controls" className="settings-anchor">
         <Toggle
-          label="Combine model settings in one menu"
-          description="Shows provider, model, thinking and tool approvals in a single menu in the message box instead of separate selectors."
+          label="Use one menu for model settings"
+          description="Includes the provider, model, thinking level, and tool approvals."
           checked={p.composerControls === "combined"}
           onChange={(value) =>
             update("composerControls", value ? "combined" : "separate")

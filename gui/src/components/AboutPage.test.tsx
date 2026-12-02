@@ -37,9 +37,7 @@ describe("AboutPage", () => {
       /^Help$/,
     );
     expect(container.querySelector(".ui-page .ui-page-header")).toBeTruthy();
-    expect(container.querySelector(".ui-page-description")).toHaveTextContent(
-      /what each part of the app does/,
-    );
+    expect(container.querySelector(".ui-page-description")).toBeNull();
     expect(
       screen.getByRole("heading", { level: 2, name: "Set up" }),
     ).toBeVisible();

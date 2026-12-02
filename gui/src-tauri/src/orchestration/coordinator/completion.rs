@@ -236,6 +236,11 @@ impl Coordinator {
                     .await?;
             }
             Err(message) if message.starts_with("task_busy:") => {
+                // The dispatch marker may already exist. Keep its operation in
+                // the durable retry journal before replacing the receipt, so
+                // retention owns every attempt even after an admission race.
+                let detail = serde_json::json!({"reason": message, "attempts": [receipt.clone()]})
+                    .to_string();
                 run.progress.receipts.remove(address);
                 run.progress.actions = run.progress.actions.saturating_sub(1);
                 if !["paused", "cancelled", "cancelling", "attention"].contains(&run.state.as_str())
@@ -244,8 +249,7 @@ impl Coordinator {
                     run.due_at = Some(now() + 2);
                     run.reason = Some("Waiting for an execution slot".into());
                 }
-                self.save(&mut run, "queued", "Waiting for an execution slot")
-                    .await?;
+                self.save(&mut run, "retry", &detail).await?;
             }
             Err(message) => {
                 receipt.state = if not_submitted { "failed" } else { "unknown" }.into();

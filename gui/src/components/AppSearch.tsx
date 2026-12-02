@@ -55,9 +55,7 @@ const PAGES: SearchEntry[] = (
   group: "Actions",
   label,
   hint:
-    route.page === "main"
-      ? "Open setup · no review starts"
-      : "Navigate · all projects",
+    route.page === "main" ? "Set up a new review" : "Navigate · all projects",
   text:
     route.page === "project-index"
       ? "chats conversations"
@@ -520,7 +518,7 @@ export default function AppSearch({
               moreTasks ||
               research.more ||
               chats.more
-                ? "No matches in the available results. Coverage is incomplete."
+                ? "No matches in the results loaded so far. Some sources could not be searched."
                 : `Nothing matches “${query}” in this scope.`}
             </p>
           )}

@@ -263,7 +263,7 @@ describe("ReportWorkspace", () => {
 
     expect(
       await screen.findByRole("region", { name: "Report notices" }),
-    ).toHaveTextContent("Model process notes");
+    ).toHaveTextContent("Raw output");
     expect(
       screen.queryByText("I will now prepare the requested report."),
     ).not.toBeInTheDocument();
@@ -850,7 +850,7 @@ describe("reports written since the quality ledger", () => {
     expect(await screen.findByText("Substantive content.")).toBeVisible();
     expect(
       screen.getByRole("region", { name: "Report notices" }),
-    ).toHaveTextContent("Model process notes");
+    ).toHaveTextContent("Raw output");
     expect(screen.queryByText("Tokens: 100")).not.toBeInTheDocument();
   });
 

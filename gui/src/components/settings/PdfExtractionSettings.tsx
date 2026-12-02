@@ -29,14 +29,8 @@ export function ExtractionSection({
   /** Lets a search result reach its control before the engine list reloads. */
   knownControls?: ParserControls;
 }) {
-  const [paddleInstalled, setPaddleInstalled] = useState(false);
   const [{ processorCores: gpuListed }, setControls] = useState(knownControls);
   const handleEngineStatusChange = useCallback((engines: EngineStatus[]) => {
-    setPaddleInstalled(
-      engines.some(
-        (engine) => engine.id === "paddleocr-vl-parser" && engine.installed,
-      ),
-    );
     setControls(parserControls(engines));
   }, []);
   const manualMethods = [
@@ -56,7 +50,7 @@ export function ExtractionSection({
       qualityClass:
         "bg-gray-200 text-gray-800 dark:bg-neutral-700 dark:text-neutral-100",
       description:
-        "Reads the PDF a few pages at a time. It can lose more detail than PaddleOCR-VL, takes longer, and adds model costs.",
+        "Your selected model reads the PDF in batches. Uses model calls and may add API charges; check equations and tables.",
     },
     {
       value: "pdftotext",
@@ -182,16 +176,9 @@ export function ExtractionSection({
         </div>
 
         <details className="settings-disclosure">
-          <summary>Advanced parser settings</summary>
-          {!paddleInstalled && (
-            <p className="settings-row-description mt-3">
-              These settings apply only when Pipeline uses PaddleOCR-VL Full
-              Parser.
-            </p>
-          )}
+          <summary>PaddleOCR settings</summary>
           <p className="settings-row-description mt-3">
-            Changing any of these settings makes Pipeline read a PDF again
-            instead of reusing its saved result.
+            Changes may require PDFs to be read again.
           </p>
           <div className="space-y-6 pt-5">
             <div className="pl-1 border-l-2 border-gray-200 dark:border-neutral-700 ml-1">
@@ -200,7 +187,7 @@ export function ExtractionSection({
                 {gpuListed && (
                   <Toggle
                     label="Use graphics card"
-                    description="Set up and use graphics card recognition automatically when supported. Downloads up to 2 GB after the Full Parser is installed. Turn this off to use the processor."
+                    description="Use a supported graphics card to read pages. Requires up to 2 GB of additional downloads. Turn off to use the CPU."
                     checked={settings.paddle_use_gpu}
                     onChange={(v) =>
                       setSettings({ ...settings, paddle_use_gpu: v })
@@ -210,7 +197,7 @@ export function ExtractionSection({
                 {gpuListed && (
                   <Field
                     label="Processor cores"
-                    help="How many cores lay out and read pages. When your graphics card reads pages, this applies to layout only. More cores leave less for other programs. Saved results are kept when you change this."
+                    help="CPU cores used to process pages. More cores leave fewer available for other apps."
                   >
                     <select
                       aria-label="PaddleOCR-VL processor cores"
@@ -227,8 +214,15 @@ export function ExtractionSection({
                       <option value={2}>2 cores</option>
                       <option value={4}>4 cores (recommended)</option>
                       <option value={8}>8 cores</option>
-                      <option value={16}>16 cores</option>
+                      <option value={16}>16 cores</option>{" "}
                     </select>
+                    <details className="mt-2 text-xs text-gray-500 dark:text-neutral-400">
+                      <summary>CPU and GPU use</summary>
+                      <p className="mt-1">
+                        When the graphics card reads pages, the CPU-core setting
+                        applies to page layout only.
+                      </p>
+                    </details>
                   </Field>
                 )}
                 <Field

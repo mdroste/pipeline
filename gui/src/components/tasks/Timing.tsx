@@ -291,8 +291,8 @@ export function Timing({
       )}
       {value.kind !== "now" && (
         <p className="task-muted">
-          Runs while Pipeline is open and this computer is awake. Missed runs
-          are combined into one. Each run finishes before the next one starts.
+          Requires Pipeline to be running and this computer awake. Missed runs
+          combine into one; runs never overlap.
         </p>
       )}
     </fieldset>

@@ -308,7 +308,7 @@ pub(crate) fn describe_orientation(quality: &mut ReportQuality, orientation: &se
         }
     }
     if orientation["orientation_follow_up_incomplete"].as_bool() == Some(true) {
-        quality.limitations.push("Document preparation could not complete its follow-up reading and kept its initial review plan.".into());
+        quality.limitations.push("Pipeline could not finish the additional document reading. It used the initial review plan.".into());
     }
 }
 

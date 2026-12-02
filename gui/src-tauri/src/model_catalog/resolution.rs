@@ -309,6 +309,7 @@ pub async fn resolve(
     // lets the installed CLI choose whatever that installation supports.
     if transport == "cli" && selection == ModelSelection::Automatic {
         return Ok(ResolvedModel {
+            connection: crate::connections::ConnectionId::for_review(provider, settings).ok(),
             selection,
             command_model: None,
             resolved_model: "Provider default".to_string(),
@@ -363,6 +364,7 @@ pub async fn resolve(
         .map(|m| m.supported_efforts.clone())
         .unwrap_or_default();
     Ok(ResolvedModel {
+        connection: crate::connections::ConnectionId::for_review(provider, settings).ok(),
         selection,
         resolved_model: command_model.clone(),
         command_model: Some(command_model),

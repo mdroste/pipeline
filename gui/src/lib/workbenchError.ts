@@ -17,7 +17,8 @@ function nonEmptyString(value: unknown): string | null {
 export function workbenchErrorMessage(cause: unknown): string {
   if (cause instanceof Error) {
     return (
-      nonEmptyString(cause.message) ?? "An unexpected project error occurred."
+      nonEmptyString(cause.message) ??
+      "Pipeline could not complete this action."
     );
   }
 
@@ -34,5 +35,5 @@ export function workbenchErrorMessage(cause: unknown): string {
     if (recovery) return recovery;
   }
 
-  return "An unexpected project error occurred.";
+  return "Pipeline could not complete this action.";
 }

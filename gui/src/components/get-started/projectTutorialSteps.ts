@@ -11,7 +11,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   },
   {
     id: "create",
-    title: "Give your research a home.",
+    title: "Create a project",
     body: "Choose file loads the Port Harlan paper and fills in a name. Choose folder attaches the required sample folder. You can rename the project. Publication details are optional. Then click Create project.",
     target: '[data-project-tour="create"] form',
     actionTarget: '[data-project-tour="create"] button:not([type])',
@@ -20,14 +20,14 @@ export const PROJECT_TUTORIAL_STEPS = [
   },
   {
     id: "overview",
-    title: "The state of your project, at a glance.",
+    title: "Project overview",
     body: "We've added a sample brief, conversation, action item, and completed review. The overview brings the current manuscript, outstanding findings, and decisions together.",
     target: ".overview-grid",
     next: "Next: attention",
   },
   {
     id: "stage",
-    title: "Focus on the next useful action.",
+    title: "Review items needing attention",
     body: "Attention brings blockers, proposed decisions, and action items together. Open an item directly, pin a priority, or defer it for 24 hours. Publication stage is optional metadata in Options.",
     target: ".overview-decisions",
     interaction: true,
@@ -36,7 +36,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "documents",
     title: "Keep track of the version you're working on.",
-    body: "The working set names your research artifacts. Read a saved version, compare versions, or edit its attached source. Files holds your source files and code.",
+    body: "Read or compare saved documents here. Open Files to edit source files and code.",
     target: ".overview-paper",
     next: "Next: research brief",
   },
@@ -58,7 +58,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   },
   {
     id: "notes",
-    title: "You decide what becomes project knowledge.",
+    title: "Accept or reject suggested notes",
     body: "Try editing the question, or open Suggested and accept or reject the assumption. Accepted notes can be pinned in the brief or excluded from assistant context.",
     target: ".overview-dialog",
     interaction: true,
@@ -74,7 +74,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   },
   {
     id: "taskStatus",
-    title: "Track the work through to completion.",
+    title: "Update an action item",
     body: "Change the pre-trends action item to In progress. You can also add your own sample item and specify its intended outputs and checks.",
     target: '[data-project-tour="action-items"]',
     interaction: true,
@@ -83,13 +83,13 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "conversation",
     title: "Pick up where you left off.",
-    body: "Conversations stay attached to the project. This card keeps the last conversation and its unsent draft close at hand, so you can return to the identification question with your project context.",
+    body: "Open your latest conversation here. Its unsent draft is saved.",
     target: ".overview-resume",
     next: "Next: review findings",
   },
   {
     id: "reviews",
-    title: "Reviews stay connected to the research.",
+    title: "Open the review",
     body: "Builds and reviews stay linked to the research. The Reviews section follows findings across runs; each report keeps the original feedback and evidence. Click Open report to inspect this paper's review.",
     target: '.overview-dialog [data-project-tour="open-report"]',
     interaction: true,

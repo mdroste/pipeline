@@ -101,7 +101,7 @@ describe("RunSetupPanel", () => {
     );
     const box = screen.getByRole("checkbox", { name: /Match my writing/ });
     expect(box).toBeChecked();
-    expect(box).toHaveAccessibleDescription(/papers you marked in About you/);
+    expect(box).toHaveAccessibleDescription(/writing samples from About you/);
     box.click();
     expect(onMatchWritingChange).toHaveBeenCalledWith(false);
     rerender(
@@ -131,4 +131,26 @@ it("prevents launching an over-limit author note without discarding it", () => {
   expect(screen.getByRole("button", { name: /Preview/ })).toBeDisabled();
   expect(screen.getByRole("textbox")).toHaveValue("x".repeat(4001));
   expect(screen.getByRole("alert")).toHaveTextContent("4,000");
+});
+
+it("keeps review updates errors separate from design errors and retains diagnostics", () => {
+  renderPanel({
+    listenersReady: false,
+    configError: {
+      message:
+        "Could not receive review updates. Reload the window to reconnect.",
+      details: "event permission denied",
+    },
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not receive review updates",
+  );
+  expect(screen.getByRole("button", { name: /Preview/ })).toBeDisabled();
+  expect(
+    screen.queryByRole("button", { name: "Retry review design" }),
+  ).toBeNull();
+  expect(
+    screen.getByText("event permission denied").closest("details"),
+  ).not.toHaveAttribute("open");
+  expect(screen.getByText("Error details")).toBeVisible();
 });

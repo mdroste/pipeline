@@ -20,7 +20,7 @@ export default function ReviewRoster({
   return (
     <div className="review-roster">
       <div className="review-section-heading">
-        <h3>Every model this review calls</h3>
+        <h3>Models used in this review</h3>
         {pages > 1 && (
           <div className="review-pagination">
             <button
@@ -45,7 +45,7 @@ export default function ReviewRoster({
           </div>
         )}
       </div>
-      <ul aria-label="Every model this review calls">
+      <ul aria-label="Models used in this review">
         {roster
           .slice(current * pageSize, (current + 1) * pageSize)
           .map((entry) => (

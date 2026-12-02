@@ -116,6 +116,14 @@ impl ConnectionId {
             "cli"
         }
     }
+
+    /// Billing is independent of transport: native Claude can use Console billing.
+    pub fn is_api_billed(self) -> bool {
+        matches!(
+            self,
+            Self::ClaudeCodeApi | Self::AnthropicApi | Self::OpenAiApi | Self::GeminiApi
+        )
+    }
 }
 
 #[cfg(test)]

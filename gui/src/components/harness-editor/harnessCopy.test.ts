@@ -35,7 +35,33 @@ it("changes catalog display text without changing saved configuration metadata",
     sourcePresetId: null,
     revision: 1,
   });
-  const stored = JSON.stringify({ module, preset });
+  const defaultProfile: HarnessPreset = Object.freeze({
+    ...preset,
+    id: "plain",
+    description:
+      "The connection’s own system prompt with Pipeline’s project instructions. No added profile prompt or research tools.",
+  });
+  const writingModule: HarnessModule = Object.freeze({
+    ...module,
+    id: "your_writing",
+    description:
+      "Sends your style notes from About you and short passages from the papers you marked as examples, and lets the assistant read those papers. The Writing profile uses it whenever you have added some.",
+  });
+  const stored = JSON.stringify({
+    module,
+    preset,
+    defaultProfile,
+    writingModule,
+  });
+  expect(presetDescription(defaultProfile)).not.toBe(
+    defaultProfile.description,
+  );
+  expect(presetDescription({ ...defaultProfile, builtIn: false })).toBe(
+    defaultProfile.description,
+  );
+  expect(moduleDescription(writingModule)).toContain(
+    "The assistant can also read those papers.",
+  );
 
   expect(moduleName(module)).toBe("Local analysis");
   expect(moduleDescription(module)).toBe(
@@ -43,7 +69,9 @@ it("changes catalog display text without changing saved configuration metadata",
   );
   // Built-in descriptions without an alias pass through unchanged.
   expect(presetDescription(preset)).toBe(preset.description);
-  expect(JSON.stringify({ module, preset })).toBe(stored);
+  expect(
+    JSON.stringify({ module, preset, defaultProfile, writingModule }),
+  ).toBe(stored);
   expect(presetDescription({ ...preset, builtIn: false })).toBe(
     preset.description,
   );

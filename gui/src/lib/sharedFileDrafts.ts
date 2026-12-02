@@ -7,7 +7,7 @@ export interface SharedFileDraft {
 }
 type Listener = (value: SharedFileDraft, origin?: object) => void;
 const listeners = new Map<string, Set<Listener>>();
-const published = new Map<string, string>();
+const published = new Map<string, SharedFileDraft>();
 const unpersisted = new Map<string, SharedFileDraft>();
 export const fileDraftKey = (adapterId: string, path: string) =>
   `pipeline.files.draft.${adapterId}.${path}`;
@@ -32,7 +32,9 @@ export function listFileDraftPaths(adapterId: string): string[] {
     try {
       const value =
         unpersisted.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null");
-      return typeof value?.file?.path === "string" && value.file.path !== path
+      return (typeof value?.file?.path === "string" &&
+        value.file.path !== path) ||
+        (typeof value?.draft === "string" && value.draft === value?.file?.text)
         ? []
         : [path];
     } catch {
@@ -83,6 +85,7 @@ export function readFileDraft(
   const value =
     unpersisted.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null");
   return value &&
+    value.draft !== value.file?.text &&
     value.file?.path === path &&
     typeof value.file.hash === "string" &&
     typeof value.file.text === "string" &&
@@ -90,27 +93,44 @@ export function readFileDraft(
     ? value
     : null;
 }
+/** Share immediately without serializing or touching browser storage. The
+ * pending value is also available to an editor opened before the debounce. */
+export function publishFileDraft(
+  adapterId: string,
+  value: SharedFileDraft,
+  origin?: object,
+) {
+  const key = fileDraftKey(adapterId, value.file.path);
+  unpersisted.set(key, value);
+  const previous = published.get(key);
+  if (
+    previous?.draft === value.draft &&
+    previous.file.hash === value.file.hash &&
+    previous.file.text === value.file.text
+  )
+    return;
+  published.set(key, value);
+  if (published.size > 64) published.delete(published.keys().next().value!);
+  for (const listener of listeners.get(adapterId) ?? [])
+    listener(value, origin);
+}
+
+/** Called by the debounce, save/discard, and close/quit flush paths. */
 export function writeFileDraft(
   adapterId: string,
   value: SharedFileDraft,
   origin?: object,
 ) {
   const key = fileDraftKey(adapterId, value.file.path);
-  const signature = JSON.stringify(value);
+  publishFileDraft(adapterId, value, origin);
   let failure: unknown;
   try {
     if (value.draft === value.file.text) localStorage.removeItem(key);
-    else localStorage.setItem(key, signature);
-    unpersisted.delete(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+    if (unpersisted.get(key) === value) unpersisted.delete(key);
   } catch (error) {
     unpersisted.set(key, value);
     if (value.draft !== value.file.text) failure = error;
-  }
-  if (published.get(key) !== signature) {
-    published.set(key, signature);
-    if (published.size > 64) published.delete(published.keys().next().value!);
-    for (const listener of listeners.get(adapterId) ?? [])
-      listener(value, origin);
   }
   if (failure) throw failure;
 }

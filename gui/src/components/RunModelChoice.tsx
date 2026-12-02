@@ -201,7 +201,7 @@ export default function RunModelChoice({
             {(hasExceptions || team.length > 1) && (
               <p className="review-team-help">
                 {hasExceptions
-                  ? "Your primary model, with advanced assignments."
+                  ? "Some steps use custom models."
                   : "Primary leads the review and combines feedback."}
               </p>
             )}
@@ -236,9 +236,8 @@ export default function RunModelChoice({
             />
             {team.length > 1 && (
               <p className="review-meta">
-                Each additional model runs the parallel review steps again. The
-                primary model combines their feedback. This adds model work; it
-                does not set the number of specialist roles.
+                Each added model repeats the parallel review steps. The primary
+                model combines the feedback. Specialist count is set separately.
               </p>
             )}
             {hasExceptions && (

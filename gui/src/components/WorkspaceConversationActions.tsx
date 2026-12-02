@@ -141,9 +141,8 @@ export function MoveConversationDialog({
           Move “{session.title}”
         </h2>
         <p className="mt-2 text-xs leading-5 text-gray-500 dark:text-neutral-400">
-          The conversation will use the new project’s settings and saved
-          context. Its transcript stays here. Select a document again after
-          moving.
+          Use the new project’s settings and saved context. Your messages move
+          with the conversation; select its document again afterward.
         </p>
         {targets.length ? (
           <label className="mt-3 block text-xs font-medium">

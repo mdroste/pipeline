@@ -38,7 +38,7 @@ describe("processor cores setting", () => {
     const settings = makeSettings();
     render(<ExtractionSection settings={settings} setSettings={setSettings} />);
 
-    await userEvent.click(screen.getByText("Advanced parser settings"));
+    await userEvent.click(screen.getByText("PaddleOCR settings"));
     await userEvent.selectOptions(
       screen.getByLabelText("PaddleOCR-VL processor cores"),
       "8",
@@ -69,7 +69,7 @@ describe("graphics card setting", () => {
     const settings = makeSettings();
     render(<ExtractionSection settings={settings} setSettings={setSettings} />);
 
-    await userEvent.click(screen.getByText("Advanced parser settings"));
+    await userEvent.click(screen.getByText("PaddleOCR settings"));
     await userEvent.click(
       screen.getByRole("switch", { name: "Use graphics card" }),
     );
@@ -88,7 +88,7 @@ describe("graphics card setting", () => {
     const settings = makeSettings();
     const setSettings = vi.fn();
     render(<ExtractionSection settings={settings} setSettings={setSettings} />);
-    await userEvent.click(screen.getByText("Advanced parser settings"));
+    await userEvent.click(screen.getByText("PaddleOCR settings"));
     await userEvent.click(
       screen.getByRole("switch", { name: "Use graphics card" }),
     );
@@ -96,7 +96,7 @@ describe("graphics card setting", () => {
       ...settings,
       paddle_use_gpu: false,
     });
-    expect(screen.getByText(/Downloads up to 2 GB/)).toBeInTheDocument();
+    expect(screen.getByText(/Requires up to 2 GB/)).toBeInTheDocument();
   });
 });
 

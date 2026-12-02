@@ -39,7 +39,9 @@ export default function RunUsageEstimate({
   if (!estimate) return null;
   const limits = limitSummary(estimate);
   const hasApiCost =
-    estimate.apiCostLow != null && estimate.apiCostHigh != null;
+    estimate.apiCostLow != null &&
+    estimate.apiCostHigh != null &&
+    (estimate.unpricedCalls === 0 || estimate.apiCostHigh > 0);
   const overLimit = estimate.exceedsCostLimit || estimate.exceedsCallLimit;
   return (
     <>
@@ -68,13 +70,16 @@ export default function RunUsageEstimate({
           {Boolean(estimate.localCallsHigh) &&
             ` Up to ${estimate.localCallsHigh} local calls use the configured local model.`}
           {estimate.unpricedCalls > 0 &&
-            ` ${estimate.unpricedCalls} API call${estimate.unpricedCalls === 1 ? " uses" : "s use"} a model without a known price.`}
+            ` ${estimate.unpricedCalls} API call${estimate.unpricedCalls === 1 ? " has" : "s have"} no bounded price estimate, including native API calls whose internal usage cannot be predicted.`}
+          {estimate.unpricedCalls > 0 &&
+            estimate.maxCostUsd !== null &&
+            " Your cost limit will stop unpriced API calls before they start. Choose a priced API connection or remove the cost limit to run them."}
         </p>
         {overLimit && (
           <p role="status" className="ui-notice ui-notice--warning mt-2">
-            The high end of this estimate is above your limit. If the limit is
-            reached, steps not yet started are skipped and the completed results
-            are saved as a partial report.
+            This estimate may exceed your limit. At the limit, Pipeline skips
+            steps that have not started and saves completed results as a partial
+            report.
           </p>
         )}
       </SummaryRow>

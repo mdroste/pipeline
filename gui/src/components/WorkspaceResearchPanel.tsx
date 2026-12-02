@@ -13,6 +13,7 @@ import type {
   Workspace,
 } from "../lib/workbench/sessionTypes";
 import type { ReviewHandoff } from "../lib/workbench/releaseTypes";
+import type { ResearchExecution } from "../lib/workbench/executionTypes";
 
 export default function WorkspaceResearchPanel({
   snapshot,
@@ -38,6 +39,7 @@ export default function WorkspaceResearchPanel({
   onActionStart,
   initialScript,
   executionTargetId,
+  onExecutionStarted,
 }: {
   snapshot: ConversationSnapshot | null;
   workspace?: Workspace | null;
@@ -58,6 +60,7 @@ export default function WorkspaceResearchPanel({
   resultsView?: "all" | "runs" | "profiles";
   initialScript?: { path: string; request: number };
   executionTargetId?: string;
+  onExecutionStarted?: (run: ResearchExecution) => void;
   releaseView?: "all" | "share" | "review";
   onSnapshot: (snapshot: SessionSnapshot) => void;
   onClose: () => void;
@@ -244,6 +247,7 @@ export default function WorkspaceResearchPanel({
           <ResultsTab
             initialScript={initialScript}
             executionTargetId={executionTargetId}
+            onExecutionStarted={onExecutionStarted}
             busy={busy}
             act={act}
             workspace={workspace}

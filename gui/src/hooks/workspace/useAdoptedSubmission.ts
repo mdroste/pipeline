@@ -34,13 +34,13 @@ export function busyMessage(
 const DRAFT_RELOAD_ATTEMPTS = 3;
 /** Shown when a send ended without a turn and its saved draft can't be read. */
 const DRAFT_UNAVAILABLE =
-  "This conversation could not be reloaded, so the message box stays locked. Your unsent message is safe. Open the conversation again to continue.";
+  "Could not reload this conversation. Your draft is saved. Reopen the conversation to send it.";
 
 /** A send that failed after its page closed, in the words its sender would have seen. */
 function adoptedFailureMessage(failure: { code: string; message: string }) {
   return failure.code === "turn_not_sent"
     ? `Message not sent: ${workbenchErrorMessage(failure)}`
-    : `Pipeline could not confirm whether the message was received. It was preserved as a draft and will not be retried automatically. ${workbenchErrorMessage(failure)}`;
+    : `Delivery is unconfirmed. Your message is saved as a draft; Pipeline will not resend it automatically. ${workbenchErrorMessage(failure)}`;
 }
 
 type AdoptionContext = Pick<

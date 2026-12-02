@@ -558,7 +558,7 @@ it("preserves a newer composer edit after an ambiguously dispatched send fails w
   );
   expect(result.current.conversation.pendingUser).toBeNull();
   expect(result.current.feedback.error).toContain(
-    "will not be retried automatically",
+    "will not resend it automatically",
   );
   unmount();
 });

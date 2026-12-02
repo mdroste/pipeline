@@ -111,7 +111,7 @@ export const usageLine = (
           : window.resetsAt
         : null;
       if (reset && reset <= now)
-        return [`${prefix}${label} usage needs a fresh report`];
+        return [`${prefix}${label} usage needs updating`];
       return [
         `${prefix}${Math.round(window.remainingPercent)}% of your ${label} limit left${resetsText(window.resetsAt)}`,
       ];
@@ -347,7 +347,7 @@ function AccountDetails({
                 <div className="mt-0.5" key={window.rateLimitType ?? index}>
                   <div>
                     {claudeUsageLine(window) ??
-                      `${CLAUDE_WINDOWS[window.rateLimitType ?? ""] ?? ""}usage needs a fresh report`}
+                      `${CLAUDE_WINDOWS[window.rateLimitType ?? ""] ?? ""}usage needs updating`}
                   </div>
                   <div className="text-ui-meta text-ink-muted">
                     Reported by Claude Code at{" "}
@@ -361,8 +361,7 @@ function AccountDetails({
             </>
           ) : (
             <div className="mt-0.5 text-ui-meta text-ink-muted">
-              Claude Code reports usage while it replies. It will appear here
-              after Claude&apos;s next reply.
+              Usage will appear after Claude’s next reply.
             </div>
           )}
         </details>
@@ -406,8 +405,7 @@ function BusyNote() {
       role="note"
       className="border-b border-line px-3 py-2 text-ui-meta text-ink-muted"
     >
-      These settings apply to your next message. You can change them when the
-      conversation is idle.
+      Wait for the response to finish before changing these settings.
     </p>
   );
 }

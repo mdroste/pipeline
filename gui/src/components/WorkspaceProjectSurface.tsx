@@ -498,13 +498,16 @@ function WorkspaceProjectSurface({
       )}
       {/* Every view in the section is a tab here, so the palette is an
           accelerator, not the only map. */}
-      {!object && sectionTabs(tab, data.settings.body.stage).length > 1 && (
-        <ProjectSubnav
-          tab={tab}
-          stage={data.settings.body.stage}
-          onSelect={setTab}
-        />
-      )}
+      {!object &&
+        tab !== "edits" &&
+        tab !== "version-control" &&
+        sectionTabs(tab, data.settings.body.stage).length > 1 && (
+          <ProjectSubnav
+            tab={tab}
+            stage={data.settings.body.stage}
+            onSelect={setTab}
+          />
+        )}
       <ProjectDestination
         api={api}
         reading={reading}

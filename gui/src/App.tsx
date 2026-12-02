@@ -12,10 +12,12 @@ import {
 } from "react";
 import DepsCheck from "./components/DepsCheck";
 import Console from "./components/Console";
+import ConsoleWorkspace from "./components/console/ConsoleWorkspace";
 import VariablePrompt from "./components/VariablePrompt";
 import RunPreview from "./components/RunPreview";
 import UpdateBanner from "./components/UpdateBanner";
 import WorkspaceBackgroundTurnNotice from "./components/WorkspaceBackgroundTurnNotice";
+import DropboxSyncNotice from "./components/sync/DropboxSyncNotice";
 import NavRail from "./components/NavRail";
 import WindowTitleBar from "./components/WindowTitleBar";
 import { NavRailSlotProvider } from "./components/nav-rail/navRailSlot";
@@ -478,6 +480,7 @@ function AppShell() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
+          <DropboxSyncNotice />
           <UpdateBanner
             confirmRestart={() => {
               const unsaved = navigation.unsavedRef.current;
@@ -525,274 +528,284 @@ function AppShell() {
               }
             />
           )}
-          <ExampleReviewSurface
-            ref={contentRef}
-            data-testid="app-content"
-            className={`min-h-0 flex-1 ${page === "settings" ? "overflow-hidden" : "overflow-auto"}`}
+          <ConsoleWorkspace
+            console={
+              page === "main" && (logs.length > 0 || selectedRun?.runId) ? (
+                <Console
+                  key={selectedRun?.key ?? "review"}
+                  logs={logs}
+                  usage={usage}
+                  active={selectedRun?.status === "running"}
+                  runId={selectedRun?.runId}
+                  initialView="output"
+                />
+              ) : null
+            }
           >
-            <Suspense
-              fallback={
-                <div className="flex items-center justify-center h-full text-gray-400">
-                  <div className="animate-spin w-6 h-6 border-2 border-gray-300 border-t-gray-600 rounded-full" />
-                </div>
-              }
+            <ExampleReviewSurface
+              ref={contentRef}
+              data-testid="app-content"
+              className={`min-h-0 flex-1 ${page === "settings" ? "overflow-hidden" : "overflow-auto"}`}
             >
-              {page === "home" ? (
-                <HomePage
-                  projects={recentProjects}
-                  projectsLoading={projectsLoading}
-                  hasCurrentReview={continueRunKey !== null || batchActive}
-                  reviewRunning={isRunning}
-                  runningReviews={runningReviews}
-                  onAssistant={newConversation}
-                  onNewProject={() => void createWorkspaceProject()}
-                  onOpenProject={(id) => void openWorkspaceProject(id)}
-                  onNewReview={() => void handleNewRun()}
-                  onContinueReview={() =>
-                    continueRunKey
-                      ? void openRun(continueRunKey)
-                      : setPage(batchActive ? "batch" : "main")
-                  }
-                  onNavigate={(next) => void handleNavigate(next)}
-                  onSetUp={() => openGetStarted("setup")}
-                  onExampleReview={() => openGetStarted("example")}
-                  onExampleProject={() => openGetStarted("project-example")}
-                />
-              ) : page === "project-index" ? (
-                <ProjectIndexPage
-                  onOpenProject={openWorkspaceProject}
-                  onResumeConversation={openWorkspaceSession}
-                  onNewConversation={newConversation}
-                  creatingConversation={creatingConversation}
-                />
-              ) : page === "workspace" ? (
-                // A project's Reviews open saved runs (and cited sources)
-                // through the shell, like the other review entry points.
-                <HistoryRunOpener.Provider value={openHistoryRun}>
-                  <WorkspacePage
-                    onOpenConversation={openConversation}
-                    onAllProjects={() => void handleNavigate("project-index")}
-                    onSaveHandlerChange={registerWorkspaceSave}
-                    entryTarget={workspaceEntry.target}
-                    entryRequest={workspaceEntry.request}
-                    entrySurface={workspaceEntry.surface}
-                    newProjectRequest={newProjectRequest}
-                    onNewProjectRequestHandled={() => setNewProjectRequest(0)}
-                    onTasks={(session, id) => void openTask(session, id)}
-                    onReviewHandoff={(handoff) =>
-                      void handleWorkspaceReviewHandoff(handoff)
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center h-full text-gray-400">
+                    <div className="animate-spin w-6 h-6 border-2 border-gray-300 border-t-gray-600 rounded-full" />
+                  </div>
+                }
+              >
+                {page === "home" ? (
+                  <HomePage
+                    projects={recentProjects}
+                    projectsLoading={projectsLoading}
+                    hasCurrentReview={continueRunKey !== null || batchActive}
+                    reviewRunning={isRunning}
+                    runningReviews={runningReviews}
+                    onAssistant={newConversation}
+                    onNewProject={() => void createWorkspaceProject()}
+                    onOpenProject={(id) => void openWorkspaceProject(id)}
+                    onNewReview={() => void handleNewRun()}
+                    onContinueReview={() =>
+                      continueRunKey
+                        ? void openRun(continueRunKey)
+                        : setPage(batchActive ? "batch" : "main")
+                    }
+                    onNavigate={(next) => void handleNavigate(next)}
+                    onSetUp={() => openGetStarted("setup")}
+                    onExampleReview={() => openGetStarted("example")}
+                    onExampleProject={() => openGetStarted("project-example")}
+                  />
+                ) : page === "project-index" ? (
+                  <ProjectIndexPage
+                    onOpenProject={openWorkspaceProject}
+                    onResumeConversation={openWorkspaceSession}
+                    onNewConversation={newConversation}
+                    creatingConversation={creatingConversation}
+                  />
+                ) : page === "workspace" ? (
+                  // A project's Reviews open saved runs (and cited sources)
+                  // through the shell, like the other review entry points.
+                  <HistoryRunOpener.Provider value={openHistoryRun}>
+                    <WorkspacePage
+                      onOpenConversation={openConversation}
+                      onAllProjects={() => void handleNavigate("project-index")}
+                      onSaveHandlerChange={registerWorkspaceSave}
+                      entryTarget={workspaceEntry.target}
+                      entryRequest={workspaceEntry.request}
+                      entrySurface={workspaceEntry.surface}
+                      newProjectRequest={newProjectRequest}
+                      onNewProjectRequestHandled={() => setNewProjectRequest(0)}
+                      onTasks={(session, id) => void openTask(session, id)}
+                      onReviewHandoff={(handoff) =>
+                        void handleWorkspaceReviewHandoff(handoff)
+                      }
+                    />
+                  </HistoryRunOpener.Provider>
+                ) : page === "tasks" ? (
+                  <TasksPage
+                    key={
+                      discoveryId
+                        ? `${discoveryId}:${taskEntryRequest}`
+                        : "tasks"
+                    }
+                    entryRequest={taskEntryRequest}
+                    initialDiscoveryId={discoveryId}
+                    initialSessionId={taskSessionId}
+                    initialTaskId={taskId}
+                    onDirtyChange={setTasksDirty}
+                    initialAutomatePath={automatePath}
+                    onConversation={async (id) => {
+                      await openWorkspaceSession(id);
+                    }}
+                  />
+                ) : page === "pipeline" ? (
+                  <PipelinePage
+                    initialStageId={
+                      route.page === "pipeline" ? route.stageId : undefined
+                    }
+                    onClose={() => void closePipeline()}
+                    onDirtyChange={setWorkflowDirty}
+                    onOpenGallery={() => handleNavigate("gallery")}
+                    onProfileChange={handleProfileChange}
+                    showBack={route.page === "pipeline" && !!route.fromSetup}
+                    leaveGuardedByShell
+                  />
+                ) : page === "help" ? (
+                  <AboutPage
+                    onClose={() => setPage("main")}
+                    showBack={false}
+                    onNavigate={handleNavigate}
+                    onOpenPdfSettings={openPaddleInstallSettings}
+                    initialSection={helpInitialSection}
+                  />
+                ) : page === "settings" ? (
+                  <SettingsPage
+                    onClose={() => setPage("main")}
+                    onDirtyChange={setSettingsDirty}
+                    showBack={false}
+                    theme={theme}
+                    onThemeChange={handleThemeChange}
+                    onSystemChange={() => {
+                      setConfigVersion((version) => version + 1);
+                      void checkDependencies();
+                    }}
+                    onOpenDiagnostics={() => {
+                      setDepsScope("system");
+                      setShowDeps(true);
+                      void checkDependencies();
+                    }}
+                    initialSection={settingsInitialSection}
+                    targetId={settingsTargetId}
+                    navigationKey={settingsNavigationKey}
+                    dependencies={depsReport}
+                  />
+                ) : page === "history" ? (
+                  <HistoryPage
+                    onClose={() => setPage("main")}
+                    showClose={false}
+                    initialRunId={historyRunId}
+                    initialSourceSelection={historySourceSelection}
+                    onRerun={(runId, onlyFailed) =>
+                      void rerunReview(runId, onlyFailed)
                     }
                   />
-                </HistoryRunOpener.Provider>
-              ) : page === "tasks" ? (
-                <TasksPage
-                  key={
-                    discoveryId ? `${discoveryId}:${taskEntryRequest}` : "tasks"
-                  }
-                  entryRequest={taskEntryRequest}
-                  initialDiscoveryId={discoveryId}
-                  initialSessionId={taskSessionId}
-                  initialTaskId={taskId}
-                  onDirtyChange={setTasksDirty}
-                  initialAutomatePath={automatePath}
-                  onConversation={async (id) => {
-                    await openWorkspaceSession(id);
-                  }}
-                />
-              ) : page === "pipeline" ? (
-                <PipelinePage
-                  initialStageId={
-                    route.page === "pipeline" ? route.stageId : undefined
-                  }
-                  onClose={() => void closePipeline()}
-                  onDirtyChange={setWorkflowDirty}
-                  onOpenGallery={() => handleNavigate("gallery")}
-                  onProfileChange={handleProfileChange}
-                  showBack={route.page === "pipeline" && !!route.fromSetup}
-                  leaveGuardedByShell
-                />
-              ) : page === "help" ? (
-                <AboutPage
-                  onClose={() => setPage("main")}
-                  showBack={false}
-                  onNavigate={handleNavigate}
-                  onOpenPdfSettings={openPaddleInstallSettings}
-                  initialSection={helpInitialSection}
-                />
-              ) : page === "settings" ? (
-                <SettingsPage
-                  onClose={() => setPage("main")}
-                  onDirtyChange={setSettingsDirty}
-                  showBack={false}
-                  theme={theme}
-                  onThemeChange={handleThemeChange}
-                  onSystemChange={() => {
-                    setConfigVersion((version) => version + 1);
-                    void checkDependencies();
-                  }}
-                  onOpenDiagnostics={() => {
-                    setDepsScope("system");
-                    setShowDeps(true);
-                    void checkDependencies();
-                  }}
-                  initialSection={settingsInitialSection}
-                  targetId={settingsTargetId}
-                  navigationKey={settingsNavigationKey}
-                  dependencies={depsReport}
-                />
-              ) : page === "history" ? (
-                <HistoryPage
-                  onClose={() => setPage("main")}
-                  showClose={false}
-                  initialRunId={historyRunId}
-                  initialSourceSelection={historySourceSelection}
-                  onRerun={(runId, onlyFailed) =>
-                    void rerunReview(runId, onlyFailed)
-                  }
-                />
-              ) : page === "projects" ? (
-                <ProjectsPage
-                  onDirtyChange={setProjectsDirty}
-                  onSaveHandlerChange={registerProjectSave}
-                  onOpenRun={(runId, source) =>
-                    void openHistoryRun(runId, source ?? null)
-                  }
-                />
-              ) : page === "gallery" ? (
-                <WorkflowGalleryPage onInstalled={handleProfileChange} />
-              ) : page === "activity" ? (
-                <ResearchActivity
-                  asPage
-                  onClose={() => setPage("home")}
-                  onSession={openConversation}
-                  onProject={(id) => void openActivityProject(id)}
-                  onTasks={(id) => void openActivityTask(id)}
-                  onReview={(id) => void openActivityReview(id)}
-                />
-              ) : page === "batch" ? (
-                <BatchPanel
-                  onClose={() => setPage("main")}
-                  showClose={false}
-                  onOpenRun={(runId) => void openHistoryRun(runId, null)}
-                />
-              ) : state.kind === "done" ? (
-                // A rendering defect in the finished-run view must not take
-                // down the whole app shell with it.
-                <ErrorBoundary key={state.runId} nested>
-                  <ReportWorkspace
-                    runId={state.runId}
-                    markdown={state.markdown}
-                    report={state.report}
-                    extractedText={state.extractedText}
-                    durationSecs={
-                      selectedRun?.startedAt && selectedRun.finishedAt
-                        ? (selectedRun.finishedAt - selectedRun.startedAt) /
-                          1000
-                        : null
+                ) : page === "projects" ? (
+                  <ProjectsPage
+                    onDirtyChange={setProjectsDirty}
+                    onSaveHandlerChange={registerProjectSave}
+                    onOpenRun={(runId, source) =>
+                      void openHistoryRun(runId, source ?? null)
                     }
                   />
-                </ErrorBoundary>
-              ) : hasCurrentRun ? (
-                <ReviewRunView
-                  resultError={resultError}
-                  onRetryResult={() =>
-                    selectedRun && retryResult(selectedRun.key)
-                  }
-                  run={selectedRun}
-                  runs={runQueue.runs}
-                  limit={runQueue.limit}
-                  state={state}
-                  plan={activeRunPlan}
-                  stageHistory={stageHistory}
-                  runStartedAt={runStartedAt}
-                  passTimes={passTimes}
-                  reviewRouting={reviewRouting}
-                  onCancel={() => selectedRun && void cancelReview(selectedRun)}
-                  onNewReview={() => void handleNewRun()}
-                  onResume={(runId) => void rerunReview(runId, true)}
-                  onConnections={() =>
-                    void router.navigate({
-                      page: "settings",
-                      section: "providers",
-                    })
-                  }
-                  onOpenHistory={(runId) =>
-                    void openHistoryRun(runId ?? "", null)
-                  }
-                />
-              ) : (
-                <RunSetupPanel
-                  authorNote={authorNote}
-                  onAuthorNoteChange={setAuthorNote}
-                  authorNoteFocusKey={authorNoteFocusKey}
-                  matchWritingAvailable={matchWritingAvailable}
-                  matchWriting={matchWriting}
-                  onMatchWritingChange={setMatchWriting}
-                  configVersion={configVersion}
-                  configError={runConfigError}
-                  configLoading={runConfigLoading}
-                  dependenciesError={depsError}
-                  dependencies={depsReport}
-                  inputMode={inputMode}
-                  inputSelection={inputSelection}
-                  launchError={launchError}
-                  listenersReady={listenersReady}
-                  localLlmActive={
-                    depsReport?.deps.some(
-                      (dependency) =>
-                        dependency.name === "Local LLM server" &&
-                        dependency.found,
-                    ) ?? false
-                  }
-                  paperPath={paperPath}
-                  preparingRun={preparingRun}
-                  parallelOverrides={parallelOverrides}
-                  selectionKey={selectionKey}
-                  runActivity={runActivity}
-                  onConfigureWorkflow={(stageId) =>
-                    void router.navigate({
-                      page: "pipeline",
-                      stageId,
-                      fromSetup: true,
-                    })
-                  }
-                  onGenerate={handleGenerate}
-                  onConnectModel={() =>
-                    void router.navigate({
-                      page: "settings",
-                      section: "providers",
-                    })
-                  }
-                  onPaperPathChange={(path) => {
-                    setPaperPath(path);
-                    if (path) setRunConfigError(null);
-                  }}
-                  onInputSelectionChange={(selection) => {
-                    setInputSelection(selection);
-                    setPaperPath(selection?.paths[0] ?? null);
-                    clearLaunchError();
-                    if (selection) setRunConfigError(null);
-                  }}
-                  onPrivacyDetails={() => {
-                    void openHelp("privacy");
-                  }}
-                  onParallelOverridesChange={setParallelOverrides}
-                  onProfileChange={handleProfileChange}
-                  onRetryConfig={() => void loadRunSetup()}
-                  onRetryDependencies={() => void checkDependencies()}
-                />
-              )}
-            </Suspense>
-          </ExampleReviewSurface>
-
-          {/* The log dock belongs to the run view, not to every destination. */}
-          {page === "main" && logs.length > 0 && (
-            <Console
-              logs={logs}
-              usage={usage}
-              active={selectedRun?.status === "running"}
-            />
-          )}
+                ) : page === "gallery" ? (
+                  <WorkflowGalleryPage onInstalled={handleProfileChange} />
+                ) : page === "activity" ? (
+                  <ResearchActivity
+                    asPage
+                    onClose={() => setPage("home")}
+                    onSession={openConversation}
+                    onProject={(id) => void openActivityProject(id)}
+                    onTasks={(id) => void openActivityTask(id)}
+                    onReview={(id) => void openActivityReview(id)}
+                  />
+                ) : page === "batch" ? (
+                  <BatchPanel
+                    onClose={() => setPage("main")}
+                    showClose={false}
+                    onOpenRun={(runId) => void openHistoryRun(runId, null)}
+                  />
+                ) : state.kind === "done" ? (
+                  // A rendering defect in the finished-run view must not take
+                  // down the whole app shell with it.
+                  <ErrorBoundary key={state.runId} nested>
+                    <ReportWorkspace
+                      runId={state.runId}
+                      markdown={state.markdown}
+                      report={state.report}
+                      extractedText={state.extractedText}
+                      durationSecs={
+                        selectedRun?.startedAt && selectedRun.finishedAt
+                          ? (selectedRun.finishedAt - selectedRun.startedAt) /
+                            1000
+                          : null
+                      }
+                    />
+                  </ErrorBoundary>
+                ) : hasCurrentRun ? (
+                  <ReviewRunView
+                    resultError={resultError}
+                    onRetryResult={() =>
+                      selectedRun && retryResult(selectedRun.key)
+                    }
+                    run={selectedRun}
+                    runs={runQueue.runs}
+                    limit={runQueue.limit}
+                    state={state}
+                    plan={activeRunPlan}
+                    stageHistory={stageHistory}
+                    runStartedAt={runStartedAt}
+                    passTimes={passTimes}
+                    reviewRouting={reviewRouting}
+                    onCancel={() =>
+                      selectedRun && void cancelReview(selectedRun)
+                    }
+                    onNewReview={() => void handleNewRun()}
+                    onResume={(runId) => void rerunReview(runId, true)}
+                    onConnections={() =>
+                      void router.navigate({
+                        page: "settings",
+                        section: "providers",
+                      })
+                    }
+                    onOpenHistory={(runId) =>
+                      void openHistoryRun(runId ?? "", null)
+                    }
+                  />
+                ) : (
+                  <RunSetupPanel
+                    authorNote={authorNote}
+                    onAuthorNoteChange={setAuthorNote}
+                    authorNoteFocusKey={authorNoteFocusKey}
+                    matchWritingAvailable={matchWritingAvailable}
+                    matchWriting={matchWriting}
+                    onMatchWritingChange={setMatchWriting}
+                    configVersion={configVersion}
+                    configError={runConfigError}
+                    configLoading={runConfigLoading}
+                    dependenciesError={depsError}
+                    dependencies={depsReport}
+                    inputMode={inputMode}
+                    inputSelection={inputSelection}
+                    launchError={launchError}
+                    listenersReady={listenersReady}
+                    localLlmActive={
+                      depsReport?.deps.some(
+                        (dependency) =>
+                          dependency.name === "Local LLM server" &&
+                          dependency.found,
+                      ) ?? false
+                    }
+                    paperPath={paperPath}
+                    preparingRun={preparingRun}
+                    parallelOverrides={parallelOverrides}
+                    selectionKey={selectionKey}
+                    runActivity={runActivity}
+                    onConfigureWorkflow={(stageId) =>
+                      void router.navigate({
+                        page: "pipeline",
+                        stageId,
+                        fromSetup: true,
+                      })
+                    }
+                    onGenerate={handleGenerate}
+                    onConnectModel={() =>
+                      void router.navigate({
+                        page: "settings",
+                        section: "providers",
+                      })
+                    }
+                    onPaperPathChange={(path) => {
+                      setPaperPath(path);
+                      if (path) setRunConfigError(null);
+                    }}
+                    onInputSelectionChange={(selection) => {
+                      setInputSelection(selection);
+                      setPaperPath(selection?.paths[0] ?? null);
+                      clearLaunchError();
+                      if (selection) setRunConfigError(null);
+                    }}
+                    onPrivacyDetails={() => {
+                      void openHelp("privacy");
+                    }}
+                    onParallelOverridesChange={setParallelOverrides}
+                    onProfileChange={handleProfileChange}
+                    onRetryConfig={() => void loadRunSetup()}
+                    onRetryDependencies={() => void checkDependencies()}
+                  />
+                )}
+              </Suspense>
+            </ExampleReviewSurface>
+          </ConsoleWorkspace>
         </main>
       </div>
     </div>

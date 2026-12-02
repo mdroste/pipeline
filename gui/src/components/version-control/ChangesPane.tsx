@@ -273,9 +273,7 @@ export default function ChangesPane({
     return (
       <>
         <aside className="vc-list" aria-label="Changed files">
-          <p className="vc-list-empty">
-            Nothing to commit. Your files match the last commit.
-          </p>
+          <p className="vc-list-empty">No changes to commit.</p>
         </aside>
         <div className="vc-detail" />
       </>

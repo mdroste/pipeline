@@ -103,6 +103,8 @@ pub struct ModelCatalog {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedModel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<crate::connections::ConnectionId>,
     pub selection: ModelSelection,
     /// Omitted for CLI Automatic, preserving the CLI's own default selection.
     pub command_model: Option<String>,

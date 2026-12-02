@@ -38,11 +38,14 @@ export default function NativePromptViewer({
     source?.models.find((item) => item.model === modelId) ?? source?.models[0];
   return (
     <div className="space-y-3 text-xs">
-      <p className="text-gray-500 dark:text-gray-400">
-        View locally saved Codex prompt templates. The assistant also receives
-        Pipeline’s instructions, tools, permissions, and project instructions.
-        Placeholders appear as saved.
-      </p>
+      <details className="text-gray-500 dark:text-gray-400">
+        <summary>About these templates</summary>
+        <p className="mt-1">
+          Saved Codex prompt templates. Placeholders appear as saved. The
+          assistant also receives Pipeline’s instructions, tools, permissions,
+          and project instructions.
+        </p>
+      </details>
       {error && (
         <p role="alert">
           {error}
@@ -84,8 +87,8 @@ export default function NativePromptViewer({
               </label>
               {source.origin === "codex" && (
                 <p className="text-warning">
-                  These templates come from your separate Codex installation and
-                  may differ from the ones Pipeline uses.
+                  Templates from your Codex installation may differ from the
+                  prompts Pipeline uses.
                 </p>
               )}
               <p className="break-all text-gray-500">

@@ -151,7 +151,7 @@ export default function ProjectConnections({
           )}
           <p className={muted}>
             {provider === "dropbox"
-              ? "Choose a folder already managed by the Dropbox desktop app. Pipeline observes local files; upload status remains unknown. Keep online-only files available offline before editing."
+              ? "Choose a local Dropbox folder and make its files available offline. Check sync status in Dropbox."
               : `Use an existing clone and select its remote in Version control. ${repository?.remote ? `Selected: ${repository.remote.name}.` : "No remote selected."}`}
           </p>
           <button
@@ -169,13 +169,20 @@ export default function ProjectConnections({
         </button>
       )}
       {provider === "overleaf" && (
-        <p className={muted}>
-          Overleaf Git requires an eligible plan. Use your native Git credential
-          manager with username “git” and an Overleaf token. Overleaf does not
-          support branches, tags, or Git LFS; Git exchange does not preserve
-          every tracked change or comment. Keep one transport active for this
-          folder.
-        </p>
+        <div className={muted}>
+          <p>
+            Requires an Overleaf plan with Git access. Git sync may lose tracked
+            changes or comments. Use one sync method for this folder.
+          </p>
+          <details className="mt-2">
+            <summary>Overleaf Git setup</summary>
+            <p className="mt-1">
+              Use your Git credential manager with username “git” and an
+              Overleaf token. Overleaf does not support branches, tags, or Git
+              LFS.
+            </p>
+          </details>
+        </div>
       )}
     </section>
   );

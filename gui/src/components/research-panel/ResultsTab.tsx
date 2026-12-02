@@ -21,7 +21,10 @@ import {
 } from "../../lib/workbench/toolchains";
 import type { useResearchPanelController } from "./useResearchPanelController";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
-import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
+import type {
+  ExecutionProfile,
+  ResearchExecution,
+} from "../../lib/workbench/executionTypes";
 
 type Panel = ReturnType<typeof useResearchPanelController>;
 type Props = Pick<
@@ -49,6 +52,7 @@ type Props = Pick<
   resultsView: "all" | "runs" | "profiles";
   initialScript?: { path: string; request: number };
   executionTargetId?: string;
+  onExecutionStarted?: (run: ResearchExecution) => void;
   onError: (message: string) => void;
 };
 
@@ -90,9 +94,17 @@ export default function ResultsTab({
   onError,
   initialScript,
   executionTargetId,
+  onExecutionStarted,
 }: Props) {
   const [timeout, setTimeoutText] = useState(String(TIMEOUT_DEFAULT));
   const [editing, setEditing] = useState<ExecutionProfile | null>(null);
+  const shownProfiles = initialScript
+    ? profiles.filter(
+        (profile) =>
+          profile.name === initialScript.path ||
+          profile.inputs.includes(initialScript.path),
+      )
+    : profiles;
   useEffect(() => {
     if (!initialScript) return;
     const setup = scriptSetup(initialScript.path, guessPlatform());
@@ -262,7 +274,7 @@ export default function ResultsTab({
           Profiles
         </h3>
         <div className="mt-2 space-y-2">
-          {profiles.map((profile) => (
+          {shownProfiles.map((profile) => (
             <div
               key={profile.id}
               className="rounded border bg-white p-3 dark:bg-neutral-950"
@@ -363,12 +375,13 @@ export default function ResultsTab({
                   pending.preview.fingerprint,
                 );
                 setHostPreview(null);
-                await executionClient.runExecution({
+                const started = await executionClient.runExecution({
                   profileId: pending.preview.profileId,
                   sessionId: snapshot?.session.id ?? null,
                   testOnly: pending.testOnly,
                   operationId: operation("authorized-host-run"),
                 });
+                onExecutionStarted?.(started);
               })
             }
           >
@@ -418,7 +431,7 @@ export default function ResultsTab({
                 <p>
                   {run.inputManifest.snapshotConsistency ===
                   "captured_inputs_verified"
-                    ? "Saved inputs checked · listed dependencies · runs with your computer’s permissions"
+                    ? "Listed inputs checked · Uses your computer’s permissions"
                     : `Snapshot: ${run.snapshotConsistency}`}{" "}
                   · exit {run.exitStatus ?? "—"}
                 </p>

@@ -388,7 +388,15 @@ pub async fn call_llm(
         }
         result
     });
-    crate::pipeline::logging::with_session(session_id, label, operation).await
+    let observed: BoxedProviderFuture<'_> = Box::pin(async move {
+        let result = operation.await;
+        match &result {
+            Ok(text) => crate::pipeline::logging::emit_response(app, text, "complete"),
+            Err(error) => crate::pipeline::logging::emit_response(app, error, "error"),
+        }
+        result
+    });
+    crate::pipeline::logging::with_session(session_id, label, observed).await
 }
 
 /// Report which model a CLI picked on its own. A model that differs from the

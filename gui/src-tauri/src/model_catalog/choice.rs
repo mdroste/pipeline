@@ -138,6 +138,7 @@ mod tests {
     #[test]
     fn describes_who_chose_a_cli_model() {
         let resolution = crate::model_catalog::ResolvedModel {
+            connection: None,
             selection: crate::settings::ModelSelection::Automatic,
             command_model: None,
             resolved_model: "Provider default".into(),
@@ -156,6 +157,7 @@ mod tests {
             "model-x (Unknown provider's choice)"
         );
         let pinned = crate::model_catalog::ResolvedModel {
+            connection: None,
             command_model: Some("claude-opus-5-5".into()),
             resolved_model: "claude-opus-5-5".into(),
             ..resolution

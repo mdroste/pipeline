@@ -172,6 +172,7 @@ export function NavIcon({
   current?: boolean;
   active?: boolean;
   primary?: boolean;
+  disabled?: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLButtonElement>;
   onClick: () => void;

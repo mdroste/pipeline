@@ -71,7 +71,7 @@ it("saves the chosen assistant access to the new project and warns about backups
   expect(screen.queryByRole("note")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: /Allow edits/ }));
   expect(screen.getByRole("note")).toHaveTextContent(
-    "Make sure this folder is backed up, for example with Git or Dropbox",
+    "Back up this folder before allowing edits",
   );
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));

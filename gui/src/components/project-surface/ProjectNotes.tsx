@@ -243,10 +243,7 @@ export default function ProjectNotes(
     >
       {!props.compact && <h2 className="font-semibold">Notes</h2>}
       {!props.context && (
-        <p className={muted}>
-          Save decisions, assumptions, questions, and next steps to use in
-          future conversations.
-        </p>
+        <p className={muted}>Save notes for future conversations.</p>
       )}
       {props.context && (
         <div className="overview-sections" aria-label="Project context views">

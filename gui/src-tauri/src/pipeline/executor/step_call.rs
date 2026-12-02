@@ -181,13 +181,29 @@ pub(super) async fn execute_step_call(
 pub(super) async fn execute_metered_step_call(
     request: StepCallRequest<'_>,
 ) -> Result<StepCallResult, StepCallFailure> {
+    execute_metered_step_call_using(request, &|request| {
+        Box::pin(crate::pipeline::call::execute(request))
+    })
+    .await
+}
+
+type StepCaller = dyn for<'a> Fn(
+        crate::pipeline::call::Request<'a>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = crate::pipeline::call::Result> + Send + 'a>,
+    > + Sync;
+
+async fn execute_metered_step_call_using(
+    request: StepCallRequest<'_>,
+    caller: &StepCaller,
+) -> Result<StepCallResult, StepCallFailure> {
     let mut spent = StepCallResult::default();
     let app = request.app;
     let unit_root = request.write_dir;
     if let Err(error) = unit_root.map_or(Ok(()), unit_files::begin_call) {
         return Err(StepCallFailure { error, spent });
     }
-    match run_step_call_attempts(request, &mut spent).await {
+    match run_step_call_attempts(request, &mut spent, caller).await {
         Ok(text) => match unit_root.map_or(Ok(()), unit_files::accept_call) {
             Ok(()) => Ok(StepCallResult { text, ..spent }),
             Err(error) => Err(StepCallFailure { error, spent }),
@@ -209,6 +225,7 @@ pub(super) async fn execute_metered_step_call(
 async fn run_step_call_attempts(
     request: StepCallRequest<'_>,
     spent: &mut StepCallResult,
+    caller: &StepCaller,
 ) -> Result<String, String> {
     let mut request = request;
     let editorial = if let Some(stage) = request
@@ -290,7 +307,7 @@ async fn run_step_call_attempts(
             request.prompt
         };
 
-        let call = crate::pipeline::call::execute(crate::pipeline::call::Request {
+        let call = caller(crate::pipeline::call::Request {
             author_note: request.author_note,
             app: request.app,
             pass_key: request.pass_key,
@@ -435,7 +452,7 @@ async fn run_step_call_attempts(
                 }
             }
             Err(error) => {
-                if is_cancellation_error(&error) {
+                if crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries() {
                     finish_response_capture(
                         &request,
                         file_capture.take(),
@@ -489,10 +506,6 @@ async fn run_step_call_attempts(
                         }
                     }
                 } else {
-                    if crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries()
-                    {
-                        return Err(error);
-                    }
                     if let Some(wait) = throttle_retry_wait(&error, attempt, max_retries) {
                         let _ = request.app.emit_event(
                             "pipeline:log",

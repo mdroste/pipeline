@@ -5,6 +5,7 @@ import { manuscriptDraftStorage } from "../../lib/manuscriptDraftStorage";
 import {
   readFileDraft,
   writeFileDraft,
+  publishFileDraft,
   subscribeFileDrafts,
   projectFileScope,
 } from "../../lib/sharedFileDrafts";
@@ -60,8 +61,8 @@ export function useManuscriptDocument({
   const dirty = file !== null && draft !== file.content;
   const draftState = useRef({ file, draft });
   draftState.current = { file, draft };
-  const share = (opened: EditorFile, text: string) =>
-    writeFileDraft(
+  const share = (opened: EditorFile, text: string, persist = true) =>
+    (persist ? writeFileDraft : publishFileDraft)(
       projectFileScope(workspaceId, opened.checkpointId),
       {
         file: { path: opened.path, hash: opened.hash, text: opened.content },
@@ -100,12 +101,7 @@ export function useManuscriptDocument({
     const current = draftState.current.file;
     draftState.current = { file: current, draft: text };
     setDraft(text);
-    if (current)
-      try {
-        share(current, text);
-      } catch {
-        setError("Draft storage is full. Save before closing this editor.");
-      }
+    if (current) share(current, text, false);
   };
   const persistDraft = () => {
     const current = draftState.current;

@@ -198,10 +198,13 @@ fn model_index_enforces_direct_provider_limit() {
     bundle.nodes[0].kind = "equation".to_string();
     bundle.nodes[0].text = "x".repeat(MAX_MODEL_DOCUMENT_INDEX_BYTES);
 
-    assert!(bundle
-        .to_model_index_pretty()
-        .unwrap_err()
-        .contains("model-readable limit"));
+    assert!(bundle.to_json_pretty().is_ok());
+    let files = bundle.to_model_index_files().unwrap();
+    assert!(files.len() > 1);
+    assert!(files
+        .iter()
+        .all(|(_, text)| text.len() <= MAX_MODEL_DOCUMENT_INDEX_BYTES));
+    assert!(files[0].1.contains("pipeline.document-index.paged.v1"));
 }
 
 #[test]
@@ -859,14 +862,37 @@ fn asset_links_require_label_or_page_evidence() {
 #[test]
 fn every_form_of_includegraphics_names_its_figure() {
     let project = tempfile::tempdir().unwrap();
-    for name in ["a.png", "b.png", "c.png", "d.png"] {
+    for name in ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"] {
         fs::write(project.path().join(name), b"image").unwrap();
     }
     let mut source = extraction(
-        r"\includegraphics{a.png} \includegraphics*{b.png} \includegraphics [width=2in] {c.png} \includegraphics*[scale=1]{d.png}",
+        r"\includegraphics{a.png} \includegraphics*{b.png} \includegraphics [width=2in] {c.png} \includegraphics*[scale=1]{d.png} \includegraphics<2>[width=2in]{e.png} \includegraphics[scale=1]<3->{f.png}",
     );
     source.source_path = project.path().join("main.tex").display().to_string();
     let run = tempfile::tempdir().unwrap();
     let copied = copy_tex_assets(&source, run.path()).unwrap();
-    assert_eq!(copied.len(), 4, "{copied:?}");
+    assert_eq!(copied.len(), 6, "{copied:?}");
+}
+
+#[test]
+fn latex_folder_and_file_choose_the_same_companion_pdf() {
+    let project = tempfile::tempdir().unwrap();
+    let main = project.path().join("talk.tex");
+    fs::write(
+        &main,
+        r"\documentclass{article}\begin{document}Text\end{document}",
+    )
+    .unwrap();
+    assert!(companion_pdf(project.path().to_str().unwrap()).is_none());
+    for name in ["main.pdf", "paper.pdf", "talk.pdf"] {
+        fs::write(project.path().join(name), b"pdf fixture").unwrap();
+        assert_eq!(
+            companion_pdf(project.path().to_str().unwrap()),
+            companion_pdf(main.to_str().unwrap())
+        );
+        assert_eq!(
+            companion_pdf(project.path().to_str().unwrap()),
+            Some(project.path().join(name))
+        );
+    }
 }

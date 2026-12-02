@@ -257,8 +257,8 @@ export default function ManuscriptBuildSheet({
             />
           ) : (
             <p className="text-sm">
-              Save build settings, then close this panel and choose Build to
-              save manuscript drafts before running.
+              Save these settings, then choose Build. Pipeline saves manuscript
+              drafts before building.
             </p>
           )}
           <Fold title="Build settings">{settings}</Fold>

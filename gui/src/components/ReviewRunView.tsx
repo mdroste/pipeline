@@ -70,7 +70,7 @@ export default function ReviewRunView({
     return (
       <EmptyState
         title="This review is no longer listed."
-        description="Reviews leave the list when they are cleared or after Pipeline restarts. Finished reports stay in Review history."
+        description="Look for the finished report in Review history."
         action={
           <div className="flex gap-2">
             <Button onClick={() => onOpenHistory()}>Open review history</Button>
@@ -212,18 +212,22 @@ export default function ReviewRunView({
         </div>
       ) : (
         <>
-          <p className="mt-6 text-center text-xs leading-relaxed text-gray-500 dark:text-neutral-400">
-            Your review keeps running while you work elsewhere in Pipeline.
-          </p>
           <button
             type="button"
             onClick={onCancel}
+            aria-describedby="cancel-review-scope"
             className="mx-auto mt-4 block rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors
                      hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2
                      focus-visible:ring-danger dark:text-neutral-400  "
           >
-            Cancel review
+            Cancel review{" "}
           </button>
+          <p
+            id="cancel-review-scope"
+            className="mt-1 text-center text-xs text-ink-muted"
+          >
+            Project jobs keep running when you cancel a review.
+          </p>
         </>
       )}
     </Centered>

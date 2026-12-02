@@ -50,6 +50,15 @@ pub(super) fn fork_failure_uses_fallback(error: &str) -> bool {
 
 const SESSION_UNAVAILABLE_PREFIX: &str = "unavailable:";
 
+pub(super) fn remember_warmup_failure(base: &mut Option<String>, error: &str) {
+    if !error.contains("[claude-auth")
+        && !crate::cancellation::is_pipeline_cancellation_error(error)
+        && is_cli_session_capability_error(error)
+    {
+        *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+    }
+}
+
 /// Use one warmed Claude session per compatible model/configuration, then fork
 /// it for every task. If the installed CLI cannot create the base session, the
 /// call falls back to an ordinary self-contained prompt.
@@ -137,12 +146,10 @@ pub async fn call_claude(
                             Ok(id)
                         }
                         Err(error) => {
-                            // A cancelled warm-up says nothing about the CLI's
-                            // session support; leave the slot empty so a later
-                            // unit can warm the shared session again.
-                            if !crate::cancellation::is_pipeline_cancellation_error(&error) {
-                                *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
-                            }
+                            // Only a known session capability failure belongs
+                            // in this cache. Authentication and transient probe
+                            // failures must be checked afresh by later units.
+                            remember_warmup_failure(&mut base, &error);
                             Err(error)
                         }
                     }
@@ -590,7 +597,7 @@ async fn call_claude_inner(
         .spawn()
         .map_err(|e| format!("Failed to spawn claude: {e}. Is Claude Code installed?"))?;
 
-    let (pid, start_time) = track_child_started(&child, app, label);
+    let (registration, start_time) = track_child_started(&child, app, label);
 
     // Stream stderr to the frontend, and retain the tail for failure
     // diagnostics regardless of the verbose setting.
@@ -602,7 +609,7 @@ async fn call_claude_inner(
 
     let wait_result = wait_for_child(
         &mut child,
-        pid,
+        &registration,
         timeout_secs,
         "Claude",
         "claude",
@@ -611,7 +618,7 @@ async fn call_claude_inner(
     )
     .await;
 
-    let streams = finish_streams(stdout_task, stderr_task, pid, "Claude").await;
+    let streams = finish_streams(stdout_task, stderr_task, &registration, "Claude").await;
     let status = wait_result?;
 
     // Collect stdout and unwrap the JSON result envelope (see the

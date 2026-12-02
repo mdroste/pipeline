@@ -212,7 +212,9 @@ describe("Get started sheet", () => {
     expect(within(tools).getByText("Python 3.12")).toBeVisible();
     expect(within(tools).getByText("/usr/bin/python3")).toBeVisible();
     expect(
-      within(tools).getByText(/records the version and lockfile hashes/),
+      within(tools).getByText(
+        /Run Python scripts in your project’s environment/,
+      ),
     ).toBeVisible();
     expect(within(dialog).getByText(/If a program is missing/)).toBeVisible();
     expect(within(dialog).getByText(/Detection looked only/)).toBeVisible();

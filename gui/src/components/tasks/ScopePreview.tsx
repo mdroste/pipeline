@@ -163,8 +163,8 @@ export default function ScopePreview({
         </div>
       ))}
       <p className="task-muted">
-        Review steps use the designs and model settings saved with this
-        automation. Connections use the account signed in when the step runs.
+        Reviews use this automation’s saved designs and model settings, with the
+        account signed in at run time.
       </p>
       <section aria-label="Where and when this runs" className="task-readiness">
         <h4>Runs on this computer</h4>
@@ -196,9 +196,8 @@ export default function ScopePreview({
           · {zoneLabel(timezone, run.dueAt ?? undefined)}
         </p>
         <p className="task-muted">
-          Missed runs are combined into one when Pipeline resumes. Each run
-          finishes before the next starts. Each scheduled run starts a separate
-          conversation.
+          Missed runs combine into one when Pipeline resumes; runs never
+          overlap. Each scheduled run starts a separate conversation.
         </p>
       </section>
       <details>

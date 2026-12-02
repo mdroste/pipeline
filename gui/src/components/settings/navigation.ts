@@ -27,8 +27,7 @@ export const SECTION_INFO: Record<
   },
   about: {
     title: "About you",
-    description:
-      "What assistants know about you in every project: your background and your past writing.",
+    description: "Your background, style notes, and writing samples.",
   },
   providers: {
     title: "Models",
@@ -45,7 +44,7 @@ export const SECTION_INFO: Record<
   },
   storage: {
     title: "Data & Storage",
-    description: "Where your research is saved, plus backups and cleanup.",
+    description: "Research storage, Dropbox sync, backups, and cleanup.",
   },
   notifications: {
     title: "Notifications",

@@ -17,6 +17,8 @@ pub struct ResearchTask {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Checkpoint {
+    #[serde(default)]
+    pub copy_discarded: bool,
     pub task_id: String,
     pub backend: String,
     pub root_identity: String,

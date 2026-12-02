@@ -5,6 +5,8 @@
 
 import { version as appVersion } from "../package.json";
 import { aboutYouCommands } from "./aboutYouFixture";
+import { coreWorkspaceFixture } from "./coreWorkspaceFixture";
+import { dropboxSyncFixture } from "./dropboxSyncFixture";
 
 const now = "2026-09-29T17:20:00Z";
 const params = new URLSearchParams(window.location.search);
@@ -638,6 +640,8 @@ const commandData: Record<string, unknown> = {
 };
 
 const misses = new Set<string>();
+Object.assign(commandData, dropboxSyncFixture(params.get("dropboxSync") === "1"));
+if (params.get("coreWorkspace") === "1") Object.assign(commandData, coreWorkspaceFixture(workspace.id));
 let callbackId = 1;
 
 (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = {

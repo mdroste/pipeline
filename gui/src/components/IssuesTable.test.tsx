@@ -197,7 +197,7 @@ describe("IssuesTable annotation lifecycle", () => {
     await user.click(screen.getByRole("button", { name: /^First issue/i }));
     expect(screen.getByText("Quote found")).toHaveAttribute(
       "title",
-      expect.stringContaining("not whether the comment is correct"),
+      expect.stringContaining("not the finding’s correctness"),
     );
     expect(screen.getByText("Quote not found")).toBeInTheDocument();
     expect(screen.queryByText("Not checked")).not.toBeInTheDocument();

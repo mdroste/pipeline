@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { providerAvailability } from "../../lib/connections";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
@@ -115,7 +116,7 @@ export function ModelDefaultsSection({
                       }),
                   }}
                   label="Parallel steps"
-                  help="Steps that run at the same time use the default review model. Add another model to run a second opinion of each step."
+                  help="Parallel steps use the default review model. Add a model for a second opinion on each step."
                   onChange={(next) =>
                     setSettings({
                       ...settings,
@@ -359,23 +360,28 @@ export function ModelDefaultsSection({
 
 function LimitInput({
   label,
+  description,
   value,
   onChange,
 }: {
   label: string;
+  description: string;
   value: number;
   onChange: (value: number) => void;
 }) {
+  const descriptionId = useId();
   return (
     <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-neutral-400">
       {label}
       <DecimalField
         aria-label={`Review limit: ${label}`}
+        aria-describedby={descriptionId}
         min={0}
         value={value}
         onChange={(next) => onChange(next > 0 ? next : 0)}
         className={inputClass}
       />
+      <span id={descriptionId}>{description} 0 = no limit.</span>
     </label>
   );
 }
@@ -415,7 +421,7 @@ export function WorkflowSection({
 
         <SettingRow
           label="Step time limit"
-          description="Per model call, including document bundle preparation. PDF extraction has its own time limit under PDF extraction."
+          description="Time limit per model call, including document preparation. Set the PDF-reading limit under PDF extraction."
         >
           <select
             aria-label="Step time limit"
@@ -485,11 +491,12 @@ export function WorkflowSection({
         <div className="pt-3">
           <Field
             label="Review limits"
-            help="When a review reaches a limit, Pipeline starts no new steps. Running steps finish, and the results so far are saved as a partial report. Cost counts API use at list prices. Subscriptions use only the model call and time limits. Enter 0 for no limit."
+            help="At a limit, running steps finish and Pipeline saves a partial report. No new steps start."
           >
             <div id="review-limits" className="grid gap-2 sm:grid-cols-3">
               <LimitInput
                 label="Cost (USD)"
+                description="API use at list prices; excludes subscriptions."
                 value={settings.review_max_cost_usd ?? 0}
                 onChange={(value) =>
                   setSettings({ ...settings, review_max_cost_usd: value })
@@ -497,6 +504,7 @@ export function WorkflowSection({
               />
               <LimitInput
                 label="Model calls"
+                description="Applies to subscriptions too."
                 value={settings.review_max_calls ?? 0}
                 onChange={(value) =>
                   setSettings({
@@ -507,6 +515,7 @@ export function WorkflowSection({
               />
               <LimitInput
                 label="Minutes"
+                description="Applies to subscriptions too."
                 value={settings.review_max_minutes ?? 0}
                 onChange={(value) =>
                   setSettings({

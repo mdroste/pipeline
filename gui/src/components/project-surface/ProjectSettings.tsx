@@ -199,10 +199,7 @@ export default function ProjectSettings({
           {show("documents") && (
             <Card title="Main paper">
               {!versions.length && (
-                <p className={muted}>
-                  No paper selected. Projects can contain only slides or other
-                  documents.
-                </p>
+                <p className={muted}>No paper selected. A paper is optional.</p>
               )}
               <label className="block text-xs">
                 Primary manuscript
@@ -254,9 +251,8 @@ export default function ProjectSettings({
                 </select>
               </label>
               <p className={muted}>
-                The manuscript follows its latest saved version. The reference
-                stays fixed until you choose another; working files, builds, and
-                reviews keep their own versions.
+                The manuscript uses its latest saved version. The reference
+                stays on the version you select.
               </p>
             </Card>
           )}
@@ -331,6 +327,7 @@ export default function ProjectSettings({
                   <button
                     className={button}
                     disabled={checking}
+                    title="Fetches updates without merging or publishing changes"
                     onClick={() => void checkRemote()}
                   >
                     {checking
@@ -356,9 +353,8 @@ export default function ProjectSettings({
                   `${repository.changed} uncommitted and ${repository.untracked} untracked files.`}
               </p>
               <p className={muted}>
-                This comes from the folder&rsquo;s Git data. The Check button
-                runs <code>git fetch</code> with your Git credentials. It
-                doesn&rsquo;t commit, push, or merge.
+                Check fetches updates from the remote using your Git
+                credentials.
               </p>
             </Card>
           )}

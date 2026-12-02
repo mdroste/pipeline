@@ -167,7 +167,7 @@ describe("App navigation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: /Review papers, slides/ }),
+      screen.getByRole("button", { name: /Get feedback on papers, slides/ }),
     );
     expect(await screen.findByTestId("run-setup-panel")).toBeVisible();
   });

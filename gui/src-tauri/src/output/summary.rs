@@ -63,6 +63,17 @@ pub(super) fn provider_in_api_mode(settings: &Settings, provider: &str) -> bool 
         || (matches!(provider, "claude" | "") && settings.claude_access_mode == "code_api")
 }
 
+fn call_uses_api_billing(call: &crate::models::StepCallRecord, settings: &Settings) -> bool {
+    call.connection
+        .map(crate::connections::ConnectionId::is_api_billed)
+        .unwrap_or_else(|| {
+            call.model_transport == "api"
+                || (call.model_transport.is_empty()
+                    && provider_in_api_mode(settings, &call.provider))
+                || (call.provider == "claude" && settings.claude_access_mode == "code_api")
+        })
+}
+
 /// Cache-token list prices when Pipeline can identify the provider family.
 /// Unknown cache schedules deliberately fall back to ordinary input price so
 /// the estimate never treats reported cache reads as free.
@@ -139,7 +150,7 @@ pub fn api_cost_of(output: &crate::models::StepOutput, settings: &Settings) -> (
         return (cost, unpriced);
     }
     for call in &output.calls {
-        if call.model_transport != "api" || call.provider == "local" {
+        if !call_uses_api_billing(call, settings) || call.provider == "local" {
             continue;
         }
         match estimate_cost(
@@ -331,11 +342,7 @@ pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -
             }
         } else {
             for call in &o.calls {
-                let api_transport = if call.model_transport.is_empty() {
-                    provider_in_api_mode(settings, &call.provider)
-                } else {
-                    call.model_transport == "api"
-                };
+                let api_transport = call_uses_api_billing(call, settings);
                 if let Some(cost) = estimate_cost(
                     &call.model,
                     call.input_tokens,
@@ -403,13 +410,13 @@ pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -
     }
     if any_cli_equivalent {
         md.push_str(
-            "_For CLI/subscription calls, this is an API-equivalent list-price estimate, not an \
+            "_For subscription calls, this is an API-equivalent list-price estimate, not an \
              amount charged to the subscription._\n\n",
         );
     }
     if any_api_estimate {
         md.push_str(
-            "_For direct API calls, this estimates token usage at list price; it is not a provider \
+            "_For API-billed calls, this estimates reported token usage at list price; it is not a provider \
              invoice._\n\n",
         );
     }

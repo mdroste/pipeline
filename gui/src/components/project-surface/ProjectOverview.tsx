@@ -324,7 +324,7 @@ export default function ProjectOverview(props: Props) {
                 ? continuation.location
                   ? `${continuation.location.path}${continuation.location.line ? ` · line ${continuation.location.line}` : ""}`
                   : continuation.tab === "documents"
-                    ? "Saved document · reading position retained"
+                    ? "Saved document"
                     : "Your working view"
                 : (conversation?.draft ?? conversation?.lastAsk)}
             </p>
@@ -554,8 +554,7 @@ export default function ProjectOverview(props: Props) {
         <OverviewPane open={active && panel === "needs"}>
           {data.tasksCursor && (
             <p className="overview-meta">
-              Showing action items from the first page. Open All action items to
-              load more.
+              More action items may be available in All action items.
             </p>
           )}
           <OverviewAttention

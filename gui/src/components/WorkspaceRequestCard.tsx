@@ -126,7 +126,7 @@ function ApprovalDetails({
       {permissions !== null && (
         <div>
           <span className="font-medium">
-            Allow once also grants this command these permissions
+            Additional access granted by Allow once
           </span>
           <pre className={pre}>{permissions}</pre>
         </div>
@@ -134,8 +134,7 @@ function ApprovalDetails({
       {amendment.length > 0 && (
         <div>
           <span className="font-medium">
-            Suggested rule to run similar commands without asking (Allow once
-            does not apply it)
+            Suggested command rule — not applied by Allow once
           </span>
           <pre className={pre}>{amendment.join(" ")}</pre>
         </div>
@@ -143,7 +142,7 @@ function ApprovalDetails({
       {rules.length > 0 && (
         <div>
           <span className="font-medium">
-            Suggested network rules (Allow once does not apply them)
+            Suggested network rules — not applied by Allow once
           </span>
           <pre className={pre}>{rules.join("\n")}</pre>
         </div>
@@ -355,7 +354,7 @@ export default function RequestCard({
       {withheld && (
         <p className="mt-2 text-warning">
           {unknownGrant
-            ? "Allow once is not available because Pipeline cannot describe everything this request would grant."
+            ? "Allow once is unavailable: Pipeline cannot show the full access requested."
             : "Allow once is not available for this request."}
         </p>
       )}

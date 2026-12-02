@@ -3,6 +3,7 @@ import { useDraftFlush } from "../../hooks/useDraftFlush";
 import {
   readFileDraft,
   writeFileDraft,
+  publishFileDraft,
   subscribeFileDrafts,
   fileDraftKey,
   listFileDraftPaths,
@@ -249,9 +250,22 @@ export function useFileBuffers({
       const next = { ...latest.current, [path]: change(current) };
       latest.current = next;
       setBuffers(next);
-      retain(next);
+      const buffer = next[path];
+      if (buffer.file.editable)
+        publishFileDraft(
+          adapter.id,
+          {
+            file: {
+              path,
+              hash: buffer.file.hash,
+              text: buffer.file.text ?? "",
+            },
+            draft: buffer.draft,
+          },
+          owner.current,
+        );
     },
-    [retain],
+    [adapter.id],
   );
   const save = async (path: string, replacement?: string) => {
     const buffer = latest.current[path];
@@ -283,6 +297,7 @@ export function useFileBuffers({
             : old.draft,
         status: "Saved",
       }));
+      retain(latest.current);
       onSaved?.();
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "storage_conflict") {

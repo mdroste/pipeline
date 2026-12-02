@@ -93,6 +93,7 @@ it("runs an authorized script at once and follows it to the end", async () => {
     }),
   );
   expect(screen.getByRole("button", { name: "Running…" })).toBeInTheDocument();
+  expect(onShowRun).toHaveBeenCalledWith("code/03_panel.do", "run-1");
   mocks.listExecutions.mockResolvedValue([run("completed")]);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1100);

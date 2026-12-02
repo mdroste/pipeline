@@ -354,9 +354,8 @@ function AddStepDialog({
                   Choose an adaptive agent
                 </p>
                 <p className="mt-1 text-[0.6875rem] leading-4 text-blue-800 dark:text-blue-200">
-                  Choose a subject or method specialist. Its complete prompt and
-                  execution settings are copied into this review, where you can
-                  configure them like any other step.
+                  Choose a subject or methods specialist to add as an editable
+                  step.
                 </p>
               </div>
 
@@ -620,12 +619,7 @@ function AddStepDialog({
               <ReportIssueLink />
             </p>
           )}
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
-              {mode === "adaptive"
-                ? "Add a copy you can edit for this review design. The original specialist stays unchanged."
-                : "All choices remain editable after creation."}
-            </p>
+          <div className="flex items-center justify-end gap-3">
             <div className="flex shrink-0 gap-2">
               <button
                 type="button"

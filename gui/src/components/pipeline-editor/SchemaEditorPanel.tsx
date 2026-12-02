@@ -411,8 +411,7 @@ export default function SchemaEditorPanel({
             </span>
           </div>
           <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-            This check makes no model call. Pipeline writes its result in a
-            fixed format, so there is no format to choose here.
+            This check uses a fixed output format and does not call a model.
           </p>
         </div>
       </div>
@@ -549,9 +548,8 @@ export default function SchemaEditorPanel({
                       Live specialist catalog
                     </h3>
                     <p className="mt-1 max-w-2xl text-xs leading-relaxed text-violet-800/80 dark:text-violet-200/80">
-                      Catalog references keep the saved review small. Pipeline
-                      expands them into ordinary enums only for the current
-                      provider call.
+                      Pipeline expands catalog references into allowed values
+                      for each model call.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -639,7 +637,7 @@ export default function SchemaEditorPanel({
                   Portable JSON Schema
                 </label>
                 <p className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400">
-                  Invalid drafts stay local and cannot be saved into the review.
+                  Fix the schema errors before saving.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
@@ -725,11 +723,11 @@ export default function SchemaEditorPanel({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                    Provider view
+                    Provider schema
                   </h3>
                   <p className="mt-1 max-w-2xl text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-                    What providers actually receive: references and catalogs
-                    resolved, host-only keywords removed.
+                    References and catalogs are expanded; Pipeline-only keywords
+                    are removed.
                   </p>
                 </div>
                 <button

@@ -24,6 +24,7 @@ export interface StudioProps {
     targetId: string,
   ) => void;
   responseTargetId?: string;
+  responseTargetRequest?: number;
   onResponseOpen?: (id: string, title: string) => void;
   onAskSource?: (passage: {
     path: string;

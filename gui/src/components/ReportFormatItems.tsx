@@ -31,7 +31,7 @@ const ITEMS: FormatItem[] = [
     format: "html",
     label: "Export as HTML",
     description:
-      "One file that opens in any browser, offline, with the findings, quotations, and filters.",
+      "An offline browser report with findings, quotes, and filters.",
     progress: "Preparing HTML…",
   },
   {

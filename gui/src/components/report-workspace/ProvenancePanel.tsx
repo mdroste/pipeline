@@ -50,10 +50,6 @@ export default function ProvenancePanel({
             <h2 className="mt-1 text-2xl font-semibold tracking-[-0.025em] text-gray-950 dark:text-gray-50">
               Report details
             </h2>
-            <p className="mt-2 max-w-2xl text-sm text-gray-600 dark:text-gray-300">
-              See the models, settings, and reported token usage for this
-              review.
-            </p>
           </div>
           <span
             className={`rounded-full px-2.5 py-1 text-xs font-medium ${
@@ -111,12 +107,9 @@ export default function ProvenancePanel({
               id="quality-ledger-heading"
               className="text-base font-semibold text-gray-950 dark:text-gray-50"
             >
-              Quality and limitations
+              Document coverage and quotation checks
             </h3>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Pipeline checks which material was reviewed and which findings
-              have supporting evidence.
-            </p>
+
             <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 [
@@ -177,8 +170,7 @@ export default function ProvenancePanel({
                 Token usage
               </h3>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Cached input is a subset of logical input, as reported by each
-                provider.
+                Input totals include cached tokens.
               </p>
             </div>
             <div className="flex gap-5 text-right">
@@ -268,9 +260,8 @@ export default function ProvenancePanel({
           </div>
           {!provenance.usage_matches_total && (
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              Totals may include document reading, document bundle preparation,
-              setup calls, and reused results that cannot be assigned to a model
-              in this table.
+              Totals may include setup and reused results that cannot be
+              assigned to a model.
             </p>
           )}
         </div>

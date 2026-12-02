@@ -154,6 +154,10 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/028_conversation_indexes.sql"),
         "Failed to index conversation records and trim inventory history",
     ),
+    (
+        include_str!("../migrations/029_dropbox_sync.sql"),
+        "Failed to add Dropbox synchronization bookkeeping",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

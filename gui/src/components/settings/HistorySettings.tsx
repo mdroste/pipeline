@@ -134,6 +134,7 @@ export function RunRetention({
           }
         />
         <span className="text-xs text-gray-500">GB</span>
+        <span className="text-xs text-gray-500">0 = no limit</span>
         <button
           onClick={purgeNow}
           disabled={
@@ -152,10 +153,9 @@ export function RunRetention({
         </button>
       </div>
       <p className="settings-row-description mt-3">
-        After each review, Pipeline moves the oldest reports to Trash to stay
-        within these limits. Reports in Trash still use disk space until
-        Pipeline deletes them permanently, 30 days after they were moved. Enter
-        0 for no limit.
+        After each review, Pipeline moves the oldest reports to Trash to meet
+        these limits. Reports in Trash use disk space until permanent deletion,
+        30 days after they were moved.
       </p>
       {purgeError && (
         <p role="alert" className="mt-2 text-sm text-danger">

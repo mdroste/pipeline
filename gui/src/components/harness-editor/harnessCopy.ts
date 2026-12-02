@@ -7,6 +7,12 @@ import type { ConversationProvider } from "../../lib/workspaceProviders";
 // Display aliases only: the backend metadata is part of saved harness
 // fingerprints and must remain unchanged when interface wording changes.
 const displayCopy: Readonly<Record<string, string>> = {
+  "The connection’s own system prompt with Pipeline’s project instructions. No added profile prompt or research tools.":
+    "Use the connection’s default instructions with Pipeline’s project instructions. No added research tools.",
+  "Sends your style notes from About you and short passages from the papers you marked as examples, and lets the assistant read those papers. The Writing profile uses it whenever you have added some.":
+    "Share your style notes and sample passages from About you. The assistant can also read those papers.",
+  "Draft, edit, and revise the manuscript and referee responses.":
+    "Draft, edit, and revise manuscripts and referee responses. Uses your style notes and writing samples when About you is enabled and you have added them.",
   "Task chains": "Automations",
   "Research ledger": "Notes, claims & evidence",
   "Research execution": "Local analysis",

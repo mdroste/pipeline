@@ -439,9 +439,8 @@ export default function ProjectIssueLedgerPanel({
             Findings across reviews
           </h2>
           <p className="mt-1 max-w-3xl text-xs leading-5 text-ink-muted">
-            Track related findings across reports. Pipeline links clear matches
-            and keeps your decisions. A finding stays open when a later report
-            omits it, until you mark it addressed.
+            Pipeline links matching findings across reports. Findings stay open
+            until you mark them addressed.
           </p>
         </div>
         <div className="flex gap-2">
@@ -839,11 +838,7 @@ export default function ProjectIssueLedgerPanel({
             <p className="text-sm text-gray-600 dark:text-gray-300">
               {ledger?.issues.length
                 ? "No findings match these filters."
-                : "No structured findings were found in this collection’s reports."}
-            </p>
-            <p className="mx-auto mt-1 max-w-xl text-xs leading-5 text-ink-muted">
-              Findings appear here when a review saves them as individual items.
-              Reports containing only prose do not add items to this list.
+                : "These reports contain no individual findings. You can still read their full text."}
             </p>
           </div>
         )}

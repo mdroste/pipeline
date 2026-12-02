@@ -24,7 +24,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "instructions",
     title: "Give the reviewers your priorities.",
-    body: "You can add your own customized instructions to tailor your reviews, or leave it blank.",
+    body: "Add instructions for the reviewers, if needed.",
     target: "#review-note",
     interaction: true,
     next: "Next: models",
@@ -32,7 +32,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "models",
     title: "See which models will do the work.",
-    body: "You can choose which models to use on reviews here. We’ve supplied an example model for the tutorial. In your own review, choose providers, models, and how deeply each model should think.",
+    body: "Choose the models and thinking levels here. This tutorial uses an example model.",
     target: ".review-model-card",
     next: "Continue to preview",
   },
@@ -65,7 +65,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "away",
     title: "Your review keeps running.",
-    body: "Leaving the review screen doesn’t stop the work. The in-progress banner on Home brings you back. Click A review is running to return to your reviewers.",
+    body: "Click the running-review banner to return.",
     target: '[data-review-tour="resume-review"]',
     interaction: true,
     prompt: "Click the running-review banner",
@@ -73,7 +73,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "resumed",
     title: "Right back to your review.",
-    body: "You’re back at the same review, with its progress intact. Use the running-review banner whenever you want to check in. Let’s fast-forward to the final checks.",
+    body: "Continue to the final checks.",
     target: '[data-testid="review-run-content"]',
     next: "Fast-forward example",
   },
@@ -95,7 +95,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "results",
     title: "Turn the report into decisions.",
-    body: "You’re in the real Results workspace. The report contains ten comments, and two quotes need checking. Click Findings to inspect individual findings and their evidence.",
+    body: "The report contains ten comments, and two quotes need checking. Click Findings to inspect individual findings and their evidence.",
     target: '[data-review-tour="report-issues"]',
     interaction: true,
     prompt: "Click Findings to continue",
@@ -103,7 +103,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "finding",
     title: "Open a finding.",
-    body: "Click the first finding to expand its reasoning, suggested changes, and evidence. These are the same controls you’ll use to evaluate a real review.",
+    body: "Click the first finding to expand its reasoning, suggested changes, and evidence.",
     target: "[data-review-issue] button[aria-expanded]",
     interaction: true,
     prompt: "Click the highlighted finding",
@@ -119,7 +119,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "sources",
     title: "From a claim to its source.",
-    body: "Sources opens at the cited page. You can also read the document overview and each reviewer’s report here. You’ve completed the journey; explore the sample at your own pace.",
+    body: "Sources opens at the cited page. You can also read the document overview and each reviewer’s report here. Explore the example.",
     target: '[role="tabpanel"]:not([hidden])',
     next: "Explore results",
   },

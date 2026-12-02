@@ -19,6 +19,10 @@ any save. Choose **Compare with current file** to keep your draft and see it
 against the current file. A file with no draft updates by itself.
 **Source** and **Changes** appear once you have a draft.
 
+Edits appear in other open editors of the same file immediately. Pipeline
+keeps a recovery copy after typing pauses and before closing an editor or
+quitting. If draft storage is full, save the file before closing Pipeline.
+
 To build the manuscript:
 
 1. Choose **Build**, or **Save and build** when the open file has edits.
@@ -139,9 +143,15 @@ context, to a new review. Choose them, then
 
 ## Changes
 
+**Changes** brings **Assistant edits**, **Working tree**, and **History** into
+one workspace. Assistant edits are proposals in review copies; the working tree
+compares saved files with Git; history shows commits. Accepting a proposal does
+not commit it. Assistant review state and your commit message stay available as
+you switch views.
+
 ### Review edits
 
-**Review edits** lets the assistant change files in a separate copy. Your
+**Assistant edits** lets the assistant change files in a separate copy. Your
 folder changes only when you accept.
 
 Edit conversations use **File changes → Review copy** by default. Pipeline
@@ -179,7 +189,7 @@ to commit.
 
 ### Version control
 
-**Version control** tracks this project's folder with Git. Pipeline commits,
+**Working tree** and **History** track this project's folder with Git. Pipeline commits,
 pushes, and pulls only when you choose it here. Assistants, reviews, and
 automations don't use this page.
 
@@ -308,6 +318,11 @@ sets up its own command, so you need this page only for other programs.
 
 Choose **Edit** on a saved profile to change it. Saving a change clears its
 test result, so test it again before running.
+
+Verbose runs keep their outcome and output references available to the
+assistant, which can read more of the saved log as needed. A job cancelled
+before its command starts keeps a cancellation receipt without claiming
+files already in the project as its outputs.
 
 Conversations with any provider can use these commands when you enable the
 research execution tools and choose **File changes → Direct edits** in

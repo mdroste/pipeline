@@ -286,8 +286,7 @@ export default function ManuscriptBuilds({
               </Fold>
               <Fold title="Record a page check">
                 <p className="text-xs text-ink-muted">
-                  Compilation does not check the pages. Record the pages you
-                  have read in this build.
+                  Mark the pages you checked in this PDF.
                 </p>
                 <button
                   className={button}

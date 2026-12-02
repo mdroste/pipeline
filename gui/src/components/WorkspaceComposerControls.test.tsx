@@ -194,7 +194,7 @@ it("explains why choices are locked while the assistant works", () => {
   );
   open();
   expect(screen.getByRole("note")).toHaveTextContent(
-    "You can change them when the conversation is idle.",
+    "Wait for the response to finish before changing these settings.",
   );
   fireEvent.click(screen.getByRole("option", { name: /Automatic/ }));
   expect(screen.getByRole("combobox", { name: "Thinking" })).toBeDisabled();
@@ -318,7 +318,7 @@ it("explains when Claude has not reported usage yet", async () => {
     />,
   );
   open();
-  await screen.findByText(/It will appear here after Claude's next reply/);
+  await screen.findByText(/Usage will appear after Claude’s next reply/);
 });
 
 it("summarizes Claude usage reports without inventing percentages", () => {
@@ -380,7 +380,7 @@ it("distinguishes usage windows and never treats an expired report as a fresh ba
     },
     now,
   );
-  expect(summary).toContain("5-hour usage needs a fresh report");
+  expect(summary).toContain("5-hour usage needs updating");
   expect(summary).toContain("80% of your weekly limit left");
   expect(summary).not.toContain("70%");
 });
@@ -671,7 +671,7 @@ describe("separate selectors", () => {
     expect(screen.getByRole("dialog", { name: "Model" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /thinking$/ }));
     expect(screen.getByRole("note")).toHaveTextContent(
-      "You can change them when the conversation is idle.",
+      "Wait for the response to finish before changing these settings.",
     );
     fireEvent.click(screen.getByRole("option", { name: /^High/ }));
     fireEvent.click(
@@ -750,7 +750,7 @@ describe("separate selectors", () => {
     fireEvent.click(screen.getByRole("button", { name: /thinking$/ }));
     expect(usage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    await screen.findByText(/It will appear here after Claude's next reply/);
+    await screen.findByText(/Usage will appear after Claude’s next reply/);
     expect(usage).toHaveBeenCalledTimes(1);
   });
 });

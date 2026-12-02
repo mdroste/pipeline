@@ -8,6 +8,7 @@ mod llm;
 mod native;
 mod paddle_server;
 mod page_quality;
+mod range_calls;
 mod server_log;
 
 #[path = "paddle_full.rs"]

@@ -125,10 +125,10 @@ it("clamps the split to actual space and restores each project's saved width and
     </WorkspaceDesk>,
   );
   resize(900);
-  // The project keeps 400 px; the conversation takes the rest it asked for.
+  // The project keeps 560 px; the conversation takes the rest it asked for.
   expect(
     screen.getByText("Chat content").closest(".workspace-desk-assistant"),
-  ).toHaveStyle({ width: "500px" });
+  ).toHaveStyle({ width: "340px" });
   resize(1200);
   expect(
     screen.getByText("Chat content").closest(".workspace-desk-assistant"),
@@ -154,7 +154,7 @@ it("clamps the split to actual space and restores each project's saved width and
   fireEvent.click(screen.getByRole("menuitem", { name: "Reset layout" }));
   expect(screen.getByText("Beta")).toBeVisible();
   expect(localStorage.getItem("pipeline.workspace.assistantWidth.beta")).toBe(
-    "440",
+    "360",
   );
 });
 
@@ -259,7 +259,7 @@ it("docks the conversation left, right or at the bottom from the layout menu", (
   expect(localStorage.getItem("pipeline.workspace.assistantDock.alpha")).toBe(
     "left",
   );
-  expect(pane()).toHaveStyle({ width: "440px" });
+  expect(pane()).toHaveStyle({ width: "360px" });
   choose("Bottom");
   expect(panes()).toHaveAttribute("data-dock", "bottom");
   // At the bottom the pane keeps its own height; its width is the desk's.
@@ -282,7 +282,7 @@ it("lets the conversation take any width the project can spare", () => {
   resize(1600);
   expect(
     screen.getByText("Chat content").closest(".workspace-desk-assistant"),
-  ).toHaveStyle({ width: "1200px" });
+  ).toHaveStyle({ width: "1040px" });
   expect(localStorage.getItem("pipeline.workspace.assistantWidth.alpha")).toBe(
     "2000",
   );

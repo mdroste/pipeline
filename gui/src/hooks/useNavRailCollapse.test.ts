@@ -51,6 +51,28 @@ it("follows the window width until the researcher chooses", () => {
   expect(result.current.collapsed).toBe(false);
 });
 
+it("gives the workspace its own compact default and remembers expansion", () => {
+  localStorage.setItem("pipeline.ui.navRailMode", "expanded");
+  const { result, rerender, unmount } = renderHook(
+    ({ workspace }) => useNavRailCollapse(false, workspace),
+    { initialProps: { workspace: false } },
+  );
+  expect(result.current.collapsed).toBe(false);
+  rerender({ workspace: true });
+  expect(result.current.collapsed).toBe(true);
+  chooseMenuItem();
+  expect(result.current.collapsed).toBe(false);
+  expect(localStorage.getItem("pipeline.ui.workspaceNavRailMode")).toBe(
+    "expanded",
+  );
+  expect(localStorage.getItem("pipeline.ui.navRailMode")).toBe("expanded");
+  resize(true);
+  expect(result.current.collapsed).toBe(false);
+  unmount();
+  const reopened = renderHook(() => useNavRailCollapse(false, true));
+  expect(reopened.result.current.collapsed).toBe(false);
+});
+
 it("keeps a choice against the window width, and undoing it follows again", () => {
   const { result } = renderHook(() => useNavRailCollapse());
   resize(true);

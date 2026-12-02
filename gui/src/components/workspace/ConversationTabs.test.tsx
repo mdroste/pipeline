@@ -132,6 +132,7 @@ it("selects, closes and reorders tabs from the keyboard and pointer", () => {
 });
 
 it("keeps the selected tab usable while switching is unavailable", () => {
+  const close = vi.fn();
   render(
     <ConversationTabs
       tabs={sessions}
@@ -139,7 +140,7 @@ it("keeps the selected tab usable while switching is unavailable", () => {
       working={false}
       disabled
       onSelect={vi.fn()}
-      onClose={vi.fn()}
+      onClose={close}
       onMove={vi.fn()}
     />,
   );
@@ -147,4 +148,6 @@ it("keeps the selected tab usable while switching is unavailable", () => {
   expect(tabs[0]).toBeEnabled();
   expect(tabs[1]).toBeDisabled();
   expect(screen.getByRole("button", { name: "Close Alpha" })).toBeDisabled();
+  fireEvent.keyDown(tabs[0], { key: "Delete" });
+  expect(close).not.toHaveBeenCalled();
 });

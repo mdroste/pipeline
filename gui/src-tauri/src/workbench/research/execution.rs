@@ -15,7 +15,9 @@ mod outputs;
 mod process;
 mod profiles;
 mod results;
+mod tool_result;
 mod toolchains;
+pub(crate) use tool_result::{compact_tool_replay, tool_detail, tool_summary};
 mod types;
 
 pub(crate) use authorization::input_manifest;
@@ -59,6 +61,8 @@ mod adapter_tests;
 mod contract_tests;
 #[cfg(test)]
 mod platform_tests;
+#[cfg(test)]
+mod unstarted_tests;
 
 fn execution_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchExecution> {
     let command: String = row.get(5)?;

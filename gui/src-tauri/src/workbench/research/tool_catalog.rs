@@ -38,8 +38,8 @@ pub(super) fn dynamic_tools(modules: &[String]) -> Vec<Value> {
     if modules.iter().any(|module| module == "research_execution") {
         tools.push(dynamic_tool(
             "workbench_run_lookup",
-            "Inspect an existing Workspace execution receipt.",
-            json!({"executionId":{"type":"string"}}),
+            "Inspect an existing Workspace execution receipt. Long logs are tails and large sections have detailLookup locators. Pass section and a UTF-8 byte offset to retrieve bounded detail pages; concatenate their text, following nextOffset while hasMore is true. Non-log sections are JSON.",
+            json!({"executionId":{"type":"string"},"section":{"type":"string"},"offset":{"type":"integer","minimum":0}}),
             &["executionId"],
         ));
         tools.push(dynamic_tool(

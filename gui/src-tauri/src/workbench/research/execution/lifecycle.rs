@@ -341,15 +341,29 @@ pub(crate) fn finalize_execution(
         execution_id,
         store: _,
     } = prepared;
-    let (validation, valid) = validate_execution_outputs(&profile, &output.outcome);
-    let inputs_changed = input_manifest(&profile)
-        .map(|(after, _, _)| manifest["files"] != after["files"])
-        .unwrap_or(true);
-    let outputs = adopt_execution_outputs(store, &profile, &execution_id);
+    // Files already present in the project are not evidence from a process that
+    // never started (queued cancellation, changed inputs, or a spawn failure).
+    let (validation, valid) = if output.process_started {
+        validate_execution_outputs(&profile, &output.outcome)
+    } else {
+        (json!({"notExecuted":true}), false)
+    };
+    let inputs_changed = output.process_started
+        && input_manifest(&profile)
+            .map(|(after, _, _)| manifest["files"] != after["files"])
+            .unwrap_or(true);
+    let outputs = if output.process_started {
+        adopt_execution_outputs(store, &profile, &execution_id)
+    } else {
+        json!({"artifacts":[],"notExecuted":true})
+    };
     let unchanged_outputs = profile
         .outputs
         .iter()
         .filter(|p| {
+            if !output.process_started {
+                return false;
+            }
             let before = before_outputs.get(*p).and_then(|v| *v);
             before.is_some()
                 && before
@@ -373,7 +387,11 @@ pub(crate) fn finalize_execution(
     };
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let observed = observed_dependencies(&profile);
+    let observed = if output.process_started {
+        observed_dependencies(&profile)
+    } else {
+        Value::Null
+    };
     // Direct Stata is stopped with its whole process group; only a custom
     // launcher can leave machine state that needs checking after a forced stop.
     let waits_for_launcher = adapters::waits_for_stata_launcher(&profile.adapter, &profile.argv);

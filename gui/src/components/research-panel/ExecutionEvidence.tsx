@@ -26,9 +26,7 @@ export default function ExecutionEvidence({
     setBusy(true);
     try {
       if (!run.profileId)
-        throw new Error(
-          "This receipt has no local execution profile; current inputs cannot be checked here.",
-        );
+        throw new Error("This run has no local command setup to compare with.");
       const current = await projectClient.previewExecution(run.profileId);
       const changed =
         declaredFileHashes(run.inputManifest) !==
@@ -37,10 +35,10 @@ export default function ExecutionEvidence({
         run.validation.authorizationFingerprint === current.fingerprint;
       setDrift(
         exact
-          ? "The recorded command, declared inputs, and recorded environment still match. Undeclared dependencies remain unknown."
+          ? "The saved command, listed inputs, and environment still match. Other dependencies were not checked."
           : changed
-            ? "Declared inputs changed or became unavailable since this run. Inspect the manifest before rerunning."
-            : "The command profile or recorded environment differs, or this older receipt lacks its authorization identity. Its output is not a check of the current setup.",
+            ? "Some listed inputs changed or are unavailable. Review the input details before rerunning."
+            : "Pipeline could not confirm that this run matches the current command and environment. Review the details before relying on its output.",
       );
     } catch (cause) {
       setDrift(workbenchErrorMessage(cause));
@@ -51,8 +49,8 @@ export default function ExecutionEvidence({
   return (
     <div className="space-y-2 text-xs">
       <p>
-        Recorded inputs and outputs only. External data, undeclared packages,
-        and hidden notebook state may be unknown.
+        Covers listed inputs and outputs. Other data, packages, or notebook
+        state may be missing.
       </p>
       <button className={button} disabled={busy} onClick={() => void check()}>
         {busy ? "Checking inputs…" : "Compare with current inputs"}
@@ -83,7 +81,7 @@ export default function ExecutionEvidence({
         </ul>
       )}
       <details>
-        <summary>Input, environment, and output manifest</summary>
+        <summary>Command, inputs, environment, and outputs</summary>
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap">
           {JSON.stringify(
             {
