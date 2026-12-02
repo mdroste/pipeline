@@ -13,8 +13,10 @@ async fn terminal_failure_never_accepts_or_retries_a_compatibility_report() {
     ] {
         for report in [r#"{"content":"Complete report"}"#, "invalid report"] {
             let t = tempfile::tempdir().unwrap();
-            let unit = t.path().join("unit");
-            std::fs::create_dir(&unit).unwrap();
+            // Match the production layout so host-owned checkpoint markers stay
+            // inside the fixture rather than walking above the temporary root.
+            let unit = t.path().join("by-step/audit/unit");
+            std::fs::create_dir_all(&unit).unwrap();
             let settings = crate::settings::Settings {
                 max_retries: 2,
                 ..Default::default()
@@ -53,6 +55,10 @@ async fn terminal_failure_never_accepts_or_retries_a_compatibility_report() {
             assert_eq!(failure.error, error);
             assert!(failure.spent.text.is_empty());
             assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert!(t
+                .path()
+                .join("checkpoints/open-unit-calls/audit/unit")
+                .is_file());
             let journal = t.path().join("agent-responses");
             let entries: Vec<_> = std::fs::read_dir(journal)
                 .unwrap()
