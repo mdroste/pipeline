@@ -75,7 +75,16 @@ pub fn preview_host_execution(
     store: &Store,
     profile_id: &str,
 ) -> WorkbenchResult<HostExecutionPreview> {
-    let profile = get_execution_profile(store, profile_id)?;
+    preview_for_profile(store, &get_execution_profile(store, profile_id)?)
+}
+
+/// Previews the profile revision the caller already holds, so a run can be
+/// checked against the authorization for exactly the revision it launches.
+pub(crate) fn preview_for_profile(
+    store: &Store,
+    profile: &ExecutionProfile,
+) -> WorkbenchResult<HostExecutionPreview> {
+    let profile = profile.clone();
     let root = store
         .workspace(&profile.workspace_id)?
         .root
@@ -96,8 +105,29 @@ pub fn preview_host_execution(
         return Err(WorkbenchError::invalid(input_problems(&inputs)));
     }
     let launch = launch_manifest(&profile)?;
-    let fingerprint=hash_bytes(&serde_json::to_vec(&json!({"profileId":profile.id,"revision":profile.revision,"argv":profile.argv,"cwd":cwd,"rootIdentity":crate::workbench::store::root_identity(&root)?,"environment":profile.environment,"launch":launch,"inputs":inputs,"outputs":profile.outputs,"timeout":profile.timeout_seconds})).map_err(|e|WorkbenchError::storage("Failed to fingerprint host execution",e))?);
-    let authorized=open_connection(store)?.query_row("SELECT EXISTS(SELECT 1 FROM execution_authorizations WHERE profile_id=?1 AND fingerprint=?2)",params![profile.id,fingerprint],|r|r.get(0)).map_err(|e|WorkbenchError::storage("Failed to read execution authorization",e))?;
+    let root_identity = crate::workbench::store::root_identity(&root)?;
+    let fingerprint_of = |launch: &Value| -> WorkbenchResult<String> {
+        Ok(hash_bytes(&serde_json::to_vec(&json!({"profileId":profile.id,"revision":profile.revision,"argv":profile.argv,"cwd":cwd,"rootIdentity":root_identity,"environment":profile.environment,"launch":launch,"inputs":inputs,"outputs":profile.outputs,"timeout":profile.timeout_seconds})).map_err(|e|WorkbenchError::storage("Failed to fingerprint host execution",e))?))
+    };
+    let fingerprint = fingerprint_of(&launch)?;
+    let connection = open_connection(store)?;
+    let is_authorized = |fingerprint: &str| -> WorkbenchResult<bool> {
+        connection.query_row("SELECT EXISTS(SELECT 1 FROM execution_authorizations WHERE profile_id=?1 AND fingerprint=?2)",params![profile.id,fingerprint],|r|r.get(0)).map_err(|e|WorkbenchError::storage("Failed to read execution authorization",e))
+    };
+    let mut authorized = is_authorized(&fingerprint)?;
+    // Authorizations made before the PATH identity fingerprinted the raw
+    // PATH. One that still matches it moves to the new fingerprint once.
+    let raw_path = super::launch::effective_path(&profile);
+    if !authorized && launch["path"].as_str() != Some(raw_path.as_str()) {
+        let mut legacy = launch.clone();
+        legacy["path"] = Value::String(raw_path);
+        let legacy = fingerprint_of(&legacy)?;
+        if is_authorized(&legacy)? {
+            connection.execute("UPDATE execution_authorizations SET fingerprint=?3 WHERE profile_id=?1 AND fingerprint=?2",params![profile.id,legacy,fingerprint]).map_err(|e|WorkbenchError::storage("Failed to update execution authorization",e))?;
+            authorized = true;
+        }
+    }
+    drop(connection);
     Ok(HostExecutionPreview{profile_id:profile.id,fingerprint,command:profile.argv,cwd:profile.cwd,inputs,launch,outputs:profile.outputs,authorized,boundary:"Host execution: this command runs with your operating-system access, outside the conversation sandbox. It may read/write other files or use the network. Authorization covers this exact profile, resolved executable, known shell startup files, and current declared input bytes. Changes require a new review. Other sourced scripts and transitive dependencies remain unverified. Dependency coverage remains declared-only.".into()})
 }
 

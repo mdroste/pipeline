@@ -236,6 +236,7 @@ async fn execute_inner(
                     )?;
                 }
                 let result = super::idea_team::run(
+                    app.clone(),
                     store
                         .root
                         .join("actions")

@@ -376,6 +376,23 @@ pub(super) fn append_claude_output_schema(
     Ok(())
 }
 
+/// Session flags for one call. Only a shared-context warm-up (`Start`) is
+/// saved, because forks resume it. Every other call, forks included, runs
+/// with `--no-session-persistence`, so review transcripts never join the
+/// user's own Claude Code history for that folder.
+fn session_args(session_mode: Option<ClaudeSessionMode<'_>>) -> Vec<String> {
+    match session_mode {
+        Some(ClaudeSessionMode::Start(id)) => vec!["--session-id".to_string(), id.to_string()],
+        Some(ClaudeSessionMode::ResumeFork { id, .. }) => vec![
+            "--resume".to_string(),
+            id.to_string(),
+            "--fork-session".to_string(),
+            "--no-session-persistence".to_string(),
+        ],
+        None => vec!["--no-session-persistence".to_string()],
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn call_claude_inner(
     app: &crate::emit::EventBus,
@@ -453,18 +470,7 @@ async fn call_claude_inner(
     }
     cmd_args.push(prepared_prompt.argument.clone());
 
-    match session_mode {
-        Some(ClaudeSessionMode::Start(id)) => {
-            cmd_args.push("--session-id".to_string());
-            cmd_args.push(id.to_string());
-        }
-        Some(ClaudeSessionMode::ResumeFork { id, .. }) => {
-            cmd_args.push("--resume".to_string());
-            cmd_args.push(id.to_string());
-            cmd_args.push("--fork-session".to_string());
-        }
-        None => {}
-    }
+    cmd_args.extend(session_args(session_mode));
 
     // Always pass --allowedTools so Claude never gets default tools
     // (Edit, Write, Bash, etc.). When the list is empty, pass "none"
@@ -634,21 +640,26 @@ async fn call_claude_inner(
         ));
     }
     let exit_code = status.code().unwrap_or(-1);
-    let parsed_result = parse_claude_result(&raw_stdout);
-    let (text, claude_usage) = match parsed_result {
-        Ok((text, usage, model)) => {
-            if let Some(model) = model {
-                crate::pipeline::logging::record_reported_model(&model);
+    // A failed result envelope still reports the tokens it spent, so record
+    // usage (exactly once) before any error return below.
+    let (outcome, claude_usage) = match parse_claude_envelope(&raw_stdout) {
+        Ok(envelope) => {
+            if let Some(model) = &envelope.model {
+                crate::pipeline::logging::record_reported_model(model);
             }
-            (text, usage)
+            if let Some(usage) = envelope.usage {
+                crate::pipeline::logging::emit_usage(app, usage);
+            }
+            (envelope.outcome, envelope.usage)
         }
-        Err(error) if !status.success() => (
-            error
-                .strip_prefix("provider error: ")
-                .unwrap_or_else(|| raw_stdout.trim())
-                .to_string(),
-            None,
-        ),
+        Err(error) => (Err(error), None),
+    };
+    let text = match outcome {
+        Ok(text) => text,
+        Err(error) if !status.success() => error
+            .strip_prefix("provider error: ")
+            .unwrap_or_else(|| raw_stdout.trim())
+            .to_string(),
         Err(error) if error.starts_with("provider error: ") => {
             emit_stderr_tail(app, &stderr_tail);
             let detail = error.trim_start_matches("provider error: ");
@@ -683,9 +694,6 @@ async fn call_claude_inner(
             text.len()
         ),
     );
-    if let Some(usage) = claude_usage {
-        crate::pipeline::logging::emit_usage(app, usage);
-    }
 
     if !status.success() {
         if let Some(terminated) = classify_terminated_exit("Claude", &status, exit_code) {
@@ -756,11 +764,38 @@ fn claude_result_model(envelope: &serde_json::Value) -> Option<String> {
         .map(|(model, _)| model.trim().to_string())
 }
 
+/// A parsed `type: result` envelope. Error envelopes still carry the usage,
+/// turns and model of the work they did, so those are kept beside the outcome.
+pub(super) struct ClaudeEnvelope {
+    /// The model's result text, or a `provider error: ...` detail for an
+    /// error envelope (or another message for a malformed success envelope).
+    pub(super) outcome: Result<String, String>,
+    pub(super) usage: Option<crate::pipeline::logging::CallUsage>,
+    pub(super) model: Option<String>,
+}
+
 /// Parse `claude -p --output-format json` output into the model's result text,
 /// cache-aware token usage when present, and the model Claude Code reports it
 /// used. `input_tokens` remains the logical total and includes cache
 /// reads/creation. Successful CLI calls are required to use this envelope so
-/// incidental stdout can never be promoted to model output.
+/// incidental stdout can never be promoted to model output. Returns `Err` only
+/// when stdout is not a `type: result` JSON envelope at all.
+pub(super) fn parse_claude_envelope(raw: &str) -> Result<ClaudeEnvelope, String> {
+    let trimmed = raw.trim();
+    let v = serde_json::from_str::<serde_json::Value>(trimmed)
+        .map_err(|error| format!("invalid JSON: {error}"))?;
+    if v.get("type").and_then(|t| t.as_str()) != Some("result") {
+        return Err("missing `type: result`".to_string());
+    }
+    Ok(ClaudeEnvelope {
+        outcome: claude_result_outcome(&v),
+        usage: claude_result_usage(&v),
+        model: claude_result_model(&v),
+    })
+}
+
+/// [`parse_claude_envelope`] with the outcome folded into the result.
+#[cfg(test)]
 pub(super) fn parse_claude_result(
     raw: &str,
 ) -> Result<
@@ -771,35 +806,36 @@ pub(super) fn parse_claude_result(
     ),
     String,
 > {
-    let trimmed = raw.trim();
-    let v = serde_json::from_str::<serde_json::Value>(trimmed)
-        .map_err(|error| format!("invalid JSON: {error}"))?;
-    if v.get("type").and_then(|t| t.as_str()) != Some("result") {
-        return Err("missing `type: result`".to_string());
-    }
+    let envelope = parse_claude_envelope(raw)?;
+    Ok((envelope.outcome?, envelope.usage, envelope.model))
+}
+
+fn claude_result_outcome(v: &serde_json::Value) -> Result<String, String> {
     if v.get("is_error").and_then(|value| value.as_bool()) == Some(true) {
-        let detail = claude_result_error_detail(&v)
+        let detail = claude_result_error_detail(v)
             .unwrap_or_else(|| "Claude marked the result as an error".to_string());
         return Err(format!("provider error: {detail}"));
     }
     if let Some(subtype) = v.get("subtype").and_then(|value| value.as_str()) {
         if subtype != "success" {
-            let detail = claude_result_error_detail(&v)
+            let detail = claude_result_error_detail(v)
                 .unwrap_or_else(|| format!("non-success result subtype `{subtype}`"));
             return Err(format!("provider error: {detail}"));
         }
     }
-    let text = if let Some(structured) = v.get("structured_output").filter(|value| !value.is_null())
-    {
+    if let Some(structured) = v.get("structured_output").filter(|value| !value.is_null()) {
         serde_json::to_string(structured)
-            .map_err(|error| format!("invalid `structured_output`: {error}"))?
+            .map_err(|error| format!("invalid `structured_output`: {error}"))
     } else {
-        v.get("result")
+        Ok(v.get("result")
             .and_then(|r| r.as_str())
             .ok_or("missing string `result`")?
             .trim()
-            .to_string()
-    };
+            .to_string())
+    }
+}
+
+fn claude_result_usage(v: &serde_json::Value) -> Option<crate::pipeline::logging::CallUsage> {
     let model_round_trips = v
         .get("num_turns")
         .and_then(|value| value.as_u64())
@@ -831,7 +867,7 @@ pub(super) fn parse_claude_result(
             ..Default::default()
         }
     });
-    let usage = usage.or_else(|| {
+    usage.or_else(|| {
         (model_round_trips > 0 || !tool_calls.is_empty()).then_some(
             crate::pipeline::logging::CallUsage {
                 model_round_trips,
@@ -839,8 +875,7 @@ pub(super) fn parse_claude_result(
                 ..Default::default()
             },
         )
-    });
-    Ok((text, usage, claude_result_model(&v)))
+    })
 }
 
 fn claude_result_error_detail(value: &serde_json::Value) -> Option<String> {
@@ -917,7 +952,18 @@ pub(super) fn claude_failure_hint(output: &str, stderr_tail: &[String]) -> Optio
     if is_claude_auth_error(output) || stderr_tail.iter().any(|line| is_claude_auth_error(line)) {
         return Some(CLAUDE_LOGIN_HINT.to_string());
     }
-    extract_error_hint(output).or_else(|| last_stderr_hint(stderr_tail))
+    // Commander prints the whole offending argument after its `error:` line,
+    // so the last stderr line can be arbitrary prompt text.
+    let commander_error = || {
+        stderr_tail
+            .iter()
+            .map(|line| line.trim())
+            .find(|line| line.starts_with("error:"))
+            .map(str::to_string)
+    };
+    extract_error_hint(output)
+        .or_else(commander_error)
+        .or_else(|| last_stderr_hint(stderr_tail))
 }
 
 /// Extract a provider-neutral user-facing error hint from CLI output.
@@ -935,5 +981,23 @@ pub fn extract_error_hint(output: &str) -> Option<String> {
             .lines()
             .find(|l| !l.trim().is_empty())
             .map(|l| l.trim().to_string())
+    }
+}
+
+#[cfg(test)]
+mod session_arg_tests {
+    use super::{session_args, ClaudeSessionMode};
+
+    #[test]
+    fn only_the_shared_warm_up_session_is_saved() {
+        let saved = |args: Vec<String>| !args.iter().any(|arg| arg == "--no-session-persistence");
+        assert!(saved(session_args(Some(ClaudeSessionMode::Start("base")))));
+        let fork = session_args(Some(ClaudeSessionMode::ResumeFork {
+            id: "base",
+            workspace: "/shared",
+        }));
+        assert!(!saved(fork.clone()));
+        assert_eq!(fork[..3], ["--resume", "base", "--fork-session"]);
+        assert!(!saved(session_args(None)));
     }
 }

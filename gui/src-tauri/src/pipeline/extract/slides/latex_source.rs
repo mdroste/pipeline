@@ -44,6 +44,9 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
     let imports =
         Regex::new(r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}")
             .unwrap();
+    // Read the capture map once for every reference in every source file.
+    let captured = staged::open(root);
+    let canonical_root = root.canonicalize().map_err(|e| e.to_string())?;
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(directory).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
@@ -67,11 +70,12 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
                 continue;
             };
             let mapped = |name: &str| -> Option<String> {
-                let captured = staged::reference(root, &original_dir, name)
+                let name = latex::tex_file_name(name);
+                let captured = captured
+                    .reference(root, &original_dir, &name)
                     .flatten()
-                    .or_else(|| staged::reference(root, root, name).flatten())?;
-                let canonical_root = root.canonicalize().ok()?;
-                let relative = captured.strip_prefix(canonical_root).ok()?;
+                    .or_else(|| captured.reference(root, root, &name).flatten())?;
+                let relative = captured.strip_prefix(&canonical_root).ok()?;
                 let text = relative.to_str()?.replace('\\', "/");
                 // Do not introduce TeX syntax through a source filename.
                 (!text
@@ -99,8 +103,8 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
             for capture in imports.captures_iter(&source) {
                 let name = format!(
                     "{}/{}",
-                    capture[1].trim().trim_end_matches('/'),
-                    capture[2].trim()
+                    latex::tex_file_name(&capture[1]).trim_end_matches('/'),
+                    latex::tex_file_name(&capture[2]).trim_start_matches('/')
                 );
                 if let Some(target) = mapped(&name) {
                     let found = capture.get(0).unwrap();

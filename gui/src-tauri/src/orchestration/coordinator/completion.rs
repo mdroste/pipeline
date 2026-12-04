@@ -239,8 +239,15 @@ impl Coordinator {
                 // The dispatch marker may already exist. Keep its operation in
                 // the durable retry journal before replacing the receipt, so
                 // retention owns every attempt even after an admission race.
-                let detail = serde_json::json!({"reason": message, "attempts": [receipt.clone()]})
-                    .to_string();
+                // The event has the shape every retry event is read with.
+                let detail = serde_json::json!({
+                    "detail": format!(
+                        "Waiting for an execution slot: {}",
+                        message.trim_start_matches("task_busy:").trim()
+                    ),
+                    "attempts": [receipt.clone()],
+                })
+                .to_string();
                 run.progress.receipts.remove(address);
                 run.progress.actions = run.progress.actions.saturating_sub(1);
                 if !["paused", "cancelled", "cancelling", "attention"].contains(&run.state.as_str())

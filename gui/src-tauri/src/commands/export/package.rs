@@ -187,6 +187,15 @@ fn write_shareable_products(
     Ok(())
 }
 
+/// Context files that hold a source document's text: the extracted text of
+/// each named input, the OCR full parse, and the text extracted by older
+/// releases. They follow the source-documents choice, not supporting files.
+fn is_source_derived(path: &str) -> bool {
+    path.starts_with("context/inputs/")
+        || path == "context/paddle_structure.json"
+        || path == "context/extracted_text.md"
+}
+
 fn custom_artifact_selected(
     artifact: &crate::runs::ArtifactEntry,
     selection: &ExportSelection,
@@ -211,6 +220,7 @@ fn custom_artifact_selected(
         || artifact.group == "figures"
         || path.starts_with("context/source-evidence/")
         || path == crate::runs::DOCUMENT_TEXT_PATH
+        || is_source_derived(path)
     {
         return selection.source_documents;
     }
@@ -250,13 +260,7 @@ pub(in crate::commands) fn write_custom_payload(
     for artifact in &manifest.artifacts {
         if custom_artifact_selected(artifact, selection) {
             if let Some(image) = rebuilt_page(&artifact.rel_path) {
-                write_rebuilt_page(
-                    image,
-                    destination,
-                    &artifact.rel_path,
-                    Some(artifact),
-                    &mut remaining,
-                )?;
+                write_rebuilt_page(image, destination, &artifact.rel_path, &mut remaining)?;
                 continue;
             }
             copy_export_file(
@@ -274,7 +278,7 @@ pub(in crate::commands) fn write_custom_payload(
                 let relative = pages.rel_path(page)?;
                 match rebuilt_page(&relative) {
                     Some(image) => {
-                        write_rebuilt_page(image, destination, &relative, None, &mut remaining)?
+                        write_rebuilt_page(image, destination, &relative, &mut remaining)?
                     }
                     None => {
                         copy_export_file(&source, destination, &relative, None, &mut remaining)?
@@ -286,28 +290,22 @@ pub(in crate::commands) fn write_custom_payload(
     Ok(())
 }
 
-/// Export a page image rendered again from the run's PDF, checked against
-/// the manifest entry when the run listed one.
+/// Export a page image rendered again from the run's PDF. `RebuiltPages`
+/// checked that PDF against the manifest, so the image is the captured page
+/// even when a newer Poppler renders it to slightly different bytes; the
+/// export manifest records the bytes written.
 fn write_rebuilt_page(
     image: &std::path::Path,
     destination: &std::path::Path,
     relative: &str,
-    expected: Option<&crate::runs::ArtifactEntry>,
     remaining: &mut u64,
 ) -> Result<(), String> {
-    use sha2::{Digest, Sha256};
     use std::io::Write as _;
     let bytes =
         std::fs::read(image).map_err(|error| format!("Could not export '{relative}': {error}"))?;
     let size = bytes.len() as u64;
     if size > *remaining {
         return Err("Artifact size changed or exceeds the export limit".into());
-    }
-    if let Some(entry) = expected {
-        let hash = format!("{:x}", Sha256::digest(&bytes));
-        if entry.bytes != size || (entry.sha256 != hash[..16] && entry.sha256 != hash) {
-            return Err(format!("Artifact changed since capture: {relative}"));
-        }
     }
     let target = destination.join(relative);
     if let Some(parent) = target.parent() {
@@ -346,6 +344,8 @@ pub async fn export_run_package(
 ) -> Result<ExportPackageResult, String> {
     tokio::task::spawn_blocking(move || {
         crate::runs::validate_run_id(&run_id)?;
+        // Keep compaction and retention off the run while it is copied.
+        let _hold = crate::runs::hold_from_retention(&run_id);
         let runs_root = crate::runs::runs_dir()?
             .canonicalize()
             .map_err(|error| format!("Failed to resolve run storage: {error}"))?;
@@ -405,7 +405,7 @@ pub async fn export_run_package(
         )?;
         record_export_path(&exported);
         Ok(ExportPackageResult {
-            exported_path: exported.to_string_lossy().to_string(),
+            exported_path: super::formats::display_path(&exported),
             file_count,
             bytes,
             checksum,
@@ -426,19 +426,33 @@ pub async fn save_all_artifacts(
     extracted_text: String,
     report: crate::models::PipelineReport,
 ) -> Result<(), String> {
-    let destination = std::path::Path::new(&dir);
+    // Writing every step output is file I/O, so keep it off async workers.
+    tokio::task::spawn_blocking(move || {
+        write_all_artifacts(&dir, &markdown, &extracted_text, &report)
+    })
+    .await
+    .map_err(|error| format!("Export failed: {error}"))?
+}
+
+fn write_all_artifacts(
+    dir: &str,
+    markdown: &str,
+    extracted_text: &str,
+    report: &crate::models::PipelineReport,
+) -> Result<(), String> {
+    let destination = std::path::Path::new(dir);
     let stage = create_export_stage(destination)?;
     let base = stage.path();
 
     // Final report
     let clean_markdown =
-        output::normalize_math_delimiters(&output::clean_export_markdown(&markdown));
+        output::normalize_math_delimiters(&output::clean_export_markdown(markdown));
     std::fs::write(base.join("report.md"), &clean_markdown)
         .map_err(|e| format!("Failed to write report.md: {e}"))?;
 
     // Canonical readable document. The argument name remains stable for older
     // frontend builds that still invoke this compatibility command.
-    std::fs::write(base.join("document.md"), &extracted_text)
+    std::fs::write(base.join("document.md"), extracted_text)
         .map_err(|e| format!("Failed to write document.md: {e}"))?;
 
     // Orientation map
@@ -520,6 +534,9 @@ mod selection_tests {
         for (path, group) in [
             ("source-snapshot/paper.tex", "source"),
             ("context/source-snapshot.json", "context"),
+            ("context/inputs/00_rubric.txt", "context"),
+            ("context/paddle_structure.json", "context"),
+            ("context/extracted_text.md", "context"),
         ] {
             let artifact = crate::runs::ArtifactEntry {
                 rel_path: path.into(),

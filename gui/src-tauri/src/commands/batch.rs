@@ -51,26 +51,8 @@ pub(super) async fn prepare_batch_launch(
     crate::safety::validate_runtime_context(&inputs, "Batch named input paths")?;
     validate_runtime_bindings(&snapshot.config, &vars, &inputs, true)?;
     validate_named_input_paths(&snapshot.config, &inputs, true)?;
-    let dependency_input = paths
-        .iter()
-        .find(|path| {
-            !std::path::Path::new(path)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    ["tex", "docx", "pptx"]
-                        .iter()
-                        .any(|kind| extension.eq_ignore_ascii_case(kind))
-                })
-        })
-        .or_else(|| paths.first());
-    let dependencies = check_snapshot_dependencies(
-        &snapshot,
-        false,
-        dependency_input.map(String::as_str),
-        &inputs,
-    )
-    .await?;
+    let dependencies =
+        check_snapshot_dependencies(&snapshot, false, dependency_input(&paths), &inputs).await?;
     require_snapshot_dependencies(&dependencies)?;
     let snapshot = bind_runtime_snapshot(snapshot, &vars, &inputs)?;
     let snapshot = bind_author_note(snapshot, author_note.as_deref())?;
@@ -226,6 +208,26 @@ pub async fn start_batch(
 
 /// A run can return normally with every step failed, so "the call succeeded"
 /// says nothing about the document. Any failed step fails its batch job.
+/// The batch input whose dependency check covers the others: the first that
+/// may go through PDF extraction, which needs the most tools. Text, LaTeX
+/// and Office files never do.
+fn dependency_input(paths: &[String]) -> Option<&str> {
+    paths
+        .iter()
+        .find(|path| {
+            !std::path::Path::new(path)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    ["tex", "docx", "pptx", "md", "markdown", "txt"]
+                        .iter()
+                        .any(|kind| extension.eq_ignore_ascii_case(kind))
+                })
+        })
+        .or_else(|| paths.first())
+        .map(String::as_str)
+}
+
 fn run_has_failures(result: &serde_json::Value) -> bool {
     matches!(
         result.get("status").and_then(|status| status.as_str()),
@@ -313,8 +315,32 @@ pub async fn list_input_files(dir: String) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod run_failure_tests {
-    use super::run_has_failures;
+    use super::{dependency_input, run_has_failures};
     use serde_json::json;
+
+    #[test]
+    fn the_dependency_check_samples_a_pdf_over_text_inputs() {
+        let paths = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            dependency_input(&paths(&[
+                "intro-notes.md",
+                "a.TXT",
+                "paper1.pdf",
+                "paper2.pdf"
+            ])),
+            Some("paper1.pdf")
+        );
+        assert_eq!(
+            dependency_input(&paths(&["talk.pptx", "notes.markdown"])),
+            Some("talk.pptx")
+        );
+        assert_eq!(dependency_input(&[]), None);
+    }
 
     #[test]
     fn a_run_that_returned_with_failed_steps_is_a_failed_job() {

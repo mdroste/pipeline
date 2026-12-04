@@ -19,6 +19,15 @@ export function verifyTag(ref, annotated, expectedCommit) {
 export function requireDraft(release) {
   if (!release.isDraft) throw new Error("Published releases are immutable; create a new version");
 }
+// The draft records the commit that filled it, so a tag moved between
+// per-platform runs can't mix installers built from different commits.
+export const buildCommitLine = sha => `Build commit: ${sha}`;
+export function requireCommit(release, sha) {
+  if (!sha) throw new Error("GITHUB_SHA is required");
+  const recorded = /^Build commit: ([0-9a-f]+)\s*$/m.exec(release.body ?? "")?.[1];
+  if (recorded !== sha)
+    throw new Error(`The draft was built from ${recorded ? `commit ${recorded}` : "an unrecorded commit"}, not ${sha}. Delete the draft before rebuilding this version from a different commit.`);
+}
 export const installerNames = version => [
   `Pipeline-${version}-macOS-AppleSilicon.dmg`, `Pipeline-${version}-macOS-Intel.dmg`,
   `Pipeline-${version}-Windows.exe`, `Pipeline-${version}-Linux.AppImage`,
@@ -33,7 +42,7 @@ export function manageDraft(mode, tag, file, gh = args => execFileSync("gh", arg
   if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error("A stable version tag is required");
   const repo = process.env.GITHUB_REPOSITORY;
   const version = tag.slice(1);
-  const view = () => JSON.parse(gh(["release", "view", tag, "--json", "isDraft,assets"]));
+  const view = () => JSON.parse(gh(["release", "view", tag, "--json", "isDraft,assets,body"]));
   // Assets are immutable: a retry may repeat an upload only with identical bytes.
   const publish = (candidate, temp) => {
     const release = view(); requireDraft(release);
@@ -49,19 +58,23 @@ export function manageDraft(mode, tag, file, gh = args => execFileSync("gh", arg
     const ref = JSON.parse(gh(["api", `repos/${repo}/git/ref/tags/${tag}`]));
     if (ref.object?.type !== "tag") throw new Error("Release requires a signed annotated tag");
     const annotated = JSON.parse(gh(["api", `repos/${repo}/git/tags/${ref.object.sha}`]));
-    verifyTag(ref, annotated, process.env.GITHUB_SHA);
+    const sha = process.env.GITHUB_SHA;
+    verifyTag(ref, annotated, sha);
     let release;
     try { release = view(); } catch {
       // A single coordinator owns creation. Any network/API failure still
       // fails closed if create cannot prove the tag and create the draft.
       gh(["release", "create", tag, "--draft", "--verify-tag", "--title", `Pipeline ${tag}`,
-        "--notes", "Candidate installers. macOS builds are signed and notarized; Windows builds use Azure Artifact Signing. Publish only after complete-draft and manual qualification checks."]);
+        "--notes", `Candidate installers. macOS builds are signed and notarized; Windows builds use Azure Artifact Signing. Publish only after complete-draft and manual qualification checks.\n\n${buildCommitLine(sha)}`]);
       release = view();
     }
     requireDraft(release);
+    requireCommit(release, sha);
     return;
   }
-  requireDraft(view());
+  const release = view();
+  requireDraft(release);
+  requireCommit(release, process.env.GITHUB_SHA);
   if (mode === "upload") {
     const name = path.basename(file);
     if (!uploadable(version).has(name)) throw new Error("Unexpected release asset name");

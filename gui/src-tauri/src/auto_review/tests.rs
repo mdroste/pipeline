@@ -503,6 +503,25 @@ fn specialists_require_authorized_search_and_a_parallel_model_donor() {
 }
 
 #[test]
+fn a_saved_step_with_a_specialist_id_is_rejected_before_orientation() {
+    let mut config = configured_auto_review();
+    assert!(validate_auto_review_preflight(&config).is_ok());
+    let mut custom = config.steps[0].clone();
+    custom.id = "formal_proofs".into();
+    custom.label = "Formal Proofs".into();
+    config.steps.insert(1, custom);
+    let error = validate_auto_review_preflight(&config).unwrap_err();
+    assert!(error.contains("\"Formal Proofs\""), "{error}");
+    assert!(error.contains("different name"), "{error}");
+    // The run-time check names the same step if a saved orientation selects it.
+    let error = materialize_config(&config, &valid_orientation()).unwrap_err();
+    assert!(error.contains("'formal_proofs'"), "{error}");
+    // Workflows without the Auto Review contract may use any id.
+    config.orientation_schema = None;
+    assert!(validate_auto_review_preflight(&config).is_ok());
+}
+
+#[test]
 fn materialized_specialists_foreground_their_selection_reason() {
     let config = configured_auto_review();
     let materialized = materialize_config(&config, &valid_orientation()).unwrap();
@@ -876,4 +895,78 @@ fn specialists_copy_a_reviewer_step_rather_than_a_pipeline_check() {
         .dependency_policy
         .required
         .contains(&"refs".to_string()));
+}
+
+#[test]
+fn routing_reasons_cannot_inject_template_placeholders() {
+    let mut config = configured_auto_review();
+    // The saved validation step reads the report whose findings it preserves.
+    config
+        .steps
+        .iter_mut()
+        .find(|step| step.id == "auto_validate")
+        .unwrap()
+        .context
+        .include
+        .push(ArtifactSelector::Step {
+            step: "auto_synthesis".into(),
+            parts: vec![StepArtifactPart::Report],
+            glob: String::new(),
+        });
+    let mut orientation = valid_orientation();
+    orientation["review_plan"]["selection_notes"][1]["reason"] = serde_json::json!(
+        "The paper quotes ${input:taskName}, {var:topic} and an unclosed {var: tag."
+    );
+    let materialized = materialize_config(&config, &orientation).unwrap();
+    let proofs = materialized
+        .steps
+        .iter()
+        .find(|step| step.id == "formal_proofs")
+        .unwrap();
+    assert!(!proofs.prompt.contains("{input:"));
+    assert!(!proofs.prompt.contains("{var:"));
+    assert!(proofs.prompt.contains("$\u{FF5B}input:taskName\u{FF5D}"));
+    crate::pipeline_config::validate_runtime_config(&materialized).unwrap();
+}
+
+#[test]
+fn selection_note_bounds_follow_the_specialist_bounds() {
+    let notes = "/properties/review_plan/properties/selection_notes";
+    let mut quick = quick_orientation_schema();
+    quick["properties"]["review_plan"]["properties"]["method_specialist_ids"]["maxItems"] =
+        serde_json::json!(4);
+    let resolved = resolve_schema_catalogs(&quick).unwrap();
+    assert_eq!(
+        resolved.pointer(&format!("{notes}/minItems")),
+        Some(&serde_json::json!(2))
+    );
+    assert_eq!(
+        resolved.pointer(&format!("{notes}/maxItems")),
+        Some(&serde_json::json!(6))
+    );
+
+    // The stock bounds already agree, so stock schemas resolve unchanged.
+    for schema in [orientation_schema(), quick_orientation_schema()] {
+        let resolved = resolve_schema_catalogs(&schema).unwrap();
+        assert_eq!(
+            resolved.pointer(notes).unwrap()["maxItems"],
+            schema.pointer(notes).unwrap()["maxItems"]
+        );
+        assert_eq!(
+            resolved.pointer(notes).unwrap()["minItems"],
+            schema.pointer(notes).unwrap()["minItems"]
+        );
+    }
+
+    // Raising both minimums raises the note minimum with them.
+    let mut full = orientation_schema();
+    full["properties"]["review_plan"]["properties"]["subject_specialist_ids"]["minItems"] =
+        serde_json::json!(2);
+    full["properties"]["review_plan"]["properties"]["method_specialist_ids"]["minItems"] =
+        serde_json::json!(2);
+    let resolved = resolve_schema_catalogs(&full).unwrap();
+    assert_eq!(
+        resolved.pointer(&format!("{notes}/minItems")),
+        Some(&serde_json::json!(4))
+    );
 }

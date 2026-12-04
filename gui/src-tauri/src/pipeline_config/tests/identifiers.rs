@@ -80,3 +80,32 @@ fn sanitize_collapses_dashes() {
     assert_eq!(sanitize_step_id("a///b"), "a-b");
     assert_eq!(sanitize_step_id("--leading--"), "leading");
 }
+
+#[test]
+fn profile_ids_fit_non_latin_long_and_colliding_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let id_for = |name: &str| profile_id_for(name, "profile", dir.path()).unwrap();
+
+    // A name with no Latin letters or digits falls back instead of failing.
+    assert_eq!(id_for("Рецензия"), "profile");
+    assert_eq!(id_for("論文レビュー"), "profile");
+
+    // A long name is cut at a word boundary, leaving room for a suffix.
+    let long = "A very long review design name that keeps going well past the limit";
+    let id = id_for(long);
+    assert!(id.len() <= 56, "{id}");
+    assert!(!id.ends_with('-'));
+    assert!(long.to_lowercase().replace(' ', "-").starts_with(&id));
+    let unbroken = id_for(&"x".repeat(80));
+    assert_eq!(unbroken.len(), 56);
+
+    // Taken ids get the first free suffix and stay valid.
+    fs::write(dir.path().join("profile.json"), "{}").unwrap();
+    fs::write(dir.path().join("profile-1.json"), "{}").unwrap();
+    assert_eq!(id_for("Обзор"), "profile-2");
+    fs::write(dir.path().join(format!("{unbroken}.json")), "{}").unwrap();
+    let suffixed = id_for(&"x".repeat(80));
+    assert_eq!(suffixed, format!("{unbroken}-1"));
+    validate_profile_id(&suffixed).unwrap();
+    assert_eq!(id_for("Deep Review"), "deep-review");
+}

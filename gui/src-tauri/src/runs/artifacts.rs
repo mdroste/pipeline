@@ -116,22 +116,185 @@ pub fn openable_artifact_path(run_id: &str, rel_path: &str) -> Result<PathBuf, S
             return Ok(path.clone());
         }
     }
+    let root = crate::storage::local_root()?.join("cache").join("opened");
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| {
+        let now = std::time::SystemTime::now();
+        sweep_opened_copies(&root, now);
+        // Earlier releases left one temp folder per open.
+        sweep_legacy_opened_copies(&std::env::temp_dir(), now);
+    });
+    let expected = super::load_manifest(run_id).ok().and_then(|manifest| {
+        manifest
+            .artifacts
+            .into_iter()
+            .find(|entry| entry.rel_path == rel_path)
+            .map(|entry| entry.bytes)
+    });
+    open_copy_in(&root, run_id, rel_path, &stored, expected)
+}
+
+/// Copies opened this long ago are removed when the app next opens one.
+const OPENED_COPY_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// The private copy of an artifact under `root`. Each artifact has one place
+/// there, reused while it still holds the artifact's size, so opening the
+/// same file again does not leave another copy.
+fn open_copy_in(
+    root: &Path,
+    run_id: &str,
+    rel_path: &str,
+    stored: &super::stored::StoredFile,
+    expected_bytes: Option<u64>,
+) -> Result<PathBuf, String> {
     let name = Path::new(rel_path)
         .file_name()
         .ok_or("Artifact has no file name")?;
-    let directory = tempfile::Builder::new()
-        .prefix("pipeline-opened-")
-        .tempdir()
-        .map_err(|error| format!("Cannot prepare a copy to open: {error}"))?
-        .keep();
-    let copy = directory.join(name);
-    super::stored::write_original(&stored, &copy)?;
+    let run_root = root.join(run_id);
+    let mut copy = run_root.join(short_sha256(rel_path.as_bytes())).join(name);
+    match fs::symlink_metadata(&copy) {
+        Ok(metadata) if metadata.is_file() && Some(metadata.len()) == expected_bytes => {
+            return Ok(copy);
+        }
+        Ok(_) => {
+            // An app may still have the old copy open; then use a new place.
+            clear_readonly(&copy);
+            if fs::remove_file(&copy).is_err() {
+                fs::create_dir_all(&run_root)
+                    .map_err(|error| format!("Cannot prepare a copy to open: {error}"))?;
+                let directory = tempfile::Builder::new()
+                    .prefix("copy-")
+                    .tempdir_in(&run_root)
+                    .map_err(|error| format!("Cannot prepare a copy to open: {error}"))?
+                    .keep();
+                copy = directory.join(name);
+            }
+        }
+        Err(_) => {}
+    }
+    super::stored::write_original(stored, &copy)?;
     if let Ok(metadata) = fs::metadata(&copy) {
         let mut permissions = metadata.permissions();
         permissions.set_readonly(true);
         let _ = fs::set_permissions(&copy, permissions);
     }
     Ok(copy)
+}
+
+/// Make a copy removable. It is removed or replaced at once, so the wider
+/// write access this gives on Unix never lasts.
+#[allow(clippy::permissions_set_readonly_false)]
+fn clear_readonly(path: &Path) {
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        if metadata.is_file() {
+            let mut permissions = metadata.permissions();
+            permissions.set_readonly(false);
+            let _ = fs::set_permissions(path, permissions);
+        }
+    }
+}
+
+fn is_older(path: &Path, now: std::time::SystemTime) -> bool {
+    fs::symlink_metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| {
+            now.duration_since(modified)
+                .is_ok_and(|age| age >= OPENED_COPY_AGE)
+        })
+}
+
+/// Remove a folder of opened copies, which are read-only.
+fn remove_copy_folder(directory: &Path) {
+    if let Ok(entries) = fs::read_dir(directory) {
+        for entry in entries.flatten() {
+            clear_readonly(&entry.path());
+        }
+    }
+    let _ = fs::remove_dir_all(directory);
+}
+
+/// Remove copies opened a day or more ago, and run folders left empty.
+fn sweep_opened_copies(root: &Path, now: std::time::SystemTime) {
+    let Ok(runs) = fs::read_dir(root) else {
+        return;
+    };
+    for run in runs.flatten() {
+        let Ok(copies) = fs::read_dir(run.path()) else {
+            continue;
+        };
+        for copy in copies.flatten() {
+            if is_older(&copy.path(), now) {
+                remove_copy_folder(&copy.path());
+            }
+        }
+        let _ = fs::remove_dir(run.path());
+    }
+}
+
+fn sweep_legacy_opened_copies(temp: &Path, now: std::time::SystemTime) {
+    let Ok(entries) = fs::read_dir(temp) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let legacy = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("pipeline-opened-"));
+        if legacy
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && is_older(&entry.path(), now)
+        {
+            remove_copy_folder(&entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+mod opened_copy_tests {
+    use super::*;
+    use crate::runs::stored::StoredFile;
+
+    #[test]
+    fn opening_an_artifact_again_reuses_its_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("data.csv");
+        fs::write(&source, b"a,b\n1,2\n").unwrap();
+        let stored = StoredFile::Plain(source.clone());
+        let root = temp.path().join("opened");
+        let first = open_copy_in(&root, "run_1", "source/data.csv", &stored, Some(8)).unwrap();
+        let again = open_copy_in(&root, "run_1", "source/data.csv", &stored, Some(8)).unwrap();
+        assert_eq!(first, again);
+        assert_eq!(fs::read(&again).unwrap(), b"a,b\n1,2\n");
+        assert!(fs::metadata(&again).unwrap().permissions().readonly());
+
+        // A copy that no longer has the artifact's size is written again.
+        clear_readonly(&first);
+        fs::write(&first, b"edited").unwrap();
+        let rewritten = open_copy_in(&root, "run_1", "source/data.csv", &stored, Some(8)).unwrap();
+        assert_eq!(fs::read(&rewritten).unwrap(), b"a,b\n1,2\n");
+        let run_root = root.join("run_1");
+        assert_eq!(fs::read_dir(&run_root).unwrap().count(), 1);
+
+        // Copies a day old are swept, with the run folder they leave empty.
+        let later = std::time::SystemTime::now() + OPENED_COPY_AGE;
+        sweep_opened_copies(&root, std::time::SystemTime::now());
+        assert!(rewritten.is_file());
+        sweep_opened_copies(&root, later);
+        assert!(!run_root.exists());
+
+        let legacy = temp.path().join("pipeline-opened-abc");
+        fs::create_dir(&legacy).unwrap();
+        fs::write(legacy.join("x.pdf"), b"x").unwrap();
+        let mut permissions = fs::metadata(legacy.join("x.pdf")).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(legacy.join("x.pdf"), permissions).unwrap();
+        sweep_legacy_opened_copies(temp.path(), std::time::SystemTime::now());
+        assert!(legacy.exists());
+        let later = std::time::SystemTime::now() + OPENED_COPY_AGE;
+        sweep_legacy_opened_copies(temp.path(), later);
+        assert!(!legacy.exists());
+        assert!(source.is_file());
+    }
 }
 
 /// Read an artifact for display. The single choke point for file bytes

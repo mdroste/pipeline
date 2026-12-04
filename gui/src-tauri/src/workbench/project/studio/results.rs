@@ -95,17 +95,18 @@ pub(super) fn result(
     ws: &str,
     r: &ResultRef,
 ) -> WorkbenchResult<research::ResearchResultV1> {
-    execution(store, ws, &r.execution_id)?;
+    // Called once per result or macro, so the run's scope is checked in the
+    // same query rather than by loading the run.
     let encoded: String = store
         .connection()?
         .query_row(
-            "SELECT body_json FROM structured_results WHERE execution_id=?1 AND result_id=?2",
-            params![r.execution_id, r.result_id],
+            "SELECT s.body_json FROM structured_results s JOIN research_executions e ON e.id=s.execution_id WHERE s.execution_id=?1 AND s.result_id=?2 AND e.workspace_id=?3",
+            params![r.execution_id, r.result_id, ws],
             |row| row.get(0),
         )
         .optional()
         .map_err(err)?
-        .ok_or_else(|| WorkbenchError::invalid("Structured result is unavailable"))?;
+        .ok_or_else(|| WorkbenchError::invalid("Structured result is unavailable in this project"))?;
     serde_json::from_str(&encoded).map_err(err)
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -13,16 +13,70 @@ pub(super) fn transient_api_status(status: u16) -> bool {
     matches!(status, 429 | 503 | 529)
 }
 
-/// Parse a delta-seconds Retry-After header, capped at MAX_RETRY_AFTER_SECS.
+/// A delta-seconds Retry-After header, or OpenAI's `retry-after-ms`.
 fn retry_after_delay(resp: &reqwest::Response) -> Option<std::time::Duration> {
-    resp.headers()
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .map(|secs| std::time::Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)))
+    let header = |name: &str| {
+        resp.headers()
+            .get(name)?
+            .to_str()
+            .ok()?
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite() && *value >= 0.0)
+    };
+    header(reqwest::header::RETRY_AFTER.as_str())
+        .or_else(|| header("retry-after-ms").map(|ms| ms / 1000.0))
+        .map(capped_delay)
+}
+
+fn capped_delay(secs: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(secs.min(MAX_RETRY_AFTER_SECS as f64))
+}
+
+/// Google's quota errors name each exhausted quota (`QuotaFailure`) and how
+/// long to wait (`RetryInfo`) in `error.details`.
+fn google_details(body: &serde_json::Value) -> &[serde_json::Value] {
+    body.pointer("/error/details")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+fn quota_ids(body: &serde_json::Value) -> Vec<&str> {
+    google_details(body)
+        .iter()
+        .filter_map(|detail| detail.get("violations")?.as_array())
+        .flatten()
+        .filter_map(|violation| violation.get("quotaId")?.as_str())
+        .collect()
+}
+
+/// A quota that refills within a minute: a request-rate limit, not exhausted
+/// credit, even though Google words it "You exceeded your current quota".
+pub(super) fn per_minute_quota(body: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    let ids = quota_ids(&value);
+    ids.iter().any(|id| id.contains("PerMinute")) && !ids.iter().any(|id| id.contains("PerDay"))
+}
+
+/// RetryInfo's `retryDelay`, such as "33s" or "1.5s".
+pub(super) fn body_retry_delay(body: &str) -> Option<std::time::Duration> {
+    let value = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    google_details(&value)
+        .iter()
+        .filter_map(|detail| detail.get("retryDelay")?.as_str())
+        .find_map(|delay| delay.trim().strip_suffix('s')?.parse::<f64>().ok())
+        .filter(|secs| secs.is_finite() && *secs >= 0.0)
+        .map(capped_delay)
+}
+
+/// A 429 that waiting cannot fix: exhausted credit or a spend or daily limit.
+pub(super) fn durable_exhaustion(body: &str) -> bool {
+    !per_minute_quota(body)
+        && crate::pipeline::provider_error::is_usage_limit_error(&api_error_detail(body))
 }
 
 /// Send a request, retrying HTTP 429/503/529 up to two extra attempts with
@@ -38,6 +92,7 @@ pub(super) async fn send_with_status_retry(
     model: &str,
     output_tokens: u64,
     mut logical_start: bool,
+    deadline: std::time::Instant,
 ) -> Result<
     (
         reqwest::Response,
@@ -45,27 +100,31 @@ pub(super) async fn send_with_status_retry(
     ),
     String,
 > {
-    // JSON bodies are buffered by reqwest. Include attachments and tools in
-    // the rough token estimate without copying or decoding their contents.
-    let bytes = request
+    // JSON bodies are buffered by reqwest. Text is estimated from its length;
+    // images and PDFs at what providers bill for them.
+    let input = request
         .try_clone()
         .and_then(|builder| builder.build().ok())
         .and_then(|request| {
             request
                 .body()
                 .and_then(|body| body.as_bytes())
-                .map(<[u8]>::len)
+                .map(super::input_estimate::input_tokens)
         })
         .unwrap_or(0);
-    let mut admit = || {
-        crate::pipeline::executor::budget_dispatch::reserve_as(
-            Some((model, (bytes as u64).div_ceil(4), output_tokens)),
-            std::mem::take(&mut logical_start),
-            if provider.eq_ignore_ascii_case("local") {
-                crate::usage_allowance::Class::Local
-            } else {
-                crate::usage_allowance::Class::Api
-            },
+    let class = if provider.eq_ignore_ascii_case("local") {
+        crate::usage_allowance::Class::Local
+    } else {
+        crate::usage_allowance::Class::Api
+    };
+    // A request that fits once running requests report their cost waits for
+    // them; only spend already settled refuses it.
+    let admit = |logical_start: bool| {
+        crate::pipeline::executor::budget_dispatch::reserve_waiting(
+            Some((model, input, output_tokens)),
+            logical_start,
+            class,
+            pass_key,
         )
     };
 
@@ -75,17 +134,52 @@ pub(super) async fn send_with_status_retry(
         let Some(attempt) = request.try_clone() else {
             break;
         };
-        let receipt = admit()?;
-        let resp = await_or_cancel(attempt.send(), pass_key)
-            .await?
-            .map_err(|e| format_http_error(provider, &e))?;
+        // A retry gets only the time left before the call's deadline.
+        let attempt =
+            attempt.timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+        let receipt = admit(std::mem::take(&mut logical_start)).await?;
+        let (resp, receipt) = unsent_costs_nothing(
+            await_or_cancel(attempt.send(), pass_key).await?,
+            receipt,
+            provider,
+            model,
+        )?;
         let status = resp.status().as_u16();
         if !transient_api_status(status) {
             return Ok((resp, receipt));
         }
         receipt.settle(model, 0, 0, 0, 0);
-        let delay = retry_after_delay(&resp)
-            .unwrap_or_else(|| std::time::Duration::from_secs(backoff_secs));
+        let header_delay = retry_after_delay(&resp);
+        let near_deadline = |delay: std::time::Duration| {
+            deadline.saturating_duration_since(std::time::Instant::now())
+                < delay + std::time::Duration::from_secs(MIN_REMAINING_SECS)
+        };
+        let delay = if status == 429 {
+            // Read the reason before waiting: exhausted credit is final, and a
+            // per-minute quota says how long until it refills.
+            let bytes = response_bytes_limited(resp, MAX_API_ERROR_BYTES, pass_key).await?;
+            let body = String::from_utf8_lossy(&bytes);
+            let delay = header_delay
+                .or_else(|| body_retry_delay(&body))
+                .unwrap_or_else(|| std::time::Duration::from_secs(backoff_secs));
+            // Waiting would leave no time for the retry: report this response.
+            if durable_exhaustion(&body) || near_deadline(delay) {
+                return Err(format_api_error(provider, status, &body));
+            }
+            delay
+        } else {
+            let delay =
+                header_delay.unwrap_or_else(|| std::time::Duration::from_secs(backoff_secs));
+            if near_deadline(delay) {
+                let bytes = response_bytes_limited(resp, MAX_API_ERROR_BYTES, pass_key).await?;
+                return Err(format_api_error(
+                    provider,
+                    status,
+                    &String::from_utf8_lossy(&bytes),
+                ));
+            }
+            delay
+        };
         log(
             app,
             format!(
@@ -95,11 +189,41 @@ pub(super) async fn send_with_status_retry(
         );
         await_or_cancel(tokio::time::sleep(delay), pass_key).await?;
     }
-    let receipt = admit()?;
-    await_or_cancel(request.send(), pass_key)
-        .await?
-        .map(|resp| (resp, receipt))
-        .map_err(|e| format_http_error(provider, &e))
+    let request = request.timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+    let receipt = admit(std::mem::take(&mut logical_start)).await?;
+    unsent_costs_nothing(
+        await_or_cancel(request.send(), pass_key).await?,
+        receipt,
+        provider,
+        model,
+    )
+}
+
+/// Pairs a sent request with its reservation. A request that never connected
+/// was not sent, so its reservation settles at zero and the caller's
+/// allowance gets its estimate back. A timeout or a lost reply is ambiguous
+/// and keeps the estimate, which dropping the reservation does.
+fn unsent_costs_nothing(
+    sent: Result<reqwest::Response, reqwest::Error>,
+    receipt: crate::pipeline::executor::budget_dispatch::Reservation,
+    provider: &str,
+    model: &str,
+) -> Result<
+    (
+        reqwest::Response,
+        crate::pipeline::executor::budget_dispatch::Reservation,
+    ),
+    String,
+> {
+    match sent {
+        Ok(resp) => Ok((resp, receipt)),
+        Err(error) => {
+            if error.is_connect() {
+                receipt.settle(model, 0, 0, 0, 0);
+            }
+            Err(format_http_error(provider, &error))
+        }
+    }
 }
 
 fn format_http_error(provider: &str, e: &reqwest::Error) -> String {
@@ -127,9 +251,10 @@ fn api_error_detail(body: &str) -> String {
         return body.chars().take(200).collect();
     };
     let message = message.to_string().trim_matches('"').to_string();
-    let quota_code = ["code", "type", "status"]
+    // Anthropic puts its code in `error.details.error_code`.
+    let quota_code = ["/code", "/type", "/status", "/details/error_code"]
         .iter()
-        .filter_map(|field| error?.get(field)?.as_str())
+        .filter_map(|field| error?.pointer(field)?.as_str())
         .find(|code| crate::pipeline::provider_error::is_usage_limit_error(code));
     match quota_code {
         Some(code) if !message.contains(code) => format!("{code}: {message}"),
@@ -137,18 +262,48 @@ fn api_error_detail(body: &str) -> String {
     }
 }
 
+/// Whether an error body says the prompt did not fit the model's context
+/// window: Anthropic's "prompt is too long", OpenAI's
+/// `context_length_exceeded`, Google's "exceeds the maximum number of tokens".
+fn context_overflow(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    [
+        "prompt is too long",
+        "context_length_exceeded",
+        "maximum context length",
+        "exceeds the maximum number of tokens",
+    ]
+    .iter()
+    .any(|pattern| lower.contains(pattern))
+}
+
 pub(super) fn format_api_error(provider: &str, status: u16, body: &str) -> String {
     let detail = api_error_detail(body);
 
     match status {
         401 => format!("{provider}: Invalid API key. Check your key in Settings."),
+        429 if per_minute_quota(body) => format!(
+            "{provider}: Rate limited by a per-minute quota.{} Wait a moment and try again.",
+            body_retry_delay(body)
+                .map(|delay| format!(" Retry in {}s.", delay.as_secs_f64().ceil()))
+                .unwrap_or_default()
+        ),
         429 if crate::pipeline::provider_error::is_usage_limit_error(&detail) => {
             format!("{provider}: Usage limit reached: {detail}")
         }
         429 => format!("{provider}: Rate limited. Wait a moment and try again."),
+        400 | 413 if context_overflow(body) => format!(
+            "{} {provider}: the request is longer than the model's context window. Use a model with a larger context window, or fewer page images and tool reads. Detail: {detail}",
+            crate::pipeline::provider_error::API_CAPABILITY_MARKER
+        ),
         529 | 503 => format!("{provider}: Service overloaded. Try again in a few minutes."),
         _ => format!("{provider} API error (HTTP {status}): {detail}"),
     }
+}
+
+#[cfg(test)]
+fn far_deadline() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(600)
 }
 
 #[cfg(test)]
@@ -179,7 +334,15 @@ mod admission_tests {
                 .post(format!("http://{address}/chat"))
                 .body("test");
             let error = send_with_status_retry(
-                &app, "fixture", "fan-out", request, None, "fixture", 8, true,
+                &app,
+                "fixture",
+                "fan-out",
+                request,
+                None,
+                "fixture",
+                8,
+                true,
+                far_deadline(),
             )
             .await
             .err()
@@ -191,6 +354,229 @@ mod admission_tests {
             assert_eq!(scope.scope().usage().provider_attempts, 1);
         })
         .await;
+        let listener = server.await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod quota_tests {
+    use super::*;
+    use crate::pipeline::provider_error::{is_usage_limit_error, Failure};
+
+    const GEMINI_PER_MINUTE: &str = r#"{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. Please retry in 33.2s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"33s"}]}}"#;
+    const GEMINI_PER_DAY: &str = r#"{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"},{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"20s"}]}}"#;
+
+    #[test]
+    fn a_per_minute_gemini_quota_is_a_rate_limit_with_its_own_delay() {
+        let error = format_api_error("Google", 429, GEMINI_PER_MINUTE);
+        assert!(error.starts_with("Google: Rate limited"), "{error}");
+        assert!(error.contains("Retry in 33s"), "{error}");
+        let failure = Failure::from_legacy(&error);
+        assert!(failure.is_throttled());
+        assert!(!failure.permits_fallback() && !failure.stops_retries());
+        assert!(!durable_exhaustion(GEMINI_PER_MINUTE));
+        assert_eq!(
+            body_retry_delay(GEMINI_PER_MINUTE),
+            Some(std::time::Duration::from_secs(33))
+        );
+    }
+
+    #[test]
+    fn a_daily_gemini_quota_and_exhausted_openai_credit_are_final() {
+        let daily = format_api_error("Google", 429, GEMINI_PER_DAY);
+        assert!(daily.contains("Usage limit reached"), "{daily}");
+        assert!(durable_exhaustion(GEMINI_PER_DAY));
+        assert!(durable_exhaustion(
+            r#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","code":"insufficient_quota"}}"#
+        ));
+        assert!(!durable_exhaustion(
+            r#"{"error":{"message":"Rate limit reached for gpt-5 on tokens per min.","code":"rate_limit_exceeded"}}"#
+        ));
+    }
+
+    #[test]
+    fn anthropic_spend_limits_are_usage_limits_that_fall_back() {
+        for error in [
+            format_api_error(
+                "Anthropic",
+                400,
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-01-01 at 00:00 UTC."}}"#,
+            ),
+            format_api_error(
+                "Anthropic",
+                400,
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified workspace API usage limits. You will regain access on 2026-01-01 at 00:00 UTC."}}"#,
+            ),
+            format_api_error(
+                "Anthropic",
+                429,
+                r#"{"type":"error","error":{"type":"rate_limit_error","message":"Your organization has reached its monthly spend limit.","details":{"error_code":"enforced_spend_limit_reached"}}}"#,
+            ),
+        ] {
+            assert!(is_usage_limit_error(&error), "{error}");
+            let failure = Failure::from_legacy(&error);
+            assert!(
+                failure.permits_fallback() && failure.stops_retries(),
+                "{error}"
+            );
+            assert!(!failure.is_throttled(), "{error}");
+        }
+        let monthly = format_api_error(
+            "Anthropic",
+            429,
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"You have reached your specified API usage limits.","details":{"error_code":"enforced_spend_limit_reached"}}}"#,
+        );
+        assert!(
+            monthly.starts_with("Anthropic: Usage limit reached:"),
+            "{monthly}"
+        );
+    }
+
+    #[test]
+    fn retry_delays_honor_millisecond_headers_and_the_cap() {
+        assert_eq!(capped_delay(0.25), std::time::Duration::from_millis(250));
+        assert_eq!(
+            capped_delay(3600.0),
+            std::time::Duration::from_secs(MAX_RETRY_AFTER_SECS)
+        );
+        assert_eq!(
+            body_retry_delay(r#"{"error":{"details":[{"retryDelay":"600s"}]}}"#),
+            Some(std::time::Duration::from_secs(MAX_RETRY_AFTER_SECS))
+        );
+    }
+
+    #[tokio::test]
+    async fn exhausted_credit_is_reported_after_one_attempt_without_waiting() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = r#"{"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}}"#;
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 4096];
+            assert!(stream.read(&mut buffer).await.unwrap() > 0);
+            let response = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+            drop(stream);
+            listener
+        });
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let request = reqwest::Client::new()
+            .post(format!("http://{address}/chat"))
+            .body("test");
+        let started = std::time::Instant::now();
+        let error = send_with_status_retry(
+            &app,
+            "OpenAI",
+            "call",
+            request,
+            None,
+            "fixture",
+            8,
+            true,
+            far_deadline(),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(error.contains("Usage limit reached"), "{error}");
+        let listener = server.await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_that_never_connected_returns_its_allowance() {
+        struct Recording(std::sync::Mutex<Vec<(i64, [u64; 4])>>);
+        impl crate::usage_allowance::Meter for Recording {
+            fn reserve(
+                &self,
+                _: crate::usage_allowance::Class,
+                _: &str,
+                _: u64,
+                _: u64,
+            ) -> Result<i64, String> {
+                Ok(1)
+            }
+            fn settle(&self, id: i64, _: &str, tokens: [u64; 4]) -> Result<(), String> {
+                self.0.lock().unwrap().push((id, tokens));
+                Ok(())
+            }
+        }
+        // A port nothing listens on refuses the connection.
+        let address = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let meter = std::sync::Arc::new(Recording(Default::default()));
+        let active = crate::run_scope::ActiveScope::begin("retry-unsent-allowance");
+        let _ = active.scope().allowance.set(meter.clone());
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let request = reqwest::Client::new()
+            .post(format!("http://{address}/chat"))
+            .body("test");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let error = crate::run_scope::scoped(active.scope().clone(), async {
+            send_with_status_retry(
+                &app,
+                "OpenAI",
+                "call",
+                request,
+                None,
+                "claude-sonnet",
+                8,
+                true,
+                deadline,
+            )
+            .await
+            .err()
+            .unwrap()
+        })
+        .await;
+        assert!(!error.is_empty());
+        assert_eq!(*meter.0.lock().unwrap(), [(1, [0; 4])]);
+    }
+
+    #[tokio::test]
+    async fn an_overload_is_reported_instead_of_waiting_past_the_deadline() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 4096];
+            assert!(stream.read(&mut buffer).await.unwrap() > 0);
+            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            drop(stream);
+            listener
+        });
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let request = reqwest::Client::new()
+            .post(format!("http://{address}/chat"))
+            .body("test");
+        let started = std::time::Instant::now();
+        // Ten seconds left: a 5 s wait would leave less than MIN_REMAINING_SECS.
+        let deadline = started + std::time::Duration::from_secs(MIN_REMAINING_SECS);
+        let error = send_with_status_retry(
+            &app, "OpenAI", "call", request, None, "fixture", 8, true, deadline,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(error.contains("overloaded"), "{error}");
         let listener = server.await.unwrap();
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())

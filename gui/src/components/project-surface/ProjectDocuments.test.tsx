@@ -29,6 +29,7 @@ const paper = (id: string, title: string) =>
     revision: { id, capturedAt: "2026-10-01T00:00:00Z" },
   }) as PaperWithRevision;
 
+const saveLayout = vi.fn();
 function Harness() {
   const [revisionId, setRevisionId] = useState<string | null>("rev-a");
   const [pinnedRevision, setPinnedRevision] = useState<string | null>(null);
@@ -41,7 +42,7 @@ function Harness() {
       {...({
         workspaceId: "workspace",
         data,
-        saveSettings: vi.fn(),
+        saveSettings: saveLayout,
         reportError: vi.fn(),
         openAnnotation: vi.fn(),
       } as unknown as SurfaceApi)}
@@ -67,14 +68,33 @@ function Harness() {
 it("replaces the primary reader when another document is chosen during a comparison", async () => {
   render(<Harness />);
   await screen.findByText("rev-a");
-  fireEvent.click(screen.getByRole("button", { name: "Compare with another" }));
+  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
   await waitFor(() => expect(screen.getAllByTestId("reader")).toHaveLength(2));
-  fireEvent.change(screen.getByRole("combobox", { name: "Document" }), {
-    target: { value: "rev-b" },
-  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Choose document and version" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Draft B/ }));
   await waitFor(() =>
     expect(
       screen.getAllByTestId("reader").map((reader) => reader.textContent),
     ).toEqual(["rev-b", "rev-a (pinned)"]),
   );
+});
+
+it("only shows comparison layout while comparing and saves the explicit choice", async () => {
+  render(<Harness />);
+  await screen.findByText("rev-a");
+  expect(
+    screen.queryByRole("combobox", { name: "Comparison layout" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Comparison layout" }),
+    { target: { value: "stacked" } },
+  );
+  expect(saveLayout).toHaveBeenLastCalledWith({ layout: "stacked" });
+  fireEvent.click(screen.getByRole("button", { name: "Close comparison" }));
+  expect(
+    screen.queryByRole("combobox", { name: "Comparison layout" }),
+  ).toBeNull();
 });

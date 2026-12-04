@@ -340,7 +340,7 @@ export default function Responses({
                     {findingPreview.package.findings.map((f) => (
                       <label
                         key={f.id}
-                        className="flex gap-2 border-b py-2 text-xs"
+                        className="flex gap-2 border-b py-2 text-ui-label"
                       >
                         <input
                           type="checkbox"
@@ -532,7 +532,7 @@ export default function Responses({
                 value={decision.rationale}
                 onChange={(s) => set("rationale", s)}
               />
-              <label className="flex gap-2 text-xs">
+              <label className="flex gap-2 text-ui-label">
                 <input
                   type="checkbox"
                   checked={decision.reportsAnalysisAdded}

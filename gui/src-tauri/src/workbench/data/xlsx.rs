@@ -341,7 +341,12 @@ fn shared_strings(entry: impl Read) -> WorkbenchResult<Vec<String>> {
                 b"t" => in_t = false,
                 _ => {}
             },
-            Event::Empty(e) if e.local_name().as_ref() == b"si" => out.push(String::new()),
+            Event::Empty(e) if e.local_name().as_ref() == b"si" => {
+                if out.len() >= MAX_SHARED_COUNT {
+                    return Err(bad("the shared-string table exceeds its limit"));
+                }
+                out.push(String::new())
+            }
             Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) if in_t => {
                 push_text(&mut current, &event)?
             }

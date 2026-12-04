@@ -63,7 +63,7 @@ fn note_for(kind: &str) -> Option<&'static str> {
 }
 
 /// Placeholders that open an installer or store page instead of answering.
-fn probe_blocked(path: &Path, platform: Platform) -> Option<&'static str> {
+pub(super) fn probe_blocked(path: &Path, platform: Platform) -> Option<&'static str> {
     let text = path.to_string_lossy();
     let name = path
         .file_name()

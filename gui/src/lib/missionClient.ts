@@ -262,6 +262,42 @@ export const missionState = (state: string) =>
     stopped: "Stopped",
     stopping: "Stopping",
   })[state] ?? state;
+const MISSION_MODES: readonly MissionMode[] = [
+  "theory",
+  "empirical",
+  "quantitative",
+  "literature",
+  "discovery",
+  "maintenance",
+];
+
+/**
+ * The text fields to use when a draft switches to `mode`. A field takes the
+ * new mode's template only while it is blank or still holds a template, so
+ * text the researcher typed is kept.
+ */
+export function switchMissionMode(
+  draft: Pick<MissionDefinition, "name" | "objective" | "criteria">,
+  mode: MissionMode,
+): Pick<MissionDefinition, "mode" | "name" | "objective" | "criteria"> {
+  const next = newMission(mode);
+  const templates = MISSION_MODES.map((m) => newMission(m));
+  const untouched = (
+    value: string,
+    template: (t: MissionDefinition) => string,
+  ) => !value.trim() || templates.some((t) => template(t) === value);
+  return {
+    mode,
+    name: untouched(draft.name, (t) => t.name) ? next.name : draft.name,
+    objective: untouched(draft.objective, (t) => t.objective)
+      ? next.objective
+      : draft.objective,
+    criteria: untouched(draft.criteria.join("\n"), (t) => t.criteria.join("\n"))
+      ? next.criteria
+      : draft.criteria,
+  };
+}
+
 export function newMission(mode: MissionMode = "theory"): MissionDefinition {
   const examples: Record<
     MissionMode,

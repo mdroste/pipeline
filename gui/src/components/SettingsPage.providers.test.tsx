@@ -341,18 +341,23 @@ describe("SettingsPage providers", () => {
       "Sequential steps",
     ])
       await userEvent.click(screen.getAllByText(label)[0]);
-    expect(
-      await screen.findAllByRole("option", { name: "Claude Live" }),
-    ).toHaveLength(5);
-    expect(screen.getAllByRole("group", { name: "Exact model" })).toHaveLength(
-      4,
-    );
-    expect(
-      screen.queryByRole("group", { name: "Stable roles" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: /Balanced/ }),
-    ).not.toBeInTheDocument();
+    for (const label of [
+      "Document bundle preparation",
+      "Parallel steps",
+      "Combine results",
+      "Sequential steps",
+    ]) {
+      const picker = screen.getByRole("combobox", {
+        name: `${label} Claude model`,
+      });
+      await userEvent.click(picker);
+      expect(
+        await screen.findByRole("option", { name: "Claude Live" }),
+      ).toBeVisible();
+      expect(screen.queryByRole("option", { name: /Balanced/ })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      expect(picker).toHaveFocus();
+    }
   });
 
   it("surfaces a shell-plugin failure when opening the Ollama site", async () => {

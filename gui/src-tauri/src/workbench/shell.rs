@@ -97,22 +97,20 @@ pub(crate) fn catalog(private_folder: bool) -> Value {
     json!({"name":"shell","description":description,"inputSchema":{"type":"object","properties":{"command":{"type":"string","maxLength":32768}},"required":["command"],"additionalProperties":false}})
 }
 
-pub(crate) async fn call(session: &str, input: Value) -> WorkbenchResult<Value> {
+/// Runs a command with the access the tool call was admitted with.
+pub(crate) async fn call(
+    session: &str,
+    input: Value,
+    access: super::capabilities::ConversationCapabilities,
+    network: bool,
+) -> WorkbenchResult<Value> {
     let command = input["command"]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= 32768 && !s.contains('\0'))
         .ok_or_else(|| WorkbenchError::invalid("Provide a command through 32 KiB"))?
         .to_owned();
     let session = session.to_owned();
-    let (cwd, access, network) = super::runtime::run_store(move |store| {
-        let effective = super::research::resolve_harness(&store, &session)?;
-        Ok((
-            store.runtime_root(&session)?,
-            effective.capabilities,
-            effective.command_network,
-        ))
-    })
-    .await?;
+    let cwd = super::runtime::run_store(move |store| store.runtime_root(&session)).await?;
     run(
         &cwd,
         access.shell_write,

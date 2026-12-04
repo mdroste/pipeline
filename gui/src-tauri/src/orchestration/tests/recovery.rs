@@ -469,3 +469,38 @@ fn malformed_json_is_isolated_before_per_run_crash_recovery() {
     assert_eq!((body.as_str(), state.as_str()), ("{", "unreadable"));
     assert_eq!(m.store.storage_issues().unwrap()[0]["id"], bad.id);
 }
+
+#[tokio::test]
+async fn a_stop_interrupted_by_a_restart_still_ends_the_run() {
+    let (_temp, m) = coordinator_fixture();
+    let mut run = m
+        .store
+        .create(
+            "stopped",
+            chain(vec![delay("step")]),
+            Scope::default(),
+            json!({}),
+            now(),
+            true,
+        )
+        .unwrap();
+    let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &run.inputs) else {
+        panic!()
+    };
+    done(&mut run.progress, &ready[0], json!({}));
+    let receipt = run.progress.receipts.get_mut("step").unwrap();
+    receipt.state = "running".into();
+    let operation = receipt.operation.clone();
+    run.state = "cancelling".into();
+    run.reason = Some("Stopped by you".into());
+    m.store.save(&mut run, "stop", "Stopping").unwrap();
+    // The app quits before the stopped action reports back.
+    m.store.recover().unwrap();
+    let recovered = m.store.get(&run.id).unwrap();
+    assert_eq!(recovered.state, "cancelled");
+    assert_eq!(recovered.reason.as_deref(), Some("Stopped by you"));
+    assert_eq!(recovered.progress.receipts["step"].state, "unknown");
+    assert!(m.store.take_notices().unwrap().is_empty());
+    // A Review pinned by the stopped action is released as abandoned.
+    assert!(m.store.abandoned_operations().unwrap().contains(&operation));
+}

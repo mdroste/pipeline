@@ -9,6 +9,9 @@ interface Props {
   nested?: boolean;
   /** Allows focused tests to disable details that are available only in development builds. */
   showTechnicalDetails?: boolean;
+  /** A way out of a nested boundary, for a pane whose content keeps failing. */
+  onBack?: () => void;
+  backLabel?: string;
 }
 
 interface State {
@@ -63,7 +66,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             </p>
             {showTechnicalDetails && this.state.error.stack && (
               <details className="mb-4 text-left">
-                <summary className="cursor-pointer text-xs font-medium text-gray-600 dark:text-gray-400">
+                <summary className="cursor-pointer text-ui-label font-medium text-gray-600 dark:text-gray-400">
                   Technical details
                 </summary>
                 <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-100 p-4 text-xs text-gray-600 dark:bg-gray-900 dark:text-gray-400">
@@ -82,6 +85,15 @@ export default class ErrorBoundary extends Component<Props, State> {
             >
               Try Again
             </button>
+            {this.props.onBack && (
+              <button
+                type="button"
+                onClick={this.props.onBack}
+                className="ui-button ml-2"
+              >
+                {this.props.backLabel ?? "Back"}
+              </button>
+            )}
           </div>
         </div>
       );

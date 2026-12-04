@@ -9,6 +9,20 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+/// Call records for a merge that failed: the primary call and, after a
+/// usage-limit fallback, the fallback call too, so both calls' tokens and time
+/// reach the step output that replaces the merge.
+fn failed_merge_records(
+    primary: StepCallRecord,
+    fallback: Option<&super::call::UsageLimitFallback>,
+) -> Vec<StepCallRecord> {
+    let mut failed = primary;
+    failed.role = "failed_merge".to_string();
+    let mut records = vec![failed];
+    records.extend(fallback.map(|fallback| fallback_record("failed_fallback_merge", fallback)));
+    records
+}
+
 fn group_outputs(outputs: Vec<StepOutput>) -> Vec<(String, Vec<StepOutput>)> {
     let mut groups: Vec<(String, Vec<StepOutput>)> = Vec::new();
     let mut group_index: BTreeMap<String, usize> = BTreeMap::new();
@@ -74,7 +88,7 @@ pub async fn merge_step_outputs(
         String,
         crate::pipeline::logging::CallUsage,
         u64,
-        Option<StepCallRecord>,
+        Vec<StepCallRecord>,
     );
     let mut tasks: JoinSet<Result<(usize, StepOutput), MergeError>> = JoinSet::new();
     // A task that panics returns no error of its own, so its group and pass
@@ -216,7 +230,7 @@ pub async fn merge_step_outputs(
                     error,
                     crate::pipeline::logging::CallUsage::default(),
                     0,
-                    None,
+                    Vec::new(),
                 )
             };
             let cancellation_error = || {
@@ -344,14 +358,12 @@ pub async fn merge_step_outputs(
                     "pipeline:pass",
                     serde_json::json!({ "name": merge_key_done, "status": "error" }),
                 );
-                let mut failed_call = merge_call;
-                failed_call.role = "failed_merge".to_string();
                 return Err((
                     idx,
                     error,
                     call.usage,
                     call.duration_secs,
-                    Some(failed_call),
+                    failed_merge_records(merge_call, fallback),
                 ));
             }
             match call.output {
@@ -394,8 +406,6 @@ pub async fn merge_step_outputs(
                                 "pipeline:pass",
                                 serde_json::json!({ "name": merge_key_done, "status": "error" }),
                             );
-                            let mut failed = merge_call;
-                            failed.role = "failed_merge".to_string();
                             return Err((
                                 idx,
                                 format!(
@@ -403,7 +413,7 @@ pub async fn merge_step_outputs(
                                 ),
                                 call.usage,
                                 call.duration_secs,
-                                Some(failed),
+                                failed_merge_records(merge_call, fallback),
                             ));
                         }
                     };
@@ -488,14 +498,12 @@ pub async fn merge_step_outputs(
                         "pipeline:pass",
                         serde_json::json!({ "name": merge_key_done, "status": "error" }),
                     );
-                    let mut failed_call = merge_call;
-                    failed_call.role = "failed_merge".to_string();
                     Err((
                         idx,
                         format!("Merge for {base_id} failed: {e}"),
                         call.usage,
                         call.duration_secs,
-                        Some(failed_call),
+                        failed_merge_records(merge_call, fallback),
                     ))
                 }
             }
@@ -531,7 +539,7 @@ pub async fn merge_step_outputs(
                     format!("Merge task panicked: {e}"),
                     Default::default(),
                     0,
-                    None,
+                    Vec::new(),
                 ));
             }
         }
@@ -546,7 +554,7 @@ pub async fn merge_step_outputs(
             }
             return Err("Pipeline cancelled".to_string());
         }
-        for (idx, err, merge_usage, merge_duration_secs, merge_call) in &errors {
+        for (idx, err, merge_usage, merge_duration_secs, merge_calls) in &errors {
             let _ = app.emit_event(
                 "pipeline:log",
                 serde_json::json!({ "line": format!("WARNING: merge failed: {err}") }),
@@ -597,8 +605,8 @@ pub async fn merge_step_outputs(
                         .iter()
                         .flat_map(call_records_for_output)
                         .collect();
-                    if let Some(merge_call) = merge_call {
-                        calls.push(merge_call.clone());
+                    if !merge_calls.is_empty() {
+                        calls.extend(merge_calls.iter().cloned());
                     } else if merge_usage.input_tokens > 0
                         || merge_usage.output_tokens > 0
                         || merge_usage.model_round_trips > 0
@@ -760,6 +768,54 @@ mod tests {
         assert!(merged[0].raw_text.contains("first analysis"));
         assert!(merged[0].raw_text.contains("second analysis"));
         assert_eq!(merged[1].step_id, "summary");
+    }
+
+    #[test]
+    fn a_failed_merge_keeps_the_usage_limit_fallback_calls_usage() {
+        let usage = |input_tokens, output_tokens| crate::pipeline::logging::CallUsage {
+            input_tokens,
+            output_tokens,
+            ..Default::default()
+        };
+        let resolution = crate::model_catalog::ResolvedModel {
+            connection: None,
+            selection: crate::settings::ModelSelection::Automatic,
+            command_model: None,
+            resolved_model: "fixture-model".into(),
+            transport: "cli".into(),
+            source: "account".into(),
+            catalog_updated_at: "fixture-version".into(),
+            supported_efforts: vec![],
+        };
+        let primary = call_record(
+            "usage_limit_primary_merge",
+            "claude",
+            "claude",
+            &resolution,
+            None,
+            "",
+            3,
+            usage(100, 10),
+        );
+        let fallback = super::super::call::UsageLimitFallback {
+            provider: "api_openai".into(),
+            resolution: resolution.clone(),
+            effort: String::new(),
+            reported_model: None,
+            primary_usage: usage(100, 10),
+            primary_duration_secs: 3,
+            fallback_usage: usage(2_000, 400),
+            fallback_duration_secs: 40,
+        };
+        let records = failed_merge_records(primary.clone(), Some(&fallback));
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].role, "failed_merge");
+        assert_eq!(records[1].role, "failed_fallback_merge");
+        let input: u64 = records.iter().map(|record| record.input_tokens).sum();
+        let output: u64 = records.iter().map(|record| record.output_tokens).sum();
+        let seconds: u64 = records.iter().map(|record| record.duration_secs).sum();
+        assert_eq!((input, output, seconds), (2_100, 410, 43));
+        assert_eq!(failed_merge_records(primary, None).len(), 1);
     }
 
     #[test]

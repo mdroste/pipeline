@@ -54,6 +54,7 @@ export const conversationClient = {
     query: string,
     palette: boolean,
     cursor: IndexCursor | null,
+    workspaceId?: string | null,
   ) {
     return invoke<{
       items: ConversationIndexRow[];
@@ -64,6 +65,7 @@ export const conversationClient = {
       query,
       palette,
       cursor,
+      workspaceId,
     });
   },
   createSession(request: CreateSessionRequest) {

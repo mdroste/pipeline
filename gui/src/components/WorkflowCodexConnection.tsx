@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   workflowCodexClient,
   type WorkflowCodexStatus,
@@ -14,57 +15,63 @@ export default function WorkflowCodexConnection({
   const [status, setStatus] = useState<WorkflowCodexStatus | null>(null);
   const [reconciliation, setReconciliation] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Only a recovery action's failure is shown. Reading the status can fail
+  // because Codex can't start, and the ChatGPT account card above already
+  // reports that.
+  const [actionError, setActionError] = useState<string | null>(null);
   const identity = useRef("");
+  const mounted = useRef(true);
+  // The mount read, the account event and actions all read the status. Only
+  // the newest read may land, so a slow one can't put back an older list.
+  const requests = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++requests.current;
     const next = await workflowCodexClient.status();
-    setStatus(next);
+    if (mounted.current && request === requests.current) setStatus(next);
   }, []);
+  // Attempt records only change when the Review runtime starts, when the
+  // account changes or after an action here, so the status isn't polled.
   useEffect(() => {
+    mounted.current = true;
+    const read = () => void refresh().catch(() => {});
+    read();
     let live = true;
-    const poll = () =>
-      void workflowCodexClient
-        .status()
-        .then((next) => {
-          if (live) {
-            setStatus(next);
-            setError(null);
-          }
-        })
-        .catch((e) => {
-          if (live) setError(String(e));
-        });
-    poll();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") poll();
-    }, 5000);
+    let dispose: (() => void) | undefined;
+    void listen("chatgpt:account-changed", read).then((stop) => {
+      if (live) dispose = stop;
+      else stop();
+    });
     return () => {
       live = false;
-      window.clearInterval(timer);
+      mounted.current = false;
+      dispose?.();
     };
-  }, []);
+  }, [refresh]);
   useEffect(() => {
     if (!status) return;
     const next = JSON.stringify(
       (status.unresolvedAttempts ?? []).map((attempt) => attempt.id).sort(),
     );
-    if (identity.current && identity.current !== next) onStatusChange?.();
+    if (identity.current && identity.current !== next) {
+      setActionError(null);
+      onStatusChange?.();
+    }
     identity.current = next;
   }, [status, onStatusChange]);
   async function act(action: () => Promise<void>) {
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       await action();
       await refresh();
     } catch (e) {
-      setError(String(e));
+      if (mounted.current) setActionError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   const button = "settings-button";
-  if (!status?.unresolvedAttempts?.length && !error) return null;
+  if (!status?.unresolvedAttempts?.length && !actionError) return null;
   return (
     <div role="group" aria-label="Review recovery" className="space-y-2">
       {!!status?.unresolvedAttempts?.length && (
@@ -90,8 +97,11 @@ export default function WorkflowCodexConnection({
                         id: attempt.id,
                         epoch: status.epoch,
                       });
+                      const note = result.resolved
+                        ? ""
+                        : "\nThe call is still running. Check again later, or continue without it.";
                       setReconciliation(
-                        `${result.status}\n${result.preview}\nSaved record: ${result.recordPath}`,
+                        `${result.status}${note}\n${result.preview}\nSaved record: ${result.recordPath}`,
                       );
                     })
                   }
@@ -123,9 +133,9 @@ export default function WorkflowCodexConnection({
           {reconciliation}
         </pre>
       )}
-      {error && (
+      {actionError && (
         <p role="alert" className="text-xs text-danger">
-          {error}
+          {actionError}
           <ReportIssueLink />
         </p>
       )}

@@ -1,3 +1,5 @@
+import PageHeader from "../../ui/PageHeader";
+import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import ExportControls from "../ExportControls";
 import { router } from "../../lib/router";
@@ -40,20 +42,12 @@ export default function ReportHeader({
 }: Props) {
   const display = reportStatusDisplay(status, report?.quality);
   return (
-    <header className="ui-workspace-header">
-      <div className="flex min-w-0 flex-wrap items-start gap-3">
-        {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to history"
-            className="mt-0.5 rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-800
-                         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-          >
-            <Icon name="chevron-left" className="h-4 w-4" />
-          </button>
-        )}
-        <div className="min-w-0 flex-[1_1_16rem]">
+    <PageHeader
+      variant="workspace"
+      title={title}
+      context={
+        <div className="min-w-0">
+          {" "}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
@@ -75,12 +69,6 @@ export default function ReportHeader({
               </span>
             )}
           </div>
-          <h1
-            className="mt-1 line-clamp-2 break-words text-xl font-semibold tracking-tight text-ink"
-            title={title}
-          >
-            {title}
-          </h1>
           <p className="mt-1 truncate text-ui-meta text-ink-muted">
             {provenance ? (
               <>
@@ -107,47 +95,57 @@ export default function ReportHeader({
             )}
           </p>
         </div>
-        {report && provenance && (
-          <div className="flex shrink-0 items-center gap-2">
-            {runManifest?.input_path && (
-              <button
-                type="button"
-                title="Chain this review into an automation — for example, address the findings and review again"
-                onClick={() =>
-                  void router.navigate({
-                    page: "tasks",
-                    automatePath: runManifest.input_path,
-                  })
-                }
-                className="ui-button ui-button--sm"
-              >
-                Automate follow-up
-              </button>
-            )}
-            {exportEnabled ? (
-              <ExportControls
-                runId={runId}
-                markdown={markdown}
-                pdfMarkdown={pdfMarkdown}
-                loadFullReport={loadFullReport}
-                provenanceMarkdown={renderProvenanceMarkdown(provenance)}
-                report={report}
-                extractedText={extractedText}
-                inputPath={runManifest?.input_path}
-              />
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="ui-button ui-button--sm"
-                title="Export is available in your own reviews."
-              >
-                Export (example only)
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </header>
+      }
+      action={
+        <>
+          {" "}
+          {onBack && (
+            <IconButton label="Back to history" onClick={onBack}>
+              <Icon name="chevron-left" />
+            </IconButton>
+          )}
+          {report && provenance && (
+            <>
+              {runManifest?.input_path && (
+                <button
+                  type="button"
+                  title="Chain this review into an automation — for example, address the findings and review again"
+                  onClick={() =>
+                    void router.navigate({
+                      page: "tasks",
+                      automatePath: runManifest.input_path,
+                    })
+                  }
+                  className="ui-button ui-button--sm"
+                >
+                  Automate follow-up
+                </button>
+              )}
+              {exportEnabled ? (
+                <ExportControls
+                  runId={runId}
+                  markdown={markdown}
+                  pdfMarkdown={pdfMarkdown}
+                  loadFullReport={loadFullReport}
+                  provenanceMarkdown={renderProvenanceMarkdown(provenance)}
+                  report={report}
+                  extractedText={extractedText}
+                  inputPath={runManifest?.input_path}
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="ui-button ui-button--sm"
+                  title="Export is available in your own reviews."
+                >
+                  Export (example only)
+                </button>
+              )}
+            </>
+          )}
+        </>
+      }
+    />
   );
 }

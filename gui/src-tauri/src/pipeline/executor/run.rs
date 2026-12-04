@@ -1,8 +1,5 @@
 //! Run-level mutable execution state and completion ordering.
 use super::analyzer_step::{analyzer_result, AnalyzerInputs};
-use super::artifact_context::{
-    prepare_selected_shared_context, resolve_artifact_context, ArtifactRuntime,
-};
 use super::checkpoints::{checkpoint_failures, checkpoint_outputs, checkpoint_wave, OutputBudget};
 use super::contracts::{ExecutionRequest, ExecutionSources};
 use super::findings::collapse_findings_fan_out;
@@ -12,7 +9,7 @@ use super::schedule::{
     base_id, dependency_policy_failure, emit_skip, mark_steps_done, ready_indices,
     resolve_dependencies, skip_output,
 };
-use super::sequential::run_sequential_step;
+use super::sequential::{run_sequential_step, SequentialArtifacts};
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline::merge;
@@ -309,11 +306,12 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
     let mut parallel_number = 0usize;
     let mut sequential_number = 0usize;
     let mut ledger = super::budget::BudgetLedger::new(settings, super::budget::run_start());
+    let crossref_api = super::analyzer_step::crossref_api();
     let analyzer_inputs = AnalyzerInputs {
         document_bundle_path,
         paper_text_path,
         source_path,
-        crossref_api: crate::pipeline::analyzers::references::CROSSREF_API,
+        crossref_api: &crossref_api,
     };
 
     while !state.remaining.is_empty() {
@@ -481,47 +479,56 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
             }
             state.remaining.retain(|i| !ready_parallel.contains(i));
 
-            // Analyzer steps run on the host before the wave's model calls;
-            // steps in one wave never depend on each other.
+            // Analyzer steps run on the host alongside the wave's model calls;
+            // steps in one wave never depend on each other. Each check settles
+            // its status and checkpoints as soon as it ends, so a slow network
+            // check holds back no reviewer.
             let (analyzer_steps, to_run): (Vec<&StepConfig>, Vec<&StepConfig>) = to_run
                 .into_iter()
                 .partition(|step| step.kind == StepKind::Analyzer);
-            for step in analyzer_steps {
-                match analyzer_result(app, step, &analyzer_inputs).await? {
-                    Ok(output) => {
-                        output_budget.reserve(&output)?;
-                        checkpoint_outputs(
-                            app,
-                            write_dir,
-                            state.all_outputs.len(),
-                            std::slice::from_ref(&output),
-                        )
-                        .await?;
-                        let _ = app.emit_event(
-                            "pipeline:pass",
-                            serde_json::json!({"name": step.id, "status": "done"}),
-                        );
-                        checkpoint_wave(
-                            write_dir,
-                            state.all_outputs.len(),
-                            vec![step.id.clone()],
-                            std::slice::from_ref(&output),
-                        )
-                        .await?;
-                        state.done.insert(step.id.clone());
-                        state.successful.insert(step.id.clone());
-                        state.all_outputs.push(output);
-                    }
-                    Err(failure) => {
-                        checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
-                        state.failed_steps.push(failure);
-                        state.done.insert(step.id.clone());
+            let analyzers = async {
+                let mut ordinal = state.all_outputs.len();
+                let mut results = Vec::with_capacity(analyzer_steps.len());
+                for step in &analyzer_steps {
+                    match analyzer_result(app, step, &analyzer_inputs).await? {
+                        Ok(output) => {
+                            output_budget.reserve(&output)?;
+                            checkpoint_outputs(
+                                app,
+                                write_dir,
+                                ordinal,
+                                std::slice::from_ref(&output),
+                            )
+                            .await?;
+                            let _ = app.emit_event(
+                                "pipeline:pass",
+                                serde_json::json!({"name": step.id, "status": "done"}),
+                            );
+                            checkpoint_wave(
+                                write_dir,
+                                ordinal,
+                                vec![step.id.clone()],
+                                std::slice::from_ref(&output),
+                            )
+                            .await?;
+                            ordinal += 1;
+                            results.push((*step, Ok(output)));
+                        }
+                        Err(failure) => {
+                            checkpoint_failures(app, write_dir, std::slice::from_ref(&failure))
+                                .await?;
+                            results.push((*step, Err(failure)));
+                        }
                     }
                 }
-            }
-
-            if !to_run.is_empty() {
-                let wave = run_parallel_wave(
+                Ok::<_, String>(results)
+            };
+            let prior_outputs = &state.all_outputs;
+            let wave = async {
+                if to_run.is_empty() {
+                    return Ok(None);
+                }
+                run_parallel_wave(
                     app,
                     &to_run,
                     settings,
@@ -537,14 +544,29 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     variables,
                     extra_inputs,
                     extra_input_sources,
-                    &state.all_outputs,
+                    prior_outputs,
                     write_dir,
                     &output_budget,
                     config.context_cache.enabled,
                     &shared_context_pool,
                     author_note,
                 )
-                .await?;
+                .await
+                .map(Some)
+            };
+            let (analyzer_results, wave) = tokio::try_join!(analyzers, wave)?;
+            for (step, result) in analyzer_results {
+                state.done.insert(step.id.clone());
+                match result {
+                    Ok(output) => {
+                        state.successful.insert(step.id.clone());
+                        state.all_outputs.push(output);
+                    }
+                    Err(failure) => state.failed_steps.push(failure),
+                }
+            }
+
+            if let Some(wave) = wave {
                 let mut wave_outputs = wave.outputs;
                 let wave_failures = wave.failures;
                 let failed_calls = wave.failed_calls;
@@ -850,46 +872,50 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
             }
         }
 
-        let resolved = resolve_artifact_context(
-            step,
-            ArtifactRuntime {
-                orientation_path,
-                paper_text_path,
-                document_bundle_path,
-                source_path,
-                extra_inputs,
-                extra_input_sources,
-                outputs: &state.all_outputs,
-                run_artifact_dir: write_dir,
-                context_pool: &shared_context_pool,
-            },
-        )?;
-        resolved.log_warnings(app);
-        let shared_context = prepare_selected_shared_context(
-            app,
-            config.context_cache.enabled,
-            &resolved,
-            orientation_value,
-            &shared_context_pool,
-        );
-        match run_sequential_step(
-            app,
-            step,
-            &resolved,
-            if resolved.includes_survey {
-                survey_hint
-            } else {
-                ""
-            },
-            variables,
-            write_dir,
-            settings,
-            shared_context,
-            &specialist_steps,
-            author_note,
-        )
-        .await
-        {
+        // Staging copies files, so it runs on a blocking worker. A staging
+        // failure fails this step like a provider error; only stopping the
+        // Review ends the run.
+        let prepared = SequentialArtifacts {
+            orientation_path: orientation_path.to_string(),
+            orientation_value: orientation_value.clone(),
+            paper_text_path: paper_text_path.to_string(),
+            document_bundle_path: document_bundle_path.to_string(),
+            source_path: source_path.to_string(),
+            extra_inputs: extra_inputs.clone(),
+            extra_input_sources: extra_input_sources.clone(),
+            outputs: state.all_outputs.clone(),
+            write_dir: write_dir.map(str::to_string),
+            context_cache_enabled: config.context_cache.enabled,
+            context_pool: shared_context_pool.clone(),
+        }
+        .prepare(app, step)
+        .await;
+        let outcome = match prepared {
+            Ok((resolved, shared_context)) => {
+                run_sequential_step(
+                    app,
+                    step,
+                    &resolved,
+                    if resolved.includes_survey {
+                        survey_hint
+                    } else {
+                        ""
+                    },
+                    variables,
+                    write_dir,
+                    settings,
+                    shared_context,
+                    &specialist_steps,
+                    author_note,
+                )
+                .await
+            }
+            Err(error) if is_cancellation_error(&error) && crate::cancellation::is_cancelled() => {
+                return Err(error)
+            }
+            Err(error) => Err(error),
+        };
+        match outcome {
             Ok(output) => {
                 output_budget.reserve(&output)?;
                 checkpoint_outputs(

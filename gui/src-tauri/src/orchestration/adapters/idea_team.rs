@@ -4,7 +4,9 @@ use super::*;
 use crate::workbench::{discovery::idea_team, tasks::activity::Snapshot};
 use tokio::sync::watch;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
+    app: Option<tauri::AppHandle>,
     path: std::path::PathBuf,
     binding: crate::workbench::tasks::TaskBinding,
     text: String,
@@ -14,7 +16,7 @@ pub(super) async fn run(
     mut stop: watch::Receiver<bool>,
 ) -> Result<Value> {
     let (sender, mut progress) = watch::channel(Snapshot::default());
-    let team = idea_team::run(binding, text, model, effort, count, sender);
+    let team = idea_team::run(binding, text, model, effort, count, sender, app);
     tokio::pin!(team);
     loop {
         let result = tokio::select! {

@@ -31,7 +31,7 @@ pub(super) fn checked_paths(
         || parts.iter().any(|p| !matches!(p, Component::Normal(_)))
         || !matches!(
             parts[0].as_os_str().to_str(),
-            Some("blobs" | "jobs" | "context" | "backups")
+            Some("blobs" | "jobs" | "context" | "backups" | "handoffs")
         )
         || relative == Path::new("jobs/conversations")
     {

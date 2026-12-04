@@ -14,7 +14,11 @@ use identity::Handle;
 use pipe::Pipe;
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::{Arc, Mutex},
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -25,6 +29,7 @@ use windows_sys::Win32::{
 const MODE: &str = "--pipeline-command-network-guard";
 const STARTUP: Duration = Duration::from_secs(20);
 const RPC: Duration = Duration::from_secs(5);
+const LEASE: Duration = Duration::from_secs(150);
 static BROKER: Mutex<Option<Arc<Mutex<Broker>>>> = Mutex::new(None);
 
 #[derive(Serialize, Deserialize)]
@@ -35,25 +40,41 @@ enum Request {
     Check { id: String },
     Finish { id: String },
 }
+/// One request and the number its reply repeats. A reply that arrives after
+/// its caller gave up must not be read as the answer to a later request.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Call {
+    seq: u64,
+    request: Request,
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
+    seq: u64,
     result: Result<String, String>,
 }
 struct Broker {
     pipe: Pipe,
     process: Handle,
+    sequence: AtomicU64,
 }
 impl Broker {
+    fn new(pipe: Pipe, process: Handle) -> Self {
+        Self {
+            pipe,
+            process,
+            sequence: AtomicU64::new(0),
+        }
+    }
     fn rpc(&self, request: Request) -> Result<String, String> {
         if !self.process.alive() {
             return Err("The Windows command firewall guard stopped".into());
         }
+        let seq = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
         self.pipe
-            .write(&serde_json::to_vec(&request).map_err(|e| e.to_string())?)?;
-        serde_json::from_slice::<Reply>(&self.pipe.receive(RPC)?)
-            .map_err(|e| e.to_string())?
-            .result
+            .write(&serde_json::to_vec(&Call { seq, request }).map_err(|e| e.to_string())?)?;
+        take_reply(seq, Instant::now() + RPC, |left| self.pipe.receive(left))
     }
     fn start() -> Result<Self, String> {
         let parent = identity::process(std::process::id(), false)?;
@@ -88,10 +109,38 @@ impl Broker {
                 }
             }
         };
-        let broker = Self { pipe, process };
-        broker.rpc(Request::Hello { version: 1 })?;
+        let broker = Self::new(pipe, process);
+        broker.rpc(Request::Hello { version: 2 })?;
         Ok(broker)
     }
+}
+/// The reply numbered `seq`. Replies to earlier calls that timed out are
+/// skipped until the deadline.
+fn take_reply(
+    seq: u64,
+    deadline: Instant,
+    mut receive: impl FnMut(Duration) -> Result<Vec<u8>, String>,
+) -> Result<String, String> {
+    loop {
+        let bytes = receive(deadline.saturating_duration_since(Instant::now()))?;
+        let reply = serde_json::from_slice::<Reply>(&bytes).map_err(|e| e.to_string())?;
+        if reply.seq == seq {
+            return reply.result;
+        }
+    }
+}
+/// Leases held longer than `limit`. Only these end; other commands keep their
+/// firewall rules.
+fn expired_leases<T>(
+    active: &BTreeMap<String, T>,
+    since: impl Fn(&T) -> Instant,
+    limit: Duration,
+) -> Vec<String> {
+    active
+        .iter()
+        .filter(|(_, entry)| since(entry).elapsed() > limit)
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 fn launch(executable: &str, args: &str) -> Result<Handle, String> {
     #[cfg(test)]
@@ -265,32 +314,35 @@ fn serve(parent_pid: u32, created: u64, nonce: &str) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let hello: Request = serde_json::from_slice(&pipe.receive(RPC)?).map_err(|e| e.to_string())?;
-    if !matches!(hello, Request::Hello { version: 1 }) {
+    let hello: Call = serde_json::from_slice(&pipe.receive(RPC)?).map_err(|e| e.to_string())?;
+    if !matches!(hello.request, Request::Hello { version: 2 }) {
         return Err("Unsupported firewall guard protocol".into());
     }
     let engine = match firewall::Engine::open() {
         Ok(engine) => engine,
         Err(error) => {
-            reply(&pipe, Err(error.clone()))?;
+            reply(&pipe, hello.seq, Err(error.clone()))?;
             return Err(error);
         }
     };
-    reply(&pipe, Ok(String::new()))?;
-    let mut active = std::collections::BTreeMap::<String, Active>::new();
+    reply(&pipe, hello.seq, Ok(String::new()))?;
+    let mut active = BTreeMap::<String, Active>::new();
     let result = (|| {
         while parent.alive() {
-            if active
-                .values()
-                .any(|entry| entry.since.elapsed() > Duration::from_secs(150))
-            {
-                return Err("Command firewall lease expired".into());
+            for id in expired_leases(&active, |entry| entry.since, LEASE) {
+                // A lease whose rules can't be removed stays listed, so the
+                // cleanup below tries it again.
+                if let Some(entry) = active.get(&id) {
+                    engine.finish(&entry.rules)?;
+                    active.remove(&id);
+                }
             }
             let Some(bytes) = pipe.read()? else {
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
             };
-            let request: Request = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let Call { seq, request } =
+                serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
             let result = match request {
                 Request::Register { pid, port } => (|| {
                     if active.len() >= 64 || !identity::is_child(pid, parent_pid)? {
@@ -331,7 +383,7 @@ fn serve(parent_pid: u32, created: u64, nonce: &str) -> Result<(), String> {
                 })(),
                 Request::Hello { .. } => Err("Firewall guard is already connected".into()),
             };
-            reply(&pipe, result)?;
+            reply(&pipe, seq, result)?;
         }
         Ok(())
     })();
@@ -340,6 +392,6 @@ fn serve(parent_pid: u32, created: u64, nonce: &str) -> Result<(), String> {
     }
     result
 }
-fn reply(pipe: &Pipe, result: Result<String, String>) -> Result<(), String> {
-    pipe.write(&serde_json::to_vec(&Reply { result }).map_err(|e| e.to_string())?)
+fn reply(pipe: &Pipe, seq: u64, result: Result<String, String>) -> Result<(), String> {
+    pipe.write(&serde_json::to_vec(&Reply { seq, result }).map_err(|e| e.to_string())?)
 }

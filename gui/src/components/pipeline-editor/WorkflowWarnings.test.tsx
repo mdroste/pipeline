@@ -100,3 +100,29 @@ it("lists every reference warning by step name and focuses its field", async () 
     "true",
   );
 });
+
+it("shows a clicked warning once instead of on every later tab visit", async () => {
+  localStorage.clear();
+  const config = makeConfig();
+  config.steps[1].run_if = {
+    kind: "output_matches",
+    step: "gone",
+    pattern: "yes",
+  };
+  mockLoad(config);
+  render(<PipelinePage onClose={vi.fn()} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Run condition:.*gone/ }),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Run condition")).toHaveFocus(),
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Prompt" }));
+  const runs = screen.getByRole("tab", { name: "When it runs" });
+  runs.focus();
+  fireEvent.click(runs);
+  expect(runs).toHaveAttribute("aria-selected", "true");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.getByLabelText("Run condition")).not.toHaveFocus();
+  expect(runs).toHaveFocus();
+});

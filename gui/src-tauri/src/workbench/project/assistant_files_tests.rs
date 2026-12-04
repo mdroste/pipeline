@@ -115,3 +115,37 @@ fn a_taken_path_is_named_for_a_person_and_explained_to_an_assistant() {
     assert!(assistant.message.contains("project_edit"), "{assistant:?}");
     assert_eq!(fs::read_to_string(f.root.join("notes.md")).unwrap(), "mine");
 }
+
+#[test]
+fn project_files_lists_without_hashes_and_leaves_out_excluded_folders() {
+    let f = fixture();
+    fs::write(f.root.join("paper.tex"), "draft").unwrap();
+    fs::create_dir(f.root.join("data")).unwrap();
+    fs::write(f.root.join("data/raw.csv"), "1,2").unwrap();
+    mutation(
+        &f,
+        ProjectAction::SaveHome {
+            expected_revision: 0,
+            settings: ProjectHomeSettings {
+                ignored_paths: vec!["data".into()],
+                ..Default::default()
+            },
+        },
+    );
+    let session = f
+        .store
+        .create_session(crate::workbench::store::CreateSessionRequest {
+            workspace_id: Some(f.ws.clone()),
+            title: "Paper chat".into(),
+            operation_id: "session".into(),
+        })
+        .unwrap()
+        .record;
+    let listed =
+        assistant_files::call(&f.store, &session.id, "project_files", &json!({}), "list").unwrap();
+    assert_eq!(
+        listed["files"],
+        json!([{"path":"paper.tex","size":5,"status":"current"}])
+    );
+    assert_eq!(listed["truncated"], false);
+}

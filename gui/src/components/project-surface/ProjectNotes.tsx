@@ -1,3 +1,4 @@
+import CollectionToolbar from "./CollectionToolbar";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useEffect, useRef, useState } from "react";
 import type { ResearchNote } from "../../lib/workbench/researchTypes";
@@ -14,15 +15,25 @@ import {
 export function NoteCard({
   note,
   api,
+  condensed = false,
+  selected = false,
 }: {
   note: ResearchNote;
   api: SurfaceApi;
+  condensed?: boolean;
+  selected?: boolean;
 }) {
   const { researchClient, projectClient } = useProjectEnvironment();
   const { data, run, saveSettings } = api;
   const brief = data.settings.body.briefNoteIds;
   const excluded = data.settings.body.excludedNoteIds;
   const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(!condensed || selected);
+  const opened = useRef(!condensed || selected);
+  if (expanded) opened.current = true;
+  useEffect(() => {
+    if (selected) setExpanded(true);
+  }, [selected]);
   const [body, setBody] = useState(note.body);
   const [saving, setSaving] = useState(false);
   const saveBody = async () => {
@@ -57,121 +68,140 @@ export function NoteCard({
         <span className="font-medium">{noteKindLabel(note.kind)}</span>
         {note.state === "proposed" && (
           <span>
-            {note.importedStatus
-              ? "· Imported: the sender accepted this, you haven't yet"
-              : `· Suggested by ${note.origin === "user" ? "you" : "the assistant"}, not yet accepted`}
+            {note.importedStatus ? "· Imported suggestion" : "· Suggested"}
           </span>
         )}
         {note.state === "rejected" && <span>· Rejected</span>}
         {note.state === "retired" && <span>· No longer current</span>}
-        <span className="ml-auto">{formatDate(note.updatedAt)}</span>
+        {excluded.includes(note.id) && <span>· Hidden from assistant</span>}
+        {(brief.includes(note.id) || note.pinned) && <span>· In brief</span>}
+        {condensed ? (
+          <button
+            className="ui-button ui-button--quiet ui-button--sm ml-auto"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Close note" : "Open note"}
+          </button>
+        ) : (
+          <span className="ml-auto">{formatDate(note.updatedAt)}</span>
+        )}
       </div>
-      {editing ? (
-        <form
-          className="my-3 space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void saveBody();
-          }}
-        >
-          <label className="block text-xs">
-            Edit note
-            <textarea
-              className={`${input} mt-2`}
-              rows={4}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              autoFocus
-            />
-          </label>
-          <div className="flex gap-2">
-            <button className={button} disabled={saving || !body.trim()}>
-              {saving ? "Saving…" : "Save changes"}
-            </button>
-            <button
-              type="button"
-              className={button}
-              disabled={saving}
-              onClick={() => setEditing(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : (
-        <p className="my-2 whitespace-pre-wrap text-sm">{note.body}</p>
+      {condensed && !expanded && (
+        <p className="my-1 line-clamp-2 text-ui-label">
+          {note.body.slice(0, 180)}
+        </p>
       )}
-      {note.state === "proposed" && (
-        <div className="flex gap-2">
-          <button
-            className={button}
-            onClick={() => void update({ state: "accepted" })}
-          >
-            Accept
-          </button>
-          <button
-            className={button}
-            onClick={() => void update({ state: "rejected" })}
-          >
-            Reject
-          </button>
-        </div>
-      )}
-      {note.state === "accepted" && (
-        <div className={`flex flex-wrap gap-4 ${muted}`}>
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            onClick={() => {
-              setBody(note.body);
-              setEditing(true);
-            }}
-          >
-            Edit note
-          </button>
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              checked={brief.includes(note.id) || note.pinned}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                void run(async () => {
-                  if (note.pinned && !checked)
-                    await researchClient.updateNote({
-                      noteId: note.id,
-                      expectedRevision: note.revision,
-                      pinned: false,
-                      operationId: op(),
-                    });
-                  await projectClient.mutate(api.workspaceId, {
-                    action: "saveHome",
-                    expectedRevision: data.settings.revision,
-                    settings: {
-                      ...data.settings.body,
-                      briefNoteIds: checked
-                        ? [...new Set([...brief, note.id])]
-                        : brief.filter((id) => id !== note.id),
-                    },
-                  });
-                });
+      {opened.current && (
+        <div hidden={!expanded}>
+          {editing ? (
+            <form
+              className="my-3 space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveBody();
               }}
-            />
-            Pin in project brief
-          </label>
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              checked={excluded.includes(note.id)}
-              onChange={(e) =>
-                void saveSettings({
-                  excludedNoteIds: e.target.checked
-                    ? [...excluded, note.id]
-                    : excluded.filter((id) => id !== note.id),
-                })
-              }
-            />
-            Hide from the assistant
-          </label>
+            >
+              <label className="block text-ui-label">
+                Edit note
+                <textarea
+                  className={`${input} mt-2`}
+                  rows={4}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  autoFocus
+                />
+              </label>
+              <div className="flex gap-2">
+                <button className={button} disabled={saving || !body.trim()}>
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={saving}
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="my-2 whitespace-pre-wrap text-sm">{note.body}</p>
+          )}
+          {note.state === "proposed" && (
+            <div className="flex gap-2">
+              <button
+                className={button}
+                onClick={() => void update({ state: "accepted" })}
+              >
+                Accept
+              </button>
+              <button
+                className={button}
+                onClick={() => void update({ state: "rejected" })}
+              >
+                Reject
+              </button>
+            </div>
+          )}
+          {note.state === "accepted" && (
+            <div className={`flex flex-wrap gap-4 ${muted}`}>
+              <button
+                type="button"
+                className="underline underline-offset-2"
+                onClick={() => {
+                  setBody(note.body);
+                  setEditing(true);
+                }}
+              >
+                Edit note
+              </button>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={brief.includes(note.id) || note.pinned}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    void run(async () => {
+                      if (note.pinned && !checked)
+                        await researchClient.updateNote({
+                          noteId: note.id,
+                          expectedRevision: note.revision,
+                          pinned: false,
+                          operationId: op(),
+                        });
+                      await projectClient.mutate(api.workspaceId, {
+                        action: "saveHome",
+                        expectedRevision: data.settings.revision,
+                        settings: {
+                          ...data.settings.body,
+                          briefNoteIds: checked
+                            ? [...new Set([...brief, note.id])]
+                            : brief.filter((id) => id !== note.id),
+                        },
+                      });
+                    });
+                  }}
+                />
+                Pin in project brief
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={excluded.includes(note.id)}
+                  onChange={(e) =>
+                    void saveSettings({
+                      excludedNoteIds: e.target.checked
+                        ? [...excluded, note.id]
+                        : excluded.filter((id) => id !== note.id),
+                    })
+                  }
+                />
+                Hide from the assistant
+              </label>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -182,16 +212,26 @@ function RetainedNote({
   note,
   api,
   visible,
+  condensed = false,
 }: {
   note: ResearchNote;
   api: SurfaceApi;
   visible: boolean;
+  condensed?: boolean;
 }) {
   const visited = useRef(false);
   if (visible) visited.current = true;
   return visited.current ? (
     <div hidden={!visible}>
-      <NoteCard note={note} api={api} />
+      <NoteCard
+        note={note}
+        api={api}
+        condensed={condensed}
+        selected={
+          (api as SurfaceApi & { selectedNoteId?: string }).selectedNoteId ===
+          note.id
+        }
+      />
     </div>
   ) : null;
 }
@@ -201,6 +241,8 @@ export default function ProjectNotes(
     compact?: boolean;
     context?: boolean;
     selectedNoteId?: string;
+    /** Bumped on every request to show a note, so the same note can be asked for again. */
+    selectedNoteRequest?: number;
   },
 ) {
   const { researchClient } = useProjectEnvironment();
@@ -209,25 +251,33 @@ export default function ProjectNotes(
   const [noteKind, setNoteKind] = useState<ResearchNote["kind"]>("question");
   const [selected, setSelected] = useState("");
   const [composing, setComposing] = useState(false);
-  const [filter, setFilter] = useState("brief");
+  const [filter, setFilter] = useState(props.context ? "brief" : "current");
+  const [query, setQuery] = useState("");
   const notesRoot = useRef<HTMLElement>(null);
   useEffect(() => {
     if (props.selectedNoteId) {
       setSelected(props.selectedNoteId);
       setFilter("all");
     }
-  }, [props.selectedNoteId]);
-  const visibleNotes = props.context
-    ? data.notes.filter(
-        (item) =>
-          filter === "all" ||
-          (filter === "suggested"
-            ? item.state === "proposed"
-            : item.state === "accepted" &&
-              (data.settings.body.briefNoteIds.includes(item.id) ||
-                item.pinned)),
-      )
-    : data.notes;
+  }, [props.selectedNoteId, props.selectedNoteRequest]);
+  const visibleNotes = data.notes.filter((item) => {
+    const matches =
+      filter === "all" ||
+      (filter === "current"
+        ? ["accepted", "proposed"].includes(item.state)
+        : filter === "suggested"
+          ? item.state === "proposed"
+          : filter === "brief"
+            ? item.state === "accepted" &&
+              (data.settings.body.briefNoteIds.includes(item.id) || item.pinned)
+            : item.state === filter);
+    return (
+      matches &&
+      `${item.body} ${noteKindLabel(item.kind)}`
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase())
+    );
+  });
   const note = data.notes.find((item) => item.id === selected) ?? data.notes[0];
   useEffect(() => {
     if (!props.selectedNoteId || filter !== "all") return;
@@ -235,36 +285,31 @@ export default function ProjectNotes(
       notesRoot.current?.querySelectorAll<HTMLElement>("[data-note-id]") ?? [],
     ).find((element) => element.dataset.noteId === props.selectedNoteId);
     target?.scrollIntoView?.({ block: "nearest" });
-  }, [props.selectedNoteId, filter]);
+  }, [props.selectedNoteId, props.selectedNoteRequest, filter]);
   return (
     <section
       ref={notesRoot}
       className={`space-y-3 ${props.compact ? "overview-notes" : ""}`}
     >
       {!props.compact && <h2 className="font-semibold">Notes</h2>}
-      {!props.context && (
-        <p className={muted}>Save notes for future conversations.</p>
-      )}
-      {props.context && (
-        <div className="overview-sections" aria-label="Project context views">
-          {[
-            ["brief", "Brief"],
-            ["all", "All notes"],
-            ["suggested", "Suggested"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={filter === id}
-              onClick={() => setFilter(id)}
-            >
-              {label}
-            </button>
-          ))}
-          <button type="button" onClick={() => setComposing(!composing)}>
-            {composing ? "Close new note" : "Add a note"}
-          </button>
-        </div>
+      {(!props.compact || props.context) && (
+        <CollectionToolbar
+          label="Notes"
+          query={query}
+          onQuery={setQuery}
+          filter={filter}
+          onFilter={setFilter}
+          count={visibleNotes.length}
+          filters={[
+            ...(props.context ? [{ value: "brief", label: "Brief" }] : []),
+            { value: "current", label: "Current" },
+            { value: "all", label: "All notes" },
+            { value: "suggested", label: "Suggested" },
+            { value: "rejected", label: "Rejected" },
+            { value: "retired", label: "Retired" },
+          ]}
+          onAdd={() => setComposing(!composing)}
+        />
       )}
       {props.compact && !props.context && (
         <div className="overview-actions">
@@ -296,13 +341,10 @@ export default function ProjectNotes(
           </button>
         </div>
       )}
-      <div
-        hidden={props.compact && !composing}
-        className="flex flex-wrap gap-2 sm:flex-nowrap"
-      >
+      <div hidden={!composing} className="flex flex-wrap gap-2 sm:flex-nowrap">
         <select
           aria-label="Note type"
-          className="rounded-md border border-gray-300 bg-transparent px-2 text-xs dark:border-neutral-700"
+          className="rounded-md border border-gray-300 bg-transparent px-2 text-ui-label dark:border-neutral-700"
           value={noteKind}
           onChange={(e) => setNoteKind(e.target.value as ResearchNote["kind"])}
         >
@@ -344,30 +386,33 @@ export default function ProjectNotes(
         </button>
       </div>
       {!data.notes.length && <p className={muted}>No notes yet.</p>}
-      {props.context && data.notes.length > 0 && !visibleNotes.length && (
+      {data.notes.length > 0 && !visibleNotes.length && (
         <p className={muted}>
           {filter === "brief"
             ? "Pin accepted notes to compose your brief."
-            : "No suggested notes."}
+            : "No matching notes."}
         </p>
       )}
-      <div
-        className={
-          props.compact ? "overview-note-detail" : "grid gap-3 lg:grid-cols-2"
-        }
-      >
+      <div className={props.compact ? "overview-note-detail" : "space-y-2"}>
         {data.notes.map((n) =>
           props.compact ? (
             <RetainedNote
               key={n.id}
               note={n}
               api={props}
+              condensed={filter !== "brief"}
               visible={
                 props.context ? visibleNotes.includes(n) : n.id === note?.id
               }
             />
           ) : (
-            <NoteCard key={n.id} note={n} api={props} />
+            <RetainedNote
+              key={n.id}
+              note={n}
+              api={props}
+              visible={visibleNotes.includes(n)}
+              condensed
+            />
           ),
         )}
       </div>

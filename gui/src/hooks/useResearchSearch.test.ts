@@ -71,6 +71,9 @@ it("bounds report reads and exposes older findings instead of claiming complete 
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(mocks.report).toHaveBeenCalledWith({ runId: "r-54" });
   expect(result.current.more).toBe(false);
+  // Showing more reads only the five reports not read yet.
+  expect(mocks.report).toHaveBeenCalledTimes(55);
+  expect(mocks.home).toHaveBeenCalledTimes(1);
 });
 it("uses explicit handoff links for project findings outside the project folder", async () => {
   mocks.links.mockResolvedValue([

@@ -351,6 +351,112 @@ fn review_handoff_stages_one_immutable_revision_idempotently() {
     )
     .unwrap_err();
     assert!(mismatch.message.contains("different inputs"));
+
+    // Sending the same revision again reuses the copy; a missing copy is made again.
+    let again = |operation: &str| {
+        prepare_review_handoff(
+            &store,
+            PrepareReviewHandoffRequest {
+                operation_id: operation.into(),
+                metadata: first.metadata.clone(),
+                workspace_id: first.workspace_id.clone(),
+                session_id: first.session_id.clone(),
+                paper_id: first.paper_id.clone(),
+            },
+        )
+    };
+    assert_eq!(again("send_again").unwrap().id, first.id);
+    fs::remove_dir_all(Path::new(&first.staged_path).parent().unwrap()).unwrap();
+    let remade = again("send_after_cleanup").unwrap();
+    assert_ne!(remade.id, first.id);
+    assert!(Path::new(&remade.staged_path).is_file());
+}
+
+#[test]
+fn unfinished_review_copies_are_removed_and_shown_in_disk_use() {
+    let (_temp, store, workspace, _session) = store();
+    let input_dir = tempfile::tempdir().unwrap();
+    let input = input_dir.path().join("paper.tex");
+    fs::write(&input, "\\section{Model} Exact revision").unwrap();
+    let paper = crate::workbench::research::import_paper(
+        &store,
+        ImportPaperRequest {
+            workspace_id: workspace.clone(),
+            paper_id: None,
+            title: "Paper".into(),
+            role: "manuscript".into(),
+            document_type: None,
+            path: input.to_string_lossy().into_owned(),
+            operation_id: "import_paper".into(),
+        },
+    )
+    .unwrap();
+    let request = |operation: &str| PrepareReviewHandoffRequest {
+        workspace_id: workspace.clone(),
+        session_id: None,
+        paper_id: paper.paper.id.clone(),
+        metadata: json!({}),
+        operation_id: operation.into(),
+    };
+    let handoffs = store.root_path().join("handoffs");
+    let listed = || match fs::read_dir(&handoffs) {
+        Ok(entries) => entries.count(),
+        Err(_) => 0,
+    };
+    store
+        .connection()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_handoff BEFORE INSERT ON review_handoffs \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    assert!(prepare_review_handoff(&store, request("refused")).is_err());
+    assert_eq!(listed(), 0, "a failed send leaves no copy behind");
+    store
+        .connection()
+        .unwrap()
+        .execute_batch("DROP TRIGGER refuse_handoff;")
+        .unwrap();
+
+    let kept = prepare_review_handoff(&store, request("kept")).unwrap();
+    let orphan = handoffs.join("review_handoff_orphan");
+    fs::create_dir_all(&orphan).unwrap();
+    fs::write(orphan.join("paper.tex"), "left over").unwrap();
+    let report = storage_report(&store).unwrap();
+    let category = |key: &str| {
+        report
+            .categories
+            .iter()
+            .find(|c| c.key == key)
+            .cloned()
+            .unwrap()
+    };
+    let recorded = category("handoffs_recorded");
+    assert_eq!((recorded.entries, recorded.disposable), (1, false));
+    let unfinished = category("handoffs_unrecorded");
+    assert_eq!((unfinished.entries, unfinished.disposable), (1, true));
+
+    let preview = prune_storage(
+        &store,
+        PruneRequest {
+            categories: vec!["handoffs_unrecorded".into()],
+            apply: false,
+            expected_preview_token: None,
+        },
+    )
+    .unwrap();
+    prune_storage(
+        &store,
+        PruneRequest {
+            categories: vec!["handoffs_unrecorded".into()],
+            apply: true,
+            expected_preview_token: Some(preview.preview_token),
+        },
+    )
+    .unwrap();
+    assert!(!orphan.exists());
+    assert!(Path::new(&kept.staged_path).is_file());
 }
 
 #[test]

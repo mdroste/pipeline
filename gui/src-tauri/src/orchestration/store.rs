@@ -37,7 +37,7 @@ mod records;
 mod runs;
 mod schedules;
 mod signals;
-pub use automations::AutomationSummary;
+pub use automations::{AutomationFilters, AutomationSummary};
 pub use notices::OwedNotice;
 pub use records::{BlockingRun, Event, Schedule, ScheduleView, Scope, Summary, TaskRun};
 pub(crate) use runs::insert_run;
@@ -155,6 +155,13 @@ impl Store {
             CREATE INDEX IF NOT EXISTS discovery_updated ON discovery_runs(updated_at DESC,id);
             CREATE INDEX IF NOT EXISTS signal_run ON signals(run_id);",
         )
+        .map_err(err)?;
+        // The coordinator checks run deadlines on every pass; this keeps it
+        // from parsing every active run's full body each time.
+        c.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS run_active_deadline ON runs({},state) WHERE state IN ('queued','running','waiting');",
+            runs::RUN_DEADLINE
+        ))
         .map_err(err)?;
         Ok(store)
     }

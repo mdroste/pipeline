@@ -63,7 +63,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="block space-y-1 text-xs text-gray-600 dark:text-gray-400">
+    <label className="block space-y-1 text-ui-label text-gray-600 dark:text-gray-400">
       <span>{label}</span>
       {children}
     </label>

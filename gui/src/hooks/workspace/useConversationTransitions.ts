@@ -7,6 +7,7 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { turnFailureReason, withReason } from "../../lib/workspaceTurnLabels";
 import { reportConnectionWarning, reportProblem } from "./reportProblem";
 import { addTurnText } from "./turnText";
+import { REQUEST_EVENT_KINDS } from "./pendingRequests";
 import { terminalKey, useAdoptedSubmission } from "./useAdoptedSubmission";
 import type { SessionSnapshot } from "../../lib/workbench/sessionTypes";
 import type { WorkspaceConversationRuntime } from "./useWorkspaceConversationRuntime";
@@ -41,7 +42,9 @@ export type WorkbenchEventBridge = Pick<
   | "missedProblemsRef"
   | "observeActiveTurn"
   | "refreshActiveTurn"
+  | "refreshRequests"
   | "refreshSessionRecord"
+  | "requestEventsRef"
   | "sessionRef"
   | "setActive"
   | "setDraft"
@@ -81,7 +84,9 @@ export function useConversationTransitions({
   observeActiveTurn,
   persistDraft,
   refreshActiveTurn,
+  refreshRequests,
   refreshSessionRecord,
+  requestEventsRef,
   sessionRef,
   setActive,
   setDraft,
@@ -157,12 +162,7 @@ export function useConversationTransitions({
     let unlisten: (() => void) | undefined;
     void listen("workbench:event-lagged", () => {
       if (disposed) return;
-      void runtimeClient
-        .pendingRequests()
-        .then((pending) => {
-          if (!disposed) setRequests(pending);
-        })
-        .catch(() => undefined);
+      void refreshRequests(() => !disposed).catch(() => undefined);
       void hydrate();
     }).then((stop) => {
       if (disposed) stop();
@@ -172,7 +172,7 @@ export function useConversationTransitions({
       disposed = true;
       unlisten?.();
     };
-  }, [hydrate, setRequests]);
+  }, [hydrate, refreshRequests]);
 
   // Show text that arrived just before a turn ended instead of dropping it.
   const flushStream = useCallback(() => {
@@ -334,6 +334,7 @@ export function useConversationTransitions({
     ({ event: payload }: DecodedConversationEvent, disposed: () => boolean) => {
       observeAdoptedSend(payload);
       observeActiveTurn(payload);
+      if (REQUEST_EVENT_KINDS.has(payload.kind)) requestEventsRef.current += 1;
       const owner = submissionRef.current;
       const selectedSnapshot =
         snapshotRef.current?.session.id === sessionRef.current

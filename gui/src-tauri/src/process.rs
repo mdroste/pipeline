@@ -95,6 +95,8 @@ fn run_bounded_owned(
     let mut child = crate::process_tree::spawn_independent(command)
         .map_err(|e| format!("Failed to start subprocess: {e}"))?;
     let pid = child.id();
+    // Releases the job `spawn_independent` made, however this returns.
+    let _job = crate::process_tree::ProcessJobRelease(pid);
     if pid > 0 {
         if independent {
             crate::process_tree::register_independent_child_pid(pid);

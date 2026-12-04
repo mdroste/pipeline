@@ -71,7 +71,7 @@ export default function MemoryTab({
             onChange={(event) =>
               setNoteKind(event.target.value as ResearchNote["kind"])
             }
-            className="rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+            className="rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
           >
             {NOTE_KINDS.map(([kind, label]) => (
               <option key={kind} value={kind}>
@@ -108,7 +108,7 @@ export default function MemoryTab({
           onChange={(event) => setNoteBody(event.target.value)}
           rows={3}
           placeholder="Question, assumption, decision, next step, notation, or handoff…"
-          className="mt-2 w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+          className="mt-2 w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
       </div>
       <div className="space-y-2">
@@ -120,7 +120,7 @@ export default function MemoryTab({
             aria-current={note.id === target ? "location" : undefined}
             className={`rounded-ui-md border border-line bg-surface p-3 ${note.id === target ? "ui-search-target" : ""}`}
           >
-            <div className="flex items-center gap-2 text-[0.6875rem] text-gray-500">
+            <div className="flex items-center gap-2 text-ui-meta text-gray-500">
               <span>{noteKindLabel(note.kind)}</span>
               <span>· {plainLabel(note.state)}</span>
               <span>
@@ -129,7 +129,7 @@ export default function MemoryTab({
               {note.pinned && <span>· pinned</span>}
             </div>
             {note.importedStatus && (
-              <p className="text-[0.6875rem] text-warning">
+              <p className="text-ui-meta text-warning">
                 {importedLabel(note.importedStatus)}
               </p>
             )}
@@ -149,7 +149,7 @@ export default function MemoryTab({
                         });
                       })
                     }
-                    className="rounded border px-2 py-1 text-[0.6875rem]"
+                    className="rounded border px-2 py-1 text-ui-label"
                   >
                     Accept
                   </button>
@@ -165,7 +165,7 @@ export default function MemoryTab({
                         });
                       })
                     }
-                    className="rounded border px-2 py-1 text-[0.6875rem]"
+                    className="rounded border px-2 py-1 text-ui-label"
                   >
                     Reject
                   </button>
@@ -183,7 +183,7 @@ export default function MemoryTab({
                     });
                   })
                 }
-                className="rounded border px-2 py-1 text-[0.6875rem]"
+                className="rounded border px-2 py-1 text-ui-label"
               >
                 {note.pinned ? "Unpin" : "Pin"}
               </button>

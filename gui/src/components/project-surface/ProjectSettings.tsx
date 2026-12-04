@@ -3,6 +3,7 @@ import { documentType } from "../../lib/documentTypes";
 import { currentManuscript } from "../../lib/project-overview/manuscript";
 import { useEffect, useRef, useState } from "react";
 import useDraftText from "../../hooks/useDraftText";
+import useReopenCount from "../../hooks/useReopenCount";
 import {
   remoteLabel,
   remoteSummary,
@@ -63,14 +64,20 @@ export default function ProjectSettings({
   onImportPaper,
   onAttachFolder,
   section,
+  active = true,
+  onChanged,
   ...api
 }: SurfaceApi & {
+  /** False while this retained view is hidden; showing it again reloads Git. */
+  active?: boolean;
   watch: boolean;
   setWatch: (value: boolean) => void;
   onImportPaper: (folder: boolean) => void;
   onAttachFolder: () => void;
   /** The overview embeds one bounded section; the full route retains all. */
   section?: ProjectSettingsSection;
+  /** Reloads project data after a write other views show, such as new notes. */
+  onChanged?: () => void;
 }) {
   const show = (name: ProjectSettingsSection) => !section || section === name;
   const [ignoreDraft, setIgnoreDraft] = useState(() =>
@@ -126,9 +133,19 @@ export default function ProjectSettings({
   const [repository, setRepository] = useState<RepositoryStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const root = workspace?.root ?? null;
+  // The view stays mounted while the user selects a remote in Version
+  // control, so Git status reloads each time it is shown again, and after a
+  // failed connection.
+  const reopened = useReopenCount(active);
+  const [repositoryReload, setRepositoryReload] = useState(0);
+  const repositoryFor = useRef<string | null>(null);
   useEffect(() => {
     let stale = false;
-    setRepository(null);
+    const key = JSON.stringify([workspaceId, root]);
+    if (repositoryFor.current !== key) {
+      repositoryFor.current = key;
+      setRepository(null);
+    }
     if (root)
       void Promise.resolve()
         .then(() => repositoryClient.status(workspaceId))
@@ -139,7 +156,7 @@ export default function ProjectSettings({
     return () => {
       stale = true;
     };
-  }, [workspaceId, root]);
+  }, [workspaceId, root, reopened, repositoryReload]);
   const checkRemote = async () => {
     setChecking(true);
     try {
@@ -188,6 +205,8 @@ export default function ProjectSettings({
               saveSettings={saveSettings}
               reportError={reportError}
               repository={repository}
+              reopened={reopened}
+              onRepositoryStale={() => setRepositoryReload((n) => n + 1)}
             />
           )}
           {show("assistants") && (
@@ -201,7 +220,7 @@ export default function ProjectSettings({
               {!versions.length && (
                 <p className={muted}>No paper selected. A paper is optional.</p>
               )}
-              <label className="block text-xs">
+              <label className="block text-ui-label">
                 Primary manuscript
                 <select
                   aria-label="Primary manuscript"
@@ -225,7 +244,7 @@ export default function ProjectSettings({
                   ))}
                 </select>
               </label>
-              <label className="block text-xs">
+              <label className="block text-ui-label">
                 Reference version
                 <select
                   aria-label="Reference version of the paper"
@@ -263,7 +282,7 @@ export default function ProjectSettings({
                 Optional publication metadata for this project.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs">
+                <label className="block text-ui-label">
                   Kind
                   <select
                     aria-label="Kind of paper"
@@ -281,7 +300,7 @@ export default function ProjectSettings({
                     ))}
                   </select>
                 </label>
-                <label className="block text-xs">
+                <label className="block text-ui-label">
                   Stage
                   <select
                     aria-label="Stage of the paper"
@@ -300,7 +319,7 @@ export default function ProjectSettings({
                   </select>
                 </label>
               </div>
-              <label className="block text-xs">
+              <label className="block text-ui-label">
                 Venue
                 <input
                   type="text"
@@ -372,7 +391,7 @@ export default function ProjectSettings({
                 such as a submission or resubmission.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs">
+                <label className="block text-ui-label">
                   Date
                   <input
                     type="date"
@@ -385,7 +404,7 @@ export default function ProjectSettings({
                     }}
                   />
                 </label>
-                <label className="block text-xs">
+                <label className="block text-ui-label">
                   What it is
                   <input
                     type="text"
@@ -527,6 +546,7 @@ export default function ProjectSettings({
               workspaceId={workspaceId}
               root={workspace?.root ?? null}
               reportError={reportError}
+              onChanged={onChanged}
             />
           )}
         </div>

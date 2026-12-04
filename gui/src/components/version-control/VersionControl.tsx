@@ -476,11 +476,10 @@ export default function VersionControl({
     [workspaceId, update, onFilesChanged, setView],
   );
 
-  const openFile = (path: string) =>
-    appEvents.emit("open-file", { workspaceId, location: { path } });
-  const reportError = useCallback(
-    (nextError: string) => update({ actionError: nextError }),
-    [update],
+  const openFile = useCallback(
+    (path: string) =>
+      appEvents.emit("open-file", { workspaceId, location: { path } }),
+    [workspaceId],
   );
 
   if (!state)
@@ -520,6 +519,16 @@ export default function VersionControl({
 
   const { status } = state;
   const { remote, branch } = status;
+  // History shows which commits are pushed and where branches point, so a
+  // push, fetch, new branch or new destination reloads it too, not only a commit.
+  const historyStamp = [
+    status.head,
+    status.branch,
+    status.upstream,
+    status.ahead,
+    status.fetchedAt,
+    remote?.name,
+  ].join("|");
   const changeCount = state.files.length;
   const pullRequest =
     branch && status.upstream && !["main", "master"].includes(branch)
@@ -630,8 +639,7 @@ export default function VersionControl({
           <HistoryPane
             workspaceId={workspaceId}
             remote={remote}
-            stamp={status.head}
-            onError={reportError}
+            stamp={historyStamp}
           />
         )}
       </div>

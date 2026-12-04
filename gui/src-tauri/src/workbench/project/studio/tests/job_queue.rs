@@ -349,6 +349,15 @@ async fn a_job_that_fails_while_being_queued_is_never_listed_and_frees_the_proje
     };
     assert!(research::jobs::queue(&f.store, request(&p), "detached", None).is_err());
     assert!(!research::jobs::workspace_active(&f.ws));
+    // The receipt and its job row are written together, so neither remains.
+    let queued_receipts: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM research_executions WHERE outcome='queued'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued_receipts, 0);
     // A concurrent Unix fork may retain the closed guard until its exec.
     wait_until(|| lock(&f.store, &f.ws).is_ok()).await;
     connection

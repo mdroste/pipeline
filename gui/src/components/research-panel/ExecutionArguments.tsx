@@ -18,7 +18,7 @@ export default function ExecutionArguments({
     <div className="space-y-2">
       {args?.map((arg, index) => (
         <div className="flex gap-2" key={index}>
-          <label className="min-w-0 flex-1 text-xs">
+          <label className="min-w-0 flex-1 text-ui-label">
             {index === 0 ? "Program" : `Argument ${index}`}
             <input
               className={input}
@@ -50,7 +50,7 @@ export default function ExecutionArguments({
         </button>
       )}
       <details open={!args || undefined}>
-        <summary className="text-xs">Advanced argument JSON</summary>
+        <summary className="text-ui-label">Advanced argument JSON</summary>
         <textarea
           value={value}
           onChange={(event) => onChange(event.target.value)}

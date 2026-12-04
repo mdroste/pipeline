@@ -21,6 +21,10 @@ export default function AdvancedSettings({
   settings: Settings;
   setSettings: (s: Settings) => void;
 }) {
+  const [diagnosticAttempt, setDiagnosticAttempt] = useState(0);
+  const [versionError, setVersionError] = useState("");
+  const [capabilitiesError, setCapabilitiesError] = useState("");
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(true);
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
@@ -31,17 +35,29 @@ export default function AdvancedSettings({
   );
   useEffect(() => {
     let live = true;
-    getVersion()
-      .then((v) => {
-        if (live) setVersion(v);
-      })
-      .catch(() => {});
-    projectClient
-      .capabilities()
-      .then((v) => {
-        if (live) setCapabilities(v);
-      })
-      .catch(() => {});
+    setDiagnosticsLoading(true);
+    setVersionError("");
+    setCapabilitiesError("");
+    void Promise.allSettled([
+      getVersion().then(
+        (value) => {
+          if (live) setVersion(value);
+        },
+        (error) => {
+          if (live) setVersionError(String(error));
+        },
+      ),
+      projectClient.capabilities().then(
+        (value) => {
+          if (live) setCapabilities(value);
+        },
+        (error) => {
+          if (live) setCapabilitiesError(String(error));
+        },
+      ),
+    ]).finally(() => {
+      if (live) setDiagnosticsLoading(false);
+    });
     updateClient
       .status()
       .then((v) => {
@@ -56,7 +72,7 @@ export default function AdvancedSettings({
       live = false;
       void stopListening.then((stop) => stop?.());
     };
-  }, []);
+  }, [diagnosticAttempt]);
   // A fresh manual result takes precedence over the saved one.
   const known = update ?? updateStatus?.info ?? null;
   const checkedAt = known?.checked_at ?? updateStatus?.last_checked_at ?? null;
@@ -99,7 +115,21 @@ export default function AdvancedSettings({
       </SettingsCard>
       <SettingsCard id="workspace-diagnostics">
         <SectionHeader title="Installed tools" />
-        {capabilities ? (
+        {diagnosticsLoading ? (
+          <p role="status" className="settings-row-description">
+            Checking installed tools…
+          </p>
+        ) : capabilitiesError ? (
+          <p role="alert" className="settings-error">
+            Could not check installed tools. {capabilitiesError}{" "}
+            <button
+              className="ui-button ui-button--sm"
+              onClick={() => setDiagnosticAttempt((value) => value + 1)}
+            >
+              Retry tools check
+            </button>
+          </p>
+        ) : capabilities ? (
           <dl className="settings-capabilities">
             {[
               ["Platform", capabilities.platform],
@@ -127,8 +157,25 @@ export default function AdvancedSettings({
       <SettingsCard id="app-version">
         <SectionHeader
           title="Pipeline"
-          description={version ? `Version ${version}` : "Version unavailable"}
+          description={
+            diagnosticsLoading
+              ? "Loading version…"
+              : versionError
+                ? "Could not read version"
+                : `Version ${version}`
+          }
         />
+        {versionError && !diagnosticsLoading && (
+          <p role="alert" className="settings-error">
+            {versionError}{" "}
+            <button
+              className="ui-button ui-button--sm"
+              onClick={() => setDiagnosticAttempt((value) => value + 1)}
+            >
+              Retry version check
+            </button>
+          </p>
+        )}
         {updateStatus && (
           <Toggle
             label="Check for updates automatically"

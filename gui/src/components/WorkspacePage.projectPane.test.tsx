@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
@@ -26,12 +32,18 @@ const mocks = vi.hoisted(() => ({
   listPapers: vi.fn(),
   surfaceRender: vi.fn(),
 }));
-vi.mock("./WorkspaceProjectSurface", () => ({
-  default: () => {
-    mocks.surfaceRender();
-    return <section aria-label="Project working area">Project content</section>;
-  },
-}));
+// Memoized like the real surface, so the tests below catch unstable props.
+vi.mock("./WorkspaceProjectSurface", async () => {
+  const { memo } = await import("react");
+  return {
+    default: memo(function Surface() {
+      mocks.surfaceRender();
+      return (
+        <section aria-label="Project working area">Project content</section>
+      );
+    }),
+  };
+});
 vi.mock("../lib/programClient", () => ({
   programClient: { queue: vi.fn().mockResolvedValue([]) },
 }));
@@ -187,5 +199,23 @@ it("streams a reply without rendering the project pane again", async () => {
     await act(() => new Promise((done) => setTimeout(done, 80)));
   }
   await screen.findByText(/Streamed reply text/);
+  expect(mocks.surfaceRender).toHaveBeenCalledTimes(renders);
+});
+
+it("types in the composer without rendering the project pane again", async () => {
+  localStorage.setItem("pipeline.workspace.workspaceId", workspace.id);
+  localStorage.setItem("pipeline.workspace.sessionId", "conversation");
+  localStorage.setItem(`pipeline.workspace.view.${workspace.id}`, "assistant");
+  render(<WorkspacePage />, { wrapper: RailHost });
+  await screen.findByRole("heading", { name: "Policy discussion" });
+  await act(async () => {});
+  const composer = screen.getAllByRole("textbox").at(-1)!;
+  const renders = mocks.surfaceRender.mock.calls.length;
+  expect(renders).toBeGreaterThan(0);
+  for (const value of ["W", "Wh", "Why"]) {
+    fireEvent.change(composer, { target: { value } });
+    await act(async () => {});
+  }
+  expect(composer).toHaveValue("Why");
   expect(mocks.surfaceRender).toHaveBeenCalledTimes(renders);
 });

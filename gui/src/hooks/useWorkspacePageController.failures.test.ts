@@ -502,6 +502,68 @@ describe("changing another conversation", () => {
   });
 });
 
+describe("changing a conversation with none open", () => {
+  const closed = async () => {
+    const hook = await mount();
+    await act(async () => {
+      expect(await hook.result.current.navigation.closeSession()).toBe(true);
+    });
+    expect(hook.result.current.conversation.snapshot).toBeNull();
+    mocks.deleteSession.mockResolvedValue(undefined);
+    mocks.confirmDialog.mockResolvedValue(true);
+    mocks.listSessions.mockClear();
+    return hook;
+  };
+  const stillClosed = async (result: Result) => {
+    await waitFor(() => expect(mocks.listSessions).toHaveBeenCalled());
+    await act(async () => {});
+    expect(result.current.conversation.snapshot).toBeNull();
+    expect(result.current.navigation.sessionId).toBeNull();
+  };
+
+  it("opens nothing after an archive", async () => {
+    const { result, unmount } = await closed();
+    await act(async () => {
+      await result.current.mutations.archiveSession(make("B").session as any);
+    });
+    await stillClosed(result);
+    unmount();
+  });
+
+  it("opens nothing after a delete", async () => {
+    const { result, unmount } = await closed();
+    await act(async () => {
+      await result.current.mutations.deleteSession(make("B").session as any);
+    });
+    await stillClosed(result);
+    unmount();
+  });
+});
+
+it("reports a delete whose local files remain as a completed delete", async () => {
+  const { result, unmount } = await mount();
+  mocks.confirmDialog.mockResolvedValue(true);
+  mocks.deleteSession.mockRejectedValue({
+    code: "session_cleanup_pending",
+    message: "The conversation was deleted, but its working folder is in use.",
+  });
+  mocks.listSessions.mockResolvedValue({ sessions: [make("B").session] });
+  let deleted: boolean | undefined;
+  await act(async () => {
+    deleted = await result.current.mutations.deleteSession(
+      make("A").session as any,
+    );
+  });
+  expect(deleted).toBe(true);
+  await waitFor(() =>
+    expect(result.current.conversation.snapshot?.session.id).toBe("B"),
+  );
+  expect(mocks.notify).toHaveBeenCalledWith(
+    "The conversation was deleted, but its working folder is in use.",
+  );
+  unmount();
+});
+
 it("keeps an autosave failure off the conversation opened after it", async () => {
   const { result, unmount } = await mount();
   let fail!: (cause: unknown) => void;

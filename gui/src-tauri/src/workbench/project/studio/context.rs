@@ -143,6 +143,14 @@ pub fn capture_context(
     )
 }
 
+/// The desk refuses bodies over 256 KiB; leave room for the scope note.
+const RESPONSE_CONTEXT_BYTES: usize = 240 * 1024;
+/// The newest checkpoints of the linked task that the evidence lists.
+const RESPONSE_CHANGES: usize = 20;
+
+/// Model-facing evidence for one response. Runs are bounded receipts (log
+/// tails plus lookup locators) and task changes are summaries, so a linked run
+/// with long logs or a task with a large copy cannot exceed the desk limit.
 pub fn response_context(
     store: &Store,
     ws: &str,
@@ -167,7 +175,7 @@ pub fn response_context(
         .decision
         .execution_id
         .as_ref()
-        .map(|id| execution(store, ws, id))
+        .map(|id| execution_with_logs(store, ws, id).and_then(|e| research::tool_summary(&e)))
         .transpose()?;
     let task = body
         .decision
@@ -175,13 +183,67 @@ pub fn response_context(
         .as_ref()
         .map(|id| record(store, ws, id, "task"))
         .transpose()?;
-    let checkpoints = match &task {
-        Some(task) => records(store, ws, "checkpoint")?
-            .into_iter()
-            .filter(|r| r.body["taskId"] == task.id)
-            .collect::<Vec<_>>(),
+    // By value, not from the newest-records page: every editor save adds a
+    // checkpoint, so an older task's changes would otherwise drop out.
+    let mut changes = match &task {
+        Some(task) => {
+            records_with_values(store, ws, "checkpoint", "$.taskId", &[task.id.as_str()])?
+                .iter()
+                .map(change_summary)
+                .collect::<WorkbenchResult<Vec<_>>>()?
+        }
         None => vec![],
     };
+    let change_count = changes.len();
+    changes.truncate(RESPONSE_CHANGES);
+    let mut evidence = json!({
+        "response": response, "task": task, "changes": changes, "changeCount": change_count,
+        "changesTruncated": change_count > RESPONSE_CHANGES, "acceptedChange": application, "check": check,
+    });
+    let mut left_out = Vec::new();
+    if !fits(&evidence)? {
+        if let Some(changes) = evidence["changes"].as_array_mut() {
+            changes.truncate(5);
+            for change in changes {
+                if let Some(paths) = change["changedPaths"].as_array_mut() {
+                    paths.truncate(50);
+                }
+            }
+        }
+        evidence["changesTruncated"] = json!(true);
+        left_out.push("older checkpoints of the task and some changed paths");
+    }
+    if !fits(&evidence)? {
+        if let Some(e) = evidence["check"].as_object() {
+            evidence["check"] = json!({
+                "id": e.get("id"), "adapter": e.get("adapter"), "command": e.get("command"),
+                "outcome": e.get("outcome"), "exitStatus": e.get("exitStatus"),
+                "createdAt": e.get("createdAt"), "omitted": true,
+                "reason": "Read this run's logs and manifests with workbench_run_lookup",
+            });
+            left_out.push("the check's logs and manifests");
+        }
+    }
+    if !fits(&evidence)? {
+        evidence["changes"] = json!([]);
+        evidence["changesTruncated"] = json!(true);
+        if let Some(a) = evidence["acceptedChange"].as_object() {
+            evidence["acceptedChange"] = json!({
+                "id": a.get("id"), "revision": a.get("revision"),
+                "checkpointId": a["body"].get("checkpointId"), "state": a["body"].get("state"),
+                "fileCount": a["body"]["files"].as_array().map(Vec::len),
+            });
+        }
+        left_out.push("the task's change list and the accepted change's file list");
+    }
+    let mut scope = "Evidence for this response only. A model finding is an interpretation. Check outcomes cover declared inputs only. Draft a proposed reply; do not mark the objection addressed.".to_owned();
+    if !left_out.is_empty() {
+        scope.push_str(&format!(
+            " To stay within the size limit, this record leaves out {}.",
+            left_out.join("; ")
+        ));
+    }
+    evidence["scope"] = json!(scope);
     desk::insert(
         store,
         ws,
@@ -190,11 +252,36 @@ pub fn response_context(
             "Response {} · revision {}",
             body.decision.number, response.revision
         ),
-        json!({
-            "response": response, "task": task, "changes": checkpoints, "acceptedChange": application, "check": check,
-            "scope": "Evidence for this response only. A model finding is an interpretation. Check outcomes cover declared inputs only. Draft a proposed reply; do not mark the objection addressed."
-        }),
+        evidence,
         None,
         operation,
     )
+}
+
+fn fits(body: &Value) -> WorkbenchResult<bool> {
+    Ok(serde_json::to_string(body).map_err(err)?.len() <= RESPONSE_CONTEXT_BYTES)
+}
+
+/// A checkpoint without its file maps, Git status or instruction. Changed paths
+/// follow the review screen: content or executable bit differs from the base.
+fn change_summary(r: &ProjectRecord) -> WorkbenchResult<Value> {
+    let c: tasks::Checkpoint = decode(r)?;
+    let captured = c.state != "isolated" || !c.proposed.is_empty();
+    let identity = |f: &inventory::FileEntry| (f.hash.clone(), f.executable);
+    let changed: Vec<&String> = if captured {
+        c.base
+            .keys()
+            .chain(c.proposed.keys())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|p| c.base.get(*p).map(identity) != c.proposed.get(*p).map(identity))
+            .collect()
+    } else {
+        vec![]
+    };
+    Ok(json!({
+        "id": r.id, "revision": r.revision, "state": c.state, "capturedAt": c.captured_at,
+        "checkedExecutionIds": c.checked_execution_ids, "changesCaptured": captured,
+        "changedPaths": changed, "limitations": c.limitations,
+    }))
 }

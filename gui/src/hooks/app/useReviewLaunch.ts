@@ -47,10 +47,10 @@ export interface LaunchFailure {
 export function useReviewLaunch(
   setup: ReviewSetup,
   queue: ReviewQueue,
-  navigation: Pick<AppNavigation, "setPage" | "clearHistorySourceSelection">,
+  navigation: Pick<AppNavigation, "clearHistorySourceSelection">,
 ) {
   const { enqueue, enqueueBatch, enqueueRerun } = queue;
-  const { setPage, clearHistorySourceSelection } = navigation;
+  const { clearHistorySourceSelection } = navigation;
   const {
     authorNote,
     setAuthorNote,
@@ -397,6 +397,8 @@ export function useReviewLaunch(
   };
 
   const handleWorkspaceReviewHandoff = async (handoff: ReviewHandoff) => {
+    // A page that refuses to close (an unsaved editor) keeps its own setup.
+    if (!(await router.navigate({ page: "main" }))) return;
     const selection: PrimaryInputSelection = {
       reviewHandoffId: handoff.id,
       paths: [handoff.stagedPath],
@@ -408,7 +410,6 @@ export function useReviewLaunch(
     setAuthorNote("");
     setAuthorNoteFocusKey(0);
     setSelectionKey((key) => key + 1);
-    setPage("main");
     setPaperPath(handoff.stagedPath);
     setInputSelection(selection);
     setRunConfigError(null);

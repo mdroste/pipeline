@@ -17,7 +17,7 @@ export default function CredentialField({
 }) {
   const [editing, setEditing] = useState(!value);
   const [draft, setDraft] = useState("");
-  useSettingsOperation({ pending: draft !== "" });
+  useSettingsOperation({ dirty: draft !== "" });
   const finish = (saved?: string) => {
     if (saved !== undefined) onSave(saved);
     setDraft("");

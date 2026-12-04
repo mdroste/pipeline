@@ -1,9 +1,9 @@
+import ModelPicker from "./ModelPicker";
 import type { ReactNode } from "react";
 import { providerAvailability } from "../lib/connections";
 import {
   unsetEffortLabel,
   unsetEffortOption,
-  unsetModelSummary,
   withoutDefaultModel,
 } from "../lib/modelChoice";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
@@ -186,9 +186,6 @@ export default function AgentDefaultsControl({
             selection?.mode === "automatic"
               ? withoutDefaultModel(settings)
               : settings;
-          const known =
-            value === "inherit" ||
-            catalog?.models.some((model) => value === `pinned:${model.id}`);
           // Roles aren't offered here, but a saved one must keep its real name.
           const savedRole =
             selection?.mode === "role"
@@ -225,60 +222,36 @@ export default function AgentDefaultsControl({
                 <label
                   className={
                     stacked
-                      ? "grid min-w-0 gap-1.5 text-ui-meta text-ink-muted"
+                      ? "grid min-w-0 gap-1.5 text-ui-label text-ink-muted"
                       : "contents"
                   }
                 >
                   {stacked && <span>Model</span>}
-                  <select
-                    aria-label={`${label} ${PROVIDER_LABELS[provider]} model`}
-                    title={
-                      selection?.mode === "pinned"
-                        ? selection.model
-                        : (savedRole?.model ??
-                          unsetModelSummary(modelSettings, provider, catalog))
-                    }
+                  <ModelPicker
+                    label={`${label} ${PROVIDER_LABELS[provider]} model`}
                     value={value}
+                    catalog={catalog}
                     disabled={disabled}
-                    onChange={(event) =>
-                      updateModel(provider, key, event.target.value)
-                    }
-                    className={
-                      stacked
-                        ? "min-h-9 w-full min-w-0 rounded-ui-sm border border-line bg-surface px-2 py-1.5 text-ui-label text-ink focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:opacity-50"
-                        : "min-w-0 rounded border border-gray-300 bg-white px-1.5 py-1 text-[0.8125rem] text-gray-800 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
-                    }
-                  >
-                    <option value="inherit">
-                      {inheritedModelLabel(modelSettings, provider, catalog)}
-                    </option>
-                    {!!catalog?.models.length && (
-                      <optgroup label="Exact model">
-                        {catalog.models.map((model) => (
-                          <option
-                            key={model.id}
-                            value={`pinned:${model.id}`}
-                            disabled={model.deprecated}
-                          >
-                            {model.display_name || model.id}
-                          </option>
-                        ))}
-                      </optgroup>
+                    prefix="pinned:"
+                    automaticValue="inherit"
+                    automaticLabel={inheritedModelLabel(
+                      modelSettings,
+                      provider,
+                      catalog,
                     )}
-                    {!known && (
-                      <option value={value}>
-                        {savedRole
-                          ? `${savedRole.label} · ${savedRole.model}`
-                          : `${selection?.mode === "pinned" ? selection.model : selection?.mode === "role" ? selection.role : "automatic"} (saved, not available)`}
-                      </option>
-                    )}
-                  </select>
+                    savedLabel={
+                      savedRole
+                        ? `${savedRole.label} · ${savedRole.model}`
+                        : undefined
+                    }
+                    onChange={(next) => updateModel(provider, key, next)}
+                  />
                 </label>
                 {!!efforts.length && (
                   <label
                     className={
                       stacked
-                        ? "grid min-w-0 gap-1.5 text-ui-meta text-ink-muted"
+                        ? "grid min-w-0 gap-1.5 text-ui-label text-ink-muted"
                         : "contents"
                     }
                   >

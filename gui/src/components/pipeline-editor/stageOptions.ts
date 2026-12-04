@@ -5,6 +5,7 @@ import {
   isAutoReview,
 } from "../../lib/autoReview";
 import type { PipelineConfig } from "../../lib/workflowTypes";
+import { stepSelection } from "../../lib/workflowOverview";
 import type { SelectOption } from "../../ui/Select";
 
 /** The picker also lists stages absent from the execution graph, including disabled reviewers. */
@@ -25,7 +26,7 @@ export function stageOptions(config: PipelineConfig): SelectOption[] {
     const steps = config.steps.filter((s) => s.phase === phase);
     for (const step of steps)
       options.push({
-        value: step.id,
+        value: stepSelection(step.id),
         label: step.label,
         description: [
           phase === "parallel" ? "Parallel" : "Sequential",

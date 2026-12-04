@@ -247,9 +247,7 @@ pub fn record_lookup(
         ));
     }
     let body = match result {
-        Ok(candidates) => {
-            json!({"provider":"crossref","query":query,"retrievedAt":desk::now(),"state":"new","access":"metadata","candidates":candidates})
-        }
+        Ok(candidates) => fit_lookup(query, candidates)?,
         Err(e) => {
             json!({"provider":"crossref","query":query,"retrievedAt":desk::now(),"state":"failed","error":e.message})
         }
@@ -262,6 +260,49 @@ pub fn record_lookup(
         body,
         None,
         operation,
+    )
+}
+/// A desk record holds 256 KiB; this leaves room for the record's own fields.
+const LOOKUP_BUDGET: usize = 250 * 1024;
+const TRIMMED_ABSTRACT: usize = 6000;
+/// The lookup body, made to fit one desk record: when the candidates are too
+/// large, shorten abstracts and drop relation and license metadata, then drop
+/// trailing candidates. Marked `truncated` when anything was cut.
+fn fit_lookup(query: &str, mut candidates: Vec<Candidate>) -> WorkbenchResult<Value> {
+    let retrieved = desk::now();
+    let body = |candidates: &[Candidate], truncated: bool| {
+        let mut body = json!({"provider":"crossref","query":query,"retrievedAt":retrieved,"state":"new","access":"metadata","candidates":candidates});
+        if truncated {
+            body["truncated"] = json!(true);
+        }
+        body
+    };
+    let fits = |body: &Value| -> WorkbenchResult<bool> {
+        Ok(serde_json::to_string(body).map_err(err)?.len() <= LOOKUP_BUDGET)
+    };
+    let full = body(&candidates, false);
+    if fits(&full)? {
+        return Ok(full);
+    }
+    for candidate in &mut candidates {
+        if let Some(metadata) = candidate.metadata.as_object_mut() {
+            metadata.remove("relation");
+            metadata.remove("license");
+        }
+        if let Some(text) = &mut candidate.abstract_text {
+            let kept = super::search::prefix(text, TRIMMED_ABSTRACT).len();
+            text.truncate(kept);
+        }
+    }
+    while !candidates.is_empty() {
+        let trimmed = body(&candidates, true);
+        if fits(&trimmed)? {
+            return Ok(trimmed);
+        }
+        candidates.pop();
+    }
+    Ok(
+        json!({"provider":"crossref","query":query,"retrievedAt":retrieved,"state":"failed","error":"Crossref returned more metadata than one lookup record can hold; narrow the query"}),
     )
 }
 pub fn import_candidate(
@@ -489,6 +530,50 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].doi.as_deref(), Some("10.1257/aer.20151086"));
         assert!(!results[0].title.is_empty());
+    }
+    #[test]
+    fn a_large_lookup_is_trimmed_to_fit_one_record() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let ws = store
+            .create_legacy_workspace(crate::workbench::store::CreateWorkspaceRequest {
+                name: "Lookup".into(),
+                root: None,
+                operation_id: "workspace".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let candidate = |n: usize| Candidate {
+            title: format!("Review {n}"),
+            doi: None,
+            authors: vec!["Researcher".into()],
+            year: Some(2020),
+            url: None,
+            abstract_text: Some("a".repeat(16_000)),
+            metadata: json!({"relation": {"has-review": "r".repeat(2_000)}, "type": "journal-article"}),
+        };
+        let small = record_lookup(&store, &ws, "short", Ok(vec![candidate(0)]), "small").unwrap();
+        assert!(small.body.get("truncated").is_none());
+        assert_eq!(
+            small.body["candidates"][0]["abstractText"]
+                .as_str()
+                .unwrap()
+                .len(),
+            16_000
+        );
+        let many = (0..20).map(candidate).collect();
+        let record = record_lookup(&store, &ws, "reviews", Ok(many), "large").unwrap();
+        assert_eq!(record.body["state"], "new");
+        assert_eq!(record.body["truncated"], true);
+        let kept = record.body["candidates"].as_array().unwrap();
+        assert_eq!(kept.len(), 20);
+        assert_eq!(
+            kept[0]["abstractText"].as_str().unwrap().len(),
+            TRIMMED_ABSTRACT
+        );
+        assert!(kept[0]["metadata"].get("relation").is_none());
+        assert_eq!(kept[0]["metadata"]["type"], "journal-article");
     }
     #[test]
     fn normalized_doi_and_url_boundaries() {

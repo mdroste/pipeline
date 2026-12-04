@@ -254,7 +254,7 @@ fn fan_out_collapse_assembles_a_contract_conformant_validation_artifact() {
     let capped = collapse_findings_fan_out(
         &bus,
         &[&step],
-        &[synthesis],
+        std::slice::from_ref(&synthesis),
         vec![unit("item_001", "a")],
         &std::sync::Arc::new(OutputBudget::fresh()),
     );
@@ -268,6 +268,24 @@ fn fan_out_collapse_assembles_a_contract_conformant_validation_artifact() {
         .as_str()
         .unwrap()
         .starts_with("sha256:"));
+    assert!(value["validation_dispositions"][1]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("item limit"));
+    // A dispatched unit that is missing is still a failed verdict.
+    step.for_each.as_mut().unwrap().max = 2;
+    let failed = collapse_findings_fan_out(
+        &bus,
+        &[&step],
+        std::slice::from_ref(&synthesis),
+        vec![unit("item_001", "a")],
+        &std::sync::Arc::new(OutputBudget::fresh()),
+    );
+    let value: serde_json::Value = serde_json::from_str(&failed[0].raw_text).unwrap();
+    assert_eq!(
+        value["validation_dispositions"][1]["reason"],
+        "fan-out unit produced no usable verdict"
+    );
 }
 
 #[test]

@@ -333,6 +333,44 @@ export default function ReportWorkspace({
     return (
       <div className="h-full overflow-hidden">
         <div className="flex h-full min-h-0 flex-col">
+          {(presentation.preamble || markdownTruncated || fullError) && (
+            <div
+              role="toolbar"
+              aria-label="Report reading options"
+              className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-[var(--ui-page-gutter)] py-2 text-ui-meta"
+            >
+              {presentation.preamble && (
+                <button
+                  className="ui-button ui-button--sm"
+                  onClick={() =>
+                    setOutputView(outputView === "raw" ? "clean" : "raw")
+                  }
+                >
+                  {outputView === "raw" ? "Clean view" : "Raw output"}
+                </button>
+              )}
+              {markdownTruncated && (
+                <>
+                  <span className="text-ink-muted">
+                    The first part of this report is loaded.
+                  </span>
+                  <button
+                    className="ui-button ui-button--sm"
+                    disabled={fullLoading}
+                    onClick={() => void loadRemaining()}
+                  >
+                    {fullLoading ? "Loading full report…" : "Load full report"}
+                  </button>
+                </>
+              )}
+              {fullError && (
+                <p role="alert" className="basis-full text-danger">
+                  Couldn't load the full report. {fullError} Try again with Load
+                  full report.
+                </p>
+              )}
+            </div>
+          )}
           <div className="min-h-0 flex-1 overflow-hidden">
             {reportProblem ? (
               <div className="flex h-full items-center justify-center p-8 text-center">
@@ -349,7 +387,7 @@ export default function ReportWorkspace({
                   <button
                     type="button"
                     onClick={openAgentReports}
-                    className="mt-4 rounded border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+                    className="mt-4 rounded border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
                   >
                     Inspect preserved outputs
                   </button>
@@ -388,7 +426,7 @@ export default function ReportWorkspace({
                     <button
                       type="button"
                       onClick={openAgentReports}
-                      className="mt-3 rounded border border-gray-300 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
+                      className="mt-3 rounded border border-gray-300 px-3 py-1.5 text-ui-label font-medium hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
                     >
                       View agent reports
                     </button>
@@ -443,7 +481,7 @@ export default function ReportWorkspace({
   }
 
   return (
-    <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface">
+    <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface text-ink">
       {origin?.projectId && (
         <ProjectBreadcrumb
           projectId={origin.projectId}
@@ -475,6 +513,7 @@ export default function ReportWorkspace({
       />
 
       <ReportNotices
+        key={runId ?? title}
         notes={Array.from(
           new Set([
             ...(loadProblem
@@ -489,14 +528,13 @@ export default function ReportWorkspace({
             ...(report?.quality?.extraction_notes ?? []),
           ]),
         )}
-        truncated={markdownTruncated}
-        fullLoading={fullLoading}
-        fullError={fullError}
-        onLoadFull={() => void loadRemaining()}
+        reportKey={runId ?? title}
+        critical={Boolean(
+          loadProblem ||
+          report?.failed_steps?.length ||
+          report?.quality?.limitations?.length,
+        )}
         onSources={runId ? openAgentReports : undefined}
-        preamble={!!presentation.preamble}
-        raw={outputView === "raw"}
-        onRaw={(raw) => setOutputView(raw ? "raw" : "clean")}
       />
       <div
         role="tablist"

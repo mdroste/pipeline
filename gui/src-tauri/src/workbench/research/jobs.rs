@@ -178,6 +178,32 @@ fn jobs_in(ws: &str) -> Vec<ActiveJob> {
     }
     jobs
 }
+/// Lists a job working in `cwd` until the returned guard drops, without
+/// running anything, for tests of what a running job holds back.
+#[cfg(test)]
+pub(crate) fn hold_folder_for_test(ws: &str, cwd: &Path) -> impl Drop {
+    struct Held(String);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            active()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&self.0);
+        }
+    }
+    let key = format!("test-hold-{ws}");
+    let cwd = folded(&resolved(cwd));
+    active().lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key.clone(),
+        ActiveJob {
+            workspace_id: ws.into(),
+            name: "Test job".into(),
+            cwd: cwd.clone(),
+            declared: vec![cwd.join("declared.out")],
+        },
+    );
+    Held(key)
+}
 fn in_use(job: &ActiveJob, what: &str) -> WorkbenchError {
     WorkbenchError::conflict(format!(
         "The local job \"{}\" is using {what}. Wait for it to finish or stop it, then try again.",
@@ -290,6 +316,9 @@ pub(crate) fn has_active() -> bool {
 thread_local! {
     pub(crate) static BEFORE_LOCK_RELEASE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
+    /// Makes the step after the receipt's commit fail, as a busy database would.
+    pub(crate) static FAIL_AFTER_PREPARE: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 pub(crate) fn queue(
@@ -333,11 +362,29 @@ pub(crate) fn queue(
     if active().lock().unwrap_or_else(|e| e.into_inner()).len() >= 16 {
         return Err(WorkbenchError::invalid("The local queue is full (16 jobs)").transient());
     }
-    match prepare_execution(store, request.clone(), origin)? {
+    let ownership = JobOwnership {
+        request_hash: &fingerprint,
+        owner,
+    };
+    match prepare_owned_execution(store, request.clone(), origin, Some(ownership))? {
         PreparedOrExisting::Existing(e) => Ok(*e),
         PreparedOrExisting::Prepared(p, guard) => {
-            open_connection(store)?.execute("INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![p.execution_id,request.operation_id,fingerprint,owner,process_instance(),now()]).map_err(|e|WorkbenchError::storage("Failed to record job ownership",e))?;
-            let receipt = get_execution(store, &p.execution_id)?;
+            // The receipt and its job row are committed together. A step
+            // after that can still fail, so the receipt is then closed rather
+            // than left 'queued' with nothing to run it.
+            let execution_id = p.execution_id.clone();
+            let (p, receipt) = match listed_receipt(store, owner, origin, p) {
+                Ok(Listed::Queued(p, receipt)) => (p, *receipt),
+                Ok(Listed::Stopped(message)) => {
+                    drop(guard);
+                    return Err(WorkbenchError::conflict(message));
+                }
+                Err(error) => {
+                    close_unlisted(store, &execution_id, &error);
+                    drop(guard);
+                    return Err(error);
+                }
+            };
             // Nothing after this point can fail, so a listed job always reaches
             // launch_pending, and a refused one was never listed.
             active()
@@ -356,6 +403,75 @@ pub(crate) fn queue(
             Ok(receipt)
         }
     }
+}
+
+enum Listed {
+    Queued(Box<PreparedExecution>, Box<ResearchExecution>),
+    Stopped(&'static str),
+}
+
+/// The steps between a committed receipt and listing its job.
+fn listed_receipt(
+    store: &Store,
+    owner: &str,
+    origin: Option<(&str, &str, &str)>,
+    p: Box<PreparedExecution>,
+) -> WorkbenchResult<Listed> {
+    #[cfg(test)]
+    if FAIL_AFTER_PREPARE.with(|fail| fail.replace(false)) {
+        return Err(WorkbenchError::storage(
+            "Failed to read the job receipt",
+            "database is locked",
+        ));
+    }
+    // A turn stopped while the job was being prepared found nothing to
+    // cancel, so the job ends here unrun.
+    if owner == "turn" && origin_turn_stopped(store, origin)? {
+        open_connection(store)?
+            .execute(
+                "UPDATE execution_jobs SET cancel_requested=1 WHERE execution_id=?1",
+                [&p.execution_id],
+            )
+            .map_err(|e| WorkbenchError::storage("Failed to record job ownership", e))?;
+        let message =
+            "The turn was stopped before this job was queued, so the command did not run.";
+        finalize_execution(
+            store,
+            *p,
+            super::execution::ExecutionOutput::stopped_unstarted(message),
+        )?;
+        return Ok(Listed::Stopped(message));
+    }
+    let receipt = get_execution(store, &p.execution_id)?;
+    Ok(Listed::Queued(p, Box::new(receipt)))
+}
+
+/// Best effort: a receipt whose job was never listed did not run. If this
+/// write also fails, the next start reconciles the receipt.
+fn close_unlisted(store: &Store, execution_id: &str, error: &WorkbenchError) {
+    let Ok(connection) = open_connection(store) else {
+        return;
+    };
+    let _ = connection.execute(
+        "UPDATE research_executions SET outcome='failed', ended_at=?2, validation_json=json_set(validation_json,'$.processStarted',json('false'),'$.queueError',?3) WHERE id=?1 AND outcome='queued'",
+        params![execution_id, now(), error.message],
+    );
+}
+
+/// Whether the provider turn a turn-owned job came from has been stopped.
+fn origin_turn_stopped(store: &Store, origin: Option<(&str, &str, &str)>) -> WorkbenchResult<bool> {
+    let Some((binding, turn, _)) = origin else {
+        return Ok(false);
+    };
+    let thread: Option<String> = open_connection(store)?
+        .query_row(
+            "SELECT provider_thread_id FROM session_bindings WHERE id=?1",
+            [binding],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| WorkbenchError::storage("Failed to read the job's conversation", e))?;
+    Ok(thread.is_some_and(|thread| turn_stopped(&thread, turn)))
 }
 
 /// Takes this job's place in its project's line: the receiver, if any, ends

@@ -72,6 +72,32 @@ export function checkedAgain(
   return next;
 }
 
+/** The unchecked paths once every listed row is unchecked. Paths off the list
+ * stay as they were. */
+export const uncheckedAll = (
+  files: ChangedFile[],
+  excluded: ReadonlySet<string>,
+): ReadonlySet<string> =>
+  new Set([...excluded, ...files.map((file) => file.path)]);
+
+/** The unchecked paths once every listed row is checked: those a listed row
+ * covers go, and a file left out while it is off the list stays left out. */
+export const checkedAll = (
+  files: ChangedFile[],
+  excluded: ReadonlySet<string>,
+): ReadonlySet<string> =>
+  new Set(
+    Array.from(excluded).filter(
+      (path) =>
+        !files.some(
+          (file) =>
+            file.path === path ||
+            inside(path, file.path) ||
+            inside(file.path, path),
+        ),
+    ),
+  );
+
 export function useExcludedFiles(workspaceId: string) {
   const excluded = useSyncExternalStore(
     subscribe,

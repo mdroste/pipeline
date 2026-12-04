@@ -25,6 +25,7 @@ interface SearchEntry {
   hint: string;
   group: string;
   current?: boolean;
+  updated?: number;
   text?: string;
   preview?: string;
   matchedQuery?: string;
@@ -67,10 +68,12 @@ const PAGES: SearchEntry[] = (
 
 /** Find any project, conversation, review, automation, or project view. */
 export default function AppSearch({
+  initialKind = "All types",
   onClose,
   onOpenConversation,
   onOpenRun,
 }: {
+  initialKind?: string;
   onClose: () => void;
   onOpenConversation: (sessionId: string) => void;
   onOpenRun: (runId: string) => void;
@@ -89,13 +92,13 @@ export default function AppSearch({
     moreTasks,
     loadMoreTasks,
   } = useSearchSources();
-  const chats = useConversationIndex(true, false, query, false, true);
-  const { conversations } = chats;
   const [expanded, setExpanded] = useState<string[]>([]);
   const workspace = useNavRailSlot()?.workspace;
   const [scope, setScope] = useState(workspace?.projectId ? "project" : "all");
-  const [kind, setKind] = useState("All types");
+  const [kind, setKind] = useState(initialKind);
   const scopeId = scope === "project" ? (workspace?.projectId ?? null) : null;
+  const chats = useConversationIndex(true, false, query, false, true, scopeId);
+  const { conversations } = chats;
   const research = useResearchSearch(projects, runs, scopeId);
   const fullText = useFullTextSearch(
     research.scopedProjects,
@@ -114,7 +117,7 @@ export default function AppSearch({
       fullText.entries.map((entry) => contentTarget(entry.route)),
     );
     const views =
-      viewProject && projectName
+      viewProject && projectName && (workspace?.projectId || query.trim())
         ? openDestinations.map((id) => ({
             id: `view:${id}`,
             label: `${workspaceDestinations[id].label} · ${projectName}`,
@@ -141,6 +144,7 @@ export default function AppSearch({
       ...projects.map((project) => ({
         id: `project:${project.id}`,
         group: "Projects",
+        updated: Date.parse(project.updatedAt),
         projectId: project.id,
         current: project.id === workspace?.projectId,
         label: project.name,
@@ -155,6 +159,7 @@ export default function AppSearch({
       ...conversations.map(({ session, projectName }) => ({
         id: `conversation:${session.id}`,
         group: "Conversations",
+        updated: Date.parse(session.updatedAt),
         projectId: session.workspaceId,
         text: "chat chats conversation conversations",
         current:
@@ -182,6 +187,7 @@ export default function AppSearch({
       ...runs.map((run) => ({
         id: `review:${run.run_id}`,
         group: "Reviews",
+        updated: Date.parse(run.created),
         projectId: research.runProjects.get(run.run_id)?.id,
         label: run.title || run.input_name,
         hint: [
@@ -241,6 +247,11 @@ export default function AppSearch({
         : entry.label.toLocaleLowerCase().startsWith(needle)
           ? 40
           : 0) + (entry.current ? 10 : 0);
+    const emptyRank = (entry: SearchEntry) =>
+      (workspace?.projectId
+        ? ["Project tools", "Conversations", "Projects", "Actions", "Reviews"]
+        : ["Projects", "Conversations", "Actions", "Reviews", "Project tools"]
+      ).indexOf(entry.group);
     const filtered = entries
       .filter(
         (entry) =>
@@ -260,6 +271,11 @@ export default function AppSearch({
       )
       .sort(
         (a, b) =>
+          (!needle
+            ? (emptyRank(a) < 0 ? 9 : emptyRank(a)) -
+              (emptyRank(b) < 0 ? 9 : emptyRank(b))
+            : 0) ||
+          (!needle ? (b.updated || 0) - (a.updated || 0) : 0) ||
           score(b) - score(a) ||
           a.label.localeCompare(b.label) ||
           a.hint.localeCompare(b.hint) ||
@@ -273,7 +289,7 @@ export default function AppSearch({
       items,
       visible: expanded.includes(label) ? items : items.slice(0, GROUP_LIMIT),
     }));
-  }, [entries, query, expanded, scopeId, kind]);
+  }, [entries, query, expanded, scopeId, kind, workspace?.projectId]);
   const matches = groups.flatMap((group) => group.visible);
   const loading =
     chats.loading ||
@@ -407,21 +423,25 @@ export default function AppSearch({
             </select>
           </label>
         </div>
-        <p
-          className="px-4 pb-2 text-ui-meta text-ink-muted"
-          id={`${title}-coverage`}
-        >
-          {scopeId
-            ? `Searching ${workspace?.projectName ?? "this project"}. `
-            : "Searching active projects and unfiled work. "}
-          Names, saved notes and findings, current captured document versions,
-          and text files in project folders. Contents match the phrase you type.
-          Archived records, older document versions, conversation messages,
-          binary files, and ignored folders are excluded. File names also use
-          the saved file list.
-          {scopeId && " Actions navigate across the app."}
-        </p>
-        {fullText.enabled && (
+        <div className="search-summary" id={`${title}-coverage`}>
+          <span>
+            {scopeId
+              ? (workspace?.projectName ?? "This project")
+              : "Active projects and unfiled work"}
+          </span>
+          <details className="search-scope-details">
+            <summary>Search coverage</summary>
+            <p>
+              Names, saved notes and findings, current captured document
+              versions, and text files in project folders. Contents match the
+              phrase you type. Archived records, older document versions,
+              conversation messages, binary files, and ignored folders are
+              excluded. File names also use the saved file list.
+              {scopeId && " Actions navigate across the app."}
+            </p>
+          </details>
+        </div>
+        {fullText.enabled && query.trim() && (
           <p role="status" className="px-4 pb-2 text-ui-meta text-ink-muted">
             {!fullText.valid
               ? "Enter at least 2 characters to search contents; shorten very long queries."
@@ -501,11 +521,12 @@ export default function AppSearch({
               >
                 <span className="search-result-label">
                   {entry.label}
-                  {entry.preview && (
-                    <span className="search-result-preview">
-                      {entry.preview}
-                    </span>
-                  )}
+                  {entry.preview &&
+                    entry.preview.trim() !== entry.label.trim() && (
+                      <span className="search-result-preview">
+                        {entry.preview}
+                      </span>
+                    )}
                 </span>
                 <small>{entry.hint}</small>
               </button>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { Button, Menu, MenuItem } from "../../ui";
 import { Icon } from "../../ui/icons";
 import type {
@@ -11,7 +11,9 @@ import { confirmDialog } from "../DialogService";
 import DiffView from "./DiffView";
 import {
   checkedAgain,
+  checkedAll,
   leftOutBy,
+  uncheckedAll,
   uncheckedInside,
   useExcludedFiles,
 } from "./excludedFiles";
@@ -155,6 +157,79 @@ function IdentityForm({
   );
 }
 
+/** Checking a folder commits everything in it, so it says what that takes in. */
+const includeHeld = (held: string[]) =>
+  !held.length ||
+  confirmDialog(
+    `You unchecked ${held.join(", ")}. Git lists a new folder as one item, so including the folder commits what you unchecked too.`,
+    { title: "Include this folder", confirmLabel: "Include" },
+  );
+
+/** The changed files. Kept apart from the commit box, so typing a summary
+ * doesn't redraw thousands of rows. */
+const FileList = memo(function FileList({
+  files,
+  merging,
+  busy,
+  currentPath,
+  leftOut,
+  onToggle,
+  onSelect,
+  onDiscard,
+  onIgnore,
+  onOpen,
+}: {
+  files: ChangedFile[];
+  merging: boolean;
+  busy: boolean;
+  currentPath: string | undefined;
+  leftOut: (file: ChangedFile) => boolean;
+  onToggle: (file: ChangedFile) => void;
+  onSelect: (path: string) => void;
+  onDiscard: (file: ChangedFile) => void;
+  onIgnore: (path: string) => void;
+  onOpen: (path: string) => void;
+}) {
+  return (
+    <ul className="vc-files">
+      {files.map((file) => (
+        <li
+          key={file.path}
+          className={`vc-file${file.path === currentPath ? " is-selected" : ""}`}
+        >
+          {!merging && (
+            <input
+              type="checkbox"
+              checked={!leftOut(file) && !file.nestedRepository}
+              disabled={file.nestedRepository}
+              aria-label={`Include ${file.path}`}
+              onChange={() => onToggle(file)}
+            />
+          )}
+          <button
+            type="button"
+            className="vc-file-open"
+            aria-current={file.path === currentPath ? "true" : undefined}
+            onClick={() => onSelect(file.path)}
+          >
+            <StatusMark status={file.status} />
+            <FileName path={file.path} />
+          </button>
+          {file.status !== "conflicted" && (
+            <FileActions
+              file={file}
+              disabled={busy}
+              onDiscard={() => onDiscard(file)}
+              onIgnore={() => onIgnore(file.path)}
+              onOpen={() => onOpen(file.path)}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+});
+
 export default function ChangesPane({
   workspaceId,
   view,
@@ -204,26 +279,24 @@ export default function ChangesPane({
     [current],
   );
 
-  /** Checking a folder commits everything in it, so it says what that takes in. */
-  const includeHeld = (held: string[]) =>
-    !held.length ||
-    confirmDialog(
-      `You unchecked ${held.join(", ")}. Git lists a new folder as one item, so including the folder commits what you unchecked too.`,
-      { title: "Include this folder", confirmLabel: "Include" },
-    );
-  const toggle = async (file: ChangedFile) => {
-    if (!leftOut(file)) setExcluded(new Set(excluded).add(file.path));
-    else if (await includeHeld(uncheckedInside(file, excluded)))
-      setExcluded(checkedAgain(file, excluded, files));
-  };
+  const toggle = useCallback(
+    async (file: ChangedFile) => {
+      if (!leftOut(file)) setExcluded(new Set(excluded).add(file.path));
+      else if (await includeHeld(uncheckedInside(file, excluded)))
+        setExcluded(checkedAgain(file, excluded, files));
+    },
+    [leftOut, excluded, files, setExcluded],
+  );
+  // Both directions change only the listed rows: a file left out while it is
+  // off the list must still be left out when it comes back.
   const toggleAll = async () => {
-    if (allIncluded) setExcluded(new Set(files.map((file) => file.path)));
+    if (allIncluded) setExcluded(uncheckedAll(files, excluded));
     else if (
       await includeHeld(
         files.flatMap((file) => uncheckedInside(file, excluded)),
       )
     )
-      setExcluded(new Set());
+      setExcluded(checkedAll(files, excluded));
   };
   const ignoreHeld = async (path: string) => {
     if (await onAct({ kind: "ignore", path })) {
@@ -233,18 +306,37 @@ export default function ChangesPane({
     }
   };
 
-  const discard = async (file: ChangedFile) => {
-    const isNew = file.status === "untracked" || file.status === "added";
-    const confirmed = await confirmDialog(
-      isNew
-        ? `Move ${file.path} to the Trash?`
-        : file.status === "deleted"
-          ? `Bring ${file.path} back from its last commit?`
-          : `Discard your changes to ${file.path}? Your current copy goes to the Trash, and the file returns to its last commit.`,
-      { title: "Discard changes", confirmLabel: "Discard", destructive: true },
-    );
-    if (confirmed) await onAct({ kind: "discard", paths: [file.path] });
-  };
+  const discard = useCallback(
+    async (file: ChangedFile) => {
+      const isNew = file.status === "untracked" || file.status === "added";
+      const confirmed = await confirmDialog(
+        isNew
+          ? `Move ${file.path} to the Trash?`
+          : file.status === "deleted"
+            ? `Bring ${file.path} back from its last commit?`
+            : `Discard your changes to ${file.path}? Your current copy goes to the Trash, and the file returns to its last commit.`,
+        {
+          title: "Discard changes",
+          confirmLabel: "Discard",
+          destructive: true,
+        },
+      );
+      if (confirmed) await onAct({ kind: "discard", paths: [file.path] });
+    },
+    [onAct],
+  );
+  const onToggle = useCallback(
+    (file: ChangedFile) => void toggle(file),
+    [toggle],
+  );
+  const onDiscard = useCallback(
+    (file: ChangedFile) => void discard(file),
+    [discard],
+  );
+  const onIgnore = useCallback(
+    (path: string) => void onAct({ kind: "ignore", path }),
+    [onAct],
+  );
   const commit = async () => {
     const done = await onAct({
       kind: "commit",
@@ -342,44 +434,18 @@ export default function ChangesPane({
             {files.length === 1 ? "file" : "files"}
           </span>
         </label>
-        <ul className="vc-files">
-          {files.map((file) => (
-            <li
-              key={file.path}
-              className={`vc-file${file.path === current?.path ? " is-selected" : ""}`}
-            >
-              {!merging && (
-                <input
-                  type="checkbox"
-                  checked={!leftOut(file) && !file.nestedRepository}
-                  disabled={file.nestedRepository}
-                  aria-label={`Include ${file.path}`}
-                  onChange={() => void toggle(file)}
-                />
-              )}
-              <button
-                type="button"
-                className="vc-file-open"
-                aria-current={file.path === current?.path ? "true" : undefined}
-                onClick={() => setSelected(file.path)}
-              >
-                <StatusMark status={file.status} />
-                <FileName path={file.path} />
-              </button>
-              {file.status !== "conflicted" && (
-                <FileActions
-                  file={file}
-                  disabled={busy}
-                  onDiscard={() => void discard(file)}
-                  onIgnore={() =>
-                    void onAct({ kind: "ignore", path: file.path })
-                  }
-                  onOpen={() => onOpenFile(file.path)}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+        <FileList
+          files={files}
+          merging={merging}
+          busy={busy}
+          currentPath={current?.path}
+          leftOut={leftOut}
+          onToggle={onToggle}
+          onSelect={setSelected}
+          onDiscard={onDiscard}
+          onIgnore={onIgnore}
+          onOpen={onOpenFile}
+        />
         {view.filesTruncated && (
           <p className="vc-list-note">
             Showing the first {files.length.toLocaleString()} changed files. The

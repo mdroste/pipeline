@@ -138,6 +138,85 @@ pub fn due(store: &Store, at: i64) -> WorkbenchResult<Vec<(DeskRecord, i64)>> {
         .map(|(ws, id, revision)| Ok((desk::record(store, &ws, &id)?, revision)))
         .collect()
 }
+/// How long a claimed check stays out of the due set while it runs. A check
+/// whose result can't be recorded is tried again only after this.
+pub const CLAIM_SECONDS: i64 = 120;
+/// A check turned off because its spec can't be read: (project, check).
+pub type Unreadable = (String, String);
+/// A due check the worker has claimed: its occurrence revision and its spec.
+pub struct Claimed {
+    pub record: DeskRecord,
+    pub revision: i64,
+    pub monitor: Monitor,
+}
+/// Takes the due checks not already running, claiming each occurrence so the
+/// next pass skips it until it records a result or its claim runs out. A check
+/// whose saved spec can't be read is turned off and reported once instead.
+/// Returns the claimed checks and the unreadable ones, as (project, check).
+pub fn take_due(
+    store: &Store,
+    at: i64,
+    running: &std::collections::HashSet<String>,
+) -> WorkbenchResult<(Vec<Claimed>, Vec<Unreadable>)> {
+    let mut claimed = Vec::new();
+    let mut unreadable = Vec::new();
+    for (record, revision) in due(store, at)? {
+        if running.contains(&record.id) {
+            continue;
+        }
+        let monitor = match serde_json::from_value::<Monitor>(record.body.clone()) {
+            Ok(monitor) => monitor,
+            Err(error) => {
+                if disable_unreadable(store, &record, revision, &error.to_string())? {
+                    unreadable.push((record.workspace_id.clone(), record.id.clone()));
+                }
+                continue;
+            }
+        };
+        let n = store
+            .connection()?
+            .execute(
+                "UPDATE scheduled_checks SET next_due_at=?3 WHERE id=?1 AND revision=?2 AND enabled=1",
+                params![record.id, revision, at + CLAIM_SECONDS],
+            )
+            .map_err(err)?;
+        if n == 1 {
+            claimed.push(Claimed {
+                record,
+                revision,
+                monitor,
+            });
+        }
+    }
+    Ok((claimed, unreadable))
+}
+/// Turns off a check whose saved spec no longer reads, says why on the check,
+/// and raises one attention item. Reading it again would fail the same way.
+fn disable_unreadable(
+    store: &Store,
+    record: &DeskRecord,
+    revision: i64,
+    reason: &str,
+) -> WorkbenchResult<bool> {
+    let mut c = store.connection()?;
+    let tx = c.transaction().map_err(err)?;
+    let body = json!({"status":"failed","reason":format!("This check was turned off because its saved settings can't be read: {reason}")});
+    let n = tx.execute(
+        "UPDATE scheduled_checks SET enabled=0,last_outcome_json=?3,revision=revision+1 WHERE id=?1 AND revision=?2 AND enabled=1",
+        params![record.id, revision, body.to_string()],
+    ).map_err(err)?;
+    if n != 1 {
+        return Ok(false);
+    }
+    let dedup = desk::hash(format!("{}:{revision}:unreadable", record.id).as_bytes());
+    let aid = format!(
+        "attention_{}",
+        desk::hash(format!("{}:{dedup}", record.id).as_bytes())
+    );
+    let inserted = tx.execute("INSERT OR IGNORE INTO research_attention(id,workspace_id,check_id,fingerprint,body_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![aid,record.workspace_id,record.id,dedup,json!({"title":record.title,"checkKind":"unreadable","outcome":body,"interpretation":"This scheduled check no longer runs. Create it again if it is still needed."}).to_string(),desk::now()]).map_err(err)?;
+    tx.commit().map_err(err)?;
+    Ok(inserted == 1)
+}
 /// First success establishes a quiet baseline. Missed intervals coalesce into one check.
 pub fn record_outcome(
     store: &Store,
@@ -188,6 +267,12 @@ pub fn record_outcome(
     tx.execute("UPDATE scheduled_checks SET last_fingerprint=COALESCE(?2,last_fingerprint),last_outcome_json=?3,last_checked_at=?4,next_due_at=?5,consecutive_failures=?6,revision=revision+1 WHERE id=?1",params![id,fingerprint,body.to_string(),at,at+wait as i64,next_failures]).map_err(err)?;
     tx.commit().map_err(err)?;
     Ok(notify)
+}
+/// Unacknowledged changes Activity counts: only from checks still running in
+/// open projects, since a paused check or an archived project's can't be
+/// acted on from there.
+pub fn open_attention(store: &Store) -> WorkbenchResult<i64> {
+    store.connection()?.query_row("SELECT COUNT(*) FROM research_attention a JOIN scheduled_checks s ON s.id=a.check_id AND s.enabled=1 JOIN workspaces w ON w.id=a.workspace_id AND w.archived_at IS NULL WHERE a.acknowledged_at IS NULL",[],|r|r.get(0)).map_err(err)
 }
 pub fn list(store: &Store, ws: &str) -> WorkbenchResult<Value> {
     store.workspace(ws)?;

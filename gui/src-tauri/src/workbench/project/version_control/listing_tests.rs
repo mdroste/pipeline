@@ -193,3 +193,47 @@ fn the_size_checks_are_shared_by_every_new_folder() {
     let second = view.files.iter().find(|f| f.path == "second").unwrap();
     assert!(second.nested_repository);
 }
+
+#[test]
+fn every_local_branch_is_listed_however_many_newer_remote_branches_there_are() {
+    let temp = new_files_repository();
+    let root = temp.path();
+    fs::write(root.join("a.txt"), "a").unwrap();
+    sh(root, &["add", "a.txt"]);
+    let old = std::process::Command::new("git")
+        .env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00 +0000")
+        .env("GIT_AUTHOR_DATE", "2001-01-01T00:00:00 +0000")
+        .args(["commit", "-qm", "Old"])
+        .current_dir(root)
+        .status()
+        .unwrap();
+    assert!(old.success());
+    sh(root, &["branch", "old-draft"]);
+    fs::write(root.join("b.txt"), "b").unwrap();
+    sh(root, &["add", "b.txt"]);
+    sh(root, &["commit", "-qm", "New"]);
+    for index in 0..310 {
+        let name = format!("refs/remotes/origin/student-{index:03}");
+        sh(root, &["update-ref", &name, "HEAD"]);
+    }
+    sh(root, &["switch", "-q", "old-draft"]);
+
+    let view = ready(root);
+    let current = view.branches.iter().find(|b| b.current).unwrap();
+    assert_eq!(current.name, "old-draft");
+    assert!(view.branches.iter().any(|b| b.name == "main"));
+    act(
+        root,
+        Action::SwitchBranch {
+            name: "main".into(),
+        },
+    )
+    .unwrap();
+    act(
+        root,
+        Action::SwitchBranch {
+            name: "old-draft".into(),
+        },
+    )
+    .unwrap();
+}

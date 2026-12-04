@@ -117,6 +117,39 @@ pub(super) fn read_full_report(run_id: &str) -> Result<String, String> {
     report_text(&resolve_run(run_id)?.0)
 }
 
+fn read_bundle_head(dir: &Path) -> BundleHead {
+    // A finished run may keep its document record compressed.
+    crate::runs::read_run_file_bytes(
+        dir,
+        "context/document_bundle.json",
+        MAX_BUNDLE_BYTES as usize,
+    )
+    .ok()
+    .flatten()
+    .and_then(|bytes| serde_json::from_slice::<BundleHead>(&bytes).ok())
+    .unwrap_or_default()
+}
+
+/// Every file the run read: the input (a folder for a folder Review), the
+/// document actually reviewed, and each named input. No export may replace one.
+fn protected_inputs(manifest: &RunManifest, bundle: &BundleHead) -> Vec<PathBuf> {
+    let mut protected = [&manifest.input_path, &bundle.extraction.source_path]
+        .into_iter()
+        .chain(manifest.extra_input_sources.values())
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .collect::<Vec<_>>();
+    protected.sort();
+    protected.dedup();
+    protected
+}
+
+/// `protected_inputs` for a run that is not otherwise loaded.
+pub(super) fn run_protected_inputs(run_id: &str) -> Result<Vec<PathBuf>, String> {
+    let (dir, manifest) = resolve_run(run_id)?;
+    Ok(protected_inputs(&manifest, &read_bundle_head(&dir)))
+}
+
 fn load_run(dir: &Path, manifest: RunManifest) -> Result<LoadedRun, String> {
     if manifest.status == "running" {
         return Err("Wait for this Review to finish before exporting it".into());
@@ -131,16 +164,7 @@ fn load_run(dir: &Path, manifest: RunManifest) -> Result<LoadedRun, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         _ => report_text(dir)?,
     };
-    // A finished run may keep its document record compressed.
-    let bundle = crate::runs::read_run_file_bytes(
-        dir,
-        "context/document_bundle.json",
-        MAX_BUNDLE_BYTES as usize,
-    )
-    .ok()
-    .flatten()
-    .and_then(|bytes| serde_json::from_slice::<BundleHead>(&bytes).ok())
-    .unwrap_or_default();
+    let bundle = read_bundle_head(dir);
     let source = if bundle.extraction.source_path.is_empty() {
         manifest.input_path.clone()
     } else {
@@ -293,14 +317,7 @@ fn stem(run: &LoadedRun) -> String {
 fn generate(run: &LoadedRun, format: ReportFormat) -> Result<Generated, String> {
     let date = &run.export.meta.date;
     let stem = stem(run);
-    let mut protected = [&run.manifest.input_path, &run.bundle.extraction.source_path]
-        .into_iter()
-        .chain(run.manifest.extra_input_sources.values())
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .collect::<Vec<_>>();
-    protected.sort();
-    protected.dedup();
+    let protected = protected_inputs(&run.manifest, &run.bundle);
     let file = |bytes, suggested_name, filter, extension| Generated {
         bytes,
         suggested_name,
@@ -463,6 +480,8 @@ pub(super) async fn save_report_format(
     format: ReportFormat,
 ) -> Result<Option<ReportFormatExport>, String> {
     let generated = tokio::task::spawn_blocking(move || {
+        // Keep compaction and retention off the run while it is read.
+        let _hold = crate::runs::hold_from_retention(&run_id);
         let (dir, manifest) = resolve_run(&run_id)?;
         generate(&load_run(&dir, manifest)?, format)
     })
@@ -489,15 +508,29 @@ pub(super) async fn save_report_format(
     let chosen = chosen
         .into_path()
         .map_err(|error| format!("Invalid save location: {error}"))?;
-    let target = check_destination(&chosen, &generated.protected)?;
-    write_atomically(&target, &generated.bytes)?;
-    record_export_path(&target);
-    Ok(Some(ReportFormatExport {
-        path: target.to_string_lossy().into_owned(),
-        findings: generated.findings,
-        anchored: generated.anchored,
-        unanchored: generated.unanchored,
-    }))
+    // An annotated PDF can be 256 MB, and syncing it to a network folder
+    // must not hold an async worker.
+    tokio::task::spawn_blocking(move || {
+        let target = check_destination(&chosen, &generated.protected)?;
+        write_atomically(&target, &generated.bytes)?;
+        record_export_path(&target);
+        Ok(Some(ReportFormatExport {
+            path: display_path(&target),
+            findings: generated.findings,
+            anchored: generated.anchored,
+            unanchored: generated.unanchored,
+        }))
+    })
+    .await
+    .map_err(|error| format!("Export failed: {error}"))?
+}
+
+/// A saved file's path as the UI shows it: canonical paths on Windows carry a
+/// verbatim prefix. Reveal canonicalizes it again.
+pub(super) fn display_path(path: &Path) -> String {
+    crate::file_viewer::system_path(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[cfg(test)]

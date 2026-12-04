@@ -46,7 +46,7 @@ export default function ProjectIndexPage({
   const chats = useConversationIndex(
     showChats,
     chatFilter === "archived",
-    search,
+    chatSearch,
     chatFilter === "unfiled",
   );
   const [pins, setPins] = useState(loadProjectPins);

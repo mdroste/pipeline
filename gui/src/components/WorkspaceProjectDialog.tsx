@@ -194,6 +194,22 @@ export default function WorkspaceProjectDialog({
       setBusy(false);
     }
   };
+  /** Opens a project whose later setup steps failed, reporting a failure here. */
+  const openAnyway = async () => {
+    const workspace = created.current;
+    if (!workspace || busy) return;
+    // The earlier error stays up, with this button, until the open settles.
+    setBusy(true);
+    try {
+      await onCreated(workspace);
+    } catch (cause) {
+      setError(
+        `The project was created, but it could not be opened. ${workbenchErrorMessage(cause)}`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div
@@ -221,7 +237,7 @@ export default function WorkspaceProjectDialog({
             New project
           </h2>
         </div>
-        <label className="block text-xs">
+        <label className="block text-ui-label">
           Name
           <input
             data-autofocus
@@ -235,10 +251,10 @@ export default function WorkspaceProjectDialog({
         </label>
         {documentType === "paper" && (
           <details>
-            <summary className="text-xs cursor-pointer">
+            <summary className="text-ui-label cursor-pointer">
               Publication details
             </summary>
-            <label className="block text-xs">
+            <label className="block text-ui-label">
               Kind of paper <span className="text-gray-500">(optional)</span>
               <select
                 aria-label="Kind of paper"
@@ -339,7 +355,7 @@ export default function WorkspaceProjectDialog({
           </div>
         </div>
         {paper && (
-          <label className="block text-xs">
+          <label className="block text-ui-label">
             Document type
             <select
               aria-label="Document type"
@@ -357,7 +373,7 @@ export default function WorkspaceProjectDialog({
           </label>
         )}
         {!!roots.length && (
-          <label className="block text-xs">
+          <label className="block text-ui-label">
             Several documents found. Start with
             <select
               className={`${field} mt-1`}
@@ -391,10 +407,7 @@ export default function WorkspaceProjectDialog({
               type="button"
               className={secondary}
               disabled={busy}
-              onClick={() => {
-                const workspace = created.current;
-                if (workspace) void onCreated(workspace);
-              }}
+              onClick={() => void openAnyway()}
             >
               Open project anyway
             </button>

@@ -35,7 +35,17 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     if existing.is_some() && !automatic {
         return Ok(());
     }
-    let _guard = lock(store, &workspace.id)?;
+    // With no copy to keep or make there is only housekeeping, so a turn never
+    // waits on, or fails over, a background scan holding the project lock.
+    let needs_copy = mode == "edit" && file_mode == "review";
+    if existing.is_none() && !needs_copy {
+        if let Ok(_guard) = lock(store, &workspace.id) {
+            close_settled_conversation_tasks(store, &workspace.id);
+        }
+        return Ok(());
+    }
+    let _guard = lock_waiting(store, &workspace.id)?;
+    close_settled_conversation_tasks(store, &workspace.id);
     let mut replaced = None;
     if let Some(cp) = existing {
         let checkpoint: Checkpoint = decode(&record(store, &workspace.id, &cp, "checkpoint")?)?;
@@ -58,44 +68,64 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
             .remove("automaticWorkingCopy");
         replaced = Some(cp);
     }
-    if mode == "edit" && file_mode == "review" {
+    let mut created = None;
+    if needs_copy {
         let source = store.registered_root(&workspace)?;
         let settings: ProjectHomeSettings = decode(&home_record(store, &workspace.id)?)?;
-        let inventory = inventory_at(&source, &settings.ignored_paths)?;
+        let inventory = capture_inventory_at(&source, &settings.ignored_paths)?;
         if !inventory.complete {
             return Err(WorkbenchError::invalid("This project is too large or contains files that cannot be copied safely. Select files in Review edits, exclude large data folders in Project settings, or choose Direct edits under File changes in Assistant settings. Each copied file must fit within 32 MB and the copy within 256 MB."));
         }
-        let task = tasks::create_task(
+        let task = tasks::create_conversation_task(
             store,
             &workspace.id,
             format!("Conversation: {}", session.title),
-            None,
-            vec![],
-            vec![],
         )?;
-        let cp = tasks::checkpoint(
+        let cp = match tasks::checkpoint(
             store,
             &workspace.id,
             &task.id,
             inventory.files.into_iter().map(|f| f.path).collect(),
             "copy",
-        )?;
+        ) {
+            Ok(cp) => cp,
+            Err(error) => {
+                // Without a copy the task is empty; a retry makes a new one.
+                let _ =
+                    tasks::update_task(store, &workspace.id, &task.id, task.revision, "rejected");
+                return Err(error);
+            }
+        };
         session.overrides["projectCheckpointId"] = json!(cp.id);
         session.overrides["automaticWorkingCopy"] = json!(true);
+        created = Some(cp.id);
     }
-    if session.overrides != store.session_snapshot(session_id)?.session.overrides {
-        store.update_session(super::super::store::UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: id("conversation-copy")?,
-            overrides: Some(session.overrides),
-            title: None,
-            draft: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
-        })?;
+    let bind = || -> WorkbenchResult<()> {
+        if session.overrides != store.session_snapshot(session_id)?.session.overrides {
+            store.update_session(super::super::store::UpdateSessionRequest {
+                session_id: session.id.clone(),
+                expected_revision: session.revision,
+                operation_id: id("conversation-copy")?,
+                overrides: Some(session.overrides.clone()),
+                title: None,
+                draft: None,
+                archived: None,
+                preset_id: None,
+                paper_id: None,
+                clear_paper: None,
+            })?;
+        }
+        Ok(())
+    };
+    if let Err(error) = bind() {
+        if let Some(cp) = created {
+            // No conversation refers to the new copy: reject it, which also
+            // closes its task, and take its folder back.
+            if tasks::reject(store, &workspace.id, &cp).is_ok() {
+                let _ = tasks::reclaim_replaced_copy(store, &workspace.id, &cp);
+            }
+        }
+        return Err(error);
     }
     if let Some(cp) = replaced {
         // Only disk space is at stake, so a copy that can't go yet never stops
@@ -103,6 +133,37 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
         let _ = tasks::reclaim_replaced_copy(store, &workspace.id, &cp);
     }
     Ok(())
+}
+
+/// Conversation tasks from before they closed themselves, and any left by a
+/// copy that failed, stay open with nothing left to do. Close each one whose
+/// edit has settled or that never got a copy. Runs under the project lock, so
+/// no copy is being created for one of them meanwhile. Best effort.
+fn close_settled_conversation_tasks(store: &Store, ws: &str) {
+    let _ = (|| -> WorkbenchResult<()> {
+        let stale: Vec<String> = {
+            let conn = store.connection()?;
+            let mut statement = conn.prepare("SELECT t.id FROM project_records t WHERE t.workspace_id=?1 AND t.kind='task' AND json_extract(t.body_json,'$.status')='open' AND json_extract(t.body_json,'$.objective') LIKE 'Conversation: %' AND NOT EXISTS (SELECT 1 FROM project_records c WHERE c.workspace_id=?1 AND c.kind='checkpoint' AND json_extract(c.body_json,'$.taskId')=t.id AND json_extract(c.body_json,'$.state') IN ('isolated','review'))").map_err(err)?;
+            let ids = statement
+                .query_map([ws], |row| row.get(0))
+                .map_err(err)?
+                .collect::<Result<_, _>>()
+                .map_err(err)?;
+            ids
+        };
+        for task_id in stale {
+            let accepted = records_with_values(store, ws, "checkpoint", "$.taskId", &[&task_id])?
+                .iter()
+                .any(|c| {
+                    ["accepted", "partially_accepted"]
+                        .contains(&c.body["state"].as_str().unwrap_or(""))
+                });
+            let task = record(store, ws, &task_id, "task")?;
+            let status = if accepted { "completed" } else { "rejected" };
+            let _ = tasks::update_task(store, ws, &task_id, task.revision, status);
+        }
+        Ok(())
+    })();
 }
 
 #[cfg(test)]
@@ -427,6 +488,134 @@ mod tests {
         tasks::reject(&f.store, &f.ws, &cp).unwrap();
         working_copy(&f, &first);
         assert!(root.exists());
+    }
+    fn open_tasks(f: &Fixture) -> Vec<String> {
+        let mut open: Vec<String> = records(&f.store, &f.ws, "task")
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.body["status"] == "open")
+            .map(|t| t.body["objective"].as_str().unwrap().to_owned())
+            .collect();
+        open.sort();
+        open
+    }
+    fn task_status(f: &Fixture, cp: &str) -> String {
+        let checkpoint = record(&f.store, &f.ws, cp, "checkpoint").unwrap();
+        let task = checkpoint.body["taskId"].as_str().unwrap();
+        record(&f.store, &f.ws, task, "task").unwrap().body["status"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+    #[test]
+    fn a_conversation_task_follows_its_edit_and_leaves_the_researchers_tasks_alone() {
+        let f = fixture();
+        fs::write(f.root.join("paper.md"), "original").unwrap();
+        let mine = tasks::create_task(&f.store, &f.ws, "Draft intro".into(), None, vec![], vec![])
+            .unwrap();
+        let manual =
+            tasks::checkpoint(&f.store, &f.ws, &mine.id, vec!["paper.md".into()], "copy").unwrap();
+        tasks::reject(&f.store, &f.ws, &manual.id).unwrap();
+        let session = session(&f, "edit");
+        let (cp, root) = working_copy(&f, &session);
+        assert_eq!(open_tasks(&f), ["Conversation: Paper chat", "Draft intro"]);
+        fs::write(root.join("paper.md"), "revised").unwrap();
+        assistant_files::capture_session(&f.store, &session).unwrap();
+        let captured = record(&f.store, &f.ws, &cp, "checkpoint").unwrap();
+        let app = tasks::apply(
+            &f.store,
+            &f.ws,
+            &cp,
+            vec!["paper.md".into()],
+            captured.revision,
+        )
+        .unwrap();
+        assert_eq!(task_status(&f, &cp), "completed");
+        // Undo while the copy is still there reopens the edit, and its task.
+        tasks::undo(&f.store, &f.ws, &app.id).unwrap();
+        assert_eq!(task_status(&f, &cp), "open");
+        tasks::reject(&f.store, &f.ws, &cp).unwrap();
+        assert_eq!(task_status(&f, &cp), "rejected");
+        assert_eq!(open_tasks(&f), ["Draft intro"]);
+        // The next turn's copy has its own task; the settled one stays closed.
+        let (next, _) = working_copy(&f, &session);
+        assert_ne!(next, cp);
+        assert_eq!(open_tasks(&f), ["Conversation: Paper chat", "Draft intro"]);
+    }
+    #[test]
+    fn conversation_tasks_left_open_by_earlier_builds_are_closed() {
+        let f = fixture();
+        fs::write(f.root.join("paper.md"), "original").unwrap();
+        let orphan = tasks::create_task(
+            &f.store,
+            &f.ws,
+            "Conversation: Old chat".into(),
+            None,
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let settled = tasks::create_task(
+            &f.store,
+            &f.ws,
+            "Conversation: Other chat".into(),
+            None,
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let cp = tasks::checkpoint(
+            &f.store,
+            &f.ws,
+            &settled.id,
+            vec!["paper.md".into()],
+            "copy",
+        )
+        .unwrap();
+        tasks::reject(&f.store, &f.ws, &cp.id).unwrap();
+        tasks::create_task(&f.store, &f.ws, "Draft intro".into(), None, vec![], vec![]).unwrap();
+        assert_eq!(open_tasks(&f).len(), 3);
+        prepare(&f.store, &session(&f, "inspect")).unwrap();
+        assert_eq!(open_tasks(&f), ["Draft intro"]);
+        assert_eq!(
+            record(&f.store, &f.ws, &orphan.id, "task").unwrap().body["status"],
+            "rejected"
+        );
+    }
+    #[test]
+    fn a_turn_waits_briefly_for_a_scan_and_needs_no_lock_without_a_copy() {
+        let f = fixture();
+        fs::write(f.root.join("paper.md"), "original").unwrap();
+        let held = lock(&f.store, &f.ws).unwrap();
+        // An inspect turn has no copy to make, so a running scan cannot stop it.
+        prepare(&f.store, &session(&f, "inspect")).unwrap();
+        // An edit turn waits for the scan to finish instead of failing.
+        let edit = session(&f, "edit");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        prepare(&f.store, &edit).unwrap();
+        release.join().unwrap();
+        assert!(
+            f.store.session_snapshot(&edit).unwrap().session.overrides["projectCheckpointId"]
+                .is_string()
+        );
+    }
+    #[test]
+    fn a_copy_that_cannot_be_made_leaves_no_open_task() {
+        let f = fixture();
+        fs::write(f.root.join("paper.md"), "original").unwrap();
+        // The folder for private copies cannot be created, so the copy fails
+        // after its task exists.
+        fs::write(f.store.root_path().join("project-copies"), "").unwrap();
+        let session = session(&f, "edit");
+        for _ in 0..2 {
+            assert!(prepare(&f.store, &session).is_err());
+        }
+        assert!(open_tasks(&f).is_empty());
+        assert_eq!(records(&f.store, &f.ws, "task").unwrap().len(), 2);
+        assert!(records(&f.store, &f.ws, "checkpoint").unwrap().is_empty());
     }
     #[test]
     fn oversized_input_fails_without_binding_a_partial_copy() {

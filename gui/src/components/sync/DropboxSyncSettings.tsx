@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   configureDropboxSync,
@@ -23,11 +23,9 @@ import { confirmDialog } from "../DialogService";
 import SyncConflicts from "./SyncConflicts";
 import { button, input } from "../../ui/classes";
 
-export default function DropboxSyncSettings({
-  onSavingChange,
-}: {
-  onSavingChange: (saving: boolean) => void;
-}) {
+// Sync work started here lives in the shared sync store and finishes even if
+// Settings closes, so none of it counts as unsaved Settings changes.
+export default function DropboxSyncSettings() {
   const { status, busy, error } = useDropboxSync();
   const [name, setName] = useState("");
   const [localError, setLocalError] = useState("");
@@ -37,10 +35,13 @@ export default function DropboxSyncSettings({
   useEffect(() => {
     if (config) setName(config.deviceName);
   }, [config?.deviceId, config?.deviceName]);
+  const mounted = useRef(true);
   useEffect(() => {
-    onSavingChange(busy || restoring);
-    return () => onSavingChange(false);
-  }, [busy, restoring, onSavingChange]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const attempt = async (work: () => Promise<unknown>) => {
     try {
       setLocalError("");
@@ -49,17 +50,19 @@ export default function DropboxSyncSettings({
       setLocalError(workbenchErrorMessage(cause));
     }
   };
-  const choose = () =>
+  const choose = (reconnect = false) =>
     attempt(async () => {
       const folder = await open({
-        title: "Choose your local Dropbox folder",
+        title: reconnect
+          ? "Choose the Dropbox folder that now holds Pipeline Sync"
+          : "Choose your local Dropbox folder",
         directory: true,
         multiple: false,
       });
       if (typeof folder !== "string") return;
       await configureDropboxSync({
         folder,
-        deviceName: name.trim(),
+        deviceName: name.trim() || config?.deviceName || "",
         enabled: true,
       });
       await runDropboxSync();
@@ -77,9 +80,13 @@ export default function DropboxSyncSettings({
     setRestoring(true);
     try {
       flushDrafts();
-      if (device)
-        restoreSyncLayout(await dropboxSyncClient.version(device.versionId));
-      else undoSyncLayout();
+      if (device) {
+        const layout = await dropboxSyncClient.version(device.versionId);
+        // Settings closed while the layout was loading: don't change a
+        // workspace the user has already moved on to.
+        if (!mounted.current) return;
+        restoreSyncLayout(layout);
+      } else undoSyncLayout();
       setBackup(hasSyncLayoutBackup());
       const layout = captureSyncLayout();
       await router.navigate({
@@ -89,7 +96,7 @@ export default function DropboxSyncSettings({
         sessionId: layout["pipeline.workspace.sessionId"] || undefined,
       });
     } finally {
-      setRestoring(false);
+      if (mounted.current) setRestoring(false);
     }
   };
   const disabled = busy || restoring;
@@ -168,6 +175,15 @@ export default function DropboxSyncSettings({
                 onClick={() => void attempt(() => runDropboxSync())}
               >
                 {busy ? "Syncing…" : "Sync now"}
+              </button>
+              <button
+                type="button"
+                className={button}
+                disabled={disabled}
+                title="Use this if you moved or renamed your Dropbox folder"
+                onClick={() => void choose(true)}
+              >
+                Reconnect folder…
               </button>
               {name.trim() && name.trim() !== config.deviceName && (
                 <button
@@ -306,9 +322,16 @@ export default function DropboxSyncSettings({
             Concurrent records are kept for review. Permanent deletions require
             attention; use Archive to hide a project or conversation everywhere.
             Wait for Dropbox to finish uploading before switching computers.
-            Saved document blobs up to 128 MiB each are supported; unavailable,
-            oversized, or incomplete data is reported instead of silently
-            omitted.
+            Saved documents and LaTeX source folders up to 256 MiB per file are
+            supported. A record that can't be copied, or a damaged file in the
+            Dropbox folder, is listed under pending records while everything
+            else keeps syncing.
+          </p>
+          <p className="mt-2">
+            If you move or rename your Dropbox folder, choose Reconnect folder
+            and pick its new location. Pipeline checks that it holds this
+            library before using it. Use the same version of Pipeline on every
+            computer that shares a sync folder.
           </p>
         </details>
       </div>

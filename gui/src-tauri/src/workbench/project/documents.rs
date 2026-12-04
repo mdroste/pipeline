@@ -73,7 +73,7 @@ fn full_text(store: &Store, revision: &research::PaperRevision) -> WorkbenchResu
         return Ok(String::new());
     };
     let p = Path::new(reference);
-    if p.parent() != Some(store.root_path().join("blobs").as_path()) {
+    if !crate::workbench::store::is_immutable_blob(store.root_path(), p) {
         return Err(crate::workbench::store::outside_folder_error(
             "This document's text",
             p,

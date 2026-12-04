@@ -169,8 +169,8 @@ it("searches palette names through the appearance controls", () => {
     "iris-dark",
   );
   const entry = entries.find((entry) => entry.label === "Appearance")!;
-  expect(entry.description).toContain("Harbor, Parchment, Iris");
-  expect(entry.description).toContain("Grove, Ember, Lagoon");
+  expect(entry.keywords).toContain("Harbor, Parchment, Iris");
+  expect(entry.keywords).toContain("Grove, Ember, Lagoon");
   expect(entry.value).toBe("Iris Dark");
   expect(
     document.getElementById(entry.target)?.querySelector('[role="radiogroup"]'),

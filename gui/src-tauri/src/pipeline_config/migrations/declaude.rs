@@ -1,9 +1,7 @@
 //! Upgrade the exact prior Declaude contract as a unit. Custom prompts keep
 //! their old contract; cosmetic stock labels can still be renamed independently.
 //! Model choices, disabled stages, and all other user settings remain intact.
-use super::super::{
-    declaude::declaude_profile, read_profile_file, restore_profile_bytes, ProfileData,
-};
+use super::super::{declaude::declaude_profile, restore_profile_bytes, ProfileData};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
@@ -60,19 +58,25 @@ pub(super) fn migrate(profiles: &Path) -> Result<(), String> {
         return Ok(());
     }
     let path = profiles.join("declaude.json");
-    if path.exists() {
-        let content = read_profile_file(&path)?;
-        let mut profile: ProfileData =
-            serde_json::from_str(&content).map_err(|error| error.to_string())?;
-        if upgrade(&mut profile)
-            && super::validated_for_migration(&path, &profile, "Declaude editorial contract")
-        {
-            let content = serde_json::to_vec_pretty(&profile).map_err(|error| error.to_string())?;
-            restore_profile_bytes(&path, &content).map_err(|error| error.to_string())?;
+    let migration = "Declaude editorial contract";
+    let loaded = path
+        .exists()
+        .then(|| super::load_for_migration(&path, migration))
+        .flatten();
+    if let Some(mut profile) = loaded {
+        if upgrade(&mut profile) && super::validated_for_migration(&path, &profile, migration) {
+            let content = serde_json::to_vec_pretty(&profile)
+                .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
+            restore_profile_bytes(&path, &content)
+                .map_err(|error| format!("Failed to update '{}': {error}", path.display()))?;
         }
     }
-    std::fs::write(marker, b"structured-editorial-verification\n")
-        .map_err(|error| error.to_string())
+    std::fs::write(&marker, b"structured-editorial-verification\n").map_err(|error| {
+        format!(
+            "Failed to record the Declaude contract migration '{}': {error}",
+            marker.display()
+        )
+    })
 }
 
 const SYSTEM_HASH: &str = "a01dd040344d81d90d246341fd95d6033654f2e9b8cdeac73e225ef129ca9555";

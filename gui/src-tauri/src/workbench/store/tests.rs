@@ -5,6 +5,10 @@ use super::*;
 mod conversation_indexes;
 #[path = "tests/integration_migration.rs"]
 mod integration_migration;
+#[path = "tests/migration_retries.rs"]
+mod migration_retries;
+#[path = "tests/retired_bindings.rs"]
+mod retired_bindings;
 
 #[test]
 fn project_read_indexes_upgrade_and_avoid_full_scans_and_sorts() {

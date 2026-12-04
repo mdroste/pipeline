@@ -72,6 +72,72 @@ pub(super) fn page_on(
         next_cursor,
     })
 }
+/// Search the complete task metadata stream before applying the page limit.
+pub fn search_task_page(
+    store: &Store,
+    workspace: &str,
+    before: Option<&TaskCursor>,
+    query: &str,
+    status: &str,
+) -> WorkbenchResult<TaskPage> {
+    scope(store, workspace)?;
+    if !["all", "open", "completed", "rejected"].contains(&status) {
+        return Err(WorkbenchError::invalid("Invalid action item filter"));
+    }
+    if let Some(c) = before {
+        valid_id(&c.id)?;
+        if c.updated_at.len() > 128 {
+            return Err(WorkbenchError::invalid("Invalid task cursor"));
+        }
+    }
+    let conn = store.connection()?;
+    let mut statement = conn.prepare("SELECT id,workspace_id,kind,revision,body_json,updated_at FROM project_records WHERE workspace_id=?1 AND kind='task' AND (?2='all' OR (?2='open' AND json_extract(body_json,'$.status') NOT IN ('completed','rejected')) OR json_extract(body_json,'$.status')=?2) AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id>?4)) ORDER BY updated_at DESC,id").map_err(err)?;
+    let rows = statement
+        .query_map(
+            params![
+                workspace,
+                status,
+                before.map(|c| &c.updated_at),
+                before.map(|c| &c.id)
+            ],
+            read_record,
+        )
+        .map_err(err)?;
+    let query = query.trim().to_lowercase();
+    let mut records = Vec::new();
+    let mut more = false;
+    for row in rows {
+        let record = row.map_err(err)?;
+        if !record
+            .body
+            .get("objective")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase()
+            .contains(&query)
+        {
+            continue;
+        }
+        if records.len() == TASK_LIMIT {
+            more = true;
+            break;
+        }
+        records.push(record);
+    }
+    let next_cursor = if more {
+        records.last().map(|last| TaskCursor {
+            updated_at: last.updated_at.clone(),
+            id: last.id.clone(),
+        })
+    } else {
+        None
+    };
+    Ok(TaskPage {
+        records,
+        next_cursor,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +165,17 @@ mod tests {
         let second = task_page(&s, &ws, first.next_cursor.as_ref()).unwrap();
         assert_eq!(second.records[0].id, "task-0000");
         assert!(second.next_cursor.is_none());
+        let found = search_task_page(&s, &ws, None, "open_sentinel", "open").unwrap();
+        assert_eq!(found.records.len(), 1);
+        assert_eq!(found.records[0].id, "task-0000");
+        assert!(found.next_cursor.is_none());
+        assert!(
+            search_task_page(&s, &ws, None, "open_sentinel", "completed")
+                .unwrap()
+                .records
+                .is_empty()
+        );
+        assert!(search_task_page(&s, &ws, None, "", "invalid").is_err());
         c.execute("UPDATE project_records SET body_json=json_set(body_json,'$.status','open','$.objective','x')",[]).unwrap();
         assert!(project_context(&s, &ws)
             .unwrap()

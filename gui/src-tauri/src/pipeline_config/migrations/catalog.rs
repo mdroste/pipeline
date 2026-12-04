@@ -1,8 +1,8 @@
 //! Ordered catalog upgrade dispatch and exact migration marker records.
 
 use super::super::{
-    builtin_primary_readers, configure_artifact_flow, read_profile_file, restore_profile_bytes,
-    ProfileData, MIGRATED_BUILTIN_PROFILES, RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES,
+    builtin_primary_readers, configure_artifact_flow, restore_profile_bytes,
+    MIGRATED_BUILTIN_PROFILES, RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES,
     V9_RETIRED_BUILTIN_PROFILES,
 };
 use super::prompts::{
@@ -15,7 +15,7 @@ use super::suites::{
     refresh_parsimonious_prompt_defaults, refresh_stale_auto_review_suites,
     refresh_stale_grant_review_suite,
 };
-use super::validated_for_migration;
+use super::{load_for_migration, validated_for_migration};
 use std::fs;
 use std::path::Path;
 
@@ -79,8 +79,11 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     // This must run before the older orientation-pair refresh below, so a
     // pre-v2 store is archived and recreated once rather than half-upgraded.
     let structured_auto_review_marker = profiles.join(".structured-auto-review-contract-v2");
+    // Suites replaced wholesale below are already in the current format; the
+    // older field-by-field upgrades further down must not rewrite them.
+    let mut replaced_suites: Vec<&str> = Vec::new();
     if !structured_auto_review_marker.exists() {
-        refresh_stale_auto_review_suites(profiles)?;
+        replaced_suites.extend(refresh_stale_auto_review_suites(profiles)?);
         fs::write(
             &structured_auto_review_marker,
             b"structured-specialist-auto-review\n",
@@ -161,7 +164,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     // built-in id but do not have the grant-review skeleton are left alone.
     let structured_grant_review_marker = profiles.join(".structured-grant-review-contract-v2");
     if !structured_grant_review_marker.exists() {
-        refresh_stale_grant_review_suite(profiles)?;
+        replaced_suites.extend(refresh_stale_grant_review_suite(profiles)?);
         fs::write(
             &structured_grant_review_marker,
             b"typed-validated-grant-review\n",
@@ -183,13 +186,12 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     if !artifact_marker.exists() {
         for id in MIGRATED_BUILTIN_PROFILES {
             let path = profiles.join(format!("{id}.json"));
-            if !path.exists() {
+            if !path.exists() || replaced_suites.contains(id) {
                 continue;
             }
-            let content = read_profile_file(&path)
-                .map_err(|error| format!("Failed to read '{}': {error}", path.display()))?;
-            let mut profile: ProfileData = serde_json::from_str(&content)
-                .map_err(|error| format!("Failed to parse '{}': {error}", path.display()))?;
+            let Some(mut profile) = load_for_migration(&path, "artifact-flow") else {
+                continue;
+            };
             profile.steps = configure_artifact_flow(
                 profile.steps,
                 &profile.extraction.input_mode,
@@ -224,13 +226,12 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     if !prompt_marker.exists() {
         for id in MIGRATED_BUILTIN_PROFILES {
             let path = profiles.join(format!("{id}.json"));
-            if !path.exists() {
+            if !path.exists() || replaced_suites.contains(id) {
                 continue;
             }
-            let content = read_profile_file(&path)
-                .map_err(|error| format!("Failed to read '{}': {error}", path.display()))?;
-            let mut profile: ProfileData = serde_json::from_str(&content)
-                .map_err(|error| format!("Failed to parse '{}': {error}", path.display()))?;
+            let Some(mut profile) = load_for_migration(&path, "shipped-prompt") else {
+                continue;
+            };
             if migrate_shipped_prompt_defaults(&mut profile) {
                 if !validated_for_migration(&path, &profile, "shipped-prompt") {
                     continue;
@@ -258,13 +259,12 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     if !retrieval_prompt_marker.exists() {
         for id in MIGRATED_BUILTIN_PROFILES {
             let path = profiles.join(format!("{id}.json"));
-            if !path.exists() {
+            if !path.exists() || replaced_suites.contains(id) {
                 continue;
             }
-            let content = read_profile_file(&path)
-                .map_err(|error| format!("Failed to read '{}': {error}", path.display()))?;
-            let mut profile: ProfileData = serde_json::from_str(&content)
-                .map_err(|error| format!("Failed to parse '{}': {error}", path.display()))?;
+            let Some(mut profile) = load_for_migration(&path, "efficient-retrieval") else {
+                continue;
+            };
             if migrate_efficient_retrieval_defaults(&mut profile) {
                 if !validated_for_migration(&path, &profile, "efficient-retrieval") {
                     continue;
@@ -296,13 +296,12 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     if !review_quality_prompt_marker.exists() {
         for id in MIGRATED_BUILTIN_PROFILES {
             let path = profiles.join(format!("{id}.json"));
-            if !path.exists() {
+            if !path.exists() || replaced_suites.contains(id) {
                 continue;
             }
-            let content = read_profile_file(&path)
-                .map_err(|error| format!("Failed to read '{}': {error}", path.display()))?;
-            let mut profile: ProfileData = serde_json::from_str(&content)
-                .map_err(|error| format!("Failed to parse '{}': {error}", path.display()))?;
+            let Some(mut profile) = load_for_migration(&path, "review-quality-prompt") else {
+                continue;
+            };
             if migrate_review_quality_prompt_defaults(&mut profile) {
                 if !validated_for_migration(&path, &profile, "review-quality-prompt") {
                     continue;
@@ -335,11 +334,11 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     let context_cache_marker = profiles.join(".builtin-catalog-v7");
     if !context_cache_marker.exists() {
         let path = profiles.join("deep-review.json");
-        if path.exists() {
-            let content = read_profile_file(&path)
-                .map_err(|error| format!("Failed to read '{}': {error}", path.display()))?;
-            let mut profile: ProfileData = serde_json::from_str(&content)
-                .map_err(|error| format!("Failed to parse '{}': {error}", path.display()))?;
+        let loaded = path
+            .exists()
+            .then(|| load_for_migration(&path, "context-cache"))
+            .flatten();
+        if let Some(mut profile) = loaded {
             if validated_for_migration(&path, &profile, "context-cache")
                 && matches_prior_stock_full_review(&profile)?
             {

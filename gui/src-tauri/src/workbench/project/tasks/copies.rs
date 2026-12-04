@@ -2,10 +2,10 @@
 
 use super::{application::ensure_no_application, Checkpoint, ResearchTask};
 use crate::workbench::project::{
-    blob, blob_read, decode, err, files,
+    blob_on, capture_inventory_at, decode, err, files,
     git_process::{capture_git, git_path, GitLimits},
-    hash, home_record, id, ignored, inventory_at, lock, now, put, record, root, version_control,
-    FileEntry, ProjectHomeSettings, ProjectRecord, MAX_CAPTURE, MAX_FILES, SCRATCH,
+    hash, home_record, id, ignored, lock, now, put, record, root, version_control, FileEntry,
+    ProjectHomeSettings, ProjectRecord, MAX_CAPTURE, MAX_FILES, SCRATCH,
 };
 use crate::workbench::{
     research,
@@ -250,6 +250,10 @@ pub(in crate::workbench::project) fn checkpoint(
     }
     let reader = files::SafeRoot::open(&source)?;
     let mut base = BTreeMap::new();
+    // The bytes read here also fill the copy, so no file is read back from
+    // storage; together they stay within MAX_CAPTURE.
+    let mut contents = BTreeMap::new();
+    let connection = store.connection()?;
     let mut total = 0;
     for path in paths {
         files::relative(&path)?;
@@ -272,14 +276,16 @@ pub(in crate::workbench::project) fn checkpoint(
         base.insert(
             path.clone(),
             FileEntry {
-                path,
-                hash: Some(blob(store, ws, &bytes, task_id)?),
+                path: path.clone(),
+                hash: Some(blob_on(&connection, store, ws, &bytes, task_id)?),
                 size: bytes.len() as u64,
                 status: "captured".into(),
                 executable: files::executable(&meta),
             },
         );
+        contents.insert(path, bytes);
     }
+    drop(connection);
     let checkpoint_id = id("checkpoint")?;
     let parent = super::super::connections::private_copy_parent(store, ws);
     fs::create_dir_all(
@@ -376,7 +382,9 @@ pub(in crate::workbench::project) fn checkpoint(
     }
     let target = files::SafeRoot::open(&task_root)?;
     for (n, (path, file)) in base.iter().enumerate() {
-        let bytes = blob_read(store, ws, file.hash.as_deref().unwrap_or_default())?;
+        let bytes = contents
+            .remove(path)
+            .ok_or_else(|| WorkbenchError::invalid("A captured file is missing from the copy"))?;
         target.replace(
             path,
             None,
@@ -420,11 +428,12 @@ pub(in crate::workbench::project) fn capture_changes(
     }
     let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
     research::jobs::ensure_copy_free(ws, &task_root)?;
-    let inventory = inventory_at(&task_root, &[])?;
+    let inventory = capture_inventory_at(&task_root, &[])?;
     if !inventory.complete {
         return Err(WorkbenchError::invalid("Task contains unsupported/large files or exceeds capture limits; remove them or narrow the task before review"));
     }
     let reader = files::SafeRoot::open(&task_root)?;
+    let connection = store.connection()?;
     let mut proposed = BTreeMap::new();
     for mut f in inventory.files {
         // Base and earlier captures stored their content as blobs already.
@@ -433,7 +442,7 @@ pub(in crate::workbench::project) fn capture_changes(
             .any(|known| known.get(&f.path).is_some_and(|k| k.hash == f.hash));
         if !stored {
             let bytes = reader.read(&f.path)?;
-            f.hash = Some(blob(store, ws, &bytes, checkpoint_id)?);
+            f.hash = Some(blob_on(&connection, store, ws, &bytes, checkpoint_id)?);
         }
         proposed.insert(f.path.clone(), f);
     }
@@ -453,7 +462,7 @@ pub(in crate::workbench::project) fn capture_changes(
         if let Ok(bytes) = reader.read(path) {
             let mut f = entry.clone();
             f.size = bytes.len() as u64;
-            f.hash = Some(blob(store, ws, &bytes, checkpoint_id)?);
+            f.hash = Some(blob_on(&connection, store, ws, &bytes, checkpoint_id)?);
             proposed.insert(path.clone(), f);
         }
     }
@@ -482,7 +491,9 @@ pub(in crate::workbench::project) fn reject(
     }
     research::jobs::ensure_copy_free(ws, Path::new(&c.task_root))?;
     c.state = "rejected".into();
-    put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)
+    let saved = put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
+    super::settle_automatic_task(store, ws, &c);
+    Ok(saved)
 }
 
 pub fn task_session(

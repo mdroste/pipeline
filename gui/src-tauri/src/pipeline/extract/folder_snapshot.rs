@@ -14,10 +14,12 @@
 use super::folder::MAX_INVENTORY_FILES;
 use super::*;
 
-/// Folders a copy leaves out. Narrower than the inventory's list: a package's
-/// own code often lives in `build`, `dist`, or `target`, and the size limits
-/// bound those folders like any other.
-const COPY_SKIP_DIRS: &[&str] = &[".git", "node_modules", "__pycache__", ".venv", "venv"];
+/// Generated folders a copy leaves out. The inventory and fan-out globs skip
+/// the same list, so they cover exactly what the copy holds. A package's own
+/// code often lives in `build`, `dist`, or `target`, so those stay, and the
+/// size limits bound them like any other folder.
+pub(crate) const GENERATED_DIRS: &[&str] =
+    &[".git", "node_modules", "__pycache__", ".venv", "venv"];
 
 /// Recorded at the root of a copy that left something out. Hidden, so fan-out
 /// and inventories never treat it as package content, and no selected folder
@@ -156,7 +158,7 @@ fn plan_within(
                 omissions.unreadable += 1;
                 continue;
             };
-            if file_type.is_dir() && COPY_SKIP_DIRS.contains(&name.as_ref()) {
+            if file_type.is_dir() && GENERATED_DIRS.contains(&name.as_ref()) {
                 omissions.record_folder(&path);
             } else if name.starts_with('.') {
                 omissions.hidden += 1;

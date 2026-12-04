@@ -77,9 +77,14 @@ pub(super) fn save_record(run_dir: &Path, record: &CompactionRecord) -> Result<(
     if json.len() > MAX_RECORD_BYTES {
         return Err("The compaction record exceeds its size limit".into());
     }
+    // Never create the run folder itself: a run moved to Trash while a
+    // pass worked on it must stay gone, not come back as an empty run.
     let directory = run_dir.join(RECORD_DIR);
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("Cannot create {}: {error}", directory.display()))?;
+    match fs::create_dir(&directory) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(format!("Cannot create {}: {error}", directory.display())),
+    }
     write_text_atomic(&directory, RECORD_NAME, &json)
 }
 
@@ -283,6 +288,64 @@ pub(crate) fn expand_copy(run_dir: &Path, copy_root: &Path, prefix: &str) -> Res
         fs::remove_file(&compressed)
             .map_err(|error| format!("Cannot finish expanding {rel}: {error}"))?;
     }
+    repair_unrecorded_copies(run_dir, copy_root, prefix, &record)
+}
+
+/// Undo a compressed copy that the record does not list, which an older
+/// release could leave when a pass stopped before saving the record. A
+/// captured `<rel>.gz` is never compaction's: compaction skips any file
+/// whose compressed name the manifest lists. Each copy is expanded only when
+/// it holds the exact bytes the manifest records; any other is left for the
+/// source check to reject.
+fn repair_unrecorded_copies(
+    run_dir: &Path,
+    copy_root: &Path,
+    prefix: &str,
+    record: &CompactionRecord,
+) -> Result<(), String> {
+    let Some(manifest) = read_utf8_at_most(
+        &run_dir.join("manifest.json"),
+        super::MAX_MANIFEST_BYTES,
+        "Run manifest",
+    )
+    .ok()
+    .and_then(|json| serde_json::from_str::<super::RunManifest>(&json).ok()) else {
+        return Ok(());
+    };
+    let listed: std::collections::HashSet<&str> = manifest
+        .artifacts
+        .iter()
+        .map(|entry| entry.rel_path.as_str())
+        .collect();
+    for entry in manifest.artifacts.iter().filter(|entry| {
+        entry.rel_path.starts_with(prefix) && !record.compressed.contains(&entry.rel_path)
+    }) {
+        let rel = entry.rel_path.as_str();
+        let packed_rel = format!("{rel}{GZIP_SUFFIX}");
+        let compressed = copy_root.join(&packed_rel);
+        if listed.contains(packed_rel.as_str()) || fs::symlink_metadata(&compressed).is_err() {
+            continue;
+        }
+        let plain = copy_root.join(rel);
+        if fs::symlink_metadata(&plain).is_err() {
+            let stored = StoredFile::Gzip(compressed.clone());
+            let Ok((bytes, more)) = stored.read_at_most(entry.bytes as usize) else {
+                continue;
+            };
+            if more
+                || bytes.len() as u64 != entry.bytes
+                || super::short_sha256(&bytes) != entry.sha256
+            {
+                continue;
+            }
+            let modified = fs::metadata(&compressed)
+                .and_then(|meta| meta.modified())
+                .ok();
+            write_new_file(&plain, &bytes, modified)?;
+        }
+        fs::remove_file(&compressed)
+            .map_err(|error| format!("Cannot finish expanding {rel}: {error}"))?;
+    }
     Ok(())
 }
 
@@ -307,6 +370,7 @@ impl RebuiltPages {
             .ok()
             .filter(|path| path.starts_with(&run_dir))
             .ok_or("The PDF for this run's page images is missing")?;
+        verify_captured_pdf(&run_dir, &pages.pdf, &pdf)?;
         let directory = tempfile::Builder::new()
             .prefix("pipeline-pages-")
             .tempdir()
@@ -340,6 +404,39 @@ impl RebuiltPages {
     pub(crate) fn rel_paths(&self) -> impl Iterator<Item = &str> {
         self.files.keys().map(String::as_str)
     }
+}
+
+/// Check the PDF that rebuilds a run's pages against the run's manifest.
+/// A newer Poppler can render the same PDF to slightly different bytes, so
+/// readers accept a rebuilt page that differs from its recorded checksum
+/// only because this check passed.
+fn verify_captured_pdf(run_dir: &Path, rel: &str, pdf: &Path) -> Result<(), String> {
+    use sha2::{Digest as _, Sha256};
+    let changed = || format!("The PDF for this run's page images changed since capture: {rel}");
+    let manifest = read_utf8_at_most(
+        &run_dir.join("manifest.json"),
+        super::MAX_MANIFEST_BYTES,
+        "Run manifest",
+    )?;
+    let manifest = serde_json::from_str::<super::RunManifest>(&manifest)
+        .map_err(|error| format!("Cannot read the run manifest: {error}"))?;
+    let entry = manifest
+        .artifacts
+        .iter()
+        .find(|entry| entry.rel_path == rel)
+        .ok_or_else(changed)?;
+    let mut file = crate::safety::open_regular_file(pdf)?;
+    let mut digest = Sha256::new();
+    let bytes = std::io::copy(&mut file, &mut digest)
+        .map_err(|error| format!("Cannot read {rel}: {error}"))?;
+    let hash = format!("{:x}", digest.finalize());
+    if entry.sha256.is_empty()
+        || bytes != entry.bytes
+        || (entry.sha256 != hash && entry.sha256 != hash[..16])
+    {
+        return Err(changed());
+    }
+    Ok(())
 }
 
 /// The number in a pdftoppm file name such as `page-007.jpg`.

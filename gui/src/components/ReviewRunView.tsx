@@ -1,3 +1,5 @@
+import PageHeader from "../ui/PageHeader";
+import WorkStatus from "../ui/WorkStatus";
 import type { ReactNode } from "react";
 import PipelineProgress from "./PipelineProgress";
 import ReportIssueLink from "./ReportIssueLink";
@@ -47,7 +49,7 @@ function Centered({ children }: { children: ReactNode }) {
 
 /** One review from the queue that has no report on screen yet: waiting,
  *  running, failed, cancelled, or finished with its report loading. */
-export default function ReviewRunView({
+function ReviewRunBody({
   run,
   runs,
   limit,
@@ -59,12 +61,9 @@ export default function ReviewRunView({
   runStartedAt,
   passTimes,
   reviewRouting,
-  onCancel,
   allowPassCancellation = true,
-  onNewReview,
-  onResume,
-  onConnections,
   onOpenHistory,
+  onNewReview,
 }: Props) {
   if (!run) {
     return (
@@ -91,22 +90,11 @@ export default function ReviewRunView({
             aria-hidden="true"
             className="h-9 w-9 rounded-full border-2 border-dashed border-gray-300 dark:border-neutral-600"
           />
-          <h2 className="mt-4 text-base font-semibold text-gray-900 dark:text-neutral-100">
-            {run.label} is queued
-          </h2>
+
           <p className="mt-2 text-sm leading-6 text-gray-500 dark:text-neutral-400">
             {queuedExplanation(run, runs, limit)} You can keep working or set up
             another review; this one stays in All activity until it finishes.
           </p>
-          <p className="mt-1 text-xs text-gray-400 dark:text-neutral-500">
-            Review design: {run.profileName || "Active review design"}
-          </p>
-          <div className="mt-5 flex gap-2">
-            <Button onClick={onCancel}>Remove from queue</Button>
-            <Button variant="primary" onClick={onNewReview}>
-              Set up another review
-            </Button>
-          </div>
         </div>
       </Centered>
     );
@@ -151,9 +139,6 @@ export default function ReviewRunView({
   );
   return (
     <Centered>
-      <p className="mb-4 truncate text-center text-xs font-medium text-gray-500 dark:text-neutral-400">
-        {run.label}
-      </p>
       {showProgress && (
         <PipelineProgress
           runKey={run.key}
@@ -180,56 +165,80 @@ export default function ReviewRunView({
             {state.message}
             {run.status !== "cancelled" && <ReportIssueLink />}
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {run.runId && onResume && (
-              <Button variant="primary" onClick={() => onResume(run.runId!)}>
-                Resume unfinished steps
-              </Button>
-            )}
-            {run.runId && (
-              <Button onClick={() => onOpenHistory(run.runId!)}>
-                Open saved outputs
-              </Button>
-            )}
-            {onConnections && (
-              <Button onClick={onConnections}>Model settings</Button>
-            )}
-          </div>
-          {run.runId && (
-            <p className="mt-2 text-xs text-ink-muted">
-              Resume uses saved results and checks what still needs to run.
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={onNewReview}
-            className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700
-                     transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2
-                     focus-visible:ring-gray-400 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
-          >
-            Start a new review
-          </button>
         </div>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-describedby="cancel-review-scope"
-            className="mx-auto mt-4 block rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors
-                     hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2
-                     focus-visible:ring-danger dark:text-neutral-400  "
-          >
-            Cancel review{" "}
-          </button>
-          <p
-            id="cancel-review-scope"
-            className="mt-1 text-center text-xs text-ink-muted"
-          >
-            Project jobs keep running when you cancel a review.
-          </p>
-        </>
-      )}
+      ) : null}
     </Centered>
+  );
+}
+
+export default function ReviewRunView(props: Props) {
+  const run = props.run;
+  const failed = run && (run.status === "failed" || run.status === "cancelled");
+  const running =
+    run && !failed && run.status !== "queued" && run.status !== "done";
+  return (
+    <section className="ui-layout-workspace flex min-h-full flex-col text-ink">
+      <PageHeader
+        variant="workspace"
+        title={props.run?.label || "Review"}
+        action={
+          run && (
+            <>
+              <Button onClick={() => props.onOpenHistory()}>
+                Review history
+              </Button>
+              {run.status === "queued" && (
+                <Button onClick={props.onCancel}>Remove from queue</Button>
+              )}
+              {running && (
+                <Button
+                  onClick={props.onCancel}
+                  title="Project jobs keep running when you cancel a review."
+                >
+                  Cancel review
+                </Button>
+              )}
+              {failed && run.runId && props.onResume && (
+                <Button
+                  variant="primary"
+                  onClick={() => props.onResume!(run.runId!)}
+                >
+                  Resume unfinished steps
+                </Button>
+              )}
+              {failed && run.runId && (
+                <Button onClick={() => props.onOpenHistory(run.runId!)}>
+                  Open saved outputs
+                </Button>
+              )}
+              {failed && props.onConnections && (
+                <Button onClick={props.onConnections}>Model settings</Button>
+              )}
+              {run.status !== "done" && (
+                <Button
+                  variant={run.status === "queued" ? "primary" : "default"}
+                  onClick={props.onNewReview}
+                >
+                  {run.status === "queued"
+                    ? "Set up another review"
+                    : "Start a new review"}
+                </Button>
+              )}
+            </>
+          )
+        }
+        context={
+          props.run && (
+            <>
+              <span>{props.run.profileName || "Active review design"}</span>
+              <WorkStatus state={props.run.status} />
+            </>
+          )
+        }
+      />
+      <div className="min-h-0 flex-1">
+        <ReviewRunBody {...props} />
+      </div>
+    </section>
   );
 }

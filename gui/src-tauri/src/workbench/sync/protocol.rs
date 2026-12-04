@@ -3,11 +3,18 @@ use super::{err, WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::LazyLock;
 
-pub const FORMAT: u32 = 1;
+/// Format 2 adds paper types, source folders, and left-out file placeholders.
+pub const FORMAT: u32 = 2;
+/// Revisions written by Pipeline 1.7.0, still read but never written.
+const LEGACY_FORMAT: u32 = 1;
 pub const MAX_RECORD_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_VERSIONS: usize = 100_000;
+pub const MAX_VERSIONS: usize = 250_000;
+/// Author of merge revisions. Every device builds the same merge of the same
+/// heads, so merges converge instead of merging each other's merges.
+const MERGE_DEVICE: &str = "merge";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -39,7 +46,7 @@ pub fn identifier(value: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
-fn canonical(value: Value) -> Value {
+pub(super) fn canonical(value: Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(
             map.into_iter()
@@ -78,13 +85,39 @@ impl Version {
         version.validate()?;
         Ok(version)
     }
+    /// The merge of heads that all hold the same value: same id on every device.
+    pub fn merge(heads: &[Version]) -> WorkbenchResult<Self> {
+        let first = heads
+            .first()
+            .ok_or_else(|| WorkbenchError::invalid("Nothing to merge."))?;
+        let mut version = Self {
+            id: String::new(),
+            format: FORMAT,
+            kind: first.kind.clone(),
+            entity_id: first.entity_id.clone(),
+            parents: heads.iter().map(|v| v.id.clone()).collect(),
+            device_id: MERGE_DEVICE.into(),
+            device_name: "Pipeline".into(),
+            created_at: heads
+                .iter()
+                .map(|v| v.created_at.clone())
+                .max()
+                .unwrap_or_default(),
+            value: canonical(first.value.clone()),
+        };
+        version.parents.sort();
+        version.parents.dedup();
+        version.id = version.content_hash()?;
+        version.validate()?;
+        Ok(version)
+    }
     fn content_hash(&self) -> WorkbenchResult<String> {
         let mut value = serde_json::to_value(self).map_err(err)?;
         value.as_object_mut().unwrap().remove("id");
         Ok(digest(&serde_json::to_vec(&canonical(value)).map_err(err)?))
     }
     pub fn validate(&self) -> WorkbenchResult<()> {
-        if self.format != FORMAT {
+        if self.format != FORMAT && self.format != LEGACY_FORMAT {
             return Err(WorkbenchError::invalid("This sync folder uses a newer or unsupported format. Update Pipeline on both computers."));
         }
         if !identifier(&self.entity_id)
@@ -106,8 +139,43 @@ impl Version {
 }
 
 pub type Entity = (String, String);
-pub fn heads(versions: &[Version]) -> WorkbenchResult<BTreeMap<Entity, Vec<Version>>> {
-    let by_id: BTreeMap<_, _> = versions.iter().map(|v| (v.id.as_str(), v)).collect();
+
+/// Fingerprint of a record value, the same on every device.
+pub fn value_hash(value: &Value) -> String {
+    digest(&serde_json::to_vec(&canonical(value.clone())).unwrap_or_default())
+}
+/// The fingerprint of a deletion.
+pub static NULL_HASH: LazyLock<String> = LazyLock::new(|| value_hash(&Value::Null));
+
+/// What finding current records needs from a revision, without its value.
+#[derive(Debug, Clone)]
+pub struct Meta {
+    pub id: String,
+    pub kind: String,
+    pub entity_id: String,
+    pub parents: Vec<String>,
+    pub value_hash: String,
+}
+impl From<&Version> for Meta {
+    fn from(v: &Version) -> Self {
+        Self {
+            id: v.id.clone(),
+            kind: v.kind.clone(),
+            entity_id: v.entity_id.clone(),
+            parents: v.parents.clone(),
+            value_hash: value_hash(&v.value),
+        }
+    }
+}
+impl Meta {
+    pub fn deleted(&self) -> bool {
+        self.value_hash == *NULL_HASH
+    }
+}
+
+/// The current revisions of each record: those no other revision supersedes.
+pub fn heads(versions: &[Meta]) -> WorkbenchResult<BTreeMap<Entity, Vec<Meta>>> {
+    let by_id: HashMap<_, _> = versions.iter().map(|v| (v.id.as_str(), v)).collect();
     let mut superseded = BTreeSet::new();
     for version in versions {
         for parent_id in &version.parents {
@@ -121,7 +189,7 @@ pub fn heads(versions: &[Version]) -> WorkbenchResult<BTreeMap<Entity, Vec<Versi
             }
         }
     }
-    let mut result: BTreeMap<Entity, Vec<Version>> = BTreeMap::new();
+    let mut result: BTreeMap<Entity, Vec<Meta>> = BTreeMap::new();
     for v in versions {
         if !superseded.contains(v.id.as_str()) {
             result
@@ -136,8 +204,9 @@ pub fn heads(versions: &[Version]) -> WorkbenchResult<BTreeMap<Entity, Vec<Versi
     Ok(result)
 }
 
-pub fn complete(version: &Version, versions: &BTreeMap<String, Version>) -> bool {
-    let mut pending = vec![version.id.as_str()];
+/// Whether every ancestor of `id` has arrived.
+pub fn complete(id: &str, versions: &HashMap<&str, &Meta>) -> bool {
+    let mut pending = vec![id];
     let mut visited = BTreeSet::new();
     while let Some(id) = pending.pop() {
         if !visited.insert(id) {

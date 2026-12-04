@@ -35,6 +35,9 @@ export default function Detail({
   const [showCandidates, setShowCandidates] = useState(false);
   const [paper, setPaper] = useState<DiscoveryPaper | null>(null);
   const [paperId, setPaperId] = useState<number | null>(null);
+  // Bumped on every "Read paper" click so a repeated click on the same
+  // paper starts a new load instead of only invalidating the one in flight.
+  const [paperLoad, setPaperLoad] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const operation = useRef(crypto.randomUUID());
@@ -87,7 +90,7 @@ export default function Detail({
     return () => {
       live = false;
     };
-  }, [run.id, run.revision, paperId]);
+  }, [run.id, run.revision, paperId, paperLoad]);
   useEffect(
     () => () => {
       paperRequest.current++;
@@ -409,11 +412,20 @@ export default function Detail({
                   {rank && <p className="task-muted">{rank.uncertainty}</p>}
                   <button
                     onClick={(e) => {
-                      paperRequest.current++;
                       paperOpener.current = e.currentTarget;
+                      if (paper?.candidateId === p.candidateId) {
+                        paperSection.current?.scrollIntoView?.({
+                          block: "start",
+                          behavior: "smooth",
+                        });
+                        paperHeading.current?.focus({ preventScroll: true });
+                        return;
+                      }
+                      paperRequest.current++;
                       setError("");
                       if (paperId !== p.candidateId) setPaper(null);
                       setPaperId(p.candidateId);
+                      setPaperLoad((n) => n + 1);
                     }}
                   >
                     Read paper and reviews

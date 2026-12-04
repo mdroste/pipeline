@@ -159,6 +159,10 @@ export function inputSlotExtensions(slot: InputSlot): string[] {
 // ── Linting ─────────────────────────────────────────────────────────
 
 const PLACEHOLDER_RE = /\{([a-zA-Z][a-zA-Z0-9_]*(?::[a-zA-Z0-9_./-]+)?)\}/g;
+// A brace group that is a TeX argument: after a command (\frac{, \cite*{),
+// after another group or optional argument (\frac{a}{b}, \cite[p. 3]{k}),
+// or as a script (x^{n}, x_{i}).
+const TEX_ARGUMENT_BEFORE = /(?:\\[A-Za-z]+\*?[ \t]*|[}\]^_])$/;
 
 export interface LintHit {
   match: string; // The full "{...}" token as it appears.
@@ -192,9 +196,14 @@ export function findUnknownPlaceholders(
     "parallel_template",
   ].includes(ctx.kind);
   const hits: LintHit[] = [];
+  let line = 1;
+  let counted = 0;
   for (const m of text.matchAll(PLACEHOLDER_RE)) {
     const token = m[0];
     if (valid.has(token)) continue;
+    const idx = m.index ?? 0;
+    if (TEX_ARGUMENT_BEFORE.test(text.slice(Math.max(0, idx - 32), idx)))
+      continue;
     // For sequential, accept any {step:<id>} even if id isn't currently present —
     // the user might be drafting before the referenced step exists. We only flag
     // it if it doesn't look like a known token shape at all.
@@ -204,8 +213,9 @@ export function findUnknownPlaceholders(
       (token.startsWith("{var:") || token.startsWith("{input:"))
     )
       continue;
-    const idx = m.index ?? 0;
-    const line = text.slice(0, idx).split("\n").length;
+    // Count newlines once across the whole text, not again for every hit.
+    for (let at = counted; at < idx; at++) if (text[at] === "\n") line++;
+    counted = idx;
     hits.push({ match: token, index: idx, line });
   }
   return hits;

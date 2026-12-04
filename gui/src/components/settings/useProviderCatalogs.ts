@@ -130,6 +130,11 @@ export function useProviderCatalogs(settings: Settings | null) {
       ...old,
       ...Object.fromEntries(changed.map((provider) => [provider, false])),
     }));
+    // A setting changed back to its saved value gets no autosave, so nothing
+    // else would load its models again. Its saved catalog may be cached.
+    for (const provider of changed)
+      if (savedCatalogInputsRef.current?.[provider] === current[provider])
+        void loadCatalog(provider, settings);
   }, [
     settings?.claude_access_mode,
     settings?.codex_access_mode,

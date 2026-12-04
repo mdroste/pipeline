@@ -237,6 +237,8 @@ impl<'a> Converter<'a> {
             self.runs.insert(0, Run::plain(prefix));
         }
         if self.runs.is_empty() {
+            // A heading with no visible text must not style what follows.
+            self.style = None;
             return;
         }
         let runs = std::mem::take(&mut self.runs);
@@ -383,5 +385,19 @@ impl<'a> Converter<'a> {
             }
         }
         self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Body;
+
+    #[test]
+    fn an_empty_heading_does_not_style_the_next_paragraph() {
+        let mut body = Body::default();
+        body.markdown("## <a id=\"methods\"></a>\n\nPlain paragraph.\n", 1);
+        let xml = body.into_xml();
+        assert!(!xml.contains("Heading"), "{xml}");
+        assert!(xml.contains("Plain paragraph."), "{xml}");
     }
 }

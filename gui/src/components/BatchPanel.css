@@ -1,0 +1,22 @@
+.batch-setup {
+  container: batch-setup / inline-size;
+}
+.batch-field {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--ui-text-label);
+}
+.batch-field :is(input, select, button) {
+  min-height: var(--ui-control-height);
+  border-radius: var(--ui-radius-sm);
+}
+@container batch-setup (max-width: 40rem) {
+  .batch-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .batch-field > label {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,5 +1,4 @@
 //! One native runtime owns execution even when its window is hidden.
-use tauri::Manager;
 
 pub fn install(app: &tauri::AppHandle) -> Result<(), String> {
     if app.tray_by_id("pipeline-tasks").is_some() {
@@ -16,13 +15,7 @@ pub fn install(app: &tauri::AppHandle) -> Result<(), String> {
         .tooltip("Pipeline — tasks continue while this computer is awake")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "task-show" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-            }
+            "task-show" => crate::app_close::show_main_window(app),
             "task-quit" => app.exit(0),
             _ => {}
         });

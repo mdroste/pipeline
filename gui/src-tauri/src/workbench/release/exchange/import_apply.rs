@@ -1,7 +1,9 @@
 //! Existing target resolution, blob staging, and transactional record import.
 use super::authority::{claim_status, evidence_status, note_status, record_body, stamp};
-use super::import_plan::{local_object, plan, rewrite_ids};
-use super::package::extract;
+use super::import_plan::{
+    local_artifact, media_kind, plan, remap_artifacts_by_hash, rewrite_ids, Plan,
+};
+use super::package::extract_blobs_into;
 use super::types::{BlobEntry, ExchangeTarget, ImportExchangeRequest, ImportReport};
 use super::{err, hash_file, json_text, now, random_id, str_of, text};
 use crate::workbench::research::{self, imported_mark};
@@ -9,14 +11,17 @@ use crate::workbench::store::{CreateWorkspaceRequest, Store, WorkbenchError, Wor
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 pub fn import_exchange(
     store: &Store,
     request: ImportExchangeRequest,
 ) -> WorkbenchResult<ImportReport> {
-    let x = extract(&request.path)?;
+    let blob_dir = store.root_path().join("blobs");
+    std::fs::create_dir_all(&blob_dir).map_err(err)?;
+    // Blobs stream into temporary files beside the store's own, checked as they
+    // arrive, and are kept below only once the import goes ahead.
+    let mut x = extract_blobs_into(&request.path, &blob_dir)?;
     // A new Workspace is saved with the import, so a failed one leaves nothing.
     let (workspace_id, mut new_workspace) = match &request.target {
         ExchangeTarget::ExistingWorkspace { workspace_id } => {
@@ -36,12 +41,16 @@ pub fn import_exchange(
         }
     };
     let created = new_workspace.is_some();
-    let (decisions, map) = plan(store, &x, Some(&workspace_id))?;
-    let blob_dir = store.root_path().join("blobs");
+    let Plan {
+        decisions,
+        mut map,
+        mut conflict_locals,
+    } = plan(store, &x, Some(&workspace_id))?;
     let mut blob_paths: HashMap<String, (PathBuf, String, u64)> = HashMap::new();
     for b in &x.manifest.blobs {
         let name = stored_name(b);
         let destination = blob_dir.join(&name);
+        let staged = x.staged.remove(&b.archive_path);
         if destination.exists() {
             let (hash, _) = hash_file(&destination)?;
             if hash != b.sha256 {
@@ -50,21 +59,12 @@ pub fn import_exchange(
                 )));
             }
         } else {
-            let mut tmp = tempfile::NamedTempFile::new_in(&blob_dir).map_err(err)?;
-            std::io::copy(
-                &mut File::open(x.root.join(&b.archive_path)).map_err(err)?,
-                &mut tmp,
-            )
-            .map_err(err)?;
-            // The name is the hash, so renaming over a file that appeared
-            // meanwhile changes nothing, and a volume with no exclusive rename
-            // can still hold these.
-            let (hash, _) = hash_file(tmp.path())?;
-            if hash != b.sha256 {
-                return Err(WorkbenchError::invalid(format!(
-                    "Package blob {name} does not match its hash"
-                )));
-            }
+            // Its hash was checked as it was written. The name is the hash, so
+            // renaming over a file that appeared meanwhile changes nothing, and
+            // a volume with no exclusive rename can still hold these.
+            let tmp = staged.ok_or_else(|| {
+                WorkbenchError::invalid(format!("Package is missing blob {}", b.archive_path))
+            })?;
             crate::safety::sync_file(tmp.as_file()).map_err(err)?;
             crate::safety::persist_file(tmp, &destination).map_err(|e| err(e.error))?;
         }
@@ -108,6 +108,20 @@ pub fn import_exchange(
     ];
     let mut conflicts = 0usize;
     let mut imported_blob_names: BTreeMap<String, (String, u64, String)> = BTreeMap::new();
+    // Every packaged artifact gets its row before any object points at it,
+    // and the sender's ID maps to it, so evidence targets, series records
+    // and execution outputs refer to this project's own rows.
+    let registered = register_artifacts(
+        &tx,
+        &x.manifest.blobs,
+        &blob_paths,
+        &workspace_id,
+        &timestamp,
+        &mut map,
+    )?;
+    for (path, (hash, size, role)) in &registered {
+        imported_blob_names.insert(path.clone(), (hash.clone(), *size, role.clone()));
+    }
     let mut register_blob = |archive_path: &str, role: &str| -> Option<String> {
         blob_paths.get(archive_path).map(|(p, hash, size)| {
             imported_blob_names.insert(
@@ -119,12 +133,10 @@ pub fn import_exchange(
     };
     for kind in order {
         for d in decisions.iter().filter(|d| d.kind == kind) {
-            let mut value: Value = serde_json::from_reader(
-                File::open(x.root.join(format!("objects/{}/{}.json", d.kind, d.id)))
-                    .map_err(err)?,
-            )
-            .map_err(err)?;
+            let mut value = x.object(&d.kind, &d.id)?;
             rewrite_ids(&mut value, &map);
+            // Older packages name no artifact IDs; match those by hash.
+            remap_artifacts_by_hash(&tx, &workspace_id, &mut value)?;
             let id = d.new_id.clone().unwrap_or_else(|| d.id.clone());
             match d.outcome.as_str() {
                 "identical" => {
@@ -132,8 +144,8 @@ pub fn import_exchange(
                     continue;
                 }
                 "conflict" => {
-                    let local = local_object(store, &d.kind, &id)?
-                        .map(|l| l.value)
+                    let local = conflict_locals
+                        .remove(&(d.kind.clone(), id.clone()))
                         .unwrap_or(Value::Null);
                     // Already decided: the researcher kept this local value
                     // against this imported one.
@@ -142,12 +154,25 @@ pub fn import_exchange(
                         continue;
                     }
                     let base:Option<String>=tx.query_row("SELECT value_json FROM exchange_bases WHERE workspace_id=?1 AND source_namespace=?2 AND kind=?3 AND source_id=?4 AND local_id=?5",params![workspace_id,x.manifest.source_namespace,d.kind,d.id,id],|r|r.get(0)).optional().map_err(err)?;
-                    tx.execute(
-                        "INSERT INTO exchange_conflicts(id,import_id,workspace_id,object_kind,object_id,local_json,imported_json,state,recorded_at,base_json) VALUES(?1,?2,?3,?4,?5,?6,?7,'open',?8,?9)",
-                        params![random_id("conflict")?, import_id, workspace_id, d.kind, id, local.to_string(), value.to_string(), timestamp,base],
-                    )
-                    .map_err(err)?;
                     conflicts += 1;
+                    // One open question per object and sender: a package
+                    // imported again updates it rather than asking twice.
+                    let open: Option<(String, String, String)> = tx.query_row("SELECT c.id,c.local_json,c.imported_json FROM exchange_conflicts c JOIN exchange_imports i ON i.id=c.import_id WHERE c.workspace_id=?1 AND c.object_kind=?2 AND c.object_id=?3 AND c.state='open' AND i.source_namespace=?4 ORDER BY c.recorded_at DESC LIMIT 1", params![workspace_id, d.kind, id, x.manifest.source_namespace], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(err)?;
+                    let (local, value) = (local.to_string(), value.to_string());
+                    match open {
+                        Some((_, open_local, open_imported))
+                            if open_local == local && open_imported == value => {}
+                        Some((open_id, ..)) => {
+                            tx.execute("UPDATE exchange_conflicts SET import_id=?2,local_json=?3,imported_json=?4,base_json=?5,recorded_at=?6 WHERE id=?1", params![open_id, import_id, local, value, base, timestamp]).map_err(err)?;
+                        }
+                        None => {
+                            tx.execute(
+                                "INSERT INTO exchange_conflicts(id,import_id,workspace_id,object_kind,object_id,local_json,imported_json,state,recorded_at,base_json) VALUES(?1,?2,?3,?4,?5,?6,?7,'open',?8,?9)",
+                                params![random_id("conflict")?, import_id, workspace_id, d.kind, id, local, value, timestamp, base],
+                            )
+                            .map_err(err)?;
+                        }
+                    }
                     continue;
                 }
                 _ => {}
@@ -238,6 +263,15 @@ pub fn import_exchange(
                             else {
                                 continue;
                             };
+                            // The sender's artifact, already registered and mapped.
+                            if let Some(local) = a["artifactId"]
+                                .as_str()
+                                .and_then(|aid| local_artifact(&tx, &workspace_id, aid, &hash))
+                            {
+                                a["artifactId"] = Value::String(local);
+                                a["sourceExecutionId"] = Value::String(id.clone());
+                                continue;
+                            }
                             let suffix = Path::new(&b.archive_path)
                                 .extension()
                                 .and_then(|e| e.to_str())
@@ -289,7 +323,12 @@ pub fn import_exchange(
                     }
                     let target_type = text(&value, "targetType");
                     let mut target_id = text(&value, "targetId");
-                    if let Some(sha) = str_of(&value, "targetSha256") {
+                    let registered_target = target_type == "artifact"
+                        && str_of(&value, "targetSha256").is_some_and(|sha| {
+                            local_artifact(&tx, &workspace_id, &target_id, &sha).is_some()
+                        });
+                    if let Some(sha) = str_of(&value, "targetSha256").filter(|_| !registered_target)
+                    {
                         let local: Option<String> = tx.query_row("SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 ORDER BY created_at LIMIT 1", params![workspace_id, sha], |r| r.get(0)).optional().map_err(err)?;
                         if let Some(local) = local {
                             target_id = local;
@@ -327,8 +366,9 @@ pub fn import_exchange(
         } else {
             suffix.to_string()
         };
-        // A paper's file already has its row, under the revision's input kind.
-        if role != "paper_file" {
+        // A paper's file already has its row, under the revision's input kind,
+        // and a registered artifact under the sender's media kind.
+        if role != "paper_file" && !registered.contains_key(path) {
             tx.execute("INSERT OR IGNORE INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,original_path,created_at) VALUES(?1,?2,?3,?4,?5,'exchange_import',?6,NULL,?7)", params![random_id("artifact")?, workspace_id, hash, media, *size as i64, path, timestamp]).map_err(err)?;
         }
         tx.execute("INSERT OR IGNORE INTO retained_blobs(storage_reference,reference_type,reference_id,reason,recorded_at) VALUES(?1,'exchange_import',?2,?3,?4)", params![path, import_id, format!("imported from exchange package {}", &x.package_hash[..12]), timestamp]).map_err(err)?;
@@ -365,6 +405,70 @@ fn stored_name(blob: &BlobEntry) -> String {
         None => blob.sha256.clone(),
     }
 }
+/// Register one artifact row per sender artifact a blob holds, and map each
+/// sender ID to the local row: an existing one with the same bytes and media
+/// kind in this project, or a new one. A blob from an older package that
+/// names no IDs is registered under its suffix when an evidence link or a
+/// record refers to it, so a lookup by hash finds it. Returns the registered
+/// blobs by stored path, for their retention rows.
+fn register_artifacts(
+    tx: &rusqlite::Transaction<'_>,
+    blobs: &[BlobEntry],
+    paths: &HashMap<String, (PathBuf, String, u64)>,
+    workspace_id: &str,
+    timestamp: &str,
+    map: &mut HashMap<String, String>,
+) -> WorkbenchResult<BTreeMap<String, (String, u64, String)>> {
+    let mut registered = BTreeMap::new();
+    for blob in blobs {
+        let Some((path, hash, size)) = paths.get(&blob.archive_path) else {
+            continue;
+        };
+        let suffix = Path::new(&blob.archive_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .and_then(media_kind)
+            .unwrap_or("bin")
+            .to_string();
+        let mut wanted: Vec<(Option<&str>, String)> = blob
+            .artifacts
+            .iter()
+            .filter(|a| !a.id.is_empty() && a.id.len() <= 128)
+            .map(|a| {
+                let media = media_kind(&a.media_kind).unwrap_or(&suffix).to_string();
+                (Some(a.id.as_str()), media)
+            })
+            .collect();
+        if wanted.is_empty()
+            && matches!(
+                blob.role.as_str(),
+                "evidence_target" | "referenced_artifact"
+            )
+        {
+            wanted.push((None, suffix));
+        }
+        if wanted.is_empty() {
+            continue;
+        }
+        let path = path.to_string_lossy().into_owned();
+        for (sender, media) in wanted {
+            tx.execute("INSERT OR IGNORE INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,original_path,created_at) VALUES(?1,?2,?3,?4,?5,'exchange_import',?6,NULL,?7)", params![random_id("artifact")?, workspace_id, hash, media, *size as i64, path, timestamp]).map_err(err)?;
+            let local: String = tx
+                .query_row(
+                    "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 AND media_kind=?3",
+                    params![workspace_id, hash, media],
+                    |row| row.get(0),
+                )
+                .map_err(err)?;
+            if let Some(sender) = sender {
+                map.insert(sender.to_string(), local);
+            }
+        }
+        registered.insert(path, (hash.clone(), *size, blob.role.clone()));
+    }
+    Ok(registered)
+}
+
 fn paper_exists(tx: &rusqlite::Transaction<'_>, id: &str) -> bool {
     tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1)",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { WorkflowLintWarning } from "../../lib/pipelineHelpers";
 
 export function useWorkflowView() {
@@ -6,6 +6,15 @@ export function useWorkflowView() {
   const [warningTarget, setWarningTarget] = useState<
     (WorkflowLintWarning & { request: number }) | null
   >(null);
+  // A warning target is a one-shot request: once the step editor has shown
+  // the field, clear it so it does not replay on later visits.
+  const clearWarningTarget = useCallback(
+    (request: number) =>
+      setWarningTarget((current) =>
+        current?.request === request ? null : current,
+      ),
+    [],
+  );
   const [navigatorView, setNavigatorView] = useState<"stage" | "schemas">(
     "stage",
   );
@@ -16,6 +25,7 @@ export function useWorkflowView() {
   return {
     warningTarget,
     setWarningTarget,
+    clearWarningTarget,
     addStepOpen,
     setAddStepOpen,
     navigatorView,

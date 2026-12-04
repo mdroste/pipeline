@@ -288,8 +288,10 @@ Background sync checks every 30 seconds while the app is visible and no editor
 input, dialog, assistant turn, or local research job is active. **Pause sync**
 pauses this computer only. Incoming changes show a notice; reopen the project
 to load them. **Resume workspace** adopts another computer's open files,
-conversation tabs, and pane layout. **Undo workspace resume** restores your
-previous layout without changing research records or local file drafts.
+conversation tabs, and pane layout. File panes inside conversations, runs, and
+tasks stay on each computer, and a layout too large to sync is trimmed rather
+than blocking sync. **Undo workspace resume** restores your previous layout
+without changing research records or local file drafts.
 
 Independent record changes merge automatically. Competing changes to the same
 record appear under **Sync conflicts**. Expand a record, inspect both versions,
@@ -301,16 +303,25 @@ everywhere, or keep the existing version when reviewing a deletion.
 
 Missing files, incomplete history, and failed checksums leave affected data
 pending. Retry after Dropbox finishes downloading. Do not edit or prune the
-files inside `Pipeline Sync`. Saved document contents are limited to 128 MiB per
-file; revisions to 8 MiB each. History is retained, with a limit of 100,000
-revisions or 256 MiB of revision data per pass. Limits produce an error instead
-of silently omitting data. Sync files contain readable research and conversation
-text, so share the Dropbox folder only with people who should have access.
+files inside `Pipeline Sync`. Saved documents and LaTeX source folders sync
+file by file, up to 256 MiB per file; each revision is limited to 8 MiB. A
+record that can't be copied, or a damaged file in the sync folder, is listed
+under pending records while everything else keeps syncing. History is retained
+up to 250,000 revisions. Each pass reads up to 256 MiB of new revisions, so
+joining a large library takes several passes. Sync files contain readable
+research and conversation text, so share the Dropbox folder only with people
+who should have access.
+
+Use the same version of Pipeline on every computer that shares a sync folder.
+An older version stops with a message asking you to update Pipeline on both
+computers.
+
+If you move or rename your Dropbox folder, choose **Reconnect folder…** and
+select its new location. Pipeline accepts the folder only if it holds this
+computer's sync library; switching to a different library is not supported.
 
 Research backups omit the sync connection and device identity. After restoring
-a backup, set up sync again and review any differences. Once a library has sync
-history, reconnect its original folder; switching it to a different sync
-library is not supported.
+a backup, set up sync again and review any differences.
 
 ## Storage and cleanup
 
@@ -319,6 +330,10 @@ it before you change retention or clean up.
 
 Retention limits save when you press Enter or leave the field. Enter `0` for
 no limit. Press Escape to restore the saved value.
+
+The report limit keeps the newest reports. Older completed reports move to
+Trash. Reports that are pinned, annotated, in a project, or not completed
+never move, so they can keep History above the limit.
 
 **Preview cleanup…** shows which reports will move to Trash. Confirm to apply
 it. You can restore items from Trash, or delete them permanently once you no

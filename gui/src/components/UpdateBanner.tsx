@@ -277,7 +277,7 @@ export default function UpdateBanner({
           What’s new
         </button>
         {automatic !== null && (
-          <label className="shrink-0 flex items-center gap-1.5 text-xs text-blue-700 dark:text-blue-300">
+          <label className="shrink-0 flex items-center gap-1.5 text-ui-label text-blue-700 dark:text-blue-300">
             <input
               type="checkbox"
               checked={automatic}

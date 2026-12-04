@@ -28,6 +28,23 @@ interface Props {
   workflowSteps?: ReactNode;
   onConnectModel?: () => void;
   onChange: (value: RunModelOverrides | null) => void;
+  /** The Settings default model last copied into `value`, as JSON. */
+  seed?: string | null;
+  onSeed?: (seed: string | null) => void;
+}
+
+/** True while `value` is still the untouched copy of the default in `seed`. */
+function followsSeed(value: RunModelOverrides | null, seed: string | null) {
+  return (
+    !!value &&
+    seed !== null &&
+    JSON.stringify(value.review) === seed &&
+    !value.agents.length &&
+    !Object.keys(value.model_overrides ?? {}).length &&
+    !Object.keys(value.effort_overrides ?? {}).length &&
+    value.clear_settings_exceptions === true &&
+    value.override_workflow_pins === true
+  );
 }
 
 /** Primary handles the whole review; extra models provide additional opinions. */
@@ -40,6 +57,8 @@ export default function RunModelChoice({
   workflowSteps,
   onConnectModel,
   onChange,
+  seed = null,
+  onSeed,
 }: Props) {
   const [tab, setTab] = useState("models");
   const {
@@ -54,12 +73,20 @@ export default function RunModelChoice({
     rosterLoading,
     retry,
   } = useReviewModelSetup(value, refreshKey, localLlmActive);
+  // An empty choice becomes a copy of the Settings default. Until the user
+  // edits it, that copy follows a new default saved in Settings.
   useEffect(() => {
     if (!settings || !config) return;
     const next = withoutCombiningOverride(value);
-    if (needsReviewTeam(next)) onChange(primaryReview(settings, next));
-    else if (next !== value) onChange(next);
-  }, [settings, config, value, onChange]);
+    const fresh = JSON.stringify(defaultReviewModel(settings));
+    if (
+      needsReviewTeam(next) ||
+      (onSeed && followsSeed(next, seed) && seed !== fresh)
+    ) {
+      onSeed?.(fresh);
+      onChange(primaryReview(settings, next));
+    } else if (next !== value) onChange(next);
+  }, [settings, config, value, seed, onChange, onSeed]);
 
   if (!settings || !config)
     return (

@@ -298,9 +298,11 @@ pub fn wake_owner(s: &Store, child: &str) -> Result<bool> {
     }
     Ok(true)
 }
+/// A stopping run has already acted on its deadline; its child's cancellation
+/// and its own `due_at` wake it, so a past deadline must not keep it due.
 pub fn due(s: &Store) -> Result<Vec<String>> {
     let c = s.connection()?;
-    let mut q=c.prepare("SELECT id FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') AND (due_at<=?1 OR (deadline_at<=?1 AND json_extract(body,'$.selectionSince') IS NULL)) ORDER BY COALESCE(due_at,deadline_at),id LIMIT 8").map_err(err)?;
+    let mut q=c.prepare("SELECT id FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') AND (due_at<=?1 OR (state<>'stopping' AND deadline_at<=?1 AND json_extract(body,'$.selectionSince') IS NULL)) ORDER BY COALESCE(due_at,deadline_at),id LIMIT 8").map_err(err)?;
     let rows = q
         .query_map([now()], |r| r.get(0))
         .map_err(err)?

@@ -68,10 +68,12 @@ export default function Followups({
     setBusy(true);
     try {
       await fn();
-      await refresh();
     } catch (e) {
       onError(workbenchErrorMessage(e));
     } finally {
+      // A refused action can still change the queue (a follow-up that was
+      // not sent goes back to it), so the list is read again either way.
+      await refresh().catch((e) => onError(workbenchErrorMessage(e)));
       guard.current = false;
       setBusy(false);
     }
@@ -259,6 +261,13 @@ export default function Followups({
                 )}
                 {review.settingsChanged && (
                   <p>The research settings have changed.</p>
+                )}
+                {review.modelReset && (
+                  <p>
+                    The conversation now uses a different provider, so the saved
+                    model {review.previousModel ?? ""} was cleared. The
+                    conversation's model will be used.
+                  </p>
                 )}
                 {review.previousRoot !== review.request.binding.runtimeRoot && (
                   <p>

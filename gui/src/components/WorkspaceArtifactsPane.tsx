@@ -1,3 +1,4 @@
+import PaneHeader from "../ui/PaneHeader";
 // The docked frame is independent of the lazy file viewers it contains.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
@@ -47,7 +48,7 @@ export default function WorkspaceArtifactsPane({
     <section
       ref={pane}
       id={id}
-      aria-label="Artifacts"
+      aria-label="Conversation files"
       tabIndex={-1}
       className="workspace-artifacts-pane"
       onKeyDown={(event) => {
@@ -58,7 +59,7 @@ export default function WorkspaceArtifactsPane({
       }}
     >
       <ResizeHandle
-        label="Resize artifacts"
+        label="Resize conversation files"
         edge="left"
         min={MIN_WIDTH}
         max={MAX_WIDTH}
@@ -68,12 +69,18 @@ export default function WorkspaceArtifactsPane({
         onResize={setWidth}
         controlsId={id}
       />
-      <header className="workspace-artifacts-header">
-        <h2 className="text-sm font-semibold">Artifacts</h2>
-        <IconButton label="Collapse artifacts" size="sm" onClick={onCollapse}>
-          <Icon name="close" className="h-4 w-4" />
-        </IconButton>
-      </header>
+      <PaneHeader
+        title="Conversation files"
+        actions={
+          <IconButton
+            label="Close conversation files"
+            size="sm"
+            onClick={onCollapse}
+          >
+            <Icon name="close" className="h-4 w-4" />
+          </IconButton>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
     </section>
   );

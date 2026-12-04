@@ -104,6 +104,9 @@ pub fn refresh_retained_blobs(store: &Store) -> WorkbenchResult<usize> {
 }
 
 #[cfg(test)]
+mod blob_restore_tests;
+
+#[cfg(test)]
 mod migration_tests;
 
 #[cfg(test)]

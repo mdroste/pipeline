@@ -32,9 +32,12 @@ pub(crate) fn refresh_manuscript_inputs(
     if body["profile"]["revision"].as_i64() != Some(profile.revision) {
         return Ok(());
     }
+    // Both canonical. A build may run in the project or in one of its private
+    // task copies, which live in the research store, not under the project.
     let project = root(store, &profile.workspace_id)?;
     let cwd = fs::canonicalize(&profile.cwd).map_err(err)?;
-    if !cwd.starts_with(project) {
+    if !super::super::connections::workspace_owns_cwd(store, &profile.workspace_id, &project, &cwd)
+    {
         return Err(WorkbenchError::invalid("Build folder left the project"));
     }
     profile.inputs = discover_project(

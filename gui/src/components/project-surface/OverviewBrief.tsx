@@ -9,6 +9,7 @@ export default function OverviewBrief(
   props: SurfaceApi & {
     onAsk: (prompt: string, context?: ContextItem[]) => void;
     selectedNoteId?: string;
+    selectedNoteRequest?: number;
   },
 ) {
   const manuscript = currentManuscript(props.data).paper;

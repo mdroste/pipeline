@@ -14,19 +14,23 @@ fn fixture() -> Value {
 }
 
 fn published_contracts() -> Value {
-    let grant = super::super::builtins::grant_review_profile();
-    let schema_of = |id: &str| {
-        grant
+    let schema_of = |profile: &super::ProfileData, id: &str| {
+        profile
             .steps
             .iter()
             .find(|step| step.id == id)
             .and_then(|step| step.output_schema.clone())
-            .unwrap()
+            .unwrap_or_else(|| panic!("{id} publishes an output schema"))
     };
+    let grant = super::super::builtins::grant_review_profile();
+    let declaude = super::super::declaude::declaude_profile();
     json!({
         "findings": crate::findings::output_schema(),
-        "grant_synthesis": schema_of("grant_synthesis"),
-        "grant_validate": schema_of("grant_validate"),
+        "grant_synthesis": schema_of(&grant, "grant_synthesis"),
+        "grant_validate": schema_of(&grant, "grant_validate"),
+        "declaude_referee": schema_of(&declaude, "declaude_referee_1"),
+        "declaude_editor": schema_of(&declaude, "declaude_editor"),
+        "declaude_report": schema_of(&declaude, "declaude_report"),
     })
 }
 

@@ -1,5 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { open } from "@tauri-apps/plugin-dialog";
 import WorkspaceAttachmentsPanel from "./WorkspaceAttachmentsPanel";
 import { appEvents } from "../lib/appEvents";
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
@@ -123,5 +130,37 @@ it("retains dropped files after choosing a project and retries only failed impor
     expect(
       screen.queryByRole("button", { name: "Retry failed files" }),
     ).not.toBeInTheDocument(),
+  );
+});
+
+it("imports dropped files once an import that was already running finishes", async () => {
+  let loadHarness!: (value: unknown) => void;
+  mocks.effectiveHarness.mockReturnValue(
+    new Promise((resolve) => (loadHarness = resolve)),
+  );
+  let choose!: (value: null) => void;
+  vi.mocked(open).mockReturnValue(new Promise((resolve) => (choose = resolve)));
+  mocks.importPaper.mockResolvedValue(paper("Draft", "complete"));
+  const consumed = vi.fn();
+  render(
+    <WorkspaceAttachmentsPanel
+      mode="import"
+      snapshot={snapshot}
+      onSnapshot={vi.fn()}
+      onBusy={vi.fn()}
+      onClose={vi.fn()}
+      pendingFiles={["/draft.pdf"]}
+      onPendingFilesConsumed={consumed}
+    />,
+  );
+  // The file picker is open (busy) when the harness arrives.
+  fireEvent.click(screen.getByRole("button", { name: "Choose files…" }));
+  await act(async () => loadHarness({ enabledModules: ["paper_context"] }));
+  expect(mocks.importPaper).not.toHaveBeenCalled();
+  await act(async () => choose(null));
+  await waitFor(() => expect(consumed).toHaveBeenCalledOnce());
+  expect(mocks.importPaper).toHaveBeenCalledOnce();
+  expect(mocks.importPaper).toHaveBeenCalledWith(
+    expect.objectContaining({ workspaceId: "project", path: "/draft.pdf" }),
   );
 });

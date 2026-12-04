@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   projectClient,
   type Annotation,
   type DocumentSelection,
+  type ProjectRecord,
   type ResearchTask,
   type ProjectHome,
 } from "../../lib/projectClient";
@@ -47,6 +48,14 @@ export function useProjectSelectionActions({
     action: SelectionActionKind;
   } | null>(null);
   const [selectionBody, setSelectionBody] = useState("");
+  // The saved passage from an attempt whose later step failed. A retry of the
+  // same request with the same text reuses it instead of saving it again.
+  const attempt = useRef<{
+    request: typeof selectionAction;
+    body: string;
+    annotation: ProjectRecord<Annotation>;
+    noteOperation: string;
+  } | null>(null);
 
   const openAnchors = (primary: string, secondary: string | null) => {
     const first = data?.anchors.find((a) => a.id === primary);
@@ -80,11 +89,25 @@ export function useProjectSelectionActions({
     run(async () => {
       if (!selectionAction || !selectionBody.trim()) return;
       const { selection: selected, action } = selectionAction;
-      const annotation = await projectClient.mutate<Annotation>(workspaceId, {
-        action: "annotate",
-        selection: selected,
+      const earlier =
+        attempt.current?.request === selectionAction &&
+        attempt.current.body === selectionBody
+          ? attempt.current
+          : null;
+      const annotation =
+        earlier?.annotation ??
+        (await projectClient.mutate<Annotation>(workspaceId, {
+          action: "annotate",
+          selection: selected,
+          body: selectionBody,
+        }));
+      const noteOperation = earlier?.noteOperation ?? op();
+      attempt.current = {
+        request: selectionAction,
         body: selectionBody,
-      });
+        annotation,
+        noteOperation,
+      };
       if (action === "note")
         await researchClient.createNote({
           workspaceId,
@@ -94,7 +117,7 @@ export function useProjectSelectionActions({
           state: "accepted",
           origin: "user",
           pinned: false,
-          operationId: op(),
+          operationId: noteOperation,
         });
       if (action === "task" || action === "revision") {
         const task = await projectClient.mutate<ResearchTask>(workspaceId, {
@@ -131,6 +154,7 @@ export function useProjectSelectionActions({
             },
           ],
         );
+      attempt.current = null;
       setSelectionAction(null);
     });
 

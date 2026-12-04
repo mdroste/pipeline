@@ -12,6 +12,17 @@ const ATOM = new RegExp(
 const OPERATOR = /\s*(?:[=+−\-*/<>≤≥≠≈×·∈→])\s*/y;
 const CLOSE: Record<string, string> = { "(": ")", "[": "]" };
 
+// Accented or polytonic Greek letters, or a run of three or more Greek
+// letters, mean Greek-language text: its one- and two-letter words
+// (ο, η, το, να) would otherwise read as symbols and products.
+const GREEK_PROSE =
+  /[\u0386\u0388-\u038A\u038C\u038E-\u0390\u03AA-\u03B0\u03CA-\u03CE\u1F00-\u1FFF]|[α-ωΑ-Ω]{3,}/u;
+
+/** True for text written in Greek, where notation recovery must not run. */
+export function looksLikeGreekProse(text: string): boolean {
+  return GREEK_PROSE.test(text);
+}
+
 export interface BareMathRange {
   start: number;
   end: number;
@@ -84,6 +95,7 @@ export function normalizeUnicodeScripts(expression: string): string {
 
 export function bareMathRanges(text: string): BareMathRange[] {
   const ranges: BareMathRange[] = [];
+  if (looksLikeGreekProse(text)) return ranges;
   let start = 0;
   while (start < text.length) {
     // Consume words as a unit, never promoting the tail of a rejected word.

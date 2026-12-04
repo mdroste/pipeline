@@ -1,8 +1,4 @@
 /* A quiet project picker; research status belongs inside the project. */
-.project-index-page > .ui-page {
-  max-width: 64rem;
-  padding-top: clamp(1.5rem, 5cqw, 4rem);
-}
 .project-index-page .ui-page-header > div {
   flex-basis: auto;
 }

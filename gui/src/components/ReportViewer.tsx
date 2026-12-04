@@ -153,6 +153,42 @@ const ReportMarkdown = memo(function ReportMarkdown({
   );
 });
 
+/**
+ * One block of report markdown without the reader around it: no toolbar,
+ * contents, find bar or saved width. For views that show many blocks, such as
+ * notebook cells, and provide one find bar for all of them.
+ */
+export const ReportMarkdownBlock = memo(function ReportMarkdownBlock({
+  markdown,
+}: {
+  markdown: string;
+}) {
+  // Each block needs its own heading ids, or headings in two blocks collide.
+  const instanceId = useId();
+  const anchorPrefix = `report-${instanceId.replace(/[^a-zA-Z0-9_-]/g, "")}-`;
+  const rehypeAnchors = useMemo(
+    () => reportAnchorPlugin(anchorPrefix),
+    [anchorPrefix],
+  );
+  const normalizedMarkdown = useMemo(
+    () => prepareReportMarkdown(markdown),
+    [markdown],
+  );
+  const remarkNavigationIds = useMemo(() => {
+    const index = buildNavigationIndex(normalizedMarkdown);
+    return navigationIdPlugin(index.headings, index.issues);
+  }, [normalizedMarkdown]);
+  return (
+    <ReportRenderErrorBoundary markdown={markdown}>
+      <ReportMarkdown
+        markdown={normalizedMarkdown}
+        remarkNavigationIds={remarkNavigationIds}
+        rehypeAnchors={rehypeAnchors}
+      />
+    </ReportRenderErrorBoundary>
+  );
+});
+
 function ReportViewerContent({
   markdown,
   initialContentsOpen = true,

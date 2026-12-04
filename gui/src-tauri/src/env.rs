@@ -154,12 +154,25 @@ pub fn refresh_path() {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         probe_login_shell_path(&shell).map(|path| merge_paths(&path, &inherited))
     };
-    *FULL_PATH.write().unwrap_or_else(|e| e.into_inner()) = refreshed;
-    *failed_at = FULL_PATH
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_none()
-        .then(Instant::now);
+    let mut cache = FULL_PATH.write().unwrap_or_else(|e| e.into_inner());
+    apply_refresh(&mut cache, &mut failed_at, refreshed);
+}
+
+/// A failed probe (a slow shell under load, say) keeps the last good PATH;
+/// only a fresh result replaces it.
+fn apply_refresh(
+    cache: &mut Option<String>,
+    failed_at: &mut Option<Instant>,
+    refreshed: Option<String>,
+) {
+    match refreshed {
+        Some(path) => {
+            *cache = Some(path);
+            *failed_at = None;
+        }
+        None if cache.is_none() => *failed_at = Some(Instant::now()),
+        None => {}
+    }
 }
 
 fn cached_base_path() -> String {
@@ -251,9 +264,13 @@ fn probe_login_shell_path(shell: &str) -> Option<String> {
         "nu" | "nushell" => command.args(["-l", "-c", "printenv PATH"]),
         _ => command.args(["-i", "-l", "-c", "printenv PATH"]),
     };
-    let output =
-        crate::process::run_bounded(&mut command, std::time::Duration::from_secs(5), 64 * 1024)
-            .ok()?;
+    // Independent, so cancelling a Review cannot kill the probe it started.
+    let output = crate::process::run_bounded_independent(
+        &mut command,
+        std::time::Duration::from_secs(5),
+        64 * 1024,
+    )
+    .ok()?;
     if !output.status.success() || output.stdout_truncated || output.stderr_truncated {
         return None;
     }
@@ -295,6 +312,25 @@ fn merge_paths(primary: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_refresh_keeps_the_cached_path() {
+        let mut cache = Some("/good/path".to_string());
+        let mut failed_at = None;
+        apply_refresh(&mut cache, &mut failed_at, None);
+        assert_eq!(cache.as_deref(), Some("/good/path"));
+        assert!(failed_at.is_none());
+
+        apply_refresh(&mut cache, &mut failed_at, Some("/new/path".into()));
+        assert_eq!(cache.as_deref(), Some("/new/path"));
+
+        let mut empty = None;
+        apply_refresh(&mut empty, &mut failed_at, None);
+        assert!(empty.is_none());
+        assert!(failed_at.is_some());
+        apply_refresh(&mut empty, &mut failed_at, Some("/later".into()));
+        assert!(failed_at.is_none());
+    }
 
     #[cfg(windows)]
     #[test]

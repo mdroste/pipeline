@@ -145,7 +145,13 @@ export type PipelineState =
       extractedText: string;
       runId: string | null;
     }
-  | { kind: "error"; message: string; failedAt?: string };
+  | {
+      kind: "error";
+      message: string;
+      failedAt?: string;
+      /** The researcher stopped the run; it did not fail. */
+      cancelled?: boolean;
+    };
 
 /** Review updates could not connect; keep diagnostics separate from the next action. */
 export interface ReviewUpdatesError {

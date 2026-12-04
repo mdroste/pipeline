@@ -12,8 +12,6 @@
 .designer-page-head {
   flex: none;
   border-bottom: 1px solid var(--ui-border);
-  max-height: 45%;
-  overflow: auto;
 }
 .designer-title-row,
 .designer-toolbar,
@@ -33,7 +31,7 @@
   justify-content: space-between;
 }
 .designer-title-row {
-  padding-block: var(--ui-space-4);
+  padding-block: var(--ui-workspace-top, var(--ui-space-6));
 }
 /* Give the title the remaining row width. Measure its trigger at the actual
    title font size, with the chevron outside the text. Long names can wrap. */
@@ -46,9 +44,9 @@
   max-width: 100%;
   padding: 0 var(--ui-space-1);
   margin-left: calc(-1 * var(--ui-space-1));
-  font-size: var(--ui-text-page);
+  font-size: var(--ui-text-label);
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: normal;
   line-height: 1.35;
   border-color: transparent;
 }

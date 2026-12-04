@@ -7,17 +7,6 @@ use super::*;
 // are never inlined; steps open files on demand with the Read tool. None
 // mode runs the pipeline from the prompts alone.
 
-/// Directories that never belong in an inventory.
-pub(super) const SKIP_DIRS: &[&str] = &[
-    ".git",
-    "node_modules",
-    "target",
-    "__pycache__",
-    ".venv",
-    "venv",
-    "dist",
-    "build",
-];
 /// Inventory size cap — beyond this the listing notes the truncation.
 pub(super) const MAX_INVENTORY_FILES: usize = 2000;
 
@@ -99,7 +88,7 @@ pub fn ingest_folder(root: &str) -> Result<ExtractionResult, String> {
                 continue;
             }
             if file_type.is_dir() {
-                if !SKIP_DIRS.contains(&name.as_str()) {
+                if !super::GENERATED_DIRS.contains(&name.as_str()) {
                     stack.push(path);
                 }
             } else if file_type.is_file() {

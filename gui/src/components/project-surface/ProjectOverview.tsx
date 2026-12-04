@@ -35,6 +35,7 @@ import { repositoryBlock } from "../../lib/project-overview/repository";
 import { roundBlock, syncBlock } from "../../lib/project-overview/review";
 import { sinceBlock } from "../../lib/project-overview/since";
 import { targetSummary } from "../../lib/project-overview/target";
+import { projectSignalsStamp } from "../../lib/project-overview/stamp";
 import type {
   OverviewAction,
   OverviewBlock,
@@ -70,7 +71,8 @@ interface Props extends SurfaceApi {
   onImportPaper: (folder: boolean) => void;
   onAttachFolder: () => void;
   showProjectName?: boolean;
-  options?: (onClose: () => void) => ReactNode;
+  /** `open` is false while the options pane is hidden but kept mounted. */
+  options?: (onClose: () => void, open: boolean) => ReactNode;
   error?: string | null;
   onDismissError?: () => void;
   busy?: boolean;
@@ -97,7 +99,14 @@ export default function ProjectOverview(props: Props) {
   const [panel, setLocalPanel] = useState<string | null>(
     props.initialPanel ?? null,
   );
-  const [noteId, setNoteId] = useState<string>();
+  // A request counter, so asking for the same note again re-selects it after
+  // the researcher changed the filter.
+  const [noteTarget, setNoteTarget] = useState<{
+    id?: string;
+    request: number;
+  }>({ request: 0 });
+  const setNoteId = (id: string | undefined) =>
+    setNoteTarget((previous) => ({ id, request: previous.request + 1 }));
   const setPanel = (next: string | null) => {
     setLocalPanel(next);
     props.onPanelChange?.(next);
@@ -108,12 +117,14 @@ export default function ProjectOverview(props: Props) {
     [sessions, workspaceId],
   );
   const sessionIds = useMemo(() => own.map((session) => session.id), [own]);
+  // Reload status sources only when the project data changed, not on every read.
+  const stamp = useMemo(() => projectSignalsStamp(data), [data]);
   const { signals, loading, reload, checkRemote } = useProjectSignals({
     workspaceId,
     root: workspace?.root ?? null,
     sessionIds,
     enabled: active && !thin,
-    stamp: data,
+    stamp,
   });
   const files = data.inventory?.body.files;
   const [visit, setVisit] = useState<Visit>(() =>
@@ -533,7 +544,8 @@ export default function ProjectOverview(props: Props) {
         <OverviewPane open={active && (panel === "brief" || panel === "notes")}>
           <OverviewBrief
             {...props}
-            selectedNoteId={noteId}
+            selectedNoteId={noteTarget.id}
+            selectedNoteRequest={noteTarget.request}
             onAsk={(prompt, context) => {
               close();
               onAsk(prompt, context);
@@ -541,7 +553,7 @@ export default function ProjectOverview(props: Props) {
           />
         </OverviewPane>
         <OverviewPane open={active && panel === "options"}>
-          {props.options?.(close) ?? (
+          {props.options?.(close, active && panel === "options") ?? (
             <button
               type="button"
               className="ui-button"

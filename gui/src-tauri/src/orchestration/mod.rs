@@ -35,7 +35,7 @@ use serde_json::Value;
 use state::{Advance, Receipt};
 use std::collections::HashMap;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex, OnceLock,
 };
 use store::*;
@@ -47,6 +47,22 @@ static INITIALIZE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static DB_WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 /// Set once a window listens for notices; a coordinator started later takes it up.
 static WINDOW_LISTENING: AtomicBool = AtomicBool::new(false);
+/// Action outcomes still being saved. A worker leaves `active` before it
+/// saves its outcome, so shutdown waits for these as well.
+static PUBLISHING: AtomicUsize = AtomicUsize::new(0);
+/// Counts one outcome as being saved until it is dropped.
+struct Publishing;
+impl Publishing {
+    fn start() -> Self {
+        PUBLISHING.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+impl Drop for Publishing {
+    fn drop(&mut self) {
+        PUBLISHING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 pub struct Coordinator {
     pub(crate) store: Store,
     pub(crate) gate: tokio::sync::Mutex<()>,
@@ -171,6 +187,7 @@ pub async fn shutdown() {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .is_empty()
+                && PUBLISHING.load(Ordering::Acquire) == 0
             {
                 break;
             }

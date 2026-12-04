@@ -86,6 +86,15 @@ pub(crate) fn apply_plan(m: &mut Mission, p: Plan, child: &str) -> Result<()> {
     Ok(())
 }
 
+/// What a waiting mission waits for: "change" for a tracked project change,
+/// which is routine, or "input" from the researcher. None when not waiting.
+pub(super) fn waiting_for(m: &Mission) -> Option<&'static str> {
+    (m.state == "waiting").then(|| match m.rounds.last() {
+        Some(round) if round.plan.disposition == Disposition::WaitForChange => "change",
+        _ => "input",
+    })
+}
+
 /// Only tracked project changes can end a wait on their own.
 pub(super) fn wait_due(m: &Mission) -> Option<i64> {
     (!m.definition.policy.monitor_ids.is_empty()).then(now)

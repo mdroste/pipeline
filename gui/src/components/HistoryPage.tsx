@@ -1,3 +1,9 @@
+import EmptyState from "../ui/EmptyState";
+import {
+  readOptionalPreference,
+  writeOptionalPreference,
+} from "../lib/optionalPreference";
+import { workStatus } from "../lib/workStatus";
 import { selectHistoryRuns } from "./history-page/selectors";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
@@ -6,8 +12,6 @@ import {
   isRunning,
   RUNNING_TITLE,
   fmtBytes,
-  fmtTokens,
-  freshInputTokens,
   hasReportedUsage,
   usageDescription,
   fmtDuration,
@@ -16,10 +20,11 @@ import {
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
-import Badge, { type StatusTone } from "../ui/Badge";
+import WorkStatus from "../ui/WorkStatus";
 import { lazy, Suspense, useState, useEffect, useMemo } from "react";
 import { listedRunStatus } from "../lib/reportPresentation";
 import { router } from "../lib/router";
+import useRouteSnapshot from "../hooks/useRouteSnapshot";
 import { confirmDialog, notify } from "./DialogService";
 import ErrorBoundary from "./ErrorBoundary";
 import ReportWorkspace from "./ReportWorkspace";
@@ -45,24 +50,6 @@ interface Props {
   runInProgress?: boolean;
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const tones: Record<string, StatusTone> = {
-    running: "running",
-    done: "ok",
-    partial: "attention",
-    failed: "error",
-    interrupted: "error",
-    cancelled: "idle",
-  };
-  return (
-    <Badge
-      kind={tones[status] ?? "idle"}
-      label={status || "Unknown"}
-      showLabel
-    />
-  );
-}
-
 export default function HistoryPage({
   onClose,
   showClose = true,
@@ -71,6 +58,9 @@ export default function HistoryPage({
   onRerun,
   runInProgress = false,
 }: Props) {
+  const [usageVisible, setUsageVisible] = useState(
+    () => readOptionalPreference("pipeline.history.usage") === "true",
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -118,10 +108,19 @@ export default function HistoryPage({
   );
 
   // The route can change while this page stays mounted, and App may supply
-  // the cited source just after the route commits.
+  // the cited source just after the route commits. Every committed navigation
+  // to History counts, even one to the route already shown (the nav rail, an
+  // Activity entry or search), so it also closes a report or comparison that
+  // was opened from the list.
+  const { revision } = useRouteSnapshot();
   useEffect(() => {
+    setComparing(null);
     setOpenRunId(initialRunId ?? null);
-  }, [initialRunId]);
+    setOpenSourceSelection(initialSourceSelection ?? null);
+    // initialSourceSelection has its own effect below; a navigation only
+    // resets it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRunId, revision]);
   useEffect(() => {
     setOpenSourceSelection(initialSourceSelection ?? null);
   }, [initialSourceSelection]);
@@ -142,17 +141,27 @@ export default function HistoryPage({
     !comparing && !openRunId && !showLoading,
   );
 
+  // Opening and closing a report stays local, but the saved route follows it
+  // so the next launch shows what was on screen.
   const openRun = (runId: string) => {
     scroll.remember();
     setOpenSourceSelection(null);
     setOpenRunId(runId);
+    router.remember({ page: "history", runId });
+  };
+  const closeRun = () => {
+    setOpenRunId(null);
+    setOpenSourceSelection(null);
+    router.remember({ page: "history" });
   };
 
   const toggleCompareId = (id: string) =>
     setCompareIds((prev) =>
       prev.includes(id)
         ? prev.filter((x) => x !== id)
-        : [...prev, id].slice(-2),
+        : prev.length < 2
+          ? [...prev, id]
+          : prev,
     );
 
   const compareSelected = () => {
@@ -288,10 +297,7 @@ export default function HistoryPage({
       await reviewHistoryClient.trash({ runId: r.run_id });
       notify("Report moved to Trash.", "success");
       setCompareIds((prev) => prev.filter((id) => id !== r.run_id));
-      if (openRunId === r.run_id) {
-        setOpenRunId(null);
-        setOpenSourceSelection(null);
-      }
+      if (openRunId === r.run_id) closeRun();
       if (trashOpen) void refreshTrash();
       void refresh();
     } catch (e) {
@@ -316,30 +322,61 @@ export default function HistoryPage({
   if (openRunId) {
     const run = runs.find((r) => r.run_id === openRunId);
     return (
-      // A rendering defect in one saved run must not take down History.
-      <ErrorBoundary nested>
+      // A rendering defect in one saved run must not take down History, nor
+      // carry over to the next run opened.
+      <ErrorBoundary
+        key={openRunId}
+        nested
+        onBack={closeRun}
+        backLabel="Back to Review history"
+      >
         <ReportWorkspace
           runId={openRunId}
           summary={run}
-          onBack={() => {
-            setOpenRunId(null);
-            setOpenSourceSelection(null);
-          }}
+          onBack={closeRun}
           initialSourceSelection={openSourceSelection}
         />
       </ErrorBoundary>
     );
   }
 
+  const clearFilters = () => {
+    setFilter("");
+    setStatusFilter("all");
+    setProviderFilter("all");
+    setProfileFilter("all");
+    setProjectFilter("all");
+    setDateFilter("all");
+  };
+  const focusSearch = () =>
+    document
+      .querySelector<HTMLInputElement>('[aria-label="Filter report history"]')
+      ?.focus();
   const filterSummary = [
-    statusFilter !== "all" && `Status: ${statusFilter}`,
-    providerFilter !== "all" && `Provider: ${providerFilter}`,
-    profileFilter !== "all" && `Review design: ${profileFilter}`,
-    projectFilter !== "all" &&
-      `Collection: ${projects.find((project) => project.id === projectFilter)?.name ?? projectFilter}`,
-    dateFilter !== "all" &&
-      (dateFilter === "365" ? "Last year" : `Last ${dateFilter} days`),
-  ].filter(Boolean);
+    filter && { label: `Search: ${filter}`, clear: () => setFilter("") },
+    statusFilter !== "all" && {
+      label: `Status: ${workStatus(statusFilter).label}`,
+      clear: () => setStatusFilter("all"),
+    },
+    providerFilter !== "all" && {
+      label: `Provider: ${providerFilter}`,
+      clear: () => setProviderFilter("all"),
+    },
+    profileFilter !== "all" && {
+      label: `Review design: ${profileFilter}`,
+      clear: () => setProfileFilter("all"),
+    },
+    projectFilter !== "all" && {
+      label: `Collection: ${projects.find((p) => p.id === projectFilter)?.name ?? projectFilter}`,
+      clear: () => setProjectFilter("all"),
+    },
+    dateFilter !== "all" && {
+      label: dateFilter === "365" ? "Last year" : `Last ${dateFilter} days`,
+      clear: () => setDateFilter("all"),
+    },
+  ].filter((item): item is { label: string; clear: () => void } =>
+    Boolean(item),
+  );
   // ── List view ──
   return (
     <div
@@ -348,12 +385,34 @@ export default function HistoryPage({
     >
       <header className="ui-workspace-header space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="ui-workspace-title mr-auto">Review history</h2>
+          <h1 className="ui-workspace-title mr-auto">Review history</h1>
           <div
             className="flex flex-wrap items-center gap-2"
             role="group"
             aria-label="History actions"
           >
+            <WorkspaceMenu label="History view options" text="View options">
+              <MenuItem
+                checked={usageVisible}
+                onSelect={() => {
+                  setUsageVisible(!usageVisible);
+                  writeOptionalPreference(
+                    "pipeline.history.usage",
+                    String(!usageVisible),
+                  );
+                }}
+              >
+                Show usage details
+              </MenuItem>
+              <MenuItem
+                onSelect={() => {
+                  setUsageVisible(false);
+                  writeOptionalPreference("pipeline.history.usage", "false");
+                }}
+              >
+                Reset view
+              </MenuItem>
+            </WorkspaceMenu>
             <button
               className="ui-button ui-button--sm"
               onClick={() => void router.navigate({ page: "projects" })}
@@ -430,14 +489,33 @@ export default function HistoryPage({
             aria-label="Active filters"
             className="flex flex-wrap gap-2 text-ui-meta text-ink-muted"
           >
-            {filterSummary.map((label) => (
+            {filterSummary.map(({ label, clear }) => (
               <li
-                key={String(label)}
+                key={label}
                 className="min-w-0 break-words rounded-ui-sm bg-sunken px-2 py-1"
               >
-                {label}
+                <button
+                  aria-label={`Remove filter: ${label}`}
+                  onClick={() => {
+                    clear();
+                    focusSearch();
+                  }}
+                >
+                  {label} ×
+                </button>
               </li>
             ))}
+            <li>
+              <button
+                className="ui-button ui-button--quiet ui-button--sm"
+                onClick={() => {
+                  clearFilters();
+                  focusSearch();
+                }}
+              >
+                Clear filters
+              </button>
+            </li>
           </ul>
         )}
         {usage && (
@@ -475,7 +553,7 @@ export default function HistoryPage({
                 "cancelled",
               ].map((status) => (
                 <option key={status} value={status}>
-                  {status}
+                  {workStatus(status).label}
                 </option>
               ))}
             </select>
@@ -550,6 +628,40 @@ export default function HistoryPage({
               ? "Select two reports to compare."
               : `${compareIds.length} of 2 selected`}
           </span>
+          {compareIds.map((id) => {
+            const selected = runs.find((r) => r.run_id === id);
+            return (
+              <span
+                key={id}
+                className="flex min-w-0 items-center gap-2 rounded border border-line px-2 py-1"
+              >
+                <span>
+                  {selected?.title || selected?.input_name || id} ·{" "}
+                  {selected ? fmtDate(selected.created) : ""}
+                </span>
+                <IconButton
+                  label={`Remove ${selected?.title || selected?.input_name || id} from comparison`}
+                  onClick={() => toggleCompareId(id)}
+                >
+                  <Icon name="close" />
+                </IconButton>
+              </span>
+            );
+          })}
+          {compareIds.length === 2 && (
+            <span id="comparison-full" className="text-ui-meta text-ink-muted">
+              Remove a report to choose another.
+            </span>
+          )}
+          <button
+            className="ui-button ui-button--sm"
+            onClick={() => {
+              setCompareMode(false);
+              setCompareIds([]);
+            }}
+          >
+            Cancel comparison
+          </button>
           <button
             onClick={compareSelected}
             disabled={compareIds.length !== 2}
@@ -575,11 +687,26 @@ export default function HistoryPage({
             Loading…
           </p>
         ) : visible.length === 0 ? (
-          <p className="text-gray-500 dark:text-gray-400 text-sm px-2">
-            {runs.length === 0
-              ? "No reports yet. Generate one to see it here."
-              : "No reports match the filter."}
-          </p>
+          <EmptyState
+            title={runs.length === 0 ? "No reports yet" : "No matching reports"}
+            description={
+              runs.length === 0
+                ? "Start a review to save its report here."
+                : "Change or clear the active filters."
+            }
+            action={
+              <button
+                className="ui-button"
+                onClick={() =>
+                  runs.length === 0
+                    ? void router.navigate({ page: "main" })
+                    : clearFilters()
+                }
+              >
+                {runs.length === 0 ? "New review" : "Clear filters"}
+              </button>
+            }
+          />
         ) : (
           <div className="space-y-2">
             {pagedRuns.map((r) => (
@@ -617,7 +744,7 @@ export default function HistoryPage({
                       </button>
                       <button
                         onClick={() => setEditing(null)}
-                        className="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300"
+                        className="px-2 py-1 text-ui-label rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300"
                       >
                         Cancel
                       </button>
@@ -629,7 +756,16 @@ export default function HistoryPage({
                       <input
                         type="checkbox"
                         checked={compareIds.includes(r.run_id)}
-                        disabled={isRunning(r)}
+                        disabled={
+                          isRunning(r) ||
+                          (compareIds.length === 2 &&
+                            !compareIds.includes(r.run_id))
+                        }
+                        aria-describedby={
+                          compareIds.length === 2
+                            ? "comparison-full"
+                            : undefined
+                        }
                         onChange={() => toggleCompareId(r.run_id)}
                         className="mt-1 shrink-0"
                         aria-label={`Select ${r.title || r.input_name} for comparison`}
@@ -651,8 +787,8 @@ export default function HistoryPage({
                             {r.title || r.input_name}
                           </button>
                         )}
-                        <StatusBadge status={listedRunStatus(r.status)} />
-                        {r.tags.map((t) => (
+                        <WorkStatus state={listedRunStatus(r.status)} />
+                        {r.tags.slice(0, 2).map((t) => (
                           <span
                             key={t}
                             className="px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
@@ -660,47 +796,37 @@ export default function HistoryPage({
                             {t}
                           </span>
                         ))}
+                        {r.tags.length > 2 && (
+                          <details className="text-ui-meta">
+                            <summary className="cursor-pointer">
+                              +{r.tags.length - 2} tags
+                            </summary>
+                            <p className="max-w-sm break-words">
+                              {r.tags.slice(2).join(", ")}
+                            </p>
+                          </details>
+                        )}
                       </div>
                       <div className="mt-1 text-xs text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-3 gap-y-0.5">
                         <span>{fmtDate(r.created)}</span>
                         <span>{r.profile_name || r.profile_id}</span>
-                        <span className="capitalize">{r.provider}</span>
-                        <span>
-                          {r.step_count} step{r.step_count === 1 ? "" : "s"}
-                        </span>
                         <span>{fmtDuration(r.duration_secs)}</span>
-                        {hasReportedUsage(r) && (
-                          <span
-                            aria-label={usageDescription(r)}
-                            title={usageDescription(r)}
-                            tabIndex={0}
-                          >
-                            {fmtTokens(r.input_tokens)} logical input ={" "}
-                            <span className="text-gray-600 dark:text-gray-300">
-                              {fmtTokens(freshInputTokens(r))} fresh
-                            </span>
-                            {(r.cached_input_tokens ?? 0) > 0 && (
-                              <span className="text-success">
-                                {" "}
-                                + {fmtTokens(r.cached_input_tokens)} cache read
-                              </span>
+                        {(hasReportedUsage(r) ||
+                          (r.model_round_trips ?? 0) > 0) && (
+                          <details open={usageVisible}>
+                            <summary className="cursor-pointer text-ui-label">
+                              Usage details
+                            </summary>
+                            <p
+                              className="max-w-xl whitespace-normal py-2"
+                              aria-label={usageDescription(r)}
+                            >
+                              {usageDescription(r)}
+                            </p>
+                            {(r.model_round_trips ?? 0) > 0 && (
+                              <p>{r.model_round_trips} model calls</p>
                             )}
-                            {(r.cache_write_input_tokens ?? 0) > 0 && (
-                              <span className="text-blue-600 dark:text-blue-400">
-                                {" "}
-                                + {fmtTokens(r.cache_write_input_tokens)} cache
-                                write
-                              </span>
-                            )}
-                            {" · "}
-                            {fmtTokens(r.output_tokens)} output
-                          </span>
-                        )}
-                        {(r.model_round_trips ?? 0) > 0 && (
-                          <span>
-                            {r.model_round_trips} model call
-                            {r.model_round_trips === 1 ? "" : "s"}
-                          </span>
+                          </details>
                         )}
                         {r.failed_steps.length > 0 && (
                           <span className="text-warning">
@@ -710,21 +836,13 @@ export default function HistoryPage({
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => openRun(r.run_id)}
-                        disabled={isRunning(r)}
-                        title={isRunning(r) ? RUNNING_TITLE : undefined}
-                        className="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40"
-                      >
-                        Open
-                      </button>
                       {/* A running review cannot be resumed, regenerated,
                           renamed or moved to Trash until it finishes. */}
                       {!isRunning(r) && onRerun && r.resumable && (
                         <button
                           onClick={() => onRerun(r.run_id, true)}
                           disabled={runInProgress}
-                          className="rounded px-2 py-1 text-xs text-warning hover:bg-warning-soft disabled:opacity-40"
+                          className="ui-button ui-button--sm ui-button--quiet text-warning"
                           title={
                             runInProgress
                               ? "A report is already being generated"

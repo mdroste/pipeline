@@ -39,6 +39,7 @@ export default function WorkspaceResearchPanel({
   onActionStart,
   initialScript,
   executionTargetId,
+  executionTargetRequest,
   onExecutionStarted,
 }: {
   snapshot: ConversationSnapshot | null;
@@ -60,6 +61,9 @@ export default function WorkspaceResearchPanel({
   resultsView?: "all" | "runs" | "profiles";
   initialScript?: { path: string; request: number };
   executionTargetId?: string;
+  /** Counts requests to open the target, so asking for the same run again
+   * opens it again after the researcher closed it. */
+  executionTargetRequest?: number;
   onExecutionStarted?: (run: ResearchExecution) => void;
   releaseView?: "all" | "share" | "review";
   onSnapshot: (snapshot: SessionSnapshot) => void;
@@ -195,7 +199,7 @@ export default function WorkspaceResearchPanel({
                 type="button"
                 disabled={busy}
                 onClick={onMove}
-                className="mt-2 rounded border border-warning px-2 py-1 text-xs"
+                className="mt-2 rounded border border-warning px-2 py-1 text-ui-label"
               >
                 Move to project…
               </button>
@@ -223,6 +227,7 @@ export default function WorkspaceResearchPanel({
           <fieldset disabled={settingsDisabled}>
             <WorkspaceRecipesPanel
               snapshot={snapshot}
+              effectiveMode={effective?.mode}
               onSnapshot={onSnapshot}
               onError={onError}
             />
@@ -247,6 +252,7 @@ export default function WorkspaceResearchPanel({
           <ResultsTab
             initialScript={initialScript}
             executionTargetId={executionTargetId}
+            executionTargetRequest={executionTargetRequest}
             onExecutionStarted={onExecutionStarted}
             busy={busy}
             act={act}

@@ -134,13 +134,7 @@ interface Props {
 
 const SourceEditor = forwardRef<SourceEditorHandle, Props>(
   function SourceEditor(props, ref) {
-    const {
-      value,
-      path,
-      readOnly = false,
-      label = "Source editor",
-      completionTexts = [],
-    } = props;
+    const { value, path, readOnly = false, label = "Source editor" } = props;
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
     const current = useRef(props);
@@ -192,7 +186,10 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       const editor = new EditorView({
         parent: host.current,
         state: EditorState.create({
-          doc: value,
+          // Split on every kind of line break: a file edited on Windows and
+          // macOS can mix them, and CodeMirror splits a string only on the
+          // separator below. That separator is kept for saving.
+          doc: Text.of(value.split(/\r\n|\r|\n/)),
           extensions: [
             EditorView.cspNonce.of(styleNonce()),
             basicSetup,
@@ -378,6 +375,8 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         live = false;
       };
     }, [language, configuration, path]);
+    // Reads the other files' text when asked, so typing in them does not
+    // rebuild the completion source on every keystroke.
     useEffect(() => {
       const complete = (context: CompletionContext) => {
         const prefix = context.matchBefore(
@@ -386,7 +385,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         if (!prefix) return null;
         const options = texCompletions([
           context.state.doc.toString(),
-          ...completionTexts,
+          ...(current.current.completionTexts ?? []),
         ]);
         return {
           from:
@@ -397,6 +396,8 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
             ) +
             1,
           options,
+          // Narrowing the open list filters it here instead of reading again.
+          validFor: /^[^},\s]*$/,
         };
       };
       view.current?.dispatch({
@@ -404,7 +405,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
           language === "latex" ? autocompletion({ override: [complete] }) : [],
         ),
       });
-    }, [completionTexts, language, configuration, path]);
+    }, [language, configuration, path]);
     useEffect(() => {
       if (props.reveal?.line) goToLine(props.reveal.line, { focus: false });
     }, [props.reveal]);

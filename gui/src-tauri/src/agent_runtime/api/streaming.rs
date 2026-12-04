@@ -6,6 +6,14 @@ use crate::connections::ApiProvider as Provider;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// A sanity cap on the raw SSE bytes of one reply. Framing and per-event JSON
+/// envelopes make the wire several times larger than the reply itself, so
+/// this is far above the cap on what a reply may assemble.
+const MAX_STREAM: usize = 64 * 1024 * 1024;
+/// The most a streamed reply may retain. The next request carries the reply,
+/// so this stays well under the request limit.
+const MAX_ASSEMBLED: usize = wire::MAX_TOOL_RESULT;
+
 pub(crate) struct Stream {
     provider: Provider,
     pending: Vec<u8>,
@@ -15,6 +23,7 @@ pub(crate) struct Stream {
     inputs: BTreeMap<usize, String>,
     done: bool,
     total: usize,
+    assembled: usize,
 }
 
 impl Stream {
@@ -27,6 +36,7 @@ impl Stream {
             inputs: BTreeMap::new(),
             done: false,
             total: 0,
+            assembled: 0,
             value: match provider {
                 Provider::Anthropic => json!({"content":[],"usage":{}}),
                 Provider::Google => json!({"candidates":[{"content":{"role":"model","parts":[]}}]}),
@@ -37,10 +47,13 @@ impl Stream {
 
     pub fn push(&mut self, bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<(), String> {
         self.total += bytes.len();
-        if self.total > wire::MAX_BODY {
-            return Err("Model response exceeded 8 MB".into());
+        if self.total > MAX_STREAM {
+            return Err("The model stream exceeded 64 MB".into());
         }
         self.pending.extend_from_slice(bytes);
+        if self.pending.len() + self.data.len() > wire::MAX_BODY {
+            return Err("A model stream event exceeded 8 MB".into());
+        }
         while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
             let line = self.pending.drain(..=end).collect::<Vec<_>>();
             let line = std::str::from_utf8(&line)
@@ -86,6 +99,7 @@ impl Stream {
                     let delta = &choice["delta"];
                     for field in ["content", "refusal"] {
                         if let Some(text) = delta[field].as_str() {
+                            keep(&mut self.assembled, text.len())?;
                             append(&mut self.value["choices"][0]["message"][field], text);
                             emit(text);
                         }
@@ -94,6 +108,7 @@ impl Stream {
                     // opaque fields on subsequent tool exchanges.
                     for field in ["reasoning_content", "reasoning"] {
                         if let Some(text) = delta[field].as_str() {
+                            keep(&mut self.assembled, text.len())?;
                             append(&mut self.value["choices"][0]["message"][field], text);
                         }
                     }
@@ -101,6 +116,7 @@ impl Stream {
                         let index = index(call)?;
                         let target = self.calls.entry(index).or_insert_with(|| json!({"type":"function","id":"","function":{"name":"","arguments":""}}));
                         if let Some(id) = call["id"].as_str() {
+                            keep(&mut self.assembled, id.len())?;
                             append(&mut target["id"], id);
                         }
                         if let Some(kind) = call["type"].as_str() {
@@ -110,6 +126,7 @@ impl Stream {
                         }
                         for field in ["name", "arguments"] {
                             if let Some(text) = call["function"][field].as_str() {
+                                keep(&mut self.assembled, text.len())?;
                                 append(&mut target["function"][field], text);
                             }
                         }
@@ -125,6 +142,10 @@ impl Stream {
                 }
                 Some("content_block_start") => {
                     let index = index(&event)?;
+                    keep(
+                        &mut self.assembled,
+                        event["content_block"].to_string().len(),
+                    )?;
                     if self
                         .calls
                         .insert(index, event["content_block"].clone())
@@ -148,29 +169,29 @@ impl Stream {
                     match delta["type"].as_str() {
                         Some("text_delta") => {
                             let text = delta["text"].as_str().ok_or("Missing text delta")?;
+                            keep(&mut self.assembled, text.len())?;
                             append(&mut target["text"], text);
                             emit(text);
                         }
                         Some("input_json_delta") => {
-                            self.inputs.entry(index).or_default().push_str(
-                                delta["partial_json"]
-                                    .as_str()
-                                    .ok_or("Missing argument delta")?,
-                            );
+                            let text = delta["partial_json"]
+                                .as_str()
+                                .ok_or("Missing argument delta")?;
+                            keep(&mut self.assembled, text.len())?;
+                            self.inputs.entry(index).or_default().push_str(text);
                         }
                         Some("thinking_delta") => {
-                            append(
-                                &mut target["thinking"],
-                                delta["thinking"].as_str().ok_or("Missing thinking delta")?,
-                            );
+                            let text =
+                                delta["thinking"].as_str().ok_or("Missing thinking delta")?;
+                            keep(&mut self.assembled, text.len())?;
+                            append(&mut target["thinking"], text);
                         }
                         Some("signature_delta") => {
-                            append(
-                                &mut target["signature"],
-                                delta["signature"]
-                                    .as_str()
-                                    .ok_or("Missing signature delta")?,
-                            );
+                            let text = delta["signature"]
+                                .as_str()
+                                .ok_or("Missing signature delta")?;
+                            keep(&mut self.assembled, text.len())?;
+                            append(&mut target["signature"], text);
                         }
                         _ => (),
                     }
@@ -203,6 +224,7 @@ impl Stream {
                         .into_iter()
                         .flatten()
                     {
+                        keep(&mut self.assembled, part.to_string().len())?;
                         if part["thought"] != true {
                             if let Some(text) = part["text"].as_str() {
                                 emit(text);
@@ -263,6 +285,15 @@ fn index(value: &Value) -> Result<usize, String> {
         .filter(|n| *n < 128)
         .map(|n| n as usize)
         .ok_or_else(|| "Invalid streamed content index".into())
+}
+/// Counts what a reply retains, so the cap applies to the assembled reply
+/// rather than to the SSE framing around it.
+fn keep(assembled: &mut usize, n: usize) -> Result<(), String> {
+    *assembled += n;
+    if *assembled > MAX_ASSEMBLED {
+        return Err("The model reply exceeded 4 MB".into());
+    }
+    Ok(())
 }
 fn append(value: &mut Value, text: &str) {
     match value {

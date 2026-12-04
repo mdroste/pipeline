@@ -48,6 +48,26 @@ fn validated_for_migration(path: &Path, profile: &ProfileData, migration: &str) 
     }
 }
 
+/// Read and parse a built-in profile for a one-time migration. Like a profile
+/// that fails validation, a file that can't be read or parsed is left as it
+/// is (and logged): the profile list reports it as invalid, and one damaged
+/// file must not block every run and every other profile.
+fn load_for_migration(path: &Path, migration: &str) -> Option<ProfileData> {
+    let parsed = read_profile_file(path).and_then(|content| {
+        serde_json::from_str::<ProfileData>(&content).map_err(|error| error.to_string())
+    });
+    match parsed {
+        Ok(profile) => Some(profile),
+        Err(error) => {
+            eprintln!(
+                "WARNING: left '{}' unchanged by the {migration} migration: {error}",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
 /// Move a file this migration can't carry over out of the way. A file that can't
 /// be moved stays where it is, so a launch never depends on this.
 fn archive_legacy_file(profiles: &Path, source: &Path, id: &str) {

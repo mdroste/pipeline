@@ -206,7 +206,9 @@ describe("App attention", () => {
       ([name]) => name === "workbench:event",
     )![1];
     await act(async () =>
-      onEvent({ payload: { kind: "serverRequestResolved", requestId: 9 } }),
+      onEvent({
+        payload: { kind: "serverRequestResolved", epoch: 1, requestId: 9 },
+      }),
     );
     expect(
       screen.queryByText(

@@ -216,10 +216,24 @@ pub async fn discovery_paper(
     id: String,
     candidate_id: u32,
 ) -> Result<Value> {
-    super::super::manager(app).await?.db(move|s|{
-        let p=storage::load(&s,&id)?.papers.into_iter().find(|p|p.candidate_id==candidate_id).ok_or("Paper unavailable")?;
+    let c = super::super::manager(app).await?;
+    let p = c
+        .db(move |s| {
+            Ok(storage::load(&s, &id)?
+                .papers
+                .into_iter()
+                .find(|p| p.candidate_id == candidate_id)
+                .ok_or("Paper unavailable")?)
+        })
+        .await?;
+    // Reading every manuscript version back is file work: keep it off the
+    // coordinator's two database workers.
+    let s = c.store.clone();
+    tokio::task::spawn_blocking(move || {
         Ok(json!({"candidateId":p.candidate_id,"state":p.state,"reason":p.reason,"rounds":p.rounds,"infeasibility":p.infeasibility,"challenges":p.challenges,"evidence":p.evidence,"versions":super::artifacts::full_versions(&s,&p),"assessment":p.assessment}))
-    }).await
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn discovery_select(
@@ -388,6 +402,7 @@ pub(super) async fn retry(c: &Coordinator, p: &mut Portfolio) -> Result<Option<S
     }
     if let Some(child) = &child {
         account(p, child);
+        release_action_role(p, child).await;
     }
     // A failed author turn moved the paper's conversation past its recorded
     // cursor. Re-adopt it here or every later Retry is refused.
@@ -451,17 +466,24 @@ pub async fn discovery_export(
     id: String,
     format: String,
 ) -> Result<Option<String>> {
+    /// One ZIP is built in memory at a time.
+    static EXPORTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let c = super::super::manager(app.clone()).await?;
-    let (ext, bytes) = c
-        .db(move |s| {
-            let p = storage::load(&s, &id)?;
-            match format.as_str() {
-                "markdown" => Ok(("md", export::report(&p).into_bytes())),
-                "zip" => Ok(("zip", export::bundle(&s, &p)?)),
-                _ => Err("Choose Markdown or a research ZIP package".into()),
-            }
-        })
-        .await?;
+    let p = c.db(move |s| storage::load(&s, &id)).await?;
+    let (ext, bytes) = match format.as_str() {
+        "markdown" => ("md", export::report(&p).into_bytes()),
+        "zip" => {
+            // Reading and compressing up to 256 MiB of artifacts must not hold
+            // one of the coordinator's two database workers.
+            let _export = EXPORTS.acquire().await.map_err(|e| e.to_string())?;
+            let s = c.store.clone();
+            let bytes = tokio::task::spawn_blocking(move || export::bundle(&s, &p))
+                .await
+                .map_err(|e| e.to_string())??;
+            ("zip", bytes)
+        }
+        _ => return Err("Choose Markdown or a research ZIP package".into()),
+    };
     crate::commands::save_via_dialog(
         &app,
         &format!("research-discovery.{ext}"),

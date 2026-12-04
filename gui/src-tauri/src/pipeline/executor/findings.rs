@@ -57,6 +57,62 @@ pub(super) fn normalized_finding_hash(value: &serde_json::Value) -> Result<Strin
     Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
 }
 
+/// The artifact `step` fans out over when its schema preserves the findings
+/// of that same source, so each unit validates one source finding.
+pub(super) fn preserving_fan_out_source<'s>(
+    step: &'s StepConfig,
+    schema: &serde_json::Value,
+) -> Option<&'s crate::pipeline_config::ForEachArtifact> {
+    let source = step.for_each.as_ref()?.artifact.as_ref()?;
+    (schema
+        .get(crate::pipeline::structured::PRESERVE_FINDINGS_KEY)
+        .and_then(serde_json::Value::as_str)
+        == Some(source.step.as_str()))
+    .then_some(source)
+}
+
+/// Every source element of a findings fan-out, across all of the source
+/// step's outputs and ignoring the dispatch cap. Units and merge groups are
+/// numbered by position in this list, so reassembly and merge checks both
+/// read it.
+pub(super) fn complete_fan_out_elements(
+    step: &StepConfig,
+    source: &crate::pipeline_config::ForEachArtifact,
+    upstream_outputs: &[StepOutput],
+    app: &crate::emit::EventBus,
+) -> Result<Vec<serde_json::Value>, String> {
+    let Some(for_each) = &step.for_each else {
+        return Ok(Vec::new());
+    };
+    let sources = super::units::source_artifacts(upstream_outputs, &source.step);
+    // The dispatch cap limits model work, never the preserved source ledger.
+    let mut complete_source = for_each.clone();
+    complete_source.max = u32::MAX;
+    artifact_fan_out_elements(step, source, &complete_source, &sources, app)
+        .map(|(elements, _)| elements)
+}
+
+/// The lineage a merged fan-out group (`{step}/item_NNN`) must keep: the
+/// source finding that item was dispatched for.
+pub(super) fn merge_group_lineage(
+    step_id: &str,
+    group: &str,
+    elements: &Result<Vec<serde_json::Value>, String>,
+) -> Result<Option<Vec<PreservedFinding>>, String> {
+    let elements = elements.as_ref().map_err(Clone::clone)?;
+    let index = group
+        .strip_prefix(&format!("{step_id}/item_"))
+        .and_then(|suffix| suffix.parse::<usize>().ok())
+        .and_then(|n| n.checked_sub(1))
+        .ok_or("Merge group has no original fan-out item identity")?;
+    let element = elements
+        .get(index)
+        .ok_or("Merge group is outside the source findings")?;
+    finding_lineage(&serde_json::json!({"findings":[element]}).to_string())
+        .ok_or_else(|| "Original fan-out item has no finding identity".to_string())
+        .map(Some)
+}
+
 pub(super) fn finding_lineage(text: &str) -> Option<Vec<PreservedFinding>> {
     let value = serde_json::from_str::<serde_json::Value>(text.trim()).ok()?;
     let findings = value.get("findings")?.as_array()?;
@@ -253,31 +309,21 @@ pub(super) fn collapse_findings_fan_out(
         let Some(for_each) = &step.for_each else {
             continue;
         };
-        let Some(source) = &for_each.artifact else {
-            continue;
-        };
         let Ok(Some(schema)) = effective_output_schema(step) else {
             continue;
         };
-        if schema
-            .get(crate::pipeline::structured::PRESERVE_FINDINGS_KEY)
-            .and_then(serde_json::Value::as_str)
-            != Some(source.step.as_str())
-        {
+        let Some(source) = preserving_fan_out_source(step, &schema) else {
             continue;
-        }
-        let sources = super::units::source_artifacts(upstream_outputs, &source.step);
-        // The dispatch cap limits model work, never the preserved source ledger.
-        let mut complete_source = for_each.clone();
-        complete_source.max = u32::MAX;
-        let Ok((elements, _)) =
-            artifact_fan_out_elements(step, source, &complete_source, &sources, app)
-        else {
+        };
+        let Ok(elements) = complete_fan_out_elements(step, source, upstream_outputs, app) else {
             continue;
         };
         if elements.is_empty() {
             continue;
         }
+        // Units exist only for the elements dispatch picked under the cap.
+        let dispatched = (for_each.max.max(1) as usize).min(elements.len());
+        let mut capped = 0usize;
 
         let (units, mut kept): (Vec<StepOutput>, Vec<StepOutput>) =
             outputs.into_iter().partition(|output| {
@@ -326,12 +372,18 @@ pub(super) fn collapse_findings_fan_out(
                 None => {
                     if element.is_object() {
                         combined.push(element.clone());
-                        unvalidated += 1;
+                        let reason = if index >= dispatched {
+                            capped += 1;
+                            "not validated: the fan-out item limit was reached before this finding"
+                        } else {
+                            unvalidated += 1;
+                            "fan-out unit produced no usable verdict"
+                        };
                         if let Some(id) = element.get("id").filter(|id| id.is_string()) {
                             dispositions.push(serde_json::json!({
                                 "finding_id": id,
                                 "disposition": "deferred_manual_review",
-                                "reason": "fan-out unit produced no usable verdict"
+                                "reason": reason
                             }));
                         }
                     }
@@ -342,8 +394,16 @@ pub(super) fn collapse_findings_fan_out(
             let _ = app.emit_event(
                 "pipeline:log",
                 serde_json::json!({ "line": format!(
-                    "WARNING: {unvalidated} of {} fan-out unit(s) for step '{}' produced no usable verdict; their original findings are kept unvalidated.",
-                    elements.len(),
+                    "WARNING: {unvalidated} of {dispatched} dispatched fan-out unit(s) for step '{}' produced no usable verdict; their original findings are kept unvalidated.",
+                    step.label
+                )}),
+            );
+        }
+        if capped > 0 {
+            let _ = app.emit_event(
+                "pipeline:log",
+                serde_json::json!({ "line": format!(
+                    "{capped} finding(s) beyond the item limit of step '{}' were kept unvalidated.",
                     step.label
                 )}),
             );

@@ -1,3 +1,4 @@
+import SegmentedControl from "../ui/SegmentedControl";
 import { useState } from "react";
 import type { IndexedConversation } from "../hooks/useConversationIndex";
 import { appEvents } from "../lib/appEvents";
@@ -47,13 +48,8 @@ export default function ProjectChats({
   const [moveError, setMoveError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const term = search.trim().toLocaleLowerCase();
-  const visible = conversations.filter(({ session, projectName }) => {
-    if (Boolean(session.archivedAt) !== (filter === "archived")) return false;
-    if (filter === "unfiled" && session.workspaceId) return false;
-    return `${session.title} ${projectName ?? ""}`
-      .toLocaleLowerCase()
-      .includes(term);
-  });
+  // The index owns query matching, scope and pagination.
+  const visible = conversations;
   const open = async (action: () => Promise<unknown>) => {
     if (pending) return;
     setPending(true);
@@ -91,22 +87,13 @@ export default function ProjectChats({
       <div className="project-index-section-heading">
         <h2>Conversations</h2>
       </div>
-      <div
-        role="group"
-        aria-label="Show conversations"
-        className="project-chat-filters ui-segmented"
-      >
-        {FILTERS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={filter === value}
-            onClick={() => onFilter(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        label="Show conversations"
+        value={filter}
+        onChange={onFilter}
+        className="project-chat-filters"
+        options={FILTERS.map(([value, label]) => ({ value, label }))}
+      />
       {(error || actionError) && (
         <p role="alert" className="project-home-error">
           {actionError ?? error}

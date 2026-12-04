@@ -658,7 +658,14 @@ fn parse_stata_launcher(argv: &[String]) -> Result<AdapterShape, String> {
     {
         return Err(LAUNCHER_SHAPE.into());
     }
-    Ok(AdapterShape::default())
+    // Batch Stata writes its log in the working folder whatever launches
+    // it, and every Stata run is checked against that log.
+    let name = file_name(script, false);
+    let stem = &name[..name.len() - 3];
+    Ok(AdapterShape {
+        stata_log: Some(format!("{stem}.log")),
+        ..AdapterShape::default()
+    })
 }
 
 /// Split a launcher command into words: plain characters, single-quoted text,

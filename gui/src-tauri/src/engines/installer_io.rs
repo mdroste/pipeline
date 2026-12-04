@@ -226,11 +226,21 @@ impl GpuStep {
     }
 }
 
+fn clear_gpu_step_signal() {
+    GPU_STEP_RUNNING.store(false, Ordering::SeqCst);
+    if let Ok(path) = gpu_step_marker_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 impl Drop for GpuStep {
     fn drop(&mut self) {
-        GPU_STEP_RUNNING.store(false, Ordering::SeqCst);
-        if let Ok(path) = gpu_step_marker_path() {
-            let _ = std::fs::remove_file(path);
+        // While an install still holds the gate, the paused step's signal
+        // stays up until the gate is released: a document polling the gate
+        // during the install's remaining cleanup keeps waiting instead of
+        // failing as if a user's install were running.
+        if !INSTALL_RUNNING.load(Ordering::SeqCst) {
+            clear_gpu_step_signal();
         }
     }
 }
@@ -243,6 +253,11 @@ impl Drop for InstallGuard {
         }
         ENGINE_OPERATION_RUNNING.store(false, Ordering::SeqCst);
         let _ = fs2::FileExt::unlock(&self.lock_file);
+        // Only once the gate is free, so a waiter never sees it held by
+        // neither a pausable step nor anything it may wait for.
+        if self.installing {
+            clear_gpu_step_signal();
+        }
     }
 }
 
@@ -903,12 +918,31 @@ pub(super) fn uv_env() -> Result<Vec<(String, String)>, String> {
     ])
 }
 
+/// Receipt beside the managed uv binary. The published checksum covers the
+/// release archive, not the extracted binary, so an install records both:
+/// the archive it came from and the digest of the binary it produced.
+fn uv_receipt_path(uv_path: &Path) -> PathBuf {
+    uv_path.with_file_name("uv.sha256")
+}
+
+fn uv_receipt(archive_sha256: &str, binary_sha256: &str) -> String {
+    format!("archive {archive_sha256}\nbinary {binary_sha256}\n")
+}
+
+/// Whether an installed uv binary with `binary_sha256` is the one extracted
+/// from the archive with `archive_sha256`, according to its receipt.
+fn uv_receipt_matches(receipt: &str, archive_sha256: &str, binary_sha256: &str) -> bool {
+    receipt == uv_receipt(archive_sha256, binary_sha256)
+}
+
 pub(super) async fn ensure_uv(app: &crate::emit::EventBus) -> Result<PathBuf, String> {
     let uv_path = uv_binary_path()?;
     let artifact = uv_artifact()?;
+    let receipt_path = uv_receipt_path(&uv_path);
     if uv_path.is_file() {
+        let receipt = std::fs::read_to_string(&receipt_path).unwrap_or_default();
         let verified = sha256_regular_file(&uv_path, MAX_UV_EXTRACTED_BYTES)
-            .is_ok_and(|digest| digest == artifact.sha256);
+            .is_ok_and(|digest| uv_receipt_matches(&receipt, artifact.sha256, &digest));
         if verified {
             let mut probe = std::process::Command::new(&uv_path);
             probe.arg("--version");
@@ -976,6 +1010,13 @@ pub(super) async fn ensure_uv(app: &crate::emit::EventBus) -> Result<PathBuf, St
             output.status.code(),
         ));
     }
+    let binary_sha256 = sha256_regular_file(&staged_uv, MAX_UV_EXTRACTED_BYTES)?;
+    // A receipt never outlives the binary it describes.
+    match std::fs::remove_file(&receipt_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Failed to remove the old uv receipt: {error}")),
+    }
     let backup = runtime_dir.join(format!(".{}-backup", exe("uv")));
     if backup.exists() {
         std::fs::remove_file(&backup)
@@ -995,6 +1036,13 @@ pub(super) async fn ensure_uv(app: &crate::emit::EventBus) -> Result<PathBuf, St
     if backup.exists() {
         let _ = std::fs::remove_file(backup);
     }
+    // Without a receipt the next install downloads uv again; nothing breaks.
+    if let Err(error) = std::fs::write(&receipt_path, uv_receipt(artifact.sha256, &binary_sha256)) {
+        log(
+            app,
+            format!("Could not record the managed uv checksum: {error}"),
+        );
+    }
     log(app, format!("Installed managed uv {UV_VERSION}"));
     Ok(uv_path)
 }
@@ -1002,3 +1050,24 @@ pub(super) async fn ensure_uv(app: &crate::emit::EventBus) -> Result<PathBuf, St
 #[cfg(test)]
 #[path = "lease_tests.rs"]
 mod lease_tests;
+
+#[cfg(test)]
+mod uv_receipt_tests {
+    use super::*;
+
+    #[test]
+    fn an_installed_uv_is_reused_only_with_a_matching_receipt() {
+        let archive = "a".repeat(64);
+        let binary = "b".repeat(64);
+        let receipt = uv_receipt(&archive, &binary);
+        assert!(uv_receipt_matches(&receipt, &archive, &binary));
+        // The archive checksum alone never vouches for the extracted binary.
+        assert!(!uv_receipt_matches("", &archive, &archive));
+        assert!(!uv_receipt_matches(&receipt, &archive, &"c".repeat(64)));
+        assert!(!uv_receipt_matches(&receipt, &"d".repeat(64), &binary));
+        assert_eq!(
+            uv_receipt_path(Path::new("runtime").join("uv.exe").as_path()),
+            Path::new("runtime").join("uv.sha256")
+        );
+    }
+}

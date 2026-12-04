@@ -109,7 +109,7 @@ pub struct AppServerSupervisor {
     epoch: u64,
     native: Arc<NativeSession>,
     account: Option<Arc<crate::agent_runtime::codex::chatgpt::ChatgptAccount>>,
-    projection_tasks: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+    projector: projection::Projector,
     projection_enabled: bool,
     side_threads: StdMutex<HashSet<String>>,
 }
@@ -155,7 +155,7 @@ impl AppServerSupervisor {
             epoch,
             native: Arc::new(native),
             account: None,
-            projection_tasks: Mutex::new(HashMap::new()),
+            projector: projection::Projector::default(),
             projection_enabled: true,
             side_threads: StdMutex::new(HashSet::new()),
         })
@@ -173,7 +173,7 @@ impl AppServerSupervisor {
             epoch,
             native: Arc::new(native),
             account: None,
-            projection_tasks: Mutex::new(HashMap::new()),
+            projector: projection::Projector::default(),
             projection_enabled: false,
             side_threads: StdMutex::new(HashSet::new()),
         }
@@ -275,14 +275,17 @@ impl AppServerSupervisor {
         let mut connection = self.start_thread_unbound(request, false).await?;
         if self.projection_enabled {
             let binding = bind_session_projection(
-                workbench_session_id,
+                workbench_session_id.clone(),
                 self.runtime_namespace(),
                 connection.thread_id.clone(),
             )
             .await?;
             connection.workbench_binding_id = Some(binding.id.clone());
-            self.attach_projection(connection.thread_id.clone(), binding.id)
-                .await;
+            self.attach_projection(
+                &workbench_session_id,
+                connection.thread_id.clone(),
+                binding.id,
+            );
         }
         Ok(connection)
     }
@@ -413,8 +416,11 @@ impl AppServerSupervisor {
             )
             .await?;
             connection.workbench_binding_id = Some(binding.id.clone());
-            self.attach_projection(connection.thread_id.clone(), binding.id)
-                .await;
+            self.attach_projection(
+                workbench_session_id,
+                connection.thread_id.clone(),
+                binding.id,
+            );
         }
         Ok(Some(connection))
     }
@@ -563,9 +569,7 @@ impl AppServerSupervisor {
     }
 
     pub async fn shutdown(&self) {
-        for (_, task) in self.projection_tasks.lock().await.drain() {
-            task.abort();
-        }
+        self.projector.shutdown();
         self.native.shutdown().await;
     }
 
@@ -573,89 +577,27 @@ impl AppServerSupervisor {
         format!("codex-0-147-0-epoch-{}", self.epoch)
     }
 
-    async fn attach_projection(&self, thread_id: String, binding_id: String) {
-        let mut events = self.native.client.subscribe();
-        let client = self.native.client.clone();
-        let projected_thread_id = thread_id.clone();
-        let task = tokio::spawn(async move {
-            // Turns that lost events while running, to a lag or a failed
-            // write. Each is re-read once when it ends.
-            let mut gaps = HashSet::new();
-            loop {
-                match events.recv().await {
-                    Ok(event) => {
-                        if event_thread_id(&event) != Some(projected_thread_id.as_str()) {
-                            if matches!(event, NormalizedEvent::ConnectionClosed { .. }) {
-                                return;
-                            }
-                            continue;
-                        }
-                        // Only turn and item events are projected, so token
-                        // deltas never reach the store.
-                        let Some(turn_id) = turns::event_turn_id(&event).map(str::to_string) else {
-                            continue;
-                        };
-                        let ended = matches!(event, NormalizedEvent::TurnCompleted { .. });
-                        let event_binding_id = binding_id.clone();
-                        let result = crate::workbench::runtime::run_store(move |store| {
-                            store.project_codex_event(&event_binding_id, &event)
-                        })
-                        .await;
-                        match result {
-                            Ok(_) => {
-                                if !(ended && gaps.remove(&turn_id)) {
-                                    continue;
-                                }
-                                if let Err(error) = turns::repair(
-                                    &client,
-                                    client.epoch(),
-                                    &binding_id,
-                                    &projected_thread_id,
-                                    &turn_id,
-                                )
-                                .await
-                                {
-                                    client.warn(format!(
-                                        "Workbench could not repair a turn's transcript: {}",
-                                        error.message
-                                    ));
-                                }
-                            }
-                            Err(error) => {
-                                client.warn(format!(
-                                    "Workbench could not persist a Codex event: {}",
-                                    error.message
-                                ));
-                                gaps.insert(turn_id);
-                            }
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        client.warn(format!(
-                            "Workbench projection lagged by {skipped} events; reconciling from thread/turns/list"
-                        ));
-                        match turns::reconcile(
-                            &client,
-                            client.epoch(),
-                            &binding_id,
-                            &projected_thread_id,
-                        )
-                        .await
-                        {
-                            Ok(running) => gaps.extend(running),
-                            Err(error) => client.warn(format!(
-                                "Workbench could not reconcile a lagged thread: {}",
-                                error.message
-                            )),
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Closed) => return,
-                }
-            }
-        });
-        if let Some(old) = self.projection_tasks.lock().await.insert(thread_id, task) {
-            old.abort();
+    /// Projects a bound thread's events. A session's previous thread stops
+    /// being projected once it moves to a successor.
+    fn attach_projection(&self, workbench_session_id: &str, thread_id: String, binding_id: String) {
+        if self.projector.is_routed(&thread_id, &binding_id) {
+            return;
         }
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let worker = tokio::spawn(projection::project_thread(
+            self.native.client.clone(),
+            binding_id.clone(),
+            thread_id.clone(),
+            rx,
+        ));
+        self.projector.route(
+            || self.native.client.subscribe(),
+            thread_id,
+            workbench_session_id,
+            binding_id,
+            tx,
+            Some(worker),
+        );
     }
 }
 
@@ -897,6 +839,7 @@ fn string_array(value: &Value, key: &str) -> Result<Vec<String>, RequestError> {
 }
 
 mod idea_team;
+mod projection;
 mod side_turn;
 #[cfg(test)]
 mod tests;

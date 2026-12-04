@@ -493,3 +493,32 @@ fn every_code_file_read_adds_no_coverage_note() {
         .iter()
         .all(|check| check["id"] != CODE_COVERAGE));
 }
+
+#[test]
+fn referenced_files_match_path_tails_and_stop_at_the_location_cap() {
+    let inventory = Inventory {
+        root: std::path::PathBuf::new(),
+        files: vec![("Package/Data/Raw/survey.dta".to_string(), 10)],
+        left_out_folders: Vec::new(),
+        truncated: false,
+    };
+    let reads = |prefix: &str| {
+        let mut text = String::from("use \"raw/survey.dta\", clear\n");
+        for index in 0..20 {
+            text.push_str(&format!("use \"{prefix}_{index}.dta\", clear\n"));
+        }
+        text
+    };
+    let files = vec![
+        ("code/a.do".to_string(), reads("a")),
+        ("code/b.do".to_string(), reads("b")),
+    ];
+    let mut checks = Vec::new();
+    referenced_file_checks(&inventory, &files, &mut checks);
+    let locations = &checks[0].locations;
+    assert_eq!(checks[0].status, "warn");
+    assert_eq!(locations.len(), MAX_LOCATIONS);
+    // The path relative to a changed working directory was found.
+    assert!(locations.iter().all(|location| location.line != Some(1)));
+    assert_eq!(locations[MAX_LOCATIONS - 1].path, "code/b.do");
+}

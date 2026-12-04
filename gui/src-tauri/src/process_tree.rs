@@ -203,6 +203,20 @@ pub(crate) fn unregister_process_job(pid: u32) {
 #[cfg(not(windows))]
 pub(crate) fn unregister_process_job(_pid: u32) {}
 
+/// Releases the job `spawn_independent` registered for a child when the
+/// owner is done with it, on every return path. A job left registered leaks
+/// its handle, and once Windows reuses the PID it shadows the job of the
+/// unrelated process that gets that number.
+pub(crate) struct ProcessJobRelease(pub(crate) u32);
+
+impl Drop for ProcessJobRelease {
+    fn drop(&mut self) {
+        if self.0 > 0 {
+            unregister_process_job(self.0);
+        }
+    }
+}
+
 /// Register a child process PID so it can be killed on cancel. Also attributes
 /// the PID to the current pass (if any) for per-pass cancellation.
 pub fn register_child_pid(pid: u32) {
@@ -301,17 +315,22 @@ fn kill_untracked_process(pid: u32) {
     }
     #[cfg(windows)]
     {
-        let job = {
+        // Every job registered under this PID: a stale one must not stand in
+        // for the job that holds the live tree.
+        let jobs = {
             let mut jobs = CHILD_JOBS.lock().unwrap_or_else(|e| e.into_inner());
-            let handle = jobs
+            let handles: Vec<usize> = jobs
                 .iter()
-                .find(|(registered, _)| *registered == pid)
-                .map(|(_, handle)| *handle);
+                .filter(|(registered, _)| *registered == pid)
+                .map(|(_, handle)| *handle)
+                .collect();
             jobs.retain(|(registered, _)| *registered != pid);
-            handle
+            handles
         };
-        if let Some(handle) = job {
-            windows_job::terminate(handle);
+        if !jobs.is_empty() {
+            for handle in jobs {
+                windows_job::terminate(handle);
+            }
             return;
         }
         use std::os::windows::process::CommandExt;

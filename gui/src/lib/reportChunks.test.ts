@@ -36,6 +36,26 @@ describe("report paging", () => {
         ?.markdown,
     ).toContain("[ref]: https://example.com");
   });
+  it("carries only the definitions a part refers to", () => {
+    const chunks = splitReport(
+      "# First\n\nA claim.[^a]\n\n" +
+        "A paragraph.\n\n".repeat(6) +
+        "## Second\n\nAnother claim, see [src].\n\n" +
+        "A paragraph.\n\n".repeat(6) +
+        "## Notes\n\n[^a]: Zanzibar footnote with [src].\n\n[src]: https://example.com\n",
+      120,
+    );
+    const holding = (text: string) =>
+      chunks.filter((chunk) => chunk.markdown.includes(text));
+    expect(holding("Zanzibar").map((chunk) => chunk.title)).toEqual([
+      "First",
+      "Notes",
+    ]);
+    const first = holding("A claim.")[0].markdown;
+    expect(first).toContain("[src]: https://example.com");
+    expect(holding("[src]: https://example.com")).toHaveLength(3);
+    expect(holding("Another claim")[0].markdown).not.toContain("Zanzibar");
+  });
 });
 
 it.each([

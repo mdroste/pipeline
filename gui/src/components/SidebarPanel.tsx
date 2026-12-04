@@ -1,4 +1,6 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import PaneHeader from "../ui/PaneHeader";
+import PageHeader from "../ui/PageHeader";
 import ResizeHandle from "./ResizeHandle";
 
 interface Props extends ComponentPropsWithoutRef<"aside"> {
@@ -32,9 +34,8 @@ export default function SidebarPanel({
     <aside
       {...props}
       style={{ ...style, width: fill ? undefined : width }}
-      className={`relative flex min-h-0 min-w-0 shrink-0 flex-col border-gray-200/80
-                  text-gray-900 dark:border-gray-800 dark:text-gray-100
-                  ${fill ? "flex-1 overflow-hidden bg-surface" : `bg-white dark:bg-gray-900 ${side === "left" ? "border-r" : "border-l"}`} ${className}`}
+      className={`relative flex min-h-0 min-w-0 shrink-0 flex-col border-line text-ink
+                  ${fill ? "flex-1 overflow-hidden bg-surface" : `bg-surface ${side === "left" ? "border-r" : "border-l"}`} ${className}`}
     >
       {children}
       {!fill && (
@@ -63,18 +64,20 @@ export function SidebarHeader({
   children?: ReactNode;
   heading?: "h1" | "h2";
 }) {
-  const Heading = heading;
-  return (
-    <header className="shrink-0 px-5 pb-5 pt-6">
-      <div className="flex items-center justify-between gap-3">
-        <Heading className="min-w-0 text-xl font-semibold tracking-[-0.02em] text-gray-950 dark:text-ink">
-          {title}
-        </Heading>
-        {actions && (
-          <div className="flex shrink-0 items-center gap-1">{actions}</div>
-        )}
+  if (heading === "h1")
+    return (
+      <div className="shrink-0">
+        <PageHeader
+          title={title}
+          variant="workspace"
+          action={actions}
+          context={children}
+        />
       </div>
+    );
+  return (
+    <PaneHeader title={title} actions={actions}>
       {children}
-    </header>
+    </PaneHeader>
   );
 }

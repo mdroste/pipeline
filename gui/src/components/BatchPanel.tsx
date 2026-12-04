@@ -1,3 +1,12 @@
+import RunPreview from "./RunPreview";
+import WorkflowPanel from "./WorkflowPanel";
+import PreparedModelTable from "./PreparedModelTable";
+import { workflowProfileClient } from "../lib/workflowProfileClient";
+import { configForRunPreview } from "../lib/appRunPreparation";
+import { notify } from "./DialogService";
+import { router } from "../lib/router";
+import type { PipelineConfig } from "../lib/workflowTypes";
+import "./BatchPanel.css";
 import { Icon } from "../ui/icons";
 import IconButton from "../ui/IconButton";
 import "../ui/page.css";
@@ -53,12 +62,6 @@ function initialVariableValue(spec: VarSpec): string {
     : value;
 }
 
-function representativeBatchPath(paths: string[]): string | null {
-  return (
-    paths.find((path) => !/\.(?:tex|docx)$/i.test(path)) ?? paths[0] ?? null
-  );
-}
-
 /** Run one profile over many inputs, one at a time. Each input becomes a normal
  *  run in history; progress arrives via batch:progress events. */
 export default function BatchPanel({
@@ -67,6 +70,35 @@ export default function BatchPanel({
   showClose = true,
   preloadedSetup = null,
 }: Props) {
+  const [preview, setPreview] = useState<{
+    plans: ExecutionPlanEnvelope[];
+    config: PipelineConfig;
+    paths: string[];
+    variables: Record<string, string>;
+    extraInputs: Record<string, string>;
+  } | null>(null);
+  const [designNames, setDesignNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    void workflowProfileClient
+      .profiles()
+      .then((profiles) => {
+        if (live)
+          setDesignNames(
+            Object.fromEntries(
+              profiles.map((profile) => [profile.id, profile.name]),
+            ),
+          );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const [queuing, setQueuing] = useState(false);
+  const [invalidSlot, setInvalidSlot] = useState<string | null>(null);
+  const [designOpen, setDesignOpen] = useState(false);
+  const [loadedSetup, setLoadedSetup] = useState(preloadedSetup);
   const initialSpecs = preloadedSetup?.variables ?? [];
   // Inputs staged before a batch starts.
   const [staged, setStaged] = useState<string[]>([]);
@@ -104,6 +136,7 @@ export default function BatchPanel({
   const acceptsBatchInput = inputMode !== "none";
 
   const applySetup = useCallback((setup: ExecutionPlanEnvelope) => {
+    setLoadedSetup(setup);
     const specs = setup.variables ?? [];
     setInputMode(setup.configuredInputMode || setup.inputMode || "document");
     setVariables(specs);
@@ -361,19 +394,24 @@ export default function BatchPanel({
         (slot) => slot.required && !extraInputs[slot.key],
       );
       if (missing) {
+        setInvalidSlot(missing.key);
+        document.getElementById(`batch-input-${missing.key}`)?.focus();
         setError(
           `Select the required input “${missing.label || missing.key}” before starting.`,
         );
         return;
       }
-      const setup = await prepareCurrentSetup(representativeBatchPath(staged));
-      await appClient.startBatch({
-        paths: staged,
-        variables: variableValues,
-        extraInputs,
-        expectedProfileConfigSnapshotId: setup.profileConfigSnapshotId,
+      setInvalidSlot(null);
+      const config = await workflowProfileClient.config();
+      const plans: ExecutionPlanEnvelope[] = [];
+      for (const path of staged) plans.push(await prepareCurrentSetup(path));
+      setPreview({
+        plans,
+        config,
+        paths: [...staged],
+        variables: { ...variableValues },
+        extraInputs: { ...extraInputs },
       });
-      setStaged([]);
     } catch (e) {
       setError(
         `${e instanceof Error ? e.message : String(e)} Refresh the workflow setup and review its options before retrying.`,
@@ -384,6 +422,27 @@ export default function BatchPanel({
     }
   }, [extraInputs, inputSlots, prepareCurrentSetup, staged, variableValues]);
 
+  const queue = async () => {
+    if (!preview || queuing) return;
+    setQueuing(true);
+    setError(null);
+    try {
+      await appClient.startBatch({
+        paths: preview.paths,
+        variables: preview.variables,
+        extraInputs: preview.extraInputs,
+        expectedProfileConfigSnapshotId:
+          preview.plans[0].profileConfigSnapshotId,
+        expectedProfileSnapshotId: preview.plans[0].profileSnapshotId,
+      });
+      setPreview(null);
+      setStaged([]);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setQueuing(false);
+    }
+  };
   const cancel = useCallback(async () => {
     setError(null);
     setErrorCanRetrySetup(false);
@@ -414,7 +473,7 @@ export default function BatchPanel({
   return (
     <div className="ui-layout-workspace flex flex-col h-full">
       <div className="ui-workspace-header flex flex-wrap items-center gap-3">
-        <h2 className="ui-workspace-title">Batch reports</h2>
+        <h1 className="ui-workspace-title">Batch reviews</h1>
         <span className="text-xs text-ink-muted">
           Review each document in turn using the selected review design.
         </span>
@@ -430,7 +489,42 @@ export default function BatchPanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-auto p-4 space-y-4">
+      <div className="batch-setup flex-1 overflow-auto p-4 space-y-4">
+        {!running && (
+          <section
+            className="rounded-lg border border-line p-3"
+            aria-label="Batch review design"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ui-label">
+                Review design ·{" "}
+                {loadedSetup
+                  ? designNames[loadedSetup.profileId] || loadedSetup.profileId
+                  : "Loading…"}
+              </span>
+              <button
+                className="ui-button ui-button--sm"
+                aria-expanded={designOpen}
+                disabled={preparingStart}
+                onClick={() => setDesignOpen(!designOpen)}
+              >
+                Change design
+              </button>
+            </div>
+            {designOpen && (
+              <WorkflowPanel
+                disabled={preparingStart}
+                refreshKey={setupAttempt}
+                onConfigure={() => void router.navigate({ page: "pipeline" })}
+                onProfileChange={() => {
+                  setDesignOpen(false);
+                  setSetupAttempt((v) => v + 1);
+                }}
+              />
+            )}
+            <PreparedModelTable entries={loadedSetup?.modelRoster} />
+          </section>
+        )}
         {error && (
           <div
             role="alert"
@@ -444,7 +538,7 @@ export default function BatchPanel({
               <button
                 type="button"
                 onClick={() => setSetupAttempt((attempt) => attempt + 1)}
-                className="shrink-0 rounded border border-danger px-2 py-1 text-xs font-medium"
+                className="shrink-0 rounded border border-danger px-2 py-1 text-ui-label font-medium"
               >
                 Retry setup
               </button>
@@ -483,14 +577,8 @@ export default function BatchPanel({
               {variables.map((spec) => {
                 const id = `batch-variable-${spec.key}`;
                 return (
-                  <div
-                    key={spec.key}
-                    className="grid grid-cols-[10rem_minmax(0,1fr)_auto] items-center gap-2 text-sm"
-                  >
-                    <label
-                      htmlFor={id}
-                      className="truncate text-gray-700 dark:text-gray-300"
-                    >
+                  <div key={spec.key} className="batch-field">
+                    <label htmlFor={id} className="text-ink">
                       {spec.label || spec.key}
                     </label>
                     {spec.kind === "choice" && spec.choices?.length ? (
@@ -535,6 +623,7 @@ export default function BatchPanel({
                       <button
                         type="button"
                         onClick={() => pickVariableFile(spec)}
+                        aria-label={`Choose ${spec.label || spec.key}`}
                         className="rounded border border-gray-300 px-2.5 py-1 text-gray-700 dark:border-gray-600 dark:text-gray-300"
                       >
                         Choose…
@@ -546,25 +635,54 @@ export default function BatchPanel({
                 );
               })}
               {inputSlots.map((slot) => (
-                <div key={slot.key} className="flex items-center gap-2 text-sm">
-                  <span className="w-40 truncate text-gray-700 dark:text-gray-300">
+                <div key={slot.key} className="batch-field">
+                  <label
+                    htmlFor={`batch-input-${slot.key}`}
+                    className="text-ink"
+                  >
                     {slot.label || slot.key}
-                    {slot.required ? " *" : ""}
-                  </span>
+                    {slot.required ? " (required)" : ""}
+                  </label>
                   <button
                     type="button"
                     onClick={() => pickExtraInput(slot)}
+                    id={`batch-input-${slot.key}`}
+                    aria-label={`Choose ${slot.label || slot.key}`}
+                    aria-invalid={
+                      invalidSlot === slot.key && !extraInputs[slot.key]
+                    }
+                    aria-describedby={
+                      invalidSlot === slot.key && !extraInputs[slot.key]
+                        ? `batch-input-error-${slot.key}`
+                        : undefined
+                    }
                     className="px-2.5 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300"
                   >
                     Choose…
                   </button>
-                  <span
-                    className="flex-1 truncate text-xs text-gray-500"
-                    title={extraInputs[slot.key]}
-                  >
-                    {extraInputs[slot.key]?.split(/[\\/]/).pop() ||
-                      "Not selected"}
-                  </span>
+                  <div className="min-w-0 text-ui-meta text-ink-muted">
+                    {extraInputs[slot.key] ? (
+                      <details>
+                        <summary className="cursor-pointer break-words">
+                          {extraInputs[slot.key].split(/[\\/]/).pop()}
+                        </summary>
+                        <p className="break-all select-text">
+                          {extraInputs[slot.key]}
+                        </p>
+                      </details>
+                    ) : (
+                      "Not selected"
+                    )}
+                    {invalidSlot === slot.key && !extraInputs[slot.key] && (
+                      <p
+                        id={`batch-input-error-${slot.key}`}
+                        role="alert"
+                        className="text-danger"
+                      >
+                        Choose this input to continue.
+                      </p>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -587,19 +705,6 @@ export default function BatchPanel({
                 className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
               >
                 Add folder…
-              </button>
-              <button
-                type="button"
-                onClick={start}
-                disabled={
-                  staged.length === 0 ||
-                  !listenersReady ||
-                  !profileConfigSnapshotId ||
-                  preparingStart
-                }
-                className="ui-button ui-button--primary ml-auto"
-              >
-                Start batch ({staged.length})
               </button>
             </div>
             {staged.length > 0 ? (
@@ -635,7 +740,7 @@ export default function BatchPanel({
         {jobs.length > 0 && (
           <div>
             {batchSnapshot && (
-              <p className="mb-2 break-all rounded bg-gray-50 px-3 py-2 text-[0.6875rem] text-gray-500 dark:bg-gray-800/50 dark:text-gray-400">
+              <p className="mb-2 break-all rounded bg-gray-50 px-3 py-2 text-ui-meta text-gray-500 dark:bg-gray-800/50 dark:text-gray-400">
                 Saved review design{" "}
                 <span className="font-mono">
                   {batchSnapshot.profile_id || "unknown"}
@@ -662,7 +767,7 @@ export default function BatchPanel({
               {running && (
                 <button
                   onClick={cancel}
-                  className="px-3 py-1 text-xs rounded-lg border border-danger text-danger hover:bg-danger-soft"
+                  className="px-3 py-1 text-ui-label rounded-lg border border-danger text-danger hover:bg-danger-soft"
                 >
                   Cancel batch
                 </button>
@@ -672,7 +777,7 @@ export default function BatchPanel({
               {jobs.map((j, i) => (
                 <div
                   key={i}
-                  className="flex items-center gap-3 text-sm px-3 py-2 border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900"
+                  className="flex flex-wrap items-center gap-3 text-sm px-3 py-2 border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900"
                 >
                   <span
                     className="flex-1 truncate text-gray-800 dark:text-gray-200"
@@ -693,18 +798,34 @@ export default function BatchPanel({
                   {j.run_id && (
                     <button
                       onClick={() => onOpenRun(j.run_id!)}
-                      className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-ui-label text-blue-600 dark:text-blue-400 hover:underline"
                     >
                       Open
                     </button>
                   )}
                   {j.error && (
-                    <span
-                      className="text-xs text-danger max-w-[16rem] truncate"
-                      title={j.error}
-                    >
-                      {j.error}
-                    </span>
+                    <details className="basis-full text-ui-label text-danger">
+                      <summary className="cursor-pointer">
+                        Failure details for {j.name}
+                      </summary>
+                      <p className="mt-2 whitespace-pre-wrap break-words select-text">
+                        {j.error}
+                      </p>
+                      <button
+                        className="ui-button ui-button--sm mt-2"
+                        onClick={() =>
+                          void navigator.clipboard.writeText(j.error!).then(
+                            () => notify("Details copied.", "success"),
+                            () =>
+                              setError(
+                                "Could not copy details. Select the message to copy it.",
+                              ),
+                          )
+                        }
+                      >
+                        Copy details
+                      </button>
+                    </details>
                   )}
                 </div>
               ))}
@@ -712,6 +833,88 @@ export default function BatchPanel({
           </div>
         )}
       </div>
+      {!running && (
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3">
+          <span className="text-ui-meta text-ink-muted">
+            {staged.length} document{staged.length === 1 ? "" : "s"}
+          </span>
+          <button
+            type="button"
+            onClick={() => void start()}
+            disabled={
+              !acceptsBatchInput ||
+              !staged.length ||
+              !listenersReady ||
+              !profileConfigSnapshotId ||
+              preparingStart ||
+              profileLoading
+            }
+            className="ui-button ui-button--primary"
+          >
+            {preparingStart ? "Preparing preview…" : "Preview batch"}
+          </button>
+        </footer>
+      )}
+      {preview && (
+        <RunPreview
+          batch
+          designName={designNames[preview.plans[0].profileId]}
+          batchCount={preview.paths.length}
+          busy={queuing}
+          error={error}
+          plan={{ ...preview.plans[0], usageEstimate: undefined }}
+          config={configForRunPreview(
+            preview.config,
+            preview.plans[0].parallelAgents ?? [],
+            null,
+            preview.plans[0].mergeAgent,
+            preview.plans[0].sequentialAgent,
+          )}
+          inputPath={preview.paths[0]}
+          onCancel={() => {
+            setPreview(null);
+            setError(null);
+          }}
+          onRun={() => void queue()}
+          details={
+            <details className="mt-4">
+              <summary className="cursor-pointer text-ui-label">
+                Documents and shared options
+              </summary>
+              <p className="my-2 text-ui-meta text-ink-muted">
+                Call counts scale with the document count. Token use and
+                extraction work vary by document; retries can add work.
+              </p>
+              <dl className="text-ui-label">
+                {Object.entries({
+                  ...preview.variables,
+                  ...preview.extraInputs,
+                }).map(([key, value]) => (
+                  <div key={key}>
+                    <dt>
+                      {variables.find((v) => v.key === key)?.label ||
+                        inputSlots.find((v) => v.key === key)?.label ||
+                        key}
+                    </dt>
+                    <dd className="break-all">{value || "Not set"}</dd>
+                  </div>
+                ))}
+              </dl>
+              {preview.paths.map((path, index) => (
+                <section key={path} className="mt-3 border-t border-line pt-2">
+                  <p className="break-all text-ui-label">{path}</p>
+                  <p className="text-ui-meta text-ink-muted">
+                    {preview.plans[index].inputInterpretation}
+                  </p>
+                  <PreparedModelTable
+                    entries={preview.plans[index].modelRoster}
+                  />
+                </section>
+              ))}
+            </details>
+          }
+        />
+      )}
     </div>
   );
 }

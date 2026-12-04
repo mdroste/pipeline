@@ -3,7 +3,7 @@ import { conversationClient } from "../lib/workbench/conversationClient";
 import { executionClient } from "../lib/workbench/executionClient";
 import { recipeClient } from "../lib/workbench/recipeClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { promptDialog } from "./DialogService";
+import { confirmDialog, promptDialog } from "./DialogService";
 import type {
   ConversationSnapshot,
   SessionSnapshot,
@@ -26,14 +26,57 @@ function lines(value: string) {
     .filter(Boolean);
 }
 
+type AccessMode = "inspect" | "edit";
+
+const ACCESS_LABEL: Record<AccessMode, string> = {
+  inspect: "Read only",
+  edit: "Allow edits",
+};
+
+/** Asks before a recipe changes this conversation's Access mode. */
+function confirmRecipeAccess(suggested: AccessMode, current?: AccessMode) {
+  const keep = current ? ACCESS_LABEL[current] : "current access";
+  return confirmDialog(
+    suggested === "edit"
+      ? "This recipe works best with Allow edits. Switch this conversation to Allow edits? Assistants can then change files in this project."
+      : "This recipe works best with Read only. Switch this conversation to Read only? Assistants can then read project files but not change them.",
+    {
+      title: "Change access for this recipe?",
+      confirmLabel: ACCESS_LABEL[suggested],
+      cancelLabel: `Keep ${keep}`,
+    },
+  );
+}
+
+/**
+ * Overrides for a conversation that leaves its recipe. When the recipe set the
+ * Access mode and nobody changed it since, the earlier mode comes back.
+ */
+function withoutRecipe(current: Record<string, unknown>) {
+  const {
+    recipeId: _recipe,
+    recipePriorMode: prior,
+    recipeSetMode: set,
+    ...overrides
+  } = current;
+  if (set !== undefined && overrides.mode === set) {
+    if (typeof prior === "string") overrides.mode = prior;
+    else delete overrides.mode;
+  }
+  return overrides;
+}
+
 interface WorkspaceRecipesPanelProps {
   snapshot: ConversationSnapshot;
+  /** The Access mode this conversation resolves to now, when known. */
+  effectiveMode?: AccessMode;
   onSnapshot: (snapshot: SessionSnapshot) => void;
   onError: (message: string) => void;
 }
 
 export default function WorkspaceRecipesPanel({
   snapshot,
+  effectiveMode,
   onSnapshot,
   onError,
 }: WorkspaceRecipesPanelProps) {
@@ -84,14 +127,22 @@ export default function WorkspaceRecipesPanel({
   }, [load, onError]);
 
   useEffect(() => {
-    if (!workspaceId || !selectedId) {
-      setChecks([]);
-      return;
-    }
+    // Checks belong to one recipe, so a slower answer for an earlier choice
+    // must not replace the ones for the recipe selected now.
+    setChecks([]);
+    if (!workspaceId || !selectedId) return;
+    let stale = false;
     void recipeClient
       .checkRecipeInputs(snapshot.session.id, selectedId)
-      .then(setChecks)
-      .catch((cause) => onError(workbenchErrorMessage(cause)));
+      .then((next) => {
+        if (!stale) setChecks(next);
+      })
+      .catch((cause) => {
+        if (!stale) onError(workbenchErrorMessage(cause));
+      });
+    return () => {
+      stale = true;
+    };
   }, [onError, selectedId, snapshot.session.id, workspaceId]);
 
   const act = async (action: () => Promise<void>) => {
@@ -106,10 +157,14 @@ export default function WorkspaceRecipesPanel({
     }
   };
 
-  const patchSession = async (overrides: Record<string, unknown>) => {
-    const latest = await conversationClient.sessionSnapshot(
-      snapshot.session.id,
-    );
+  // Overrides are built from the latest session, so a setting changed in
+  // another panel since this one rendered is kept.
+  const latestSession = () =>
+    conversationClient.sessionSnapshot(snapshot.session.id);
+  const patchSession = async (
+    latest: SessionSnapshot,
+    overrides: Record<string, unknown>,
+  ) => {
     const updated = await conversationClient.updateSession({
       sessionId: latest.session.id,
       expectedRevision: latest.session.revision,
@@ -140,7 +195,7 @@ export default function WorkspaceRecipesPanel({
         <select
           value={selectedId}
           onChange={(event) => setSelectedId(event.target.value)}
-          className="mt-1 w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+          className="mt-1 w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         >
           {recipes.map((recipe) => (
             <option key={recipe.id} value={recipe.id}>
@@ -155,10 +210,13 @@ export default function WorkspaceRecipesPanel({
         <div className="rounded border bg-white p-3 dark:bg-neutral-950">
           <p className="text-xs">{selected.description}</p>
           <div className="mt-2 flex flex-wrap gap-1">
+            <span className="rounded bg-gray-100 px-2 py-1 text-ui-meta dark:bg-neutral-800">
+              Suggested access: {ACCESS_LABEL[selected.suggestedPermissionMode]}
+            </span>
             {selected.expectedChecks.map((check) => (
               <span
                 key={check}
-                className="rounded bg-gray-100 px-2 py-1 text-[0.625rem] dark:bg-neutral-800"
+                className="rounded bg-gray-100 px-2 py-1 text-ui-meta dark:bg-neutral-800"
               >
                 {check.replaceAll("_", " ")}
               </span>
@@ -177,7 +235,7 @@ export default function WorkspaceRecipesPanel({
               {check.available ? "Ready" : "Missing"}:{" "}
               {check.input.replaceAll("_", " ")}
             </span>
-            <span className="block text-[0.6875rem] opacity-80">
+            <span className="block text-ui-meta opacity-80">
               {check.detail}
             </span>
           </div>
@@ -195,11 +253,30 @@ export default function WorkspaceRecipesPanel({
                 selected!.id,
               );
               setChecks(nextChecks);
-              await patchSession({
-                ...snapshot.session.overrides,
+              const latest = await latestSession();
+              const current = latest.session.overrides;
+              const overrides: Record<string, unknown> = {
+                ...current,
                 recipeId: selected!.id,
-                mode: selected!.suggestedPermissionMode,
-              });
+              };
+              const suggested = selected!.suggestedPermissionMode;
+              const mode =
+                current.mode === "inspect" || current.mode === "edit"
+                  ? current.mode
+                  : effectiveMode;
+              if (
+                suggested !== mode &&
+                (await confirmRecipeAccess(suggested, mode))
+              ) {
+                // Remember the mode from before the first recipe changed it,
+                // so Disable recipe can put it back.
+                if (!("recipePriorMode" in current))
+                  overrides.recipePriorMode =
+                    typeof current.mode === "string" ? current.mode : null;
+                overrides.mode = suggested;
+                overrides.recipeSetMode = suggested;
+              }
+              await patchSession(latest, overrides);
               await recipeClient.startRecipe({
                 sessionId: snapshot.session.id,
                 recipeId: selected!.id,
@@ -236,7 +313,7 @@ export default function WorkspaceRecipesPanel({
               setSelectedId(created.id);
             })
           }
-          className="rounded border px-3 py-2 text-xs"
+          className="rounded border px-3 py-2 text-ui-label"
         >
           Copy and edit
         </button>
@@ -245,12 +322,14 @@ export default function WorkspaceRecipesPanel({
           disabled={busy || !snapshot.session.overrides.recipeId}
           onClick={() =>
             void act(async () => {
-              const { recipeId: _removed, ...overrides } =
-                snapshot.session.overrides;
-              await patchSession(overrides);
+              const latest = await latestSession();
+              await patchSession(
+                latest,
+                withoutRecipe(latest.session.overrides),
+              );
             })
           }
-          className="rounded border px-3 py-2 text-xs"
+          className="rounded border px-3 py-2 text-ui-label"
         >
           Disable recipe
         </button>
@@ -258,7 +337,7 @@ export default function WorkspaceRecipesPanel({
 
       {selected && !selected.builtIn && (
         <details>
-          <summary className="cursor-pointer text-xs font-semibold">
+          <summary className="cursor-pointer text-ui-label font-semibold">
             Edit custom recipe
           </summary>
           <form
@@ -288,47 +367,50 @@ export default function WorkspaceRecipesPanel({
             <input
               name="name"
               defaultValue={selected.name}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             />
             <textarea
               name="description"
               defaultValue={selected.description}
               rows={2}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             />
             <textarea
               name="instructions"
               defaultValue={selected.instructions}
               rows={7}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             />
             <textarea
               name="requiredInputs"
               defaultValue={selected.requiredInputs.join("\n")}
               rows={3}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             />
             <textarea
               name="requiredTools"
               defaultValue={selected.requiredTools.join("\n")}
               rows={3}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             />
             <textarea
               name="expectedChecks"
               defaultValue={selected.expectedChecks.join("\n")}
               rows={4}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             />
             <select
               name="mode"
               defaultValue={selected.suggestedPermissionMode}
-              className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
             >
               <option value="inspect">Read only</option>
               <option value="edit">Allow edits</option>
             </select>
-            <button type="submit" className="rounded border px-3 py-2 text-xs">
+            <button
+              type="submit"
+              className="rounded border px-3 py-2 text-ui-label"
+            >
               Save recipe version
             </button>
           </form>
@@ -348,12 +430,12 @@ export default function WorkspaceRecipesPanel({
               <div className="flex items-center gap-2">
                 <span className="font-medium">{run.recipe.name}</span>
                 <span
-                  className={`text-[0.6875rem] ${run.status === "completed" ? "text-success" : run.status === "incomplete" ? "text-warning" : "text-blue-600 dark:text-blue-400"}`}
+                  className={`text-ui-meta ${run.status === "completed" ? "text-success" : run.status === "incomplete" ? "text-warning" : "text-blue-600 dark:text-blue-400"}`}
                 >
                   {run.status}
                 </span>
               </div>
-              <p className="mt-1 text-[0.6875rem] text-gray-500">
+              <p className="mt-1 text-ui-meta text-gray-500">
                 {run.artifacts.length} artifact(s) · {run.checks.length} check
                 record(s) · {run.unresolvedIssues.length} unresolved ·{" "}
                 {run.missingEvidence.length} missing evidence
@@ -361,7 +443,7 @@ export default function WorkspaceRecipesPanel({
               {run.status === "active" && (
                 <div className="mt-2 space-y-2">
                   {run.recipe.expectedChecks.map((check) => (
-                    <label key={check} className="block text-[0.6875rem]">
+                    <label key={check} className="block text-ui-label">
                       <input
                         type="checkbox"
                         checked={(recordedChecks[run.id] ?? []).includes(check)}
@@ -381,7 +463,7 @@ export default function WorkspaceRecipesPanel({
                       {check.replaceAll("_", " ")} actually checked
                     </label>
                   ))}
-                  <label className="block text-[0.6875rem]">
+                  <label className="block text-ui-label">
                     Unresolved issues, one per line
                     <textarea
                       rows={3}
@@ -393,7 +475,7 @@ export default function WorkspaceRecipesPanel({
                         }))
                       }
                       placeholder="Leave empty if nothing is unresolved."
-                      className="mt-1 w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+                      className="mt-1 w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
                     />
                   </label>
                   <button
@@ -450,7 +532,7 @@ export default function WorkspaceRecipesPanel({
                         );
                       })
                     }
-                    className="rounded border px-2 py-1 text-[0.6875rem]"
+                    className="rounded border px-2 py-1 text-ui-label"
                   >
                     Record completion
                   </button>
@@ -458,7 +540,7 @@ export default function WorkspaceRecipesPanel({
               )}
               {(run.unresolvedIssues.length > 0 ||
                 run.missingEvidence.length > 0) && (
-                <ul className="mt-2 list-disc pl-4 text-[0.6875rem] text-warning">
+                <ul className="mt-2 list-disc pl-4 text-ui-meta text-warning">
                   {[...run.unresolvedIssues, ...run.missingEvidence].map(
                     (item, index) => (
                       <li key={`${item}-${index}`}>{item}</li>

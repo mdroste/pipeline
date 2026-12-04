@@ -144,13 +144,32 @@ pub(crate) fn specialist_donor(config: &PipelineConfig) -> Option<&StepConfig> {
         .find(|step| step.enabled && step.phase == Phase::Parallel && step.kind.is_model())
 }
 
+/// The error for a saved step that has the ID of a catalog specialist, which
+/// would collide with that specialist whenever the router selects it.
+fn reserved_step_id_error(step: &StepConfig, specialist: &str) -> String {
+    format!(
+        "The workflow step \"{}\" has the ID '{}', which Auto Review uses for its \
+         \"{specialist}\" specialist. Remove this step and add it again under a different \
+         name, then start the review again.",
+        step.label, step.id
+    )
+}
+
 /// Cheap structural preflight for auto-contract configs, run before the
 /// orientation call: materialization needs one enabled Parallel core step as
-/// the artifact/agent donor for specialists, and discovering that only after
-/// a full orientation call wastes the call.
+/// the artifact/agent donor for specialists, and no saved step may use a
+/// specialist's ID. Discovering either only after a full orientation call
+/// wastes the call.
 pub fn validate_auto_review_preflight(config: &PipelineConfig) -> Result<(), String> {
     if !uses_auto_review_contract(config) {
         return Ok(());
+    }
+    if let Some((step, specialist)) = config
+        .steps
+        .iter()
+        .find_map(|step| super::catalog::label_for(&step.id).map(|label| (step, label)))
+    {
+        return Err(reserved_step_id_error(step, specialist));
     }
     if specialist_donor(config).is_some() {
         Ok(())
@@ -225,16 +244,15 @@ pub fn materialize_config(
         .collect::<std::collections::HashMap<_, _>>();
 
     let mut materialized = config.clone();
-    let existing = materialized
+    // Preflight rejects these before orientation; a saved orientation reused
+    // by a rerun is checked again here.
+    if let Some(step) = materialized
         .steps
         .iter()
-        .map(|step| step.id.as_str())
-        .collect::<std::collections::HashSet<_>>();
-    if let Some(conflict) = selected_ids.iter().find(|id| existing.contains(*id)) {
-        return Err(format!(
-            "Auto-review specialist '{}' conflicts with a saved workflow step",
-            conflict
-        ));
+        .find(|step| selected_ids.contains(&step.id.as_str()))
+    {
+        let specialist = super::catalog::label_for(&step.id).unwrap_or(&step.id);
+        return Err(reserved_step_id_error(step, specialist));
     }
 
     let donor = specialist_donor(config).ok_or_else(|| {

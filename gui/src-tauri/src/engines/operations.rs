@@ -20,10 +20,12 @@ pub async fn install_engine(app: &crate::emit::EventBus, engine_id: &str) -> Res
 
     // A sidecar-only parser update reuses the already verified private
     // runtime and does not need the full installation's disk headroom.
-    let lightweight_parser_refresh = engine_id == "paddleocr-vl-parser"
-        && paddle_parser_root()
-            .ok()
-            .is_some_and(|root| parser_runtime_reusable_for_sidecar_refresh(&root));
+    let lightweight_parser_refresh = match paddle_parser_root() {
+        Ok(root) if engine_id == "paddleocr-vl-parser" => {
+            off_async_worker(move || parser_runtime_reusable_for_sidecar_refresh(&root)).await?
+        }
+        _ => false,
+    };
 
     // Check only the components this action must add. Existing targets already
     // consume their disk space; rollback-safe replacement needs one new copy
@@ -53,9 +55,10 @@ pub async fn install_engine(app: &crate::emit::EventBus, engine_id: &str) -> Res
         }
     }
     let base_installed = match new_install_recognition_backend() {
-        RecognitionBackend::ManagedLlama => paddle_root()
-            .ok()
-            .is_some_and(|root| paddle_paths_at(&root).is_some()),
+        RecognitionBackend::ManagedLlama => match paddle_root() {
+            Ok(root) => off_async_worker(move || paddle_paths_at(&root).is_some()).await?,
+            Err(_) => false,
+        },
         // Built-in weights live in the parser install, so anything beyond a
         // sidecar refresh needs room for them.
         RecognitionBackend::BuiltIn => lightweight_parser_refresh,
@@ -104,9 +107,10 @@ pub async fn uninstall_engine(app: &crate::emit::EventBus, engine_id: &str) -> R
     let _guard = acquire_install_guard()?;
     INSTALL_CANCEL.store(false, Ordering::Release);
     cleanup_managed_engine_storage_locked()?;
-    // Cleanup keeps a finished download for another attempt. Nobody wants one now.
+    // Cleanup keeps finished and partial downloads for another attempt.
+    // Nobody wants them now.
     remove_children_matching(&pipeline_home()?.join("native"), |name| {
-        name.starts_with(GPU_STAGING_PREFIX)
+        name.starts_with(GPU_STAGING_PREFIX) || name == GPU_PARTIAL_NAME
     })?;
 
     if engine_id == GPU_RECOGNITION_ID {

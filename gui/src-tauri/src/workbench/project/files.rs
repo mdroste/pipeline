@@ -151,7 +151,8 @@ impl SafeRoot {
                 return Ok((directory, name));
             }
             if create {
-                let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };
+                // The umask decides, as for any folder the researcher makes.
+                let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o777) };
                 if result != 0
                     && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
                 {
@@ -584,6 +585,33 @@ impl SafeRoot {
                 ))
             }
             Err(e) => Err(err(e)),
+        }
+    }
+    /// Refuses a file another program holds open, before anything is journalled
+    /// or moved. On Windows such a file cannot be replaced; elsewhere this
+    /// checks nothing. A missing file passes: replace reports it.
+    pub(super) fn ensure_not_open(&self, path: &str) -> WorkbenchResult<()> {
+        #[cfg(windows)]
+        {
+            let (directory, name) = match self.windows_parent(path, false) {
+                Ok(pair) => pair,
+                Err(e) if e.code == "file_missing" => return Ok(()),
+                Err(e) => return Err(e),
+            };
+            self.windows_open(&directory, name, false)
+                .map_err(|mut error| {
+                    if error.message.contains("open in another program") {
+                        error.message =
+                            format!("{path} is open in another program; close it and try again");
+                    }
+                    error
+                })
+                .map(drop)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = path;
+            Ok(())
         }
     }
     #[cfg(windows)]

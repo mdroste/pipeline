@@ -205,9 +205,11 @@ profile for the kind of work the conversation is for:
   **Allow edits**, it can also run commands you have tested.
 
 For a structured check, such as an empirical results audit, a theory audit, or
-a literature review, choose a recipe on the **Recipes** tab instead. In a
-project, every profile can read and search the project's papers and sources,
-and a paper you attach is sent with your messages.
+a literature review, choose a recipe on the **Recipes** tab instead. If the
+recipe suggests a different **Access mode**, Pipeline asks before switching the
+conversation to it, and **Disable recipe** puts back the mode you had before.
+In a project, every profile can read and search the project's papers and
+sources, and a paper you attach is sent with your messages.
 
 Set **Access mode** to **Read only** or **Allow edits** for this conversation.
 To change it for every conversation in the project, open **Project settings**
@@ -649,6 +651,8 @@ To free space, open **Settings → Data & Storage**, then
 **Disk use**, and choose **Show disk use**. Select categories, choose
 **Preview deletion**, then **Move to Trash**. Reviews have their own
 cleanup, described in [Settings](settings.md#storage-and-cleanup). Cleanup offers only files
-nothing refers to, such as finished run files. **Restore** brings items back
+nothing refers to, such as finished run files. Copies of papers sent to
+Review are counted under **Review input copies** and always kept; a copy left
+by a send that didn't finish can be cleaned up. **Restore** brings items back
 until you choose **Empty Trash**, which deletes them permanently. A folder with
 too many items to count shows its size as "at least" that amount.

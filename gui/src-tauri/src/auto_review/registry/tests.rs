@@ -109,3 +109,62 @@ fn snapshot_pins_only_selected_executable_modules() {
             .prompt
     );
 }
+
+#[test]
+fn methods_passages_start_at_headings_past_the_front_matter() {
+    let sentence = "We use data from a model of labor supply and a method of moments.\n";
+    let mut text = sentence.repeat(250);
+    assert!(text.len() > 12_000);
+    let body_start = text.len();
+    text.push_str(&sentence.repeat(20));
+    text.push_str("3. Data and Identification\n");
+    text.push_str(&"Panel identification detail.\n".repeat(100));
+    text.push_str("ESTIMATION\n");
+    text.push_str(&"Estimator detail.\n".repeat(300));
+    text.push_str("## Proofs\n");
+    text.push_str(&"Proof detail.\n".repeat(500));
+    text.push_str("12 models were estimated using the method above.\n");
+    text.push_str("IV. Empirical Model\n");
+    let queries = search::document_queries(&text);
+    // Front matter, three non-overlapping heading passages, then the three
+    // stratified passages. Body sentences that mention data or a model, the
+    // ESTIMATION heading inside the Data passage, and a numbered sentence
+    // never open a passage.
+    let headings = &queries[1..queries.len() - 3];
+    let starts = headings
+        .iter()
+        .map(|query| query.lines().next().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        starts,
+        [
+            "3. Data and Identification",
+            "## Proofs",
+            "IV. Empirical Model"
+        ]
+    );
+    assert!(text.find("3. Data").unwrap() > body_start);
+}
+
+#[test]
+fn methods_headings_are_heading_shaped_whole_words() {
+    for heading in [
+        "# Methods",
+        "4.2 Model Setup",
+        "II. Data",
+        "Data and Methods",
+        "EMPIRICAL STRATEGY",
+    ] {
+        assert!(search::is_methods_heading(heading), "{heading}");
+    }
+    for line in [
+        "We use data from the survey.",
+        "the model is estimated by",
+        "# Metadata",
+        "Remodeling Urban Housing",
+        "Introduction",
+        "Model setup is described in the appendix and the identification argument follows",
+    ] {
+        assert!(!search::is_methods_heading(line), "{line}");
+    }
+}

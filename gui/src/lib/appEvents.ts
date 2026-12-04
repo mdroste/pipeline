@@ -15,6 +15,7 @@ export interface ProjectFileDrag {
 }
 
 export interface AppEventMap {
+  "open-search": { kind?: string };
   "project-notes-changed": { workspaceId: string };
   "project-pins-changed": Record<string, never>;
   /** Reveal a project destination tab inside an open workspace. */

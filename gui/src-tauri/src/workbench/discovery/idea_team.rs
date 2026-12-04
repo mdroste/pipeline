@@ -140,11 +140,12 @@ pub async fn run(
     effort: Option<String>,
     count: u8,
     progress: watch::Sender<Snapshot>,
+    app: Option<tauri::AppHandle>,
 ) -> Result<serde_json::Value, String> {
     if !(1..=crate::orchestration::discovery::model::MAX_IDEA_AGENTS).contains(&count) {
         return Err("Invalid idea subagent count".into());
     }
-    let _permit = runtime::research_team_permit()?;
+    let _permit = runtime::research_team_permit(binding.session_id.clone(), app)?;
     let (provider, model, effort) = runtime::run_store(move |s| {
         tasks::validate_binding(&s, &binding)?;
         if !matches!(

@@ -139,6 +139,39 @@ pub(super) fn copy_immutable(
     copy_immutable_within(source, destination, expected_hash, MAX_IMPORT_BYTES)
 }
 
+/// A staged copy that is removed unless it was published. Staged names keep
+/// their `.pending` suffix, which storage cleanup reports as staging.
+struct Staged(Option<PathBuf>);
+
+impl Staged {
+    fn published(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let Some(path) = self.0.take() else {
+            return;
+        };
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => {
+                let _ = fs::remove_dir_all(&path);
+            }
+            Ok(_) => {
+                let _ = fs::remove_file(&path);
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes the next staged copy fail after it has written its bytes.
+    pub(super) static FAIL_NEXT_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Paper and source imports cap at their import limit. Host execution brings its
 /// own limits, because a run's inputs and outputs are not imports.
 pub(super) fn copy_immutable_within(
@@ -153,6 +186,8 @@ pub(super) fn copy_immutable_within(
     let pending = destination.with_extension(format!("{}.pending", new_id("capture")?));
     let mut input = fs::File::open(source)
         .map_err(|error| WorkbenchError::storage("Failed to open snapshot source", error))?;
+    // Declared before the file, so the handle is closed before any removal.
+    let staged = Staged(Some(pending.clone()));
     let mut output = fs::File::create(&pending)
         .map_err(|error| WorkbenchError::storage("Failed to create snapshot", error))?;
     let mut hasher = Sha256::new();
@@ -167,7 +202,6 @@ pub(super) fn copy_immutable_within(
         }
         total += count as u64;
         if total > limit {
-            let _ = fs::remove_file(&pending);
             return Err(WorkbenchError::invalid(format!(
                 "The file grew beyond the {} MiB limit while it was being saved",
                 limit / (1024 * 1024)
@@ -180,19 +214,33 @@ pub(super) fn copy_immutable_within(
     }
     crate::safety::sync_file(&output)
         .map_err(|error| WorkbenchError::storage("Failed to sync snapshot", error))?;
+    #[cfg(test)]
+    if FAIL_NEXT_COPY.with(|fail| fail.replace(false)) {
+        return Err(WorkbenchError::invalid(
+            "The file changed while it was being saved; try again",
+        ));
+    }
     let actual: String = hasher
         .finalize()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected_hash {
-        let _ = fs::remove_file(&pending);
         return Err(WorkbenchError::invalid(
             "The file changed while it was being saved; try again",
         ));
     }
-    fs::rename(&pending, destination)
-        .map_err(|error| WorkbenchError::storage("Failed to publish snapshot", error))
+    // Windows renames only a closed file.
+    drop(output);
+    match fs::rename(&pending, destination) {
+        Ok(()) => {
+            staged.published();
+            Ok(())
+        }
+        // Another capture of the same bytes published first.
+        Err(_) if destination.exists() => Ok(()),
+        Err(error) => Err(WorkbenchError::storage("Failed to publish snapshot", error)),
+    }
 }
 
 pub(super) fn extension_kind(path: &Path) -> WorkbenchResult<&'static str> {
@@ -382,6 +430,7 @@ fn capture_paper_input(store: &Store, requested: &str) -> WorkbenchResult<Captur
             .join(format!("source-tree-{}.pending", new_id("capture")?));
         fs::create_dir(&staged)
             .map_err(|error| WorkbenchError::storage("Failed to stage source tree", error))?;
+        let guard = Staged(Some(staged.clone()));
         for (relative, path, hash, _) in &files {
             let target = staged.join(relative);
             if let Some(parent) = target.parent() {
@@ -391,9 +440,17 @@ fn capture_paper_input(store: &Store, requested: &str) -> WorkbenchResult<Captur
             }
             copy_immutable(path, &target, hash)?;
         }
-        fs::rename(&staged, &storage_reference).map_err(|error| {
-            WorkbenchError::storage("Failed to publish source-tree snapshot", error)
-        })?;
+        match fs::rename(&staged, &storage_reference) {
+            Ok(()) => guard.published(),
+            // Another import of the same tree published first; this copy goes.
+            Err(_) if storage_reference.exists() => {}
+            Err(error) => {
+                return Err(WorkbenchError::storage(
+                    "Failed to publish source-tree snapshot",
+                    error,
+                ))
+            }
+        }
     }
     let mut text = String::new();
     let (mut latin1, mut skipped) = (Vec::new(), Vec::new());
@@ -711,25 +768,40 @@ fn revision_text(
         )
     })?;
     let path = PathBuf::from(reference);
-    // Immutable text lives directly under blobs/; a lexical prefix check would
-    // accept `<blobs>/../x` from a tampered archive.
-    if path.parent() != Some(store.root_path().join("blobs").as_path()) {
+    // Immutable text lives under blobs/ (or blobs/synced/ when it arrived by
+    // sync); a lexical prefix check would accept `<blobs>/../x` from a tampered archive.
+    if !crate::workbench::store::is_immutable_blob(store.root_path(), &path) {
         return Err(outside_folder_error(
             "This paper's text",
             &path,
             "Paper text reference escaped Workspace storage",
         ));
     }
-    let bytes = fs::read(&path)
-        .map_err(|error| WorkbenchError::storage("Failed to read immutable paper text", error))?;
-    if bytes.len() > MAX_TEXT_BYTES {
-        return Err(WorkbenchError::invalid(
-            "Stored paper text exceeds the read limit",
-        ));
-    }
-    let text = String::from_utf8(bytes)
-        .map_err(|error| WorkbenchError::storage("Stored paper text is not UTF-8", error))?;
+    let text = read_stored_text(&path, "paper")?;
     Ok((revision, text))
+}
+
+/// Reads a stored text blob without following a link and without reading
+/// past the text limit, so a replaced or oversized file is refused early.
+pub(super) fn read_stored_text(path: &Path, what: &str) -> WorkbenchResult<String> {
+    let mut bytes = Vec::new();
+    crate::safety::open_regular_file(path)
+        .map_err(|error| {
+            WorkbenchError::storage(&format!("Failed to open stored {what} text"), error)
+        })?
+        .take(MAX_TEXT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            WorkbenchError::storage(&format!("Failed to read stored {what} text"), error)
+        })?;
+    if bytes.len() > MAX_TEXT_BYTES {
+        return Err(WorkbenchError::invalid(format!(
+            "Stored {what} text exceeds the read limit"
+        )));
+    }
+    String::from_utf8(bytes).map_err(|error| {
+        WorkbenchError::storage(&format!("Stored {what} text is not UTF-8"), error)
+    })
 }
 
 pub fn paper_read(store: &Store, request: PaperReadRequest) -> WorkbenchResult<PaperReadResult> {
@@ -773,6 +845,11 @@ pub fn paper_search(
     let mut cursor = 0;
     let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
     let mut excerpt_bytes = 0usize;
+    // Lines and pages are counted once, from the previous hit onward, so a
+    // common term costs one pass over the text rather than one per hit.
+    let mut counted = 0;
+    let (mut line, mut pages) = (1, 0);
+    let mut line_start = 0;
     while hits.len() < limit {
         // Tool results and receipts carry every excerpt; keep one call bounded.
         if excerpt_bytes > MAX_SEARCH_EXCERPT_BYTES {
@@ -785,18 +862,30 @@ pub fn paper_search(
         let end = start + needle.len();
         // Clamp the window inside the line: a minified single-line file would
         // otherwise return the whole line for every hit.
-        let line_start = text[..start].rfind('\n').map_or(0, |v| v + 1);
-        let line_end = text[end..].find('\n').map_or(text.len(), |v| end + v);
+        for (offset, byte) in text.as_bytes()[counted..start].iter().enumerate() {
+            match byte {
+                b'\n' => {
+                    line += 1;
+                    line_start = counted + offset + 1;
+                }
+                0x0c => pages += 1,
+                _ => {}
+            }
+        }
+        counted = start;
+        // Only the excerpt's reach is searched for the line's end.
+        let reach = (end + 160).min(text.len());
+        let mut excerpt_end = text.as_bytes()[end..reach]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(reach, |v| end + v);
         let mut excerpt_start = line_start.max(start.saturating_sub(160));
-        let mut excerpt_end = line_end.min(end + 160);
         while !text.is_char_boundary(excerpt_start) {
             excerpt_start += 1;
         }
         while !text.is_char_boundary(excerpt_end) {
             excerpt_end -= 1;
         }
-        let line = text[..start].bytes().filter(|byte| *byte == b'\n').count() + 1;
-        let page_count = text[..start].bytes().filter(|byte| *byte == 0x0c).count();
         let excerpt = text[excerpt_start..excerpt_end].trim().to_string();
         excerpt_bytes += excerpt.len();
         hits.push(PaperSearchHit {
@@ -805,7 +894,7 @@ pub fn paper_search(
             start,
             end,
             line,
-            page: (revision.input_kind == "pdf").then_some(page_count + 1),
+            page: (revision.input_kind == "pdf").then_some(pages + 1),
             excerpt,
         });
         cursor = end;

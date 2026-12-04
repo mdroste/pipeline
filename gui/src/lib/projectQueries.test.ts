@@ -27,3 +27,11 @@ it("scopes identified turns and preserves older host invalidations", () => {
     true,
   );
 });
+it("starts a new read on request, and later readers join it", async () => {
+  const earlier = readProjectHome("a");
+  const fresh = readProjectHome("a", { fresh: true });
+  expect(fresh).not.toBe(earlier);
+  expect(readProjectHome("a")).toBe(fresh);
+  await Promise.all([earlier, fresh]);
+  expect(projectClient.home).toHaveBeenCalledTimes(2);
+});

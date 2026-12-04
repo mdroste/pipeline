@@ -78,7 +78,7 @@ function HarnessInstructionsEditor({
 
   return (
     <div className="space-y-3 text-gray-700 dark:text-gray-200">
-      <label className="block text-xs font-semibold">
+      <label className="block text-ui-label font-semibold">
         Base prompt
         <select
           aria-label="Base prompt mode"
@@ -87,7 +87,7 @@ function HarnessInstructionsEditor({
           onChange={(event) =>
             onBaseChange(event.target.value === "default" ? null : "")
           }
-          className="mt-1 block w-full rounded border border-gray-300 bg-white p-2 text-xs font-normal dark:border-gray-600 dark:bg-gray-800"
+          className="mt-1 block w-full rounded border border-gray-300 bg-white p-2 text-ui-label font-normal dark:border-gray-600 dark:bg-gray-800"
         >
           <option value="default">Use {provider} default</option>
           <option value="replace">Replace base prompt</option>
@@ -116,10 +116,10 @@ function HarnessInstructionsEditor({
               value={baseInstructions}
               disabled={busy}
               onChange={(event) => onBaseChange(event.target.value)}
-              className="min-h-64 w-full rounded border border-gray-300 bg-gray-50 p-3 text-xs leading-relaxed dark:border-gray-600 dark:bg-gray-800"
+              className="min-h-64 w-full rounded border border-gray-300 bg-gray-50 p-3 text-ui-label leading-relaxed dark:border-gray-600 dark:bg-gray-800"
             />
           )}
-          <p className="text-[0.625rem] text-gray-500">
+          <p className="text-ui-meta text-gray-500">
             {Math.round((byteLength(baseInstructions) / 1024) * 10) / 10} KiB ·
             maximum 256 KiB
           </p>
@@ -171,7 +171,7 @@ function HarnessInstructionsEditor({
         Add instructions for every message that uses this profile.
       </p>
       {!readOnly && blocks.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[0.625rem]">
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-ui-meta">
           <span className="mr-1 text-gray-500 dark:text-gray-400">
             Insert built-in block:
           </span>
@@ -204,10 +204,10 @@ function HarnessInstructionsEditor({
           disabled={busy}
           onChange={(event) => onChange(event.target.value)}
           spellCheck
-          className="min-h-[8rem] w-full flex-1 resize-none rounded-lg border border-gray-300 bg-gray-50 p-4 text-xs leading-relaxed focus:border-transparent focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          className="min-h-[8rem] w-full flex-1 resize-none rounded-lg border border-gray-300 bg-gray-50 p-4 text-ui-label leading-relaxed focus:border-transparent focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
         />
       )}
-      <div className="mt-1 text-[0.625rem] text-gray-400">
+      <div className="mt-1 text-ui-meta text-gray-400">
         {Math.round((bytes / 1024) * 10) / 10} KiB
       </div>
       {lint.length > 0 && (
@@ -215,7 +215,7 @@ function HarnessInstructionsEditor({
           {lint.map((hit) => (
             <li
               key={hit.message}
-              className={`rounded border px-2 py-1.5 text-[0.6875rem] ${
+              className={`rounded border px-2 py-1.5 text-ui-meta ${
                 hit.level === "error"
                   ? "border-danger bg-danger-soft text-danger"
                   : "border-warning bg-warning-soft text-warning"
@@ -227,7 +227,7 @@ function HarnessInstructionsEditor({
         </ul>
       )}
       <details className="mt-3 rounded-lg border border-gray-200 dark:border-gray-700">
-        <summary className="cursor-pointer px-3 py-2 text-xs font-semibold">
+        <summary className="cursor-pointer px-3 py-2 text-ui-label font-semibold">
           Pipeline instructions for this conversation
         </summary>
         <div className="space-y-2 border-t border-gray-200 p-3 dark:border-gray-700">
@@ -239,10 +239,10 @@ function HarnessInstructionsEditor({
               key={section.id}
               className="rounded border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
             >
-              <h4 className="border-b border-gray-100 px-2 py-1 text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800">
+              <h4 className="border-b border-gray-100 px-2 py-1 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800">
                 {section.label}
               </h4>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap p-2 text-[0.6875rem] text-gray-700 dark:text-gray-300">
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap p-2 text-ui-meta text-gray-700 dark:text-gray-300">
                 {section.text}
               </pre>
             </section>

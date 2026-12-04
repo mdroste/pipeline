@@ -13,6 +13,10 @@ pub struct ResearchTask {
     pub expected_outputs: Vec<String>,
     pub expected_checks: Vec<String>,
     pub status: String,
+    /// Created for an Edit conversation's automatic working copy. Pipeline
+    /// closes it when that edit settles; the researcher's own tasks stay theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

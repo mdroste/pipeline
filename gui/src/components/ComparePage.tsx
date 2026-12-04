@@ -1,8 +1,12 @@
+import ComparisonModelControl, {
+  type ComparisonModel,
+} from "./ComparisonModelControl";
 import "../ui/page.css";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import { reportExportClient } from "../lib/reportExportClient";
 import { artifactClient } from "../lib/artifactClient";
-import { useState, useEffect, useMemo } from "react";
+import { Icon } from "../ui/icons";
+import { useState, useEffect, useMemo, useId } from "react";
 import { lineDiff, type DiffOp } from "../lib/diff";
 import type { PipelineReport, StepOutput } from "../lib/reviewTypes";
 import type { RunManifest } from "./ArtifactExplorer";
@@ -70,6 +74,9 @@ function LazyDiffBlock({ before, after }: { before: string; after: string }) {
 }
 
 export default function ComparePage({ runA, runB, onBack }: Props) {
+  const disclosureId = useId();
+  const [comparisonModel, setComparisonModel] =
+    useState<ComparisonModel | null>(null);
   const [reportA, setReportA] = useState<PipelineReport | null>(null);
   const [reportB, setReportB] = useState<PipelineReport | null>(null);
   const [manifestA, setManifestA] = useState<RunManifest | null>(null);
@@ -78,6 +85,8 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
   const [loading, setLoading] = useState(true);
   const [reconcile, setReconcile] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
+  const [showUnchanged, setShowUnchanged] = useState(false);
+  const [changeIndex, setChangeIndex] = useState(-1);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -125,6 +134,24 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
     return keys;
   }, [reportA, reportB]);
 
+  const changedKeys = useMemo(
+    () =>
+      stepKeys.filter((k) => mapA.get(k)?.raw_text !== mapB.get(k)?.raw_text),
+    [stepKeys, mapA, mapB],
+  );
+  const moveChange = (direction: number) => {
+    if (!changedKeys.length) return;
+    const index =
+      (changeIndex + direction + changedKeys.length) % changedKeys.length;
+    setChangeIndex(index);
+    const key = changedKeys[index];
+    setExpanded((old) => new Set([...old, key]));
+    requestAnimationFrame(() =>
+      document
+        .getElementById(`${disclosureId}-trigger-${encodeURIComponent(key)}`)
+        ?.focus(),
+    );
+  };
   // A run with no saved report, such as a failed one, leaves nothing to compare.
   const reportsLoaded = !!reportA && !!reportB;
   const canExport = reportsLoaded && stepKeys.length > 0;
@@ -186,10 +213,15 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
   };
 
   const runReconcile = async () => {
+    if (!comparisonModel) return;
     setReconciling(true);
     setError(null);
     try {
-      const md = await reviewHistoryClient.reconcile({ runA, runB });
+      const md = await reviewHistoryClient.reconcile({
+        runA,
+        runB,
+        model: comparisonModel,
+      });
       setReconcile(md);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -206,7 +238,7 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
     });
 
   return (
-    <div className="ui-layout-workspace flex flex-col h-full">
+    <div className="ui-layout-workspace flex flex-col h-full text-ink">
       <div className="ui-workspace-header flex flex-wrap items-center gap-3">
         <button
           onClick={onBack}
@@ -224,7 +256,9 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
         </button>
         <button
           onClick={runReconcile}
-          disabled={reconciling || loading || !reportsLoaded}
+          disabled={
+            reconciling || loading || !reportsLoaded || !comparisonModel
+          }
           className="ui-button ui-button--sm ui-button--primary"
           title="Ask AI which concerns were addressed, which remain, and which are new. Uses one model call."
         >
@@ -233,6 +267,10 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
       </div>
 
       <div className="flex-1 overflow-auto p-4 space-y-3">
+        <ComparisonModelControl
+          onChange={setComparisonModel}
+          disabled={reconciling}
+        />
         {error && (
           <div className="p-3 bg-danger-soft border border-danger rounded text-sm text-danger">
             {error}
@@ -250,8 +288,8 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
             <div className="grid gap-3 sm:grid-cols-2">
               {(
                 [
-                  ["Older report", runA, manifestA, "border-danger"],
-                  ["Newer report", runB, manifestB, "border-success"],
+                  ["Older report", runA, manifestA, "border-line"],
+                  ["Newer report", runB, manifestB, "border-line"],
                 ] as const
               ).map(([label, id, manifest, tone]) => (
                 <section
@@ -266,23 +304,26 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
                       manifest?.profile_name ||
                       "Untitled report"}
                   </p>
-                  <p className="mt-1 break-all font-mono text-[0.6875rem] text-ink-muted">
-                    {id}
-                  </p>
-                  <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                    <dt className="text-gray-500">Created</dt>
-                    <dd>
-                      {manifest?.created
-                        ? new Date(manifest.created).toLocaleString()
-                        : "Unknown"}
-                    </dd>
-                    <dt className="text-gray-500">Provider</dt>
-                    <dd>{manifest?.provider || "Unknown"}</dd>
-                    <dt className="text-gray-500">Review</dt>
-                    <dd>{manifest?.profile_name || "Unknown"}</dd>
-                    <dt className="text-gray-500">Saved files</dt>
-                    <dd>{manifest?.artifacts.length ?? 0}</dd>
-                  </dl>
+                  <details className="mt-2 text-ui-meta">
+                    <summary className="cursor-pointer">Report details</summary>
+                    <p className="mt-1 break-all font-mono text-ui-meta text-ink-muted">
+                      {id}
+                    </p>
+                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                      <dt className="text-gray-500">Created</dt>
+                      <dd>
+                        {manifest?.created
+                          ? new Date(manifest.created).toLocaleString()
+                          : "Unknown"}
+                      </dd>
+                      <dt className="text-gray-500">Provider</dt>
+                      <dd>{manifest?.provider || "Unknown"}</dd>
+                      <dt className="text-gray-500">Review</dt>
+                      <dd>{manifest?.profile_name || "Unknown"}</dd>
+                      <dt className="text-gray-500">Saved files</dt>
+                      <dd>{manifest?.artifacts.length ?? 0}</dd>
+                    </dl>
+                  </details>
                 </section>
               ))}
             </div>
@@ -299,9 +340,7 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
               {comparisonSummary.unchanged} unchanged.
               <span className="ml-2 text-ink-muted">
                 Diffs show <span className="text-danger">− older</span> and{" "}
-                <span className="text-success">+ newer</span> lines. AI
-                comparison sends both reports and the listed model-generated
-                files to the selected model. This uses one additional call.
+                <span className="text-success">+ newer</span> lines.
               </span>
             </div>
 
@@ -313,7 +352,53 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
               </div>
             )}
 
-            {stepKeys.map((k) => {
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Comparison navigation"
+            >
+              <button
+                className="ui-button ui-button--sm"
+                disabled={!changedKeys.length}
+                onClick={() => moveChange(-1)}
+              >
+                Previous change
+              </button>
+              <button
+                className="ui-button ui-button--sm"
+                disabled={!changedKeys.length}
+                onClick={() => moveChange(1)}
+              >
+                Next change
+              </button>
+              <button
+                className="ui-button ui-button--sm"
+                disabled={!changedKeys.length}
+                onClick={() => setExpanded(new Set(changedKeys))}
+              >
+                Expand changed
+              </button>
+              <button
+                className="ui-button ui-button--sm"
+                onClick={() => setExpanded(new Set())}
+              >
+                Collapse all
+              </button>
+              <label className="flex items-center gap-2 text-ui-label">
+                <input
+                  type="checkbox"
+                  checked={showUnchanged}
+                  onChange={(e) => setShowUnchanged(e.target.checked)}
+                />
+                Show unchanged
+              </label>
+            </div>
+            {!!stepKeys.length && !changedKeys.length && (
+              <p role="status" className="text-ui-label text-ink-muted">
+                No changes between these reports.
+              </p>
+            )}
+            {(showUnchanged ? stepKeys : changedKeys).map((k) => {
               const a = mapA.get(k);
               const b = mapB.get(k);
               const label = b?.step_label || a?.step_label || k;
@@ -327,19 +412,23 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
                   className="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900"
                 >
                   <button
+                    id={`${disclosureId}-trigger-${encodeURIComponent(k)}`}
                     onClick={() => toggle(k)}
+                    aria-label={`${label} · ${!a ? "Only in newer" : !b ? "Only in older" : changed ? "Changed" : "Unchanged"}`}
+                    aria-expanded={isOpen}
+                    aria-controls={`${disclosureId}-${encodeURIComponent(k)}`}
                     className="w-full flex items-center gap-2 px-3 py-2 text-left"
                   >
                     <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
                       {label}
                     </span>
                     {!a && (
-                      <span className="text-[0.625rem] text-success">
+                      <span className="text-ui-meta text-success">
                         only in newer
                       </span>
                     )}
                     {!b && (
-                      <span className="text-[0.625rem] text-danger">
+                      <span className="text-ui-meta text-danger">
                         only in older
                       </span>
                     )}
@@ -348,15 +437,18 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
                     >
                       {changed ? "changed" : "unchanged"}
                     </span>
-                    <span className="text-ink-muted text-xs">
-                      {isOpen ? "▾" : "▸"}
-                    </span>
+                    <Icon
+                      name="chevron-right"
+                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${isOpen ? "rotate-90" : ""}`}
+                    />
                   </button>
-                  {isOpen && (
-                    <div className="px-3 pb-3 border-t border-gray-100 dark:border-gray-800 pt-2">
-                      <LazyDiffBlock before={before} after={after} />
-                    </div>
-                  )}
+                  <div
+                    hidden={!isOpen}
+                    id={`${disclosureId}-${encodeURIComponent(k)}`}
+                    className="px-3 pb-3 border-t border-gray-100 dark:border-gray-800 pt-2"
+                  >
+                    {isOpen && <LazyDiffBlock before={before} after={after} />}
+                  </div>
                 </div>
               );
             })}

@@ -14,6 +14,7 @@ export default function ProjectChanges({
   tab,
   active,
   selectedCheckpointId,
+  selectedCheckpointRequest,
   onConversation,
   onAttachFolder,
   onFilesChanged,
@@ -22,6 +23,7 @@ export default function ProjectChanges({
   tab: ProjectTab;
   active: boolean;
   selectedCheckpointId?: string;
+  selectedCheckpointRequest?: number;
   onConversation: ComponentProps<typeof ProjectEdits>["onConversation"];
   onAttachFolder: () => void;
   onFilesChanged: () => void;
@@ -53,6 +55,7 @@ export default function ProjectChanges({
           <ProjectEdits
             {...api}
             selectedCheckpointId={selectedCheckpointId}
+            selectedCheckpointRequest={selectedCheckpointRequest}
             onConversation={onConversation}
           />
         </ProjectPage>

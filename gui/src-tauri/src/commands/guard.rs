@@ -8,14 +8,24 @@
 struct RunLock {
     shared: usize,
     exclusive: bool,
+    /// The exclusive holder is History maintenance (listing with recovery,
+    /// or store-wide recovery), which ends on its own within moments.
+    maintenance: bool,
     file: Option<std::fs::File>,
 }
 
 static RUN_LOCK: std::sync::Mutex<RunLock> = std::sync::Mutex::new(RunLock {
     shared: 0,
     exclusive: false,
+    maintenance: false,
     file: None,
 });
+
+/// Said when this process's own History maintenance holds the run lock. The
+/// review queue retries on any refusal; automations retry on "already
+/// running".
+const MAINTENANCE_BUSY: &str =
+    "History maintenance is already running; Pipeline will try again in a moment";
 
 fn run_lock() -> std::sync::MutexGuard<'static, RunLock> {
     RUN_LOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -50,6 +60,7 @@ impl RunLock {
         open: impl FnOnce() -> Result<std::fs::File, String>,
     ) -> Result<(), String> {
         match mode {
+            _ if self.maintenance => return Err(MAINTENANCE_BUSY.into()),
             GuardMode::Exclusive if self.exclusive || self.shared > 0 => {
                 return Err("A pipeline is already running".into());
             }
@@ -70,7 +81,10 @@ impl RunLock {
 
     fn leave(&mut self, mode: GuardMode) {
         match mode {
-            GuardMode::Exclusive => self.exclusive = false,
+            GuardMode::Exclusive => {
+                self.exclusive = false;
+                self.maintenance = false;
+            }
             GuardMode::Shared => self.shared = self.shared.saturating_sub(1),
         }
         if !self.exclusive && self.shared == 0 {
@@ -78,6 +92,27 @@ impl RunLock {
                 let _ = fs2::FileExt::unlock(&file);
             }
         }
+    }
+}
+
+/// Holds the run lock for History maintenance. Unlike a [`PipelineGuard`] it
+/// owns no run scope, so dropping it stops nothing.
+pub struct MaintenanceGuard(());
+
+/// Take the run lock for History maintenance, or `None` when any job in this
+/// process or another Pipeline process holds it. Maintenance goes through the
+/// same in-process lock as runs, so a run that starts meanwhile is told what
+/// is happening instead of blaming another process.
+pub fn try_enter_maintenance() -> Option<MaintenanceGuard> {
+    let mut lock = run_lock();
+    lock.enter(GuardMode::Exclusive, lock_run_file).ok()?;
+    lock.maintenance = true;
+    Some(MaintenanceGuard(()))
+}
+
+impl Drop for MaintenanceGuard {
+    fn drop(&mut self) {
+        run_lock().leave(GuardMode::Exclusive);
     }
 }
 
@@ -105,13 +140,37 @@ pub(super) fn acquire_run_slot() -> Result<PipelineGuard, String> {
     })
 }
 
+/// Run an exclusive job (run comparison, calibration drafting) in a
+/// scope of its own, holding the pipeline guard until the job ends. The
+/// guard then drops inside that scope, so its cleanup stops only the job's
+/// own child processes, and `cancel_pipeline` can reach the job.
+pub(super) async fn run_exclusive<T>(
+    key: &str,
+    job: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let guard = acquire_pipeline_guard()?;
+    let run = crate::run_scope::ActiveScope::begin(key);
+    let scope = run.scope().clone();
+    crate::run_scope::scoped(scope, async move {
+        let _run = run;
+        let _guard = guard;
+        job.await
+    })
+    .await
+}
+
 impl Drop for PipelineGuard {
     fn drop(&mut self) {
         let scope = crate::run_scope::current();
-        scope.kill_children();
-        // Stop mirroring the console to disk (also flushes/closes the file).
-        scope.set_log_sink(None);
-        scope.reset_pass_cancels();
+        // The shared fallback scope belongs to no job: model discovery and
+        // dependency checks keep their processes there. A guard dropped
+        // outside its job's scope must not stop them.
+        if !scope.is_fallback() {
+            scope.kill_children();
+            // Stop mirroring the console to disk (also flushes/closes the file).
+            scope.set_log_sink(None);
+            scope.reset_pass_cancels();
+        }
         run_lock().leave(self.mode);
     }
 }
@@ -133,6 +192,7 @@ mod tests {
         let mut lock = RunLock {
             shared: 0,
             exclusive: false,
+            maintenance: false,
             file: None,
         };
         lock.enter(GuardMode::Shared, open).unwrap();
@@ -149,5 +209,29 @@ mod tests {
         assert!(lock.enter(GuardMode::Shared, open).is_err());
         lock.leave(GuardMode::Exclusive);
         other.try_lock_exclusive().unwrap();
+    }
+
+    #[test]
+    fn history_maintenance_is_named_when_it_holds_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("run.lock");
+        let open = || crate::runs::open_run_lock(&path);
+        let mut lock = RunLock {
+            shared: 0,
+            exclusive: false,
+            maintenance: false,
+            file: None,
+        };
+        lock.enter(GuardMode::Exclusive, open).unwrap();
+        lock.maintenance = true;
+        for mode in [GuardMode::Shared, GuardMode::Exclusive] {
+            let error = lock.enter(mode, open).unwrap_err();
+            assert!(error.contains("History maintenance"), "{error}");
+            assert!(error.contains("already running"), "{error}");
+        }
+        lock.leave(GuardMode::Exclusive);
+        assert!(!lock.maintenance);
+        lock.enter(GuardMode::Shared, open).unwrap();
+        lock.leave(GuardMode::Shared);
     }
 }

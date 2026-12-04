@@ -114,6 +114,7 @@ pub(super) fn read_parent_report(
 }
 
 pub(in crate::commands) fn load_run_report(run_id: &str) -> Result<PipelineReport, String> {
+    crate::runs::validate_run_id(run_id)?;
     load_run_report_in(&crate::runs::runs_dir()?.join(run_id))
 }
 
@@ -146,6 +147,22 @@ mod tests {
         std::fs::write(&report, [0xff, 0xfe]).unwrap();
         let error = read_parent_report(run.path(), None).unwrap_err();
         assert!(error.contains("not valid UTF-8"), "{error}");
+    }
+
+    #[test]
+    fn a_run_report_is_read_only_by_a_valid_run_id() {
+        for run_id in [
+            "../trash/runs/x",
+            r"..\trash\runs\x",
+            r"C:\Users\x\other",
+            "",
+        ] {
+            assert_eq!(
+                load_run_report(run_id).unwrap_err(),
+                "Invalid run id",
+                "{run_id}"
+            );
+        }
     }
 
     #[test]

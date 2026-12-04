@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { NotificationContext } from "./notifications/NotificationCenter";
+import {
+  notificationReducer,
+  persistentNotification,
+  type Notification as Toast,
+} from "../lib/notificationState";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import ReportIssueLink from "./ReportIssueLink";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
@@ -35,13 +41,6 @@ type DialogRequest =
       message: string;
       resolve: (value: string | null) => void;
     });
-
-interface Toast {
-  id: number;
-  message: string;
-  kind: "error" | "success" | "info";
-  action?: { label: string; run: () => void };
-}
 
 const TOAST_DURATION = 6000;
 
@@ -102,23 +101,30 @@ export default function DialogService({
   // Requests wait in order so a second caller never strands the first one's
   // promise or replaces text the user is typing.
   const [queue, setQueue] = useState<DialogRequest[]>([]);
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [notifications, dispatch] = useReducer(notificationReducer, {
+    items: [],
+    visible: [],
+  });
+  const toasts = notifications.visible.flatMap((id) =>
+    notifications.items.filter((item) => item.id === id),
+  );
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const priorFocus = useRef<HTMLElement | null>(null);
   const request = queue[0] ?? null;
   const dismissToast = useCallback(
-    (id: number) =>
-      setToasts((current) =>
-        current.filter((candidate) => candidate.id !== id),
-      ),
+    (id: number) => dispatch({ type: "dismiss", id }),
+    [],
+  );
+  const hideToast = useCallback(
+    (id: number) => dispatch({ type: "hide", id }),
     [],
   );
 
   useEffect(() => {
     dialogHandler = (next) => setQueue((current) => [...current, next]);
     toastHandler = (toast) => {
-      setToasts((current) => [...current.slice(-3), toast]);
+      dispatch({ type: "add", toast });
     };
     return () => {
       dialogHandler = null;
@@ -156,7 +162,7 @@ export default function DialogService({
   };
 
   return (
-    <>
+    <NotificationContext.Provider value={{ state: notifications, dispatch }}>
       {children}
       <dialog
         ref={dialogRef}
@@ -233,16 +239,17 @@ export default function DialogService({
           </form>
         )}
       </dialog>
-      <div
-        aria-live="polite"
-        aria-atomic="false"
-        className="pointer-events-none fixed right-4 top-4 z-[100] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
-      >
+      <div className="pointer-events-none fixed right-4 top-10 z-[100] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2">
         {toasts.map((toast) => (
-          <ToastCard key={toast.id} toast={toast} onDismiss={dismissToast} />
+          <ToastCard
+            key={toast.id}
+            toast={toast}
+            onDismiss={dismissToast}
+            onExpire={hideToast}
+          />
         ))}
       </div>
-    </>
+    </NotificationContext.Provider>
   );
 }
 
@@ -251,18 +258,20 @@ export default function DialogService({
 function ToastCard({
   toast,
   onDismiss,
+  onExpire,
 }: {
   toast: Toast;
   onDismiss: (id: number) => void;
+  onExpire: (id: number) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const held = hovered || focused;
   useEffect(() => {
-    if (held) return;
-    const timer = window.setTimeout(() => onDismiss(toast.id), TOAST_DURATION);
+    if (held || persistentNotification(toast)) return;
+    const timer = window.setTimeout(() => onExpire(toast.id), TOAST_DURATION);
     return () => window.clearTimeout(timer);
-  }, [held, onDismiss, toast.id]);
+  }, [held, onExpire, toast.id, toast.kind, toast.action]);
 
   return (
     <div

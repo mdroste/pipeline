@@ -11,9 +11,15 @@ async function fetchHome(workspaceId: string) {
   ]);
   return { home, workspace };
 }
-export function readProjectHome(workspaceId: string) {
+/** `fresh` starts a new read rather than joining one in flight, which may
+ * have started before a change the caller just made. Later readers join the
+ * new read. */
+export function readProjectHome(
+  workspaceId: string,
+  { fresh = false }: { fresh?: boolean } = {},
+) {
   const current = homeReads.get(workspaceId);
-  if (current) return current;
+  if (current && !fresh) return current;
   const request = fetchHome(workspaceId).finally(() => {
     if (homeReads.get(workspaceId) === request) homeReads.delete(workspaceId);
   });

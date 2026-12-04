@@ -25,8 +25,18 @@ export const projectClient = {
       workspaceId,
       destination,
     }),
-  taskPage: (workspaceId: string, before: TaskCursor) =>
-    invoke<TaskPage>("workbench_project_tasks", { workspaceId, before }),
+  taskPage: (
+    workspaceId: string,
+    before: TaskCursor | null,
+    query = "",
+    status = "all",
+  ) =>
+    invoke<TaskPage>("workbench_project_tasks", {
+      workspaceId,
+      before,
+      query,
+      status,
+    }),
   capabilities: () =>
     invoke<ProjectCapabilities>("workbench_project_capabilities"),
   workingFile: (workspaceId: string, path: string) =>

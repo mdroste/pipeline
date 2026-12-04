@@ -90,7 +90,7 @@ it("finds typefaces by family name and targets the selector", () => {
   ).find((entry) => entry.label === "Typeface")!;
   expect(entry.value).toBe("Instrument Sans");
   for (const { label } of TYPEFACE_OPTIONS)
-    expect(entry.description).toContain(label);
+    expect(entry.keywords).toContain(label);
   expect(document.getElementById(entry.target)?.querySelector("select")).toBe(
     screen.getByRole("combobox", { name: "Typeface" }),
   );

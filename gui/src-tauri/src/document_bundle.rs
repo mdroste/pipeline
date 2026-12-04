@@ -60,6 +60,10 @@ pub struct DocumentOrigin {
     /// `paper_hash` covers extracted text, which moves with the extractor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// The structure parser, its version and its settings, recorded once for
+    /// the whole document rather than on every block it produced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parser: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -554,12 +558,22 @@ fn add_markdown_nodes(bundle: &mut DocumentBundle, text: &str, method: &str) {
                 bundle.nodes.push(formal);
             } else if line.starts_with("$$") || line.starts_with("\\[") {
                 let close = if line.starts_with("$$") { "$$" } else { "\\]" };
-                let mut equation = line.to_string();
-                while !equation[2..].contains(close) && index + 1 < lines.len() {
-                    index += 1;
-                    equation.push('\n');
-                    equation.push_str(lines[index]);
+                // Look at each new line once. Without a closing delimiter the
+                // equation is this line alone, not the rest of the page.
+                let mut end = index;
+                let mut closed = line[2..].contains(close);
+                while !closed && end + 1 < lines.len() {
+                    end += 1;
+                    closed = lines[end].contains(close);
                 }
+                if !closed {
+                    end = index;
+                }
+                let equation = std::iter::once(line)
+                    .chain(lines[index + 1..=end].iter().copied())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                index = end;
                 let equation_node = node(
                     bundle,
                     "equation",

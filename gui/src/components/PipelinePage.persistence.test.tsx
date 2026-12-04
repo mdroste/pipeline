@@ -26,9 +26,7 @@ describe("PipelinePage persistence", () => {
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} onOpenGallery={onOpenGallery} />);
 
-    await user.click(
-      await screen.findByRole("button", { name: "Design actions" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Design" }));
     await user.click(screen.getByRole("menuitem", { name: "Gallery" }));
 
     expect(onOpenGallery).toHaveBeenCalledOnce();
@@ -44,9 +42,7 @@ describe("PipelinePage persistence", () => {
     await screen.findByRole("combobox", { name: "Active review design" });
 
     dialogMocks.open.mockRejectedValueOnce(new Error("picker unavailable"));
-    await user.click(
-      await screen.findByRole("button", { name: "Design actions" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Design" }));
     await user.click(screen.getByRole("menuitem", { name: "Import" }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith("Import failed: picker unavailable");
@@ -64,7 +60,7 @@ describe("PipelinePage persistence", () => {
       }
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     });
-    await user.click(screen.getByRole("button", { name: /^Export/ }));
+    await user.click(screen.getByRole("button", { name: "Design" }));
     await user.click(screen.getByRole("menuitem", { name: /Export design/ }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
@@ -102,7 +98,7 @@ describe("PipelinePage persistence", () => {
 
     expect(selector).toBeDisabled();
     expect(selector.parentElement).toHaveAttribute("aria-busy", "true");
-    await user.click(screen.getByRole("button", { name: "Design actions" }));
+    await user.click(screen.getByRole("button", { name: "Design" }));
     expect(
       screen.getByRole("menuitem", { name: "Reset to defaults" }),
     ).toBeDisabled();
@@ -143,7 +139,7 @@ describe("PipelinePage persistence", () => {
     );
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "Design actions" }));
+    await user.click(screen.getByRole("button", { name: "Design" }));
     await user.click(
       screen.getByRole("menuitem", { name: "Reset to defaults" }),
     );
@@ -192,13 +188,11 @@ describe("PipelinePage persistence", () => {
       name: "Active review design",
     });
     expect(selector).toHaveAttribute("data-value", "custom");
-    await user.click(
-      await screen.findByRole("button", { name: "Design actions" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Design" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 
     expect(selector).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Design actions" }));
+    await user.click(screen.getByRole("button", { name: "Design" }));
     expect(
       screen.getByRole("menuitem", { name: "New review design" }),
     ).toBeDisabled();

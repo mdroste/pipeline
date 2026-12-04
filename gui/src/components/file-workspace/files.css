@@ -45,6 +45,13 @@
 
 /* Tree */
 .file-browser {
+  --file-hover: color-mix(in srgb, var(--ui-text) 6%, var(--ui-page-soft));
+  --file-selected: color-mix(in srgb, var(--ui-text) 13%, var(--ui-page-soft));
+  --file-open: color-mix(
+    in srgb,
+    var(--ui-page-accent) 12%,
+    var(--ui-page-soft)
+  );
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -98,7 +105,7 @@
   flex-shrink: 0;
   color: var(--ui-muted);
   font-family: inherit;
-  font-size: 0.6875rem;
+  font-size: var(--ui-text-meta);
   opacity: 0.8;
 }
 .file-browser-tree,
@@ -114,6 +121,7 @@
   /* A folder can list thousands of uniform rows; skip laying out unseen ones. */
   content-visibility: auto;
   contain-intrinsic-block-size: var(--file-row);
+  border-inline-start: 2px solid transparent;
   display: flex;
   align-items: center;
   gap: 0.3125rem;
@@ -125,18 +133,18 @@
   user-select: none;
 }
 .file-browser-tree [role="treeitem"]:hover {
-  background: var(--ui-sunken);
+  background: var(--file-hover);
 }
 .file-browser-tree [role="treeitem"]:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--ui-page-accent);
 }
 .file-browser-tree [role="treeitem"][aria-selected="true"] {
-  background: var(--ui-sunken);
+  background: var(--file-selected);
+  border-inline-start: 2px solid var(--ui-muted);
 }
 .file-browser-tree [role="treeitem"][data-active="true"],
 .file-browser-list li:first-child > button.file-match {
-  background: var(--ui-sunken);
-  background: color-mix(in srgb, var(--ui-page-accent) 12%, transparent);
+  background: var(--file-open);
 }
 .file-browser-tree [role="treeitem"][data-active="true"] {
   font-weight: 550;
@@ -164,7 +172,7 @@
 .file-browser-note {
   flex: none;
   color: var(--ui-muted);
-  font-size: 0.6875rem;
+  font-size: var(--ui-text-meta);
 }
 .file-browser-row-menu {
   display: inline-flex;
@@ -791,7 +799,7 @@
   justify-content: space-between;
   padding: 0.25rem 0.625rem;
   background: var(--ui-sunken);
-  font-size: 0.6875rem;
+  font-size: var(--ui-text-meta);
 }
 :is(.file-code-block, .file-syntax) :is(.hljs-keyword, .hljs-selector-tag) {
   color: var(--file-syntax-keyword);

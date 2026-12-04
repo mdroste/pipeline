@@ -38,6 +38,8 @@ describe("legacy report notation", () => {
     "$\\kappa_w = 2$",
     "varsigma/(1+ν+α)",
     "σ_t/(1−B_w",
+    "Η μελέτη δείχνει ότι το δείγμα είναι μικρό και η μέθοδος ισχύει.",
+    "ΤΟ ΚΕΙΜΕΝΟ ΚΑΙ Η ΜΕΘΟΔΟΣ",
   ])("protects %s", (source) => expect(prepare(source)).toBe(source));
   it("preserves prefix and suffix currency and valid numeric math", () => {
     expect(prepare("per $1M (1996$), $5 to $8; $1+2$.")).toBe(

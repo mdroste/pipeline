@@ -73,6 +73,7 @@ const candidates: Candidate[] = [1, 2, 3].map((id) => ({
   previousVersions: [],
 }));
 beforeEach(() => {
+  localStorage.clear();
   mocks.open.mockReset().mockResolvedValue("/research/discovery");
   mocks.invoke.mockReset();
   mocks.invoke.mockImplementation(async (name: string) => {
@@ -221,6 +222,73 @@ it("refreshes an open paper without moving focus and ignores responses after clo
   );
   expect(screen.queryByText("Late draft")).not.toBeInTheDocument();
 });
+it("opens the paper reader when Read paper is clicked again while loading", async () => {
+  const resolvers: ((value: unknown) => void)[] = [];
+  mocks.invoke.mockImplementation((name: string) =>
+    name === "discovery_paper"
+      ? new Promise((resolve) => resolvers.push(resolve))
+      : Promise.resolve(null),
+  );
+  render(
+    <Detail
+      run={{
+        ...run,
+        state: "completed",
+        papers: [
+          {
+            candidateId: 1,
+            title: "Slow paper",
+            state: "completed",
+            reason: "",
+            rounds: 1,
+            versions: 1,
+            reviewCount: 0,
+            hash: "h",
+            assessment: null,
+          },
+        ],
+      }}
+      onUpdated={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const opener = screen.getByRole("button", { name: "Read paper and reviews" });
+  fireEvent.click(opener);
+  fireEvent.click(opener);
+  await waitFor(() => expect(resolvers.length).toBeGreaterThan(1));
+  for (const resolve of resolvers)
+    resolve({
+      candidateId: 1,
+      state: "completed",
+      reason: "",
+      rounds: [],
+      challenges: [],
+      evidence: {},
+      assessment: null,
+      versions: [
+        {
+          version: 1,
+          hash: "h",
+          reviews: [],
+          manuscript: {
+            title: "Slow paper",
+            abstractText: "Slow abstract",
+            markdown: "Slow body",
+            latex: "",
+            bibliography: "",
+            evidenceIds: [],
+            limitations: [],
+            responseToReview: [],
+            files: [],
+          },
+        },
+      ],
+    });
+  expect(
+    await screen.findByRole("region", { name: "Paper reader" }),
+  ).toBeInTheDocument();
+});
+
 it("starts prompt-only unsupervised research once with the exact name and default funnel", async () => {
   const started = vi.fn();
   render(
@@ -238,12 +306,16 @@ it("starts prompt-only unsupervised research once with the exact name and defaul
     target: { value: "Study source transmission in medieval archives" },
   });
   expect(
-    screen.getByRole("button", { name: "Start research discovery" }),
+    screen.getByRole("button", { name: "Preview automation →" }),
   ).toBeDisabled();
   fireEvent.click(
     screen.getByRole("button", { name: "Choose project folder…" }),
   );
   await screen.findByText("/research/discovery");
+  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
+  ).toBe(false);
   fireEvent.click(
     screen.getByRole("button", { name: "Start research discovery" }),
   );
@@ -306,6 +378,10 @@ it("submits the customized setup from the unified automation builder", async () 
   expect(screen.getByLabelText("Research topics and questions")).toHaveValue(
     "Study source transmission",
   );
+  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
+  ).toBe(false);
   fireEvent.click(
     screen.getByRole("button", { name: "Start research discovery" }),
   );
@@ -361,6 +437,10 @@ it("retains the operation identity when a Start response is uncertain", async ()
     screen.getByRole("button", { name: "Choose project folder…" }),
   );
   await screen.findByText("/research/discovery");
+  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
+  ).toBe(false);
   fireEvent.click(
     screen.getByRole("button", { name: "Start research discovery" }),
   );
@@ -520,6 +600,10 @@ it("keeps blank lines while typing input files and drops them at Start", async (
     fireEvent.change(files, { target: { value } });
     expect(files).toHaveValue(value);
   }
+  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
+  ).toBe(false);
   fireEvent.click(
     screen.getByRole("button", { name: "Start research discovery" }),
   );
@@ -539,7 +623,7 @@ it("says why Start is unavailable", () => {
     />,
   );
   const start = screen.getByRole("button", {
-    name: "Start research discovery",
+    name: "Preview automation →",
   });
   expect(start).toBeDisabled();
   expect(start).toHaveAccessibleDescription(

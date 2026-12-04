@@ -25,6 +25,9 @@ pub(in crate::workbench::project) struct EntryStat {
     pub device: u64,
     pub inode: u64,
     pub executable: bool,
+    /// An online-only cloud file (Windows Cloud Files placeholder, macOS
+    /// dataless file). Reading its bytes makes the sync client download it.
+    pub online_only: bool,
 }
 impl EntryStat {
     /// Changes when the bytes behind a path are replaced or rewritten.
@@ -51,7 +54,18 @@ fn entry_stat(metadata: &libc::stat) -> EntryStat {
         device: metadata.st_dev as u64,
         inode: metadata.st_ino as u64,
         executable: metadata.st_mode as libc::mode_t & 0o111 != 0,
+        online_only: dataless(metadata),
     }
+}
+/// A File Provider file whose contents are not on disk (SF_DATALESS).
+#[cfg(target_os = "macos")]
+fn dataless(metadata: &libc::stat) -> bool {
+    const SF_DATALESS: u32 = 0x4000_0000;
+    metadata.st_flags & SF_DATALESS != 0
+}
+#[cfg(all(unix, not(target_os = "macos")))]
+fn dataless(_: &libc::stat) -> bool {
+    false
 }
 #[cfg(unix)]
 fn stat_at(directory: &fs::File, name: &std::ffi::CStr) -> WorkbenchResult<Option<EntryStat>> {

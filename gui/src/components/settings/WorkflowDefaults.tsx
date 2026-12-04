@@ -371,7 +371,7 @@ function LimitInput({
 }) {
   const descriptionId = useId();
   return (
-    <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-neutral-400">
+    <label className="flex flex-col gap-1 text-ui-label text-gray-600 dark:text-neutral-400">
       {label}
       <DecimalField
         aria-label={`Review limit: ${label}`}

@@ -1,6 +1,10 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Icon } from "../../ui/icons";
+import IconButton from "../../ui/IconButton";
+import PdfToolbar from "./PdfToolbar";
+import PdfThumbnails from "./PdfThumbnails";
 import { pdfAssetOptions } from "../../lib/pdfAssets";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   getDocument,
@@ -40,7 +44,13 @@ export interface PdfPosition {
   rotation?: number;
 }
 interface Props {
+  /** A new value reloads the document, for example when its bytes change. */
   documentKey: string;
+  /**
+   * Where the reading position is saved, when it should outlive documentKey:
+   * a file that is rebuilt keeps its place.
+   */
+  positionKey?: string;
   title: string;
   load?: () => Promise<string | Uint8Array>;
   capture?: FileAdapter;
@@ -48,6 +58,12 @@ interface Props {
   /** Read pages on demand from a stream URL instead of calling `load`. */
   stream?: { url: string; size: number };
   initialPage?: number;
+  /**
+   * A request to show a page. Each new object is applied once, so following
+   * the same page link again returns to that page. Keep the same object
+   * between renders.
+   */
+  reveal?: { page?: number } | null;
   fallback?: ReactNode;
   highlight?: PdfSelection | null;
   onSelection?: (value: PdfSelection) => void;
@@ -111,59 +127,22 @@ export function decodePdf(base64: string): Uint8Array {
   const value = atob(base64);
   return Uint8Array.from(value, (c) => c.charCodeAt(0));
 }
-function Thumbnail({
-  pdf,
-  page,
-  label,
-  onOpen,
-}: {
-  pdf: PDFDocumentProxy;
-  page: number;
-  label: string;
-  onOpen: () => void;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    let live = true;
-    let task:
-      | ReturnType<Awaited<ReturnType<PDFDocumentProxy["getPage"]>>["render"]>
-      | undefined;
-    void pdf
-      .getPage(page)
-      .then((p) => {
-        if (!live || !canvas.current) return;
-        const viewport = p.getViewport({
-          scale: 110 / p.getViewport({ scale: 1 }).width,
-        });
-        const element = canvas.current;
-        element.width = viewport.width;
-        element.height = viewport.height;
-        task = p.render({ canvas: element, viewport });
-        return task.promise;
-      })
-      .catch(() => {
-        /* Main reader reports errors; thumbnail failure is nonfatal. */
-      });
-    return () => {
-      live = false;
-      task?.cancel();
-    };
-  }, [pdf, page]);
-  return (
-    <button
-      type="button"
-      className="pdf-thumbnail"
-      onClick={onOpen}
-      aria-label={`Open page ${label}`}
-    >
-      <canvas ref={canvas} />
-      <span>{label}</span>
-    </button>
-  );
+/** Earlier positions saved per version, under `pipeline.pdf.<positionKey>:<hash>`. */
+function forgetVersionPositions(positionKey: string) {
+  const prefix = `pipeline.pdf.${positionKey}:`;
+  try {
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix) && !key.slice(prefix.length).includes("/"))
+        localStorage.removeItem(key);
+    }
+  } catch {
+    /* Optional layout. */
+  }
 }
-
 export default function PdfReader(props: Props) {
-  const { documentKey, title, fallback, initialPage } = props;
+  const { documentKey, positionKey, title, fallback, initialPage } = props;
+  const storageKey = `pipeline.pdf.${positionKey ?? documentKey}`;
   const container = useRef<HTMLDivElement>(null);
   const pages = useRef<HTMLDivElement>(null);
   const instance = useRef<{
@@ -179,9 +158,10 @@ export default function PdfReader(props: Props) {
   const [pageLabels, setPageLabels] = useState<string[]>([]);
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
   const [sidebar, setSidebar] = useState<"none" | "outline" | "pages">("none");
-  const [thumbStart, setThumbStart] = useState(1);
+  const [scale, setScale] = useState("page-width");
+  const findButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const [finding, setFinding] = useState(!props.compact);
+  const [finding, setFinding] = useState(false);
   const [renderEpoch, setRenderEpoch] = useState(0);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState({ current: 0, total: 0 });
@@ -216,7 +196,7 @@ export default function PdfReader(props: Props) {
     setOutline([]);
     setPageLabels([]);
     setSelectionRect(null);
-    setThumbStart(1);
+    setScale("page-width");
     setQuery("");
     setMatches({ current: 0, total: 0 });
     setRegionMode(false);
@@ -246,11 +226,20 @@ export default function PdfReader(props: Props) {
     let saved: PdfPosition | null = null;
     try {
       saved = JSON.parse(
-        localStorage.getItem(`pipeline.pdf.${documentKey}`) ?? "null",
+        // Before positionKey, a position was saved per version of the file.
+        localStorage.getItem(storageKey) ??
+          localStorage.getItem(`pipeline.pdf.${documentKey}`) ??
+          "null",
       );
     } catch {
       /* Optional layout. */
     }
+    // The toolbar shows where the new document will open, not the old page.
+    const opening =
+      callbacks.current.position?.page ??
+      callbacks.current.initialPage ??
+      saved?.page;
+    setPage(typeof opening === "number" && opening >= 1 ? opening : 1);
     const scrollArea = container.current;
     const applyInitialView = () => {
       viewer.currentScaleValue =
@@ -301,6 +290,7 @@ export default function PdfReader(props: Props) {
         rotation: viewer.pagesRotation,
       };
       setPage(position.page);
+      setScale(position.scale);
       const requested = callbacks.current.position?.page;
       if (
         !requested ||
@@ -309,10 +299,7 @@ export default function PdfReader(props: Props) {
       )
         callbacks.current.onPosition?.(position);
       try {
-        localStorage.setItem(
-          `pipeline.pdf.${documentKey}`,
-          JSON.stringify(position),
-        );
+        localStorage.setItem(storageKey, JSON.stringify(position));
       } catch {
         /* Optional layout. */
       }
@@ -320,14 +307,16 @@ export default function PdfReader(props: Props) {
     bus.on("pagechanging", positionChanged);
     bus.on("scalechanging", positionChanged);
     bus.on("rotationchanging", positionChanged);
-    bus.on(
-      "updatefindmatchescount",
-      (event: { matchesCount: { current: number; total: number } }) => {
-        if (live) setMatches(event.matchesCount);
-      },
-    );
+    const updateMatches = (event: {
+      matchesCount: { current: number; total: number };
+    }) => {
+      if (live) setMatches(event.matchesCount);
+    };
+    bus.on("updatefindmatchescount", updateMatches);
+    // Moving to an existing match updates control state, not the total-count event.
+    bus.on("updatefindcontrolstate", updateMatches);
     bus.on("pagerendered", (event: { error?: unknown }) => {
-      if (live && event.error) setError(String(event.error));
+      if (live && event.error) setError(workbenchErrorMessage(event.error));
       else if (live) setRenderEpoch((n) => n + 1);
     });
     const stream = callbacks.current.stream;
@@ -386,7 +375,7 @@ export default function PdfReader(props: Props) {
           latestUrl,
           lifetime.signal,
           (e) => {
-            if (live) setError(String(e));
+            if (live) setError(workbenchErrorMessage(e));
           },
           renew,
         ),
@@ -403,7 +392,7 @@ export default function PdfReader(props: Props) {
               () => callbacks.current.stream?.url ?? stream.url,
               lifetime.signal,
               (e) => {
-                if (live) setError(String(e));
+                if (live) setError(workbenchErrorMessage(e));
               },
             ),
             disableAutoFetch: true,
@@ -450,7 +439,7 @@ export default function PdfReader(props: Props) {
         setOutline(flattened);
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) setError(workbenchErrorMessage(e));
       });
     return () => {
       live = false;
@@ -471,10 +460,16 @@ export default function PdfReader(props: Props) {
         /* Teardown can reject after a worker has already stopped. */
       });
     };
-  }, [documentKey, attempt, fallbackMode]);
+  }, [documentKey, storageKey, attempt, fallbackMode]);
+  useEffect(() => {
+    if (positionKey) forgetVersionPositions(positionKey);
+  }, [positionKey]);
   useEffect(() => {
     if (initialPage) go(initialPage);
   }, [initialPage, pdf]);
+  useEffect(() => {
+    if (props.reveal?.page) go(props.reveal.page);
+  }, [props.reveal, pdf]);
   useEffect(() => {
     const viewer = instance.current?.viewer;
     if (!viewer || !pdf || !props.position) return;
@@ -502,6 +497,20 @@ export default function PdfReader(props: Props) {
       findPrevious: previous,
       matchDiacritics: false,
     });
+  const openFind = () => {
+    setFinding(true);
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    });
+  };
+  const closeFind = () => {
+    setFinding(false);
+    instance.current?.bus.dispatch("findbarclose", {
+      source: instance.current,
+    });
+    findButton.current?.focus();
+  };
   const pageAt = (target: EventTarget | null) =>
     target instanceof Element
       ? target.closest<HTMLElement>(".page[data-page-number]")
@@ -619,7 +628,8 @@ export default function PdfReader(props: Props) {
     event.preventDefault();
     event.stopPropagation();
     const safe = safeExternalHref(href);
-    if (safe) void openExternal(safe).catch((e) => setError(String(e)));
+    if (safe)
+      void openExternal(safe).catch((e) => setError(workbenchErrorMessage(e)));
   };
   if (fallbackMode)
     return (
@@ -634,7 +644,7 @@ export default function PdfReader(props: Props) {
     );
   return (
     <section
-      className="pdf-reader"
+      className={`pdf-reader${props.compact ? " pdf-reader-compact" : ""}`}
       aria-label={`${title} PDF reader`}
       onKeyDownCapture={(event) => {
         if (
@@ -643,148 +653,72 @@ export default function PdfReader(props: Props) {
         ) {
           event.preventDefault();
           event.stopPropagation();
-          setFinding(true);
-          requestAnimationFrame(() => {
-            searchInput.current?.focus();
-            searchInput.current?.select();
-          });
+          openFind();
         }
       }}
     >
       <div className="pdf-toolbars">
-        <div className="file-toolbar">
-          {!props.compact && (
-            <>
-              <button
-                onClick={() =>
-                  setSidebar(sidebar === "pages" ? "none" : "pages")
-                }
-              >
-                Thumbnails
-              </button>
-              <button
-                onClick={() =>
-                  setSidebar(sidebar === "outline" ? "none" : "outline")
-                }
-              >
-                Outline
-              </button>
-            </>
-          )}
-          <button
-            disabled={!pdf || page <= 1}
-            onClick={() => go(page - 1)}
-            aria-label="Previous PDF page"
-            title="Previous PDF page"
-          >
-            {props.compact ? (
-              <Icon name="chevron-right" className="h-4 w-4 rotate-180" />
-            ) : (
-              "Previous"
-            )}
-          </button>
-          <label>
-            Page{" "}
-            <input
-              aria-label="PDF page number"
-              className="file-line-input"
-              {...pageInput}
-            />
-          </label>
-          <span>of {pdf?.numPages ?? "…"}</span>
-          <button
-            disabled={!pdf || page >= pdf.numPages}
-            onClick={() => go(page + 1)}
-            aria-label="Next PDF page"
-            title="Next PDF page"
-          >
-            {props.compact ? (
-              <Icon name="chevron-right" className="h-4 w-4" />
-            ) : (
-              "Next"
-            )}
-          </button>
-          <button
-            aria-label="Zoom out"
-            onClick={() => {
-              const v = instance.current?.viewer;
-              if (v) v.currentScale = Math.max(0.25, v.currentScale / 1.2);
-            }}
-          >
-            −
-          </button>
-          <button
-            aria-label="Zoom in"
-            onClick={() => {
-              const v = instance.current?.viewer;
-              if (v) v.currentScale = Math.min(4, v.currentScale * 1.2);
-            }}
-          >
-            +
-          </button>
-          <button
-            onClick={() => {
-              if (instance.current)
-                instance.current.viewer.currentScaleValue = "page-width";
-            }}
-          >
-            Fit width
-          </button>
-          {!props.compact && (
-            <>
-              <button
-                onClick={() => {
-                  if (instance.current)
-                    instance.current.viewer.currentScaleValue = "page-fit";
-                }}
-              >
-                Fit page
-              </button>
-              <button
-                onClick={() => {
-                  const v = instance.current?.viewer;
-                  if (v) {
-                    setSelectionRect(null);
-                    v.pagesRotation = (v.pagesRotation + 90) % 360;
-                  }
-                }}
-              >
-                Rotate
-              </button>
-            </>
-          )}
-          {props.onSelection && (
-            <button
-              aria-pressed={regionMode}
-              onClick={() => setRegionMode(!regionMode)}
-            >
-              {regionMode ? "Select text" : "Select region"}
-            </button>
-          )}
-          {fallback && (
-            <button onClick={() => setFallbackMode(true)}>
-              Page image fallback
-            </button>
-          )}
-          {props.compact && (
-            <button
-              aria-label="Find text"
-              title="Find text (⌘/Ctrl+F)"
-              aria-pressed={finding}
-              onClick={() => setFinding(!finding)}
-            >
-              <Icon name="search" className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        <PdfToolbar
+          key={documentKey}
+          loaded={!!pdf}
+          page={page}
+          count={pdf?.numPages}
+          pageInput={pageInput}
+          scale={scale}
+          sidebarOpen={sidebar !== "none"}
+          onSidebar={() => setSidebar(sidebar === "none" ? "pages" : "none")}
+          onPage={go}
+          onZoom={(direction) => {
+            const v = instance.current?.viewer;
+            if (v)
+              v.currentScale = Math.max(
+                0.25,
+                Math.min(4, v.currentScale * 1.2 ** direction),
+              );
+          }}
+          onScale={(value) => {
+            if (instance.current)
+              instance.current.viewer.currentScaleValue = value;
+          }}
+          onRotate={() => {
+            const v = instance.current?.viewer;
+            if (v) {
+              setSelectionRect(null);
+              v.pagesRotation = (v.pagesRotation + 90) % 360;
+            }
+          }}
+          finding={finding}
+          findButton={findButton}
+          onFind={() => {
+            if (finding) closeFind();
+            else openFind();
+          }}
+          regionMode={regionMode}
+          onRegion={
+            props.onSelection ? () => setRegionMode(!regionMode) : undefined
+          }
+          onFallback={fallback ? () => setFallbackMode(true) : undefined}
+        />
         {finding && (
           <form
-            className="file-toolbar"
+            className="pdf-findbar"
+            aria-label="Search PDF"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeFind();
+              } else if (event.key === "Enter" && event.shiftKey) {
+                event.preventDefault();
+                search(true, true);
+              }
+            }}
             onSubmit={(e) => {
               e.preventDefault();
-              search();
+              if (query.trim() && pdf) search(false, true);
             }}
           >
+            <Icon name="search" className="h-4 w-4 shrink-0" />
             <input
               ref={searchInput}
               aria-label="Find in PDF"
@@ -792,27 +726,53 @@ export default function PdfReader(props: Props) {
               placeholder="Find text in PDF"
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button disabled={!query || !pdf}>Find</button>
             <button
-              type="button"
-              disabled={!query}
+              className="pdf-find-submit"
+              disabled={!query.trim() || !pdf}
+            >
+              Find
+            </button>
+            <span
+              className="pdf-find-count"
+              role="status"
+              aria-label="Search matches"
+            >
+              {query ? `${matches.current} / ${matches.total}` : ""}
+            </span>
+            <IconButton
+              label="Previous match"
+              tooltip="Previous match (Shift+Enter)"
+              disabled={!query.trim() || !pdf}
               onClick={() => search(true, true)}
             >
-              Previous match
-            </button>
-            <button
-              type="button"
-              disabled={!query}
+              <Icon name="chevron-left" />
+            </IconButton>
+            <IconButton
+              label="Next match"
+              tooltip="Next match (Enter)"
+              disabled={!query.trim() || !pdf}
               onClick={() => search(false, true)}
             >
-              Next match
-            </button>
-            <span role="status">
-              {matches.current} / {matches.total} matches
-            </span>
+              <Icon name="chevron-right" />
+            </IconButton>
+            <IconButton
+              label="Close search"
+              tooltip="Close search (Esc)"
+              onClick={closeFind}
+            >
+              <Icon name="close" />
+            </IconButton>
           </form>
         )}
       </div>
+      {regionMode && (
+        <div className="pdf-selection-mode" role="status">
+          <span>Drag on the page to select a region.</span>
+          <button type="button" onClick={() => setRegionMode(false)}>
+            Done
+          </button>
+        </div>
+      )}
       {error && (
         <div role="alert" className="file-error">
           {error}{" "}
@@ -833,9 +793,38 @@ export default function PdfReader(props: Props) {
       )}
       <div className="pdf-layout">
         {sidebar !== "none" && (
-          <aside className="pdf-sidebar">
+          <aside className="pdf-sidebar" aria-label="Document navigation">
+            <div className="pdf-sidebar-header">
+              <div
+                className="pdf-sidebar-switch"
+                role="group"
+                aria-label="Navigation view"
+              >
+                <button
+                  type="button"
+                  aria-pressed={sidebar === "pages"}
+                  onClick={() => setSidebar("pages")}
+                >
+                  Thumbnails
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sidebar === "outline"}
+                  onClick={() => setSidebar("outline")}
+                >
+                  Outline
+                </button>
+              </div>
+              <IconButton
+                size="sm"
+                label="Close document sidebar"
+                onClick={() => setSidebar("none")}
+              >
+                <Icon name="close" className="h-4 w-4" />
+              </IconButton>
+            </div>
             {sidebar === "outline" ? (
-              <>
+              <div className="pdf-outline">
                 {outline.length === 0 && <p>No document outline.</p>}
                 {outline.map((entry, index) => (
                   <button
@@ -851,40 +840,16 @@ export default function PdfReader(props: Props) {
                     {entry.title}
                   </button>
                 ))}
-              </>
+              </div>
             ) : (
               pdf && (
-                <>
-                  <div className="file-toolbar">
-                    <button
-                      disabled={thumbStart <= 1}
-                      onClick={() => setThumbStart((n) => Math.max(1, n - 12))}
-                    >
-                      Previous 12
-                    </button>
-                    <button
-                      disabled={thumbStart + 12 > pdf.numPages}
-                      onClick={() => setThumbStart((n) => n + 12)}
-                    >
-                      Next 12
-                    </button>
-                  </div>
-                  {Array.from(
-                    { length: Math.min(12, pdf.numPages - thumbStart + 1) },
-                    (_, i) => (
-                      <Thumbnail
-                        key={thumbStart + i}
-                        pdf={pdf}
-                        page={thumbStart + i}
-                        label={
-                          pageLabels[thumbStart + i - 1] ??
-                          String(thumbStart + i)
-                        }
-                        onOpen={() => go(thumbStart + i)}
-                      />
-                    ),
-                  )}
-                </>
+                <PdfThumbnails
+                  key={documentKey}
+                  pdf={pdf}
+                  page={page}
+                  labels={pageLabels}
+                  onPage={go}
+                />
               )
             )}
           </aside>

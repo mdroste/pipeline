@@ -1,6 +1,6 @@
 import PreparedModelTable from "./PreparedModelTable";
 import AuthorNoteSummary from "./AuthorNoteSummary";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { RosterEntry } from "../lib/reviewModelTypes";
 import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
@@ -34,6 +34,11 @@ export interface RunPreviewPlan {
 }
 
 interface Props {
+  batch?: boolean;
+  busy?: boolean;
+  error?: string | null;
+  details?: ReactNode;
+  designName?: string;
   authorNote?: string | null;
   onEditAuthorNote?: () => void;
   /** The editors receive the author's style examples from About you. */
@@ -135,6 +140,11 @@ function fixedAccessRow(
 }
 
 export default function RunPreview({
+  batch = false,
+  busy = false,
+  error,
+  details,
+  designName,
   authorNote,
   onEditAuthorNote,
   matchWriting = false,
@@ -303,7 +313,7 @@ export default function RunPreview({
       >
         <div className="ui-overlay-body min-h-0 flex-1 overflow-auto">
           <h1 id="run-preview-title" className="text-xl font-semibold text-ink">
-            Ready to start
+            {batch ? "Preview batch" : "Ready to start"}
           </h1>
           <p className="mt-1 break-words text-ui-label text-ink-muted">
             {batchCount > 1 ? `${batchCount} documents` : basename(inputPath)} ·{" "}
@@ -325,7 +335,15 @@ export default function RunPreview({
             </div>
           )}
 
+          {error && (
+            <p role="alert" className="ui-notice ui-notice--error mt-3">
+              {error}
+            </p>
+          )}
           <dl className="mt-6 space-y-4">
+            <SummaryRow label="Review design">
+              {designName || plan.profileId}
+            </SummaryRow>
             {matchWriting && (
               <SummaryRow label="Your writing">
                 Editors match your writing
@@ -365,6 +383,7 @@ export default function RunPreview({
           </dl>
 
           <PreparedModelTable entries={plan.modelRoster} />
+          {details}
 
           {!authorNote && onEditAuthorNote && (
             <button
@@ -440,21 +459,29 @@ export default function RunPreview({
         </div>
 
         <footer className="ui-overlay-footer !mt-0 shrink-0 border-t border-line px-4 py-3">
-          <button type="button" onClick={onCancel} className="ui-button">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="ui-button"
+          >
             Back
           </button>
           <button
             data-autofocus
             type="button"
             onClick={onRun}
+            disabled={busy}
             data-review-tour="start-review"
             className="ui-button ui-button--primary"
           >
-            {batchCount > 1
-              ? `Queue ${batchCount} reviews`
-              : queued
-                ? "Add to queue"
-                : "Start review"}
+            {busy
+              ? "Queueing…"
+              : batch || batchCount > 1
+                ? `Queue ${batchCount} review${batchCount === 1 ? "" : "s"}`
+                : queued
+                  ? "Add to queue"
+                  : "Start review"}
           </button>
         </footer>
       </div>

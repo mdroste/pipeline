@@ -289,15 +289,56 @@ pub(super) fn run_bounded_output(
     )
 }
 
+/// What a child may write into a watched directory before it is stopped.
+const MAX_GENERATED_OUTPUT_BYTES: u64 = 250_000_000;
+
+/// Like `run_bounded_output`, for a directory that already holds `baseline`
+/// bytes of inputs: only what the child adds counts toward the limit.
+pub(super) fn run_bounded_output_after(
+    command: StdCommand,
+    label: &str,
+    timeout: std::time::Duration,
+    output_limit: usize,
+    watched_output_dir: &Path,
+    baseline: u64,
+) -> Result<BoundedOutput, String> {
+    run_bounded(
+        command,
+        label,
+        timeout,
+        output_limit,
+        Some((watched_output_dir, baseline)),
+        None,
+    )
+}
+
 /// Like `run_bounded_output`, and hands each stdout line to `on_stdout_line`
 /// while the child runs. The callback runs on this thread, inside its run
 /// scope, so it can log. Lines are best effort and stdout is still captured.
 pub(super) fn run_bounded_output_observed(
-    mut command: StdCommand,
+    command: StdCommand,
     label: &str,
     timeout: std::time::Duration,
     output_limit: usize,
     watched_output_dir: Option<&Path>,
+    on_stdout_line: Option<&mut dyn FnMut(&str)>,
+) -> Result<BoundedOutput, String> {
+    run_bounded(
+        command,
+        label,
+        timeout,
+        output_limit,
+        watched_output_dir.map(|dir| (dir, 0)),
+        on_stdout_line,
+    )
+}
+
+fn run_bounded(
+    mut command: StdCommand,
+    label: &str,
+    timeout: std::time::Duration,
+    output_limit: usize,
+    watched_output: Option<(&Path, u64)>,
     mut on_stdout_line: Option<&mut dyn FnMut(&str)>,
 ) -> Result<BoundedOutput, String> {
     use std::process::Stdio;
@@ -311,6 +352,8 @@ pub(super) fn run_bounded_output_observed(
     let mut child = crate::process_tree::spawn_independent(&mut command)
         .map_err(|e| format!("Failed to start {label}: {e}"))?;
     let pid = child.id();
+    // Releases the job `spawn_independent` made, however this returns.
+    let _job = crate::process_tree::ProcessJobRelease(pid);
     if pid > 0 {
         crate::process_tree::register_child_pid(pid);
     }
@@ -377,14 +420,16 @@ pub(super) fn run_bounded_output_observed(
                     let _ = child.wait();
                     break Err(error);
                 }
-                if let Some(dir) = watched_output_dir {
+                if let Some((dir, baseline)) = watched_output {
                     if last_output_scan.elapsed() >= std::time::Duration::from_millis(250) {
                         last_output_scan = std::time::Instant::now();
                         let mut walk = crate::safety::WalkBudget::new_cancellable(
                             "Extraction output directory",
                         );
-                        match directory_bytes_bounded(dir, &mut walk) {
-                            Ok(bytes) if bytes <= 250_000_000 => {}
+                        match directory_bytes_bounded(dir, &mut walk)
+                            .map(|bytes| bytes.saturating_sub(baseline))
+                        {
+                            Ok(bytes) if bytes <= MAX_GENERATED_OUTPUT_BYTES => {}
                             Ok(bytes) => {
                                 if pid > 0 {
                                     crate::process_tree::kill_process(pid);
@@ -392,7 +437,7 @@ pub(super) fn run_bounded_output_observed(
                                 let _ = child.kill();
                                 let _ = child.wait();
                                 break Err(format!(
-                                    "{label} generated {bytes} bytes; the safety limit is 250000000"
+                                    "{label} generated {bytes} bytes; the safety limit is {MAX_GENERATED_OUTPUT_BYTES}"
                                 ));
                             }
                             Err(error) => {

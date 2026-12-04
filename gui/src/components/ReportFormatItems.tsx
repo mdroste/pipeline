@@ -146,7 +146,7 @@ export default function ReportFormatItems({
           </button>
         );
       })}
-      <p className="px-3 pb-1 pt-0.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+      <p className="px-3 pb-1 pt-0.5 text-ui-meta text-gray-500 dark:text-gray-400">
         These files contain quotations from the manuscript and model-written
         text.
       </p>

@@ -8,7 +8,9 @@ const LARGE_FILE: u64 = 100 * 1024 * 1024;
 const MAX_LARGE_FILES: usize = 50;
 /// Bounds the size checks of one refresh, over all new folders together.
 const MAX_SIZED_FILES: usize = 5000;
-const MAX_BRANCHES: &str = "--count=300";
+const MAX_REMOTE_BRANCHES: &str = "--count=300";
+/// Bytes of folder names per `ls-files` call, well under Windows' 32,767.
+const MAX_FOLDER_ARGUMENTS: usize = 16 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -235,35 +237,96 @@ pub(super) fn review_new_files(git: &Git, files: &mut [ChangedFile]) -> LargeFil
             large.check(git, &file.path);
         }
     }
-    for file in files.iter_mut().filter(|file| reviewed(file)) {
-        if !file.is_directory {
+    let folders: Vec<usize> = (0..files.len())
+        .filter(|&index| reviewed(&files[index]) && files[index].is_directory)
+        .collect();
+    // One listing for every new folder: a refresh runs every 15 seconds, and a
+    // process per folder is slow on Windows. Arguments go in batches to stay
+    // under the command-line limit.
+    let mut batch: Vec<&str> = Vec::new();
+    let mut listed = Vec::new();
+    let mut length = 0;
+    for (position, &index) in folders.iter().enumerate() {
+        batch.push(&files[index].path);
+        length += files[index].path.len() + 3;
+        if length < MAX_FOLDER_ARGUMENTS && position + 1 < folders.len() {
             continue;
         }
-        let Some(listed) = new_files_in(git, &file.path) else {
-            large.cut_short = true;
-            continue;
-        };
-        let listed = String::from_utf8_lossy(&listed);
-        file.nested_repository = lists_repository(&listed);
-        for path in listed.split('\0').filter(|path| !path.is_empty()) {
-            large.check(git, path);
+        let mut args = vec!["ls-files", "--others", "--exclude-standard", "-z", "--"];
+        args.append(&mut batch);
+        length = 0;
+        match git.read_listing(&args) {
+            // Past the listing limit the rest is dropped without a word.
+            Ok(output) if output.len() as u64 + 8192 > MAX_LISTING => {
+                large.cut_short = true;
+                listed.extend(output);
+            }
+            Ok(output) => listed.extend(output),
+            Err(_) => large.cut_short = true,
         }
+    }
+    let listed = String::from_utf8_lossy(&listed);
+    let paths: Vec<&str> = folders.iter().map(|&i| files[i].path.as_str()).collect();
+    let (nested, inside) = group_new_files(&listed, &paths);
+    for (&index, nested) in folders.iter().zip(nested) {
+        files[index].nested_repository = nested;
+    }
+    for path in inside {
+        large.check(git, path);
     }
     large
 }
 
+/// Which folders a combined `ls-files --others` listing shows holding a
+/// repository, and the listed files, folder by folder. New folders never
+/// hold one another, so each listed path belongs to at most one.
+fn group_new_files<'a>(listed: &'a str, folders: &[&str]) -> (Vec<bool>, Vec<&'a str>) {
+    let position: HashMap<&str, usize> = folders
+        .iter()
+        .enumerate()
+        .map(|(index, folder)| (folder.trim_end_matches('/'), index))
+        .collect();
+    let mut nested = vec![false; folders.len()];
+    let mut inside = vec![Vec::new(); folders.len()];
+    for path in listed.split('\0').filter(|path| !path.is_empty()) {
+        let owner = path
+            .match_indices('/')
+            .map(|(at, _)| &path[..at])
+            .find_map(|prefix| position.get(prefix));
+        let Some(&owner) = owner else {
+            continue;
+        };
+        if path.ends_with('/') {
+            nested[owner] = true;
+        }
+        inside[owner].push(path);
+    }
+    (nested, inside.into_iter().flatten().collect())
+}
+
 /// Local branches, plus remote branches with no local branch of the same name.
+/// Every local branch is listed, the current one included; only the remote
+/// branches are capped, since a large project's remote can have thousands.
 pub(super) fn branches(git: &Git) -> Vec<BranchInfo> {
-    git.read_text(&[
-        "for-each-ref",
-        MAX_BRANCHES,
-        "--sort=-committerdate",
-        "--format=%(refname)%1f%(symref)%1f%(upstream:short)%1f%(HEAD)",
-        "refs/heads",
-        "refs/remotes",
-    ])
-    .map(|output| parse_branches(&output))
-    .unwrap_or_default()
+    let list = |refs: &[&str]| {
+        let mut args = vec![
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)%1f%(symref)%1f%(upstream:short)%1f%(HEAD)",
+        ];
+        args.extend(refs);
+        git.read_text(&args)
+    };
+    let Ok(mut output) = list(&["refs/heads"]) else {
+        return Vec::new();
+    };
+    if let Ok(remote) = list(&[MAX_REMOTE_BRANCHES, "refs/remotes"]) {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str(&remote);
+    }
+    parse_branches(&output)
 }
 
 fn parse_branches(output: &str) -> Vec<BranchInfo> {
@@ -452,6 +515,24 @@ mod parse_tests {
         assert_eq!(
             branches[2].remote_ref.as_deref(),
             Some("origin/referee/round-2")
+        );
+    }
+
+    #[test]
+    fn one_listing_of_every_new_folder_is_split_back_by_folder() {
+        let listed = "data/a.csv\0data/b.csv\0sub/\0work/notes.txt\0work/nested/\0\
+                      workshop/x.txt\0";
+        let (nested, inside) = group_new_files(listed, &["work", "data", "sub", "empty"]);
+        assert_eq!(nested, [true, false, true, false]);
+        assert_eq!(
+            inside,
+            [
+                "work/notes.txt",
+                "work/nested/",
+                "data/a.csv",
+                "data/b.csv",
+                "sub/"
+            ]
         );
     }
 

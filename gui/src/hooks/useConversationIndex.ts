@@ -18,6 +18,7 @@ export default function useConversationIndex(
   query = "",
   unfiled = false,
   palette = false,
+  workspaceId?: string | null,
 ) {
   const [conversations, setConversations] = useState<IndexedConversation[]>([]);
   const [loading, setLoading] = useState(enabled);
@@ -31,6 +32,14 @@ export default function useConversationIndex(
     const timer = setTimeout(() => setSettledQuery(query), 100);
     return () => clearTimeout(timer);
   }, [query]);
+  const requestKey = JSON.stringify([
+    archived,
+    unfiled,
+    settledQuery,
+    palette,
+    workspaceId,
+  ]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [request, setRequest] = useState(0);
   const next = useRef<IndexCursor | null>(null);
   const generation = useRef(0);
@@ -46,6 +55,7 @@ export default function useConversationIndex(
           unfiled,
           settledQuery,
           palette,
+          workspaceId,
           cursor,
         ]);
         let pending = inflight.get(key);
@@ -56,6 +66,7 @@ export default function useConversationIndex(
             settledQuery,
             palette,
             cursor,
+            workspaceId,
           );
           pending = load.finally(() => {
             if (inflight.get(key) === pending) inflight.delete(key);
@@ -70,9 +81,13 @@ export default function useConversationIndex(
         next.current = result.nextCursor;
         setMore(Boolean(next.current));
         setError(null);
+        setLoadedKey(requestKey);
       } catch (cause) {
-        if (generation.current === version)
+        if (generation.current === version) {
+          setConversations([]);
           setError(workbenchErrorMessage(cause));
+          setLoadedKey(requestKey);
+        }
       } finally {
         if (generation.current === version) {
           reading.current = false;
@@ -80,17 +95,17 @@ export default function useConversationIndex(
         }
       }
     },
-    [archived, unfiled, settledQuery, palette],
+    [archived, unfiled, settledQuery, palette, workspaceId, requestKey],
   );
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || query !== settledQuery) return;
     next.current = null;
     setMore(false);
     void read(null, ++generation.current);
     return () => {
       generation.current++;
     };
-  }, [enabled, read, request]);
+  }, [enabled, read, request, query, settledQuery]);
   const loadMore = () => {
     if (next.current && !reading.current)
       void read(next.current, generation.current);
@@ -110,5 +125,15 @@ export default function useConversationIndex(
       void offHost.then((stop) => stop?.());
     };
   }, [enabled, refresh]);
-  return { conversations, loading, error, refresh, more, loadMore };
+  const pending =
+    enabled && (loading || query !== settledQuery || loadedKey !== requestKey);
+  const current = query === settledQuery && loadedKey === requestKey;
+  return {
+    conversations: current ? conversations : [],
+    loading: pending,
+    error: current ? error : null,
+    refresh,
+    more: current && more,
+    loadMore,
+  };
 }

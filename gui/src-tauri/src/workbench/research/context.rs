@@ -3,8 +3,35 @@
 use super::open_connection;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _};
-use std::fs;
-use std::path::PathBuf;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+/// Reads no more of a paper's text than the context can hold. The paper is the
+/// last section, so bytes past the budget would be cut anyway. A file that is
+/// not UTF-8 is skipped, as before; one cut inside a character keeps the
+/// complete characters before the cut.
+fn read_prefix(path: &Path, budget: usize) -> Option<String> {
+    let limit = budget.saturating_add(4);
+    let mut bytes = Vec::new();
+    crate::safety::open_regular_file(path)
+        .ok()?
+        .take(limit as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    match String::from_utf8(bytes) {
+        Ok(text) => Some(text),
+        // Only a character cut by the limit is incomplete at the end.
+        Err(error)
+            if error.as_bytes().len() == limit && error.utf8_error().error_len().is_none() =>
+        {
+            let valid = error.utf8_error().valid_up_to();
+            let mut bytes = error.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).ok()
+        }
+        Err(_) => None,
+    }
+}
 
 pub(super) fn context_for_session(
     store: &Store,
@@ -53,8 +80,8 @@ pub(super) fn context_for_session(
             );
             if let Some(reference) = paper.text_reference {
                 let path = PathBuf::from(reference);
-                if path.parent() == Some(store.root_path().join("blobs").as_path()) {
-                    if let Ok(text) = fs::read_to_string(path) {
+                if crate::workbench::store::is_immutable_blob(store.root_path(), &path) {
+                    if let Some(text) = read_prefix(&path, budget) {
                         section.push_str("\n\nSelected paper text:\n");
                         section.push_str(&text);
                     }
@@ -97,4 +124,27 @@ pub(super) fn context_for_session(
         body.push_str("\n[Context truncated at configured byte budget]");
     }
     Ok((body, truncated))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_prefix;
+
+    #[test]
+    fn paper_text_is_read_only_up_to_the_budget_and_never_split_inside_a_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("paper.txt");
+        std::fs::write(&path, "é".repeat(10_000)).unwrap();
+        // 4,101 bytes cut the 2,051st character in half; it is left out.
+        let text = read_prefix(&path, 4_097).unwrap();
+        assert_eq!(text.len(), 4_100);
+        assert!(text.chars().all(|c| c == 'é'));
+        std::fs::write(&path, "short").unwrap();
+        assert_eq!(read_prefix(&path, 4_096).as_deref(), Some("short"));
+        std::fs::write(&path, b"text \xff not utf-8").unwrap();
+        assert_eq!(read_prefix(&path, 4_096), None);
+        // A file that itself ends inside a character is not UTF-8.
+        std::fs::write(&path, b"ends \xc3").unwrap();
+        assert_eq!(read_prefix(&path, 4_096), None);
+    }
 }

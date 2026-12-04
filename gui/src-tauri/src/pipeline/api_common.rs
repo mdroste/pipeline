@@ -3,7 +3,9 @@
 use crate::cancellation::await_or_cancel;
 use serde::Serialize;
 
-/// Maximum tool-call round-trips before giving up.
+/// Maximum model requests in one tool loop, not counting continuations and
+/// compatibility retries. The last one has tools turned off and asks for the
+/// final answer.
 const MAX_TOOL_ITERATIONS: usize = 15;
 
 /// Minimum remaining seconds before starting another API request.
@@ -189,7 +191,10 @@ pub(crate) async fn response_bytes_limited(
     Ok(bytes)
 }
 
+mod clock;
 mod execution;
+mod finalize;
+mod input_estimate;
 mod loops;
 mod retry;
 mod tool_access;
@@ -219,6 +224,8 @@ use execution::{enforce_media_budget, execute_read_assets_batch, execute_read_te
 use retry::transient_api_status;
 
 pub use crate::agent_runtime::api::tool_output::{ToolImage, ToolResult};
+pub use clock::StepClock;
+pub(crate) use clock::{log_slot_wait_skipped, WARM_UP_MAX};
 pub(crate) use execution::{execute_native_tool, ToolBudget};
 pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, GoogleToolLoopContext};
 pub use tool_access::ToolAccess;

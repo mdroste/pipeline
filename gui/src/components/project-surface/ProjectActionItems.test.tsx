@@ -1,12 +1,14 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
 import ProjectActionItems from "./ProjectActionItems";
 import type { SurfaceApi } from "./shared";
-import type {
-  ProjectHome,
-  ProjectRecord,
-  ResearchTask,
-} from "../../lib/projectClient";
+import type { ProjectRecord, ResearchTask } from "../../lib/projectClient";
 const mocks = vi.hoisted(() => ({ taskPage: vi.fn() }));
 vi.mock("../../lib/projectClient", () => ({ projectClient: mocks }));
 const older: ProjectRecord<ResearchTask> = {
@@ -38,82 +40,64 @@ const props = (): SurfaceApi =>
     setTab: vi.fn(),
     act: vi.fn(),
   }) as unknown as SurfaceApi;
-it("loads older action items and carries the selected record into the edit view", async () => {
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+it("finds old open work without manually loading completed pages", async () => {
   const api = props();
   mocks.taskPage.mockResolvedValue({ records: [older], nextCursor: null });
   render(<ProjectActionItems {...api} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show older action items" }),
-  );
   await screen.findByText("Older open action");
+  expect(mocks.taskPage).toHaveBeenCalledWith("A", null, "", "open");
   fireEvent.click(screen.getByRole("button", { name: "Start an edit" }));
   expect(api.setTaskId).toHaveBeenCalledWith("old", older);
   expect(api.setTab).toHaveBeenCalledWith("edits");
-  expect(
-    screen.queryByRole("button", { name: "Show older action items" }),
-  ).toBeNull();
-});
-it("keeps older action items through a refresh and updates an edited one in place", async () => {
-  const api = props();
-  mocks.taskPage.mockResolvedValue({ records: [older], nextCursor: null });
-  const view = render(<ProjectActionItems {...api} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show older action items" }),
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "older" },
+  });
+  await waitFor(() =>
+    expect(mocks.taskPage).toHaveBeenLastCalledWith("A", null, "older", "open"),
   );
-  await screen.findByText("Older open action");
-  const done = {
-    ...older,
-    revision: 2,
-    updatedAt: "newest",
-    body: { ...older.body, status: "completed" },
-  };
-  const added = {
-    ...older,
-    id: "new",
-    body: { ...older.body, objective: "Newly added action" },
-  };
-  view.rerender(
-    <ProjectActionItems
-      {...api}
-      data={
-        {
-          ...api.data,
-          tasks: [done, added],
-          tasksCursor: { id: "new", updatedAt: "now" },
-        } as ProjectHome
-      }
-    />,
-  );
-  const statuses = screen.getAllByRole("combobox");
-  expect(statuses.map((s) => s.getAttribute("aria-label"))).toEqual([
-    "Status: Newly added action",
-    "Status: Older open action",
-  ]);
-  expect(statuses[1]).toHaveValue("completed");
-  expect(
-    screen.queryByRole("button", { name: "Show older action items" }),
-  ).toBeNull();
 });
-it("discards a page response after the project changes", async () => {
+it("preserves a new item draft and persists the completed filter", async () => {
+  mocks.taskPage.mockResolvedValue({ records: [], nextCursor: null });
+  render(<ProjectActionItems {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add action item" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "New action item" }), {
+    target: { value: "My unsaved item" },
+  });
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Action items filter" }),
+    { target: { value: "completed" } },
+  );
+  await waitFor(() =>
+    expect(mocks.taskPage).toHaveBeenLastCalledWith("A", null, "", "completed"),
+  );
+  expect(screen.getByRole("textbox", { name: "New action item" })).toHaveValue(
+    "My unsaved item",
+  );
+  expect(localStorage.getItem("pipeline.actionItems.filter")).toBe("completed");
+});
+it("discards stale query responses and offers retry", async () => {
   let resolve!: (v: unknown) => void;
-  mocks.taskPage.mockImplementation(
-    () =>
-      new Promise((r) => {
-        resolve = r;
-      }),
-  );
-  const api = props();
-  const view = render(<ProjectActionItems {...api} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show older action items" }),
-  );
-  view.rerender(
-    <ProjectActionItems
-      {...api}
-      workspaceId="B"
-      data={{ ...api.data, tasks: [], tasksCursor: null } as ProjectHome}
-    />,
-  );
+  mocks.taskPage
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    )
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValue({ records: [], nextCursor: null });
+  render(<ProjectActionItems {...props()} />);
+  await waitFor(() => expect(mocks.taskPage).toHaveBeenCalledOnce());
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "different" },
+  });
+  await screen.findByRole("alert");
   await act(async () => resolve({ records: [older], nextCursor: null }));
   expect(screen.queryByText("Older open action")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByText("No matching action items.");
 });

@@ -1,0 +1,515 @@
+//! Stored files travel as content-addressed copies in `Pipeline Sync/blobs/`.
+//! Records carry `workspace://sync-blobs/<sha256>` for a file and
+//! `workspace://sync-trees/<sha256>` for a captured source folder, whose blob
+//! is a manifest of the folder's files. Copies are streamed, never read whole.
+use super::protocol::hash_id;
+use super::transport::{publish, read_bounded, safe_directory};
+use super::{err, Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::store::is_left_out_reference;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeSet, HashSet};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+pub const BLOB_PREFIX: &str = "workspace://sync-blobs/";
+pub const TREE_PREFIX: &str = "workspace://sync-trees/";
+/// Covers every writer: execution input snapshots go up to 256 MiB.
+pub const MAX_BLOB_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_TREE_FILES: usize = 1_000;
+const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+/// Columns whose value must be a stored file. Failing to export one leaves
+/// the whole record out of the pass; other text is left as it is.
+const REFERENCE_COLUMNS: [&str; 2] = ["storage_reference", "text_reference"];
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    files: Vec<ManifestFile>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestFile {
+    path: String,
+    sha256: String,
+    size: u64,
+}
+
+fn hex(hasher: Sha256) -> String {
+    format!("{:x}", hasher.finalize())
+}
+
+/// Streams `source` into `sink` (when given) and returns its SHA-256.
+fn copy_hashing(
+    source: &Path,
+    limit: u64,
+    mut sink: Option<&mut fs::File>,
+) -> WorkbenchResult<(String, u64)> {
+    let metadata = fs::symlink_metadata(source).map_err(err)?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(WorkbenchError::invalid("it is a link or special file"));
+    }
+    if metadata.len() > limit {
+        return Err(WorkbenchError::invalid(format!(
+            "it is larger than the {} MiB sync limit",
+            limit / (1024 * 1024)
+        )));
+    }
+    let mut file = crate::safety::open_regular_file(source)
+        .map_err(err)?
+        .take(limit + 1);
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut size = 0u64;
+    loop {
+        let read = file.read(&mut buffer).map_err(err)?;
+        if read == 0 {
+            break;
+        }
+        size += read as u64;
+        hasher.update(&buffer[..read]);
+        if let Some(sink) = sink.as_deref_mut() {
+            sink.write_all(&buffer[..read]).map_err(err)?;
+        }
+    }
+    if size > limit {
+        return Err(WorkbenchError::invalid("it grew beyond the sync limit"));
+    }
+    Ok((hex(hasher), size))
+}
+
+/// Whether `path` already holds the content named by `hash`.
+fn holds(path: &Path, hash: &str, size: u64) -> WorkbenchResult<bool> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(err(error)),
+        Ok(metadata) if !metadata.is_file() || metadata.file_type().is_symlink() => Err(
+            WorkbenchError::invalid("a file in the sync folder is a link or folder"),
+        ),
+        Ok(metadata) => {
+            Ok(metadata.len() == size && copy_hashing(path, MAX_BLOB_BYTES, None)?.0 == hash)
+        }
+    }
+}
+
+/// Copies `source` to `destination` through a temporary file, verifying the
+/// copy against `hash`. `replace` allows overwriting a damaged destination,
+/// which is only safe inside Pipeline's private storage.
+fn copy_verified(
+    source: &Path,
+    destination: &Path,
+    hash: &str,
+    size: u64,
+    replace: bool,
+) -> WorkbenchResult<()> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| WorkbenchError::invalid("Invalid sync destination."))?;
+    match holds(destination, hash, size) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(_) if replace => {}
+        Err(error) => return Err(error),
+    }
+    if !replace && destination.exists() {
+        return Err(WorkbenchError::invalid("a different file with the same name is already in the Dropbox folder; repair the Dropbox folder"));
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(err)?;
+    let (copied, copied_size) = copy_hashing(source, MAX_BLOB_BYTES, Some(temp.as_file_mut()))?;
+    if copied != hash || copied_size != size {
+        return Err(WorkbenchError::invalid(
+            "the file changed or failed its checksum while it was being copied",
+        ));
+    }
+    temp.as_file().sync_all().map_err(err)?;
+    if !replace && holds(destination, hash, size)? {
+        return Ok(());
+    }
+    crate::safety::persist_file(temp, destination).map_err(err)?;
+    Ok(())
+}
+
+/// Exports one pass's stored files, remembering what it has already copied.
+pub struct Exporter<'a> {
+    connection: &'a Connection,
+    local: PathBuf,
+    canonical_local: PathBuf,
+    remote: PathBuf,
+    present: HashSet<String>,
+}
+
+impl<'a> Exporter<'a> {
+    pub fn new(store: &Store, connection: &'a Connection, root: &Path) -> WorkbenchResult<Self> {
+        let local = store.root_path().join("blobs");
+        fs::create_dir_all(&local).map_err(err)?;
+        let canonical_local = local.canonicalize().map_err(err)?;
+        let remote = root.join("blobs");
+        // One listing per pass replaces a check of every file in Dropbox.
+        let present = fs::read_dir(&remote)
+            .map_err(err)?
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| hash_id(name))
+            .collect();
+        Ok(Self {
+            connection,
+            local,
+            canonical_local,
+            remote,
+            present,
+        })
+    }
+
+    /// Replaces stored-file paths in one record with portable references.
+    pub fn export(&mut self, value: &mut Value) -> WorkbenchResult<()> {
+        let Some(map) = value.as_object_mut() else {
+            return Ok(());
+        };
+        for (key, field) in map.iter_mut() {
+            if REFERENCE_COLUMNS.contains(&key.as_str()) {
+                if let Some(next) = field
+                    .as_str()
+                    .map(|text| self.reference(text))
+                    .transpose()?
+                    .flatten()
+                {
+                    *field = json!(next);
+                }
+            } else {
+                transform(field, &mut |text| Ok(self.reference(text).ok().flatten()))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn reference(&mut self, text: &str) -> WorkbenchResult<Option<String>> {
+        let path = Path::new(text);
+        if is_left_out_reference(text) || !path.is_absolute() || !path.starts_with(&self.local) {
+            return Ok(None);
+        }
+        let metadata = fs::symlink_metadata(path).map_err(|_| {
+            WorkbenchError::invalid("its saved file is missing from Pipeline's data folder")
+        })?;
+        let canonical = path.canonicalize().map_err(err)?;
+        if metadata.file_type().is_symlink() || !canonical.starts_with(&self.canonical_local) {
+            return Err(WorkbenchError::invalid(
+                "its saved file points outside Pipeline's private storage",
+            ));
+        }
+        if metadata.is_dir() {
+            return Ok(Some(format!("{TREE_PREFIX}{}", self.tree(path)?)));
+        }
+        Ok(Some(format!(
+            "{BLOB_PREFIX}{}",
+            self.file(path, &metadata)?
+        )))
+    }
+
+    fn file(&mut self, path: &Path, metadata: &fs::Metadata) -> WorkbenchResult<String> {
+        if !metadata.is_file() {
+            return Err(WorkbenchError::invalid(
+                "its saved file is not a regular file",
+            ));
+        }
+        let size = metadata.len();
+        if size > MAX_BLOB_BYTES {
+            return Err(WorkbenchError::invalid(format!(
+                "its saved file is larger than the {} MiB sync limit",
+                MAX_BLOB_BYTES / (1024 * 1024)
+            )));
+        }
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_nanos() as i64);
+        let key = path.to_string_lossy();
+        let cached: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT sha256 FROM sync_blob_exports WHERE local_path=?1 AND size_bytes=?2 AND modified_ns=?3",
+                params![key, size as i64, modified],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        let hash = match &cached {
+            Some(hash) => hash.clone(),
+            None => {
+                copy_hashing(path, MAX_BLOB_BYTES, None)
+                    .map_err(|e| {
+                        WorkbenchError::invalid(format!(
+                            "its saved file can't be read: {}",
+                            e.message
+                        ))
+                    })?
+                    .0
+            }
+        };
+        // A remembered file already in Dropbox needs no reads at all. An
+        // unremembered one is compared with the Dropbox copy once.
+        if cached.is_none() || !self.present.contains(&hash) {
+            copy_verified(path, &self.remote.join(&hash), &hash, size, false).map_err(|e| {
+                WorkbenchError::invalid(format!(
+                    "its saved file couldn't be copied to Dropbox: {}",
+                    e.message
+                ))
+            })?;
+            self.present.insert(hash.clone());
+        }
+        if cached.is_none() {
+            self.connection
+                .execute(
+                    "INSERT INTO sync_blob_exports(local_path,size_bytes,modified_ns,sha256) VALUES(?1,?2,?3,?4) ON CONFLICT(local_path) DO UPDATE SET size_bytes=excluded.size_bytes,modified_ns=excluded.modified_ns,sha256=excluded.sha256",
+                    params![key, size as i64, modified, hash],
+                )
+                .map_err(err)?;
+        }
+        Ok(hash)
+    }
+
+    /// Exports a captured source folder file by file, then its manifest.
+    fn tree(&mut self, root: &Path) -> WorkbenchResult<String> {
+        let mut files = Vec::new();
+        let mut pending = vec![root.to_path_buf()];
+        let mut total = 0u64;
+        while let Some(directory) = pending.pop() {
+            for entry in fs::read_dir(&directory).map_err(err)? {
+                let path = entry.map_err(err)?.path();
+                let metadata = fs::symlink_metadata(&path).map_err(err)?;
+                if metadata.file_type().is_symlink() {
+                    return Err(WorkbenchError::invalid("its saved folder contains a link"));
+                }
+                if metadata.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let relative = path
+                    .strip_prefix(root)
+                    .map_err(err)?
+                    .components()
+                    .map(|part| match part {
+                        Component::Normal(name) => name.to_str().map(str::to_string),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| {
+                        WorkbenchError::invalid("its saved folder has a file name that can't sync")
+                    })?
+                    .join("/");
+                total += metadata.len();
+                if files.len() >= MAX_TREE_FILES || total > MAX_BLOB_BYTES {
+                    return Err(WorkbenchError::invalid(
+                        "its saved folder exceeds 1,000 files or 256 MiB",
+                    ));
+                }
+                let sha256 = self.file(&path, &metadata)?;
+                files.push(ManifestFile {
+                    path: relative,
+                    sha256,
+                    size: metadata.len(),
+                });
+            }
+        }
+        files.sort_by(|left, right| left.path.cmp(&right.path));
+        let bytes = serde_json::to_vec(&Manifest { files }).map_err(err)?;
+        let hash = super::protocol::digest(&bytes);
+        if !self.present.contains(&hash) {
+            publish(&self.remote.join(&hash), &bytes)?;
+            self.present.insert(hash.clone());
+        }
+        Ok(hash)
+    }
+}
+
+/// A file name ending for a received file, so viewers and importers that go
+/// by extension treat it like the original. Portable references carry none.
+fn extension(kind: &str, column: &str, value: &Value) -> Option<String> {
+    if column == "text_reference" {
+        return Some("txt".into());
+    }
+    if kind != "artifacts" || column != "storage_reference" {
+        return None;
+    }
+    match value["media_kind"].as_str()? {
+        "page_image" => Some("jpg".into()),
+        "project_snapshot" => Some("project".into()),
+        "capture" | "text" | "latex" | "source_tree" => None,
+        other
+            if (1..=10).contains(&other.len())
+                && other.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+        {
+            Some(other.to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
+/// Replaces portable references in an incoming record with verified local copies.
+pub fn import(store: &Store, root: &Path, kind: &str, value: &mut Value) -> WorkbenchResult<()> {
+    let destination = store.root_path().join("blobs").join("synced");
+    let hints = REFERENCE_COLUMNS
+        .iter()
+        .map(|column| (*column, extension(kind, column, value)))
+        .collect::<Vec<_>>();
+    let Some(map) = value.as_object_mut() else {
+        return Ok(());
+    };
+    for (key, field) in map.iter_mut() {
+        let hint = hints
+            .iter()
+            .find(|(column, _)| *column == key)
+            .and_then(|(_, hint)| hint.as_deref());
+        transform(field, &mut |text| {
+            if let Some(hash) = text.strip_prefix(BLOB_PREFIX) {
+                safe_directory(&destination)?;
+                return import_file(root, &destination, hash, hint).map(Some);
+            }
+            if let Some(hash) = text.strip_prefix(TREE_PREFIX) {
+                safe_directory(&destination)?;
+                return import_tree(root, &destination, hash).map(Some);
+            }
+            Ok(None)
+        })?;
+    }
+    Ok(())
+}
+
+fn import_file(
+    root: &Path,
+    destination: &Path,
+    hash: &str,
+    extension: Option<&str>,
+) -> WorkbenchResult<String> {
+    if !hash_id(hash) {
+        return Err(WorkbenchError::invalid("Invalid sync document reference."));
+    }
+    let name = match extension {
+        Some(extension) => format!("{hash}.{extension}"),
+        None => hash.to_string(),
+    };
+    let local = destination.join(name);
+    let source = root.join("blobs").join(hash);
+    let size = fs::symlink_metadata(&source)
+        .map_err(|_| WorkbenchError::invalid("Waiting for document contents from Dropbox."))?
+        .len();
+    copy_verified(&source, &local, hash, size, true).map_err(|e| {
+        WorkbenchError::invalid(format!(
+            "A synced document isn't complete yet ({}). The existing document was kept.",
+            e.message
+        ))
+    })?;
+    Ok(local.to_string_lossy().into_owned())
+}
+
+fn plain_segments(path: &str) -> Option<Vec<&str>> {
+    let parts = path.split('/').collect::<Vec<_>>();
+    parts
+        .iter()
+        .all(|part| {
+            !part.is_empty() && *part != "." && *part != ".." && !part.contains(['\\', ':', '\0'])
+        })
+        .then_some(parts)
+}
+
+fn import_tree(root: &Path, destination: &Path, hash: &str) -> WorkbenchResult<String> {
+    if !hash_id(hash) {
+        return Err(WorkbenchError::invalid("Invalid sync folder reference."));
+    }
+    let local = destination.join(format!("source-tree-{hash}"));
+    if local.is_dir() {
+        // Folders are staged and verified before they take this name.
+        return Ok(local.to_string_lossy().into_owned());
+    }
+    let bytes = read_bounded(&root.join("blobs").join(hash), MAX_MANIFEST_BYTES)
+        .map_err(|_| WorkbenchError::invalid("Waiting for a source folder from Dropbox."))?;
+    if super::protocol::digest(&bytes) != hash {
+        return Err(WorkbenchError::invalid(
+            "A synced source folder failed its checksum. The existing document was kept.",
+        ));
+    }
+    let manifest: Manifest = serde_json::from_slice(&bytes)
+        .map_err(|_| WorkbenchError::invalid("A synced source folder list is malformed."))?;
+    let mut seen = BTreeSet::new();
+    let mut total = 0u64;
+    for file in &manifest.files {
+        total = total.saturating_add(file.size);
+        if plain_segments(&file.path).is_none()
+            || !hash_id(&file.sha256)
+            || !seen.insert(file.path.to_ascii_lowercase())
+        {
+            return Err(WorkbenchError::invalid(
+                "A synced source folder lists an unsafe or repeated file.",
+            ));
+        }
+    }
+    if manifest.files.len() > MAX_TREE_FILES || total > MAX_BLOB_BYTES {
+        return Err(WorkbenchError::invalid(
+            "A synced source folder is too large.",
+        ));
+    }
+    let staged = destination.join(format!(
+        ".source-tree-{hash}.pending-{}",
+        crate::workbench::store::operation_suffix()?
+    ));
+    let result = (|| {
+        for file in &manifest.files {
+            let mut target = staged.clone();
+            for part in plain_segments(&file.path).unwrap_or_default() {
+                target.push(part);
+            }
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(err)?;
+            }
+            copy_verified(
+                &root.join("blobs").join(&file.sha256),
+                &target,
+                &file.sha256,
+                file.size,
+                true,
+            )
+            .map_err(|_| {
+                WorkbenchError::invalid("Waiting for a source folder's files from Dropbox.")
+            })?;
+        }
+        fs::create_dir_all(&staged).map_err(err)?;
+        match fs::rename(&staged, &local) {
+            Ok(()) => Ok(()),
+            Err(_) if local.is_dir() => Ok(()),
+            Err(error) => Err(err(error)),
+        }
+    })();
+    if staged.exists() {
+        let _ = fs::remove_dir_all(&staged);
+    }
+    result.map(|()| local.to_string_lossy().into_owned())
+}
+
+fn transform(
+    value: &mut Value,
+    callback: &mut impl FnMut(&str) -> WorkbenchResult<Option<String>>,
+) -> WorkbenchResult<()> {
+    match value {
+        Value::String(text) => {
+            if let Some(next) = callback(text)? {
+                *text = next;
+            }
+        }
+        Value::Array(array) => {
+            for v in array {
+                transform(v, callback)?;
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                transform(v, callback)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}

@@ -99,29 +99,103 @@ pub(super) fn rank(
         .collect()
 }
 
+const FRONT_MATTER_BYTES: usize = 12_000;
+const METHODS_PASSAGE_BYTES: usize = 6_000;
+
+/// Words that mark a methods-like section heading, matched as whole words.
+const METHODS_HEADING_WORDS: &[&str] = &[
+    "method",
+    "methods",
+    "methodology",
+    "empirical",
+    "identification",
+    "model",
+    "models",
+    "modeling",
+    "modelling",
+    "data",
+    "experiment",
+    "experiments",
+    "experimental",
+    "proof",
+    "proofs",
+    "estimation",
+];
+
+/// Strip a Markdown, decimal (`3.`, `4.2`) or roman (`IV.`) section marker
+/// and report whether one was present.
+fn strip_section_marker(line: &str) -> (bool, &str) {
+    if let Some(rest) = line.strip_prefix('#') {
+        return (true, rest.trim_start_matches('#').trim_start());
+    }
+    let marker_len = line
+        .find(char::is_whitespace)
+        .filter(|&end| end > 0)
+        .unwrap_or(0);
+    let marker = line[..marker_len].trim_end_matches('.');
+    let decimal = !marker.is_empty()
+        && marker.split('.').all(|part| {
+            !part.is_empty() && part.len() <= 3 && part.bytes().all(|b| b.is_ascii_digit())
+        });
+    let roman = marker.len() <= 5
+        && line[..marker_len].ends_with('.')
+        && !marker.is_empty()
+        && marker.bytes().all(|b| b"IVXLC".contains(&b));
+    if decimal || roman {
+        (true, line[marker_len..].trim_start())
+    } else {
+        (false, line)
+    }
+}
+
+/// A short line that reads as a section heading and names a methods-like
+/// topic. Hard-wrapped body sentences that merely mention data or a model
+/// do not qualify.
+pub(super) fn is_methods_heading(line: &str) -> bool {
+    let line = line.trim();
+    if line.is_empty() || line.len() > 80 {
+        return false;
+    }
+    let (marked, title) = strip_section_marker(line);
+    if !title.chars().next().is_some_and(char::is_uppercase)
+        || title.ends_with([',', ';'])
+        || (!marked && title.ends_with('.'))
+    {
+        return false;
+    }
+    let words = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    if !words
+        .iter()
+        .any(|word| METHODS_HEADING_WORDS.contains(&word.to_lowercase().as_str()))
+    {
+        return false;
+    }
+    if marked {
+        return true;
+    }
+    // Unmarked headings are title case or all caps: every word longer than
+    // a short connective starts with a capital letter.
+    words
+        .iter()
+        .filter(|word| word.chars().count() > 3)
+        .all(|word| word.chars().next().is_some_and(char::is_uppercase))
+}
+
 /// Front matter plus independent methods passages reduces bibliography and
 /// long-introduction bias. The caller supplies its bounded document sample.
 pub(super) fn document_queries(text: &str) -> Vec<String> {
-    let mut queries = vec![text[..boundary(text, 12_000)].to_owned()];
+    let mut queries = vec![text[..boundary(text, FRONT_MATTER_BYTES)].to_owned()];
     let mut offset = 0;
+    // Passages start past the front matter and never overlap one another.
+    let mut covered = FRONT_MATTER_BYTES;
     for line in text.split_inclusive('\n') {
-        let heading = line.trim().to_lowercase();
-        if heading.len() < 180
-            && [
-                "method",
-                "empirical",
-                "identification",
-                "model",
-                "data",
-                "experiment",
-                "proof",
-                "estimation",
-            ]
-            .iter()
-            .any(|word| heading.contains(word))
-        {
-            let end = boundary(text, offset + 6_000);
+        if offset >= covered && is_methods_heading(line) {
+            let end = boundary(text, offset + METHODS_PASSAGE_BYTES);
             queries.push(text[offset..end].to_owned());
+            covered = end;
             if queries.len() == 9 {
                 break;
             }

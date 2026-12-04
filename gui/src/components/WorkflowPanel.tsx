@@ -33,6 +33,9 @@ export default function WorkflowPanel({
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed switch leaves the current design active, so it is reported under
+  // the picker instead of replacing it the way a failed load does.
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   const reads = useSetupReads(refreshKey);
@@ -41,6 +44,7 @@ export default function WorkflowPanel({
     let stale = false;
     setLoading(true);
     setError(null);
+    setSwitchError(null);
     reads
       .workflow()
       .then(([c, p, active]) => {
@@ -63,7 +67,7 @@ export default function WorkflowPanel({
 
   const handleSwitch = async (id: string) => {
     setSwitching(true);
-    setError(null);
+    setSwitchError(null);
     try {
       const newConfig = await environment.switchWorkflow({ id });
       setConfig(newConfig);
@@ -72,7 +76,7 @@ export default function WorkflowPanel({
       setComparing(false);
     } catch (e) {
       console.error("Failed to switch profile:", e);
-      setError(e instanceof Error ? e.message : String(e));
+      setSwitchError(e instanceof Error ? e.message : String(e));
     } finally {
       setSwitching(false);
     }
@@ -181,14 +185,20 @@ export default function WorkflowPanel({
         />
       )}
       {profiles.find((p) => p.id === activeId)?.invalid && (
-        <p role="alert" className="mt-1 text-[0.6875rem] text-warning">
+        <p role="alert" className="mt-1 text-ui-meta text-warning">
           {profiles.find((p) => p.id === activeId)?.invalid}
+        </p>
+      )}
+      {switchError && (
+        <p role="alert" className="mt-1 text-ui-meta text-danger">
+          Couldn’t switch the review design: {switchError}
+          <ReportIssueLink />
         </p>
       )}
       {switching && (
         <p
           role="status"
-          className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400"
+          className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400"
         >
           Switching review design…
         </p>

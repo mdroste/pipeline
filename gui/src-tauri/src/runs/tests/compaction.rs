@@ -243,6 +243,113 @@ fn a_rerun_restores_compressed_source_files_that_match_their_fingerprint() {
     );
 }
 
+/// Every `.gz` compaction wrote under `dir` is listed in its record.
+fn unrecorded_copies(dir: &Path) -> Vec<String> {
+    let record = stored::read_record(dir).unwrap().unwrap_or_default();
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        for entry in fs::read_dir(&path).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let rel = path
+                .strip_prefix(dir)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if let Some(plain) = rel.strip_suffix(stored::GZIP_SUFFIX) {
+                if !record.compressed.contains(plain) {
+                    found.push(rel);
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_pass_stopped_by_a_hold_records_every_compressed_copy_it_wrote() {
+    let second = noisy(13, 16_000, |n| {
+        format!(
+            "{},{}
+",
+            n >> 40,
+            n % 1_000_000
+        )
+    });
+    // Stop the pass after each possible number of hold checks.
+    for stop_after in 0..12 {
+        let temp = tempfile::tempdir().unwrap();
+        let run = finished_run(
+            temp.path(),
+            "a_first",
+            &[("source-snapshot/tree/data/second.csv", &second)],
+        );
+        let tree = run.join("source-snapshot/tree");
+        let fingerprint = crate::runs::receipts::source_fingerprint(&tree).unwrap();
+        let checks = std::cell::Cell::new(0);
+        compact_runs_in(temp.path(), |_| {
+            checks.set(checks.get() + 1);
+            checks.get() > stop_after
+        })
+        .unwrap();
+        assert!(
+            unrecorded_copies(&run).is_empty(),
+            "stopped after {stop_after}"
+        );
+
+        let copy = temp.path().join("restored");
+        copy_subtree(&run, "source-snapshot/tree", &copy);
+        stored::expand_copy(&run, &copy, "source-snapshot/tree").unwrap();
+        assert_eq!(
+            crate::runs::receipts::source_fingerprint(&copy.join("source-snapshot/tree")).unwrap(),
+            fingerprint,
+            "stopped after {stop_after}"
+        );
+    }
+}
+
+#[test]
+fn a_rerun_repairs_compressed_copies_an_older_release_left_unrecorded() {
+    let temp = tempfile::tempdir().unwrap();
+    let run = finished_run(temp.path(), "a_first", &[]);
+    let tree = run.join("source-snapshot/tree");
+    let fingerprint = crate::runs::receipts::source_fingerprint(&tree).unwrap();
+    compact_runs_in(temp.path(), |_| false).unwrap();
+    let rel = "source-snapshot/tree/data/counties.csv";
+    assert!(!run.join(rel).exists());
+
+    // A lost record update: the copy and the removal stay, the entry goes.
+    let mut record = stored::read_record(&run).unwrap().unwrap();
+    assert!(record.compressed.remove(rel));
+    stored::save_record(&run, &record).unwrap();
+    let copy = temp.path().join("restored");
+    copy_subtree(&run, "source-snapshot/tree", &copy);
+    stored::expand_copy(&run, &copy, "source-snapshot/tree").unwrap();
+    assert_eq!(
+        crate::runs::receipts::source_fingerprint(&copy.join("source-snapshot/tree")).unwrap(),
+        fingerprint
+    );
+
+    // A stray copy beside the original it was made from is dropped.
+    let both = temp.path().join("both");
+    copy_subtree(&run, "source-snapshot/tree", &both);
+    stored::expand_copy(&run, &both, "source-snapshot/tree").unwrap();
+    fs::copy(
+        run.join(format!("{rel}{}", stored::GZIP_SUFFIX)),
+        both.join(format!("{rel}{}", stored::GZIP_SUFFIX)),
+    )
+    .unwrap();
+    stored::expand_copy(&run, &both, "source-snapshot/tree").unwrap();
+    assert_eq!(
+        crate::runs::receipts::source_fingerprint(&both.join("source-snapshot/tree")).unwrap(),
+        fingerprint
+    );
+}
+
 #[test]
 fn captured_files_with_different_times_are_not_linked() {
     let temp = tempfile::tempdir().unwrap();
@@ -513,4 +620,196 @@ fn page_images_the_pdf_renders_exactly_are_removed_and_rebuilt_on_demand() {
         .unwrap()
         .pages
         .is_none());
+}
+
+#[test]
+fn pages_a_newer_poppler_renders_differently_still_restore_from_a_verified_pdf() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = pdf(&["First page"]);
+    let pdf_path = temp.path().join("paper.pdf");
+    fs::write(&pdf_path, &source).unwrap();
+    let rendered = temp.path().join("rendered");
+    if crate::pipeline::extract::render_retained_pdf_pages(&pdf_path, &rendered, 1).is_err() {
+        return; // Poppler is not installed here.
+    }
+    let image = fs::read(rendered.join("page-1.jpg")).unwrap();
+    let page = "artifacts/pages/page-1.jpg";
+
+    // Older runs list each page in the manifest.
+    let mut writer = RunWriter::create_in(temp.path(), "a_paper").unwrap();
+    writer
+        .add_bytes("source-snapshot/paper.pdf", "paper.pdf", "source", &source)
+        .unwrap();
+    writer.add_bytes(page, "Page 1", "pages", &image).unwrap();
+    writer
+        .add_bytes("report.json", "Report data", "context", b"{}")
+        .unwrap();
+    let run = writer.dir().to_path_buf();
+    writer
+        .finish(RunFinishMeta {
+            status: "done".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    compact_runs_in(temp.path(), |_| false).unwrap();
+    assert!(!run.join(page).exists());
+
+    // The Poppler that captured the page rendered other bytes than today's.
+    let mut manifest: RunManifest =
+        serde_json::from_str(&fs::read_to_string(run.join("manifest.json")).unwrap()).unwrap();
+    let entry = manifest
+        .artifacts
+        .iter_mut()
+        .find(|entry| entry.rel_path == page)
+        .unwrap();
+    entry.sha256 = "0000000000000000".into();
+    let bundle = || {
+        serde_json::from_value::<crate::document_bundle::DocumentBundle>(serde_json::json!({
+            "schema_version":"1.0","bundle_id":"b","source_kind":"pdf","origins":[],
+            "pages":[{"number":1,"label":"Page 1","asset_id":"a"}],"nodes":[],"links":[],
+            "assets":[{"id":"a","label":"Page 1","kind":"page","rel_path":page,"media_type":"image/jpeg",
+                "identity":{"bytes":image.len(),"sha256":"0000000000000000"},
+                "provenance":{"origin_id":"o","method":"render"}}],
+            "extraction":{"method":"test","source_path":"","quality_notes":[],"paper_hash":"","text_chars":0,"quality_note_count":0}
+        }))
+        .unwrap()
+    };
+    let mut child = RunWriter::create_in(temp.path(), "b_rerun").unwrap();
+    let mut restored = bundle();
+    child
+        .restore_visuals(&run, &manifest, &mut restored)
+        .unwrap();
+    assert_eq!(fs::read(child.dir().join(page)).unwrap(), image);
+    assert_eq!(restored.assets.len(), 1);
+    assert_eq!(
+        restored.assets[0].identity.as_ref().unwrap().sha256,
+        crate::runs::short_sha256(&image)
+    );
+    assert!(restored.quality.iter().any(|note| note
+        .message
+        .contains("rendered again from the verified PDF")));
+
+    // A PDF that changed since capture rebuilds nothing.
+    let mut tampered = source.clone();
+    tampered.extend_from_slice(b"% changed\n");
+    fs::write(run.join("source-snapshot/paper.pdf"), &tampered).unwrap();
+    assert!(stored::RebuiltPages::render(&run)
+        .err()
+        .is_some_and(|error| error.contains("changed since capture")));
+    let mut refused = RunWriter::create_in(temp.path(), "c_rerun").unwrap();
+    let mut dropped = bundle();
+    refused
+        .restore_visuals(&run, &manifest, &mut dropped)
+        .unwrap();
+    assert!(dropped.assets.is_empty());
+    assert!(!refused.dir().join(page).exists());
+}
+
+#[test]
+fn a_run_moved_away_during_a_pass_is_not_recreated() {
+    let temp = tempfile::tempdir().unwrap();
+    let run = finished_run(temp.path(), "a_first", &[]);
+    let trash = temp.path().join("trashed");
+    let calls = std::cell::Cell::new(0);
+    // The second check is the first one inside the run's compaction.
+    compact_runs_in(temp.path(), |_| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 2 {
+            fs::rename(&run, &trash).unwrap();
+        }
+        false
+    })
+    .unwrap();
+    assert!(!run.exists());
+    assert!(trash.join("manifest.json").is_file());
+
+    // A record is never saved into a run folder that is gone.
+    assert!(stored::save_record(&run, &CompactionRecord::default()).is_err());
+    assert!(!run.exists());
+}
+
+/// A removal that fails leaves the run unfinished, and the next pass
+/// removes the file.
+#[cfg(windows)]
+#[test]
+fn an_original_that_could_not_be_removed_is_removed_by_the_next_pass() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    let temp = tempfile::tempdir().unwrap();
+    let run = finished_run(temp.path(), "a_first", &[]);
+    let plain = run.join("context/document_bundle.json");
+    // Like a viewer that has the file open without allowing deletion.
+    let open = fs::File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&plain)
+        .unwrap();
+    compact_runs_in(temp.path(), |_| false).unwrap();
+    assert!(plain.exists());
+    assert!(stored::read_record(&run).unwrap().unwrap().version < VERSION);
+
+    drop(open);
+    compact_runs_in(temp.path(), |_| false).unwrap();
+    assert!(!plain.exists());
+    assert_eq!(stored::read_record(&run).unwrap().unwrap().version, VERSION);
+    assert_eq!(original(&run, "context/document_bundle.json"), bundle());
+}
+
+#[test]
+fn pages_left_by_a_held_pass_are_removed_by_the_next_pass() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = pdf(&["First page", "Second page"]);
+    let pdf_path = temp.path().join("paper.pdf");
+    fs::write(&pdf_path, &source).unwrap();
+    let rendered = temp.path().join("rendered");
+    if crate::pipeline::extract::render_retained_pdf_pages(&pdf_path, &rendered, 2).is_err() {
+        return; // Poppler is not installed here.
+    }
+    let page = |n: u32| fs::read(rendered.join(format!("page-{n}.jpg"))).unwrap();
+    let mut writer = RunWriter::create_in(temp.path(), "a_paper").unwrap();
+    writer
+        .add_bytes("source-snapshot/paper.pdf", "paper.pdf", "source", &source)
+        .unwrap();
+    for n in 1..=2 {
+        writer
+            .add_bytes(
+                &format!("artifacts/pages/page-{n}.jpg"),
+                &format!("Page {n}"),
+                "pages",
+                &page(n),
+            )
+            .unwrap();
+    }
+    writer.compact_page_artifacts().unwrap();
+    writer
+        .add_bytes("report.json", "Report data", "context", b"{}")
+        .unwrap();
+    let run = writer.dir().to_path_buf();
+    writer
+        .finish(RunFinishMeta {
+            status: "done".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // Held from the check before the second page's removal.
+    let calls = std::cell::Cell::new(0);
+    compact_runs_in(temp.path(), |_| {
+        calls.set(calls.get() + 1);
+        calls.get() >= 4
+    })
+    .unwrap();
+    let Some(record) = stored::read_record(&run)
+        .unwrap()
+        .filter(|record| record.pages.is_some())
+    else {
+        return; // This Poppler does not render the pages byte for byte.
+    };
+    assert!(!run.join("artifacts/pages/page-1.jpg").exists());
+    assert!(run.join("artifacts/pages/page-2.jpg").exists());
+    assert!(record.version < VERSION);
+
+    compact_runs_in(temp.path(), |_| false).unwrap();
+    assert!(!run.join("artifacts/pages/page-2.jpg").exists());
+    assert_eq!(stored::read_record(&run).unwrap().unwrap().version, VERSION);
 }

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   getWorkspace: vi.fn(),
   read: vi.fn(),
+  taskPage: vi.fn(),
 }));
 vi.mock("../lib/deskClient", async (original) => {
   const module = await original<typeof import("../lib/deskClient")>();
@@ -50,6 +51,10 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   mocks.home.mockResolvedValue(home());
+  mocks.taskPage.mockImplementation(async () => ({
+    records: (await mocks.home()).tasks,
+    nextCursor: null,
+  }));
   mocks.getWorkspace.mockResolvedValue({
     id: "workspace",
     name: "Local research",
@@ -117,6 +122,7 @@ it("records the task and user-specified outputs and checks", async () => {
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Notes" }));
   fireEvent.click(screen.getByRole("button", { name: "Action items" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add action item" }));
   fireEvent.change(screen.getByLabelText("New action item"), {
     target: { value: "Check the envelope condition" },
   });
@@ -126,7 +132,7 @@ it("records the task and user-specified outputs and checks", async () => {
   fireEvent.change(screen.getByLabelText("Checks to run"), {
     target: { value: "Finite difference\nCompile manuscript" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Add action item" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save action item" }));
   await waitFor(() =>
     expect(mocks.mutate).toHaveBeenCalledWith("workspace", {
       action: "createTask",
@@ -196,7 +202,7 @@ it("keeps an unsaved project note when changing project destinations", async () 
   await mount();
   expect(screen.queryByLabelText("New note")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Context" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
   const draft = screen.getByLabelText("New note");
   fireEvent.change(draft, {
     target: { value: "Retain the aggregation assumptions" },
@@ -280,7 +286,9 @@ it("keeps proposed research questions out of the brief while showing their pendi
   expect(
     screen.getByRole("dialog", { name: "Project context" }),
   ).not.toHaveTextContent("An unaccepted claim");
-  fireEvent.click(screen.getByRole("button", { name: "Suggested" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Notes filter" }), {
+    target: { value: "suggested" },
+  });
   expect(
     screen.getByRole("dialog", { name: "Project context" }),
   ).toHaveTextContent("An unaccepted claim");
@@ -349,6 +357,54 @@ it("asks for the conversation first only when a project has nothing but conversa
     "Do minimum wages reduce teen employment?",
   );
 });
+
+it.each([
+  ["overview", 1],
+  ["documents", 0],
+] as const)(
+  "opens a thin project on its conversation only when the page passes the overview (%s)",
+  async (destination, calls) => {
+    const thread = {
+      id: "thread",
+      workspaceId: "workspace",
+      title: "Idea",
+      updatedAt: "2026-09-03",
+      createdAt: "2026-09-03",
+      paperId: null,
+      presetId: null,
+      overrides: {},
+      draft: "",
+      revision: 1,
+      archivedAt: null,
+    } satisfies WorkbenchSession;
+    const data = home();
+    data.inventory = null;
+    mocks.home.mockResolvedValue(data);
+    mocks.getWorkspace.mockResolvedValue({
+      id: "workspace",
+      name: "Idea notebook",
+      root: null,
+      revision: 1,
+    });
+    const first = vi.fn();
+    render(
+      <WorkspaceProjectSurface
+        workspaceId="workspace"
+        destination={destination}
+        onConversation={vi.fn()}
+        onWorkspaceChanged={vi.fn()}
+        onConversationFirst={first}
+        sessions={[thread]}
+      />,
+    );
+    await waitFor(() => expect(mocks.home).toHaveBeenCalled());
+    if (calls) await waitFor(() => expect(first).toHaveBeenCalledOnce());
+    else {
+      await act(async () => {});
+      expect(first).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it("offers another try when a project fails to open", async () => {
   mocks.home.mockRejectedValueOnce({ message: "The project store is busy." });

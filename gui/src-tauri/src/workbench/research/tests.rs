@@ -285,6 +285,47 @@ fn source_duplicates_remain_separate_and_record_access_provenance() {
 }
 
 #[test]
+fn only_identifiers_that_name_a_work_make_sources_duplicates() {
+    let fixture = fixture();
+    let import = |title: &str, identifiers: Value, operation: &str| {
+        import_source(
+            &fixture.store,
+            ImportSourceRequest {
+                workspace_id: fixture.workspace_id.clone(),
+                title: title.into(),
+                citation_key: None,
+                identifiers,
+                version_label: None,
+                path: None,
+                locator: None,
+                access_state: "metadata".into(),
+                acquired_via: "manual".into(),
+                operation_id: operation.into(),
+            },
+        )
+        .unwrap()
+    };
+    let library = json!({"type":"user","id":7});
+    let zotero = |key: &str, doi: Value| json!({"zoteroKey":key,"zoteroVersion":12,"serverId":"local","library":library,"doi":doi,"year":2020});
+    import("First", zotero("AAAA", json!(null)), "zotero-one");
+    // Same library, version, year and a missing DOI: not the same work.
+    let other = import("Second", zotero("BBBB", json!(null)), "zotero-two");
+    assert!(other.duplicate_candidates.is_empty());
+    let other = import("Third", zotero("CCCC", json!("10.1/three")), "zotero-three");
+    assert!(other.duplicate_candidates.is_empty());
+    // The same item, or the same DOI written another way, is.
+    let same = import("First, again", zotero("AAAA", json!("")), "zotero-four");
+    assert_eq!(same.duplicate_candidates.len(), 1);
+    let doi = import(
+        "Third elsewhere",
+        json!({"doi":"https://doi.org/10.1/THREE"}),
+        "web-three",
+    );
+    assert_eq!(doi.duplicate_candidates.len(), 1);
+    assert_eq!(doi.duplicate_candidates[0].title, "Third");
+}
+
+#[test]
 fn source_tree_identity_tracks_included_files_without_following_symlinks() {
     let fixture = fixture();
     let tree = fixture.root.join("tex-project");
@@ -486,6 +527,43 @@ fn numeric_comparison_refuses_undeclared_incompatibilities() {
     })
     .unwrap();
     assert!(justified.comparable && justified.passed);
+}
+
+#[test]
+fn an_absent_and_an_empty_transformation_compare_as_the_same() {
+    let result = |transformation: Option<&str>| ResearchResultV1 {
+        result_id: "result".into(),
+        estimand: "ATE".into(),
+        specification_id: "spec-one".into(),
+        sample_id: "sample-one".into(),
+        estimate: 1.0,
+        standard_error: None,
+        confidence_interval: None,
+        n: None,
+        units: "percentage points".into(),
+        transformation: transformation.map(str::to_owned),
+        uncertainty_method: None,
+        source_execution_id: "execution-one".into(),
+        artifact_locator: "results.json#1".into(),
+    };
+    let same = compare_results(CompareResultsRequest {
+        left: result(None),
+        right: result(Some("")),
+        absolute_tolerance: 0.0,
+        rationale: None,
+    })
+    .unwrap();
+    assert!(same.comparable && same.passed);
+    assert!(same.incompatibilities.is_empty());
+    let different = compare_results(CompareResultsRequest {
+        left: result(None),
+        right: result(Some("log")),
+        absolute_tolerance: 0.0,
+        rationale: None,
+    })
+    .unwrap();
+    assert!(!different.comparable && !different.passed);
+    assert_eq!(different.incompatibilities, vec!["transformation"]);
 }
 
 #[test]
@@ -708,6 +786,43 @@ fn paper_search_excerpts_stay_bounded_on_single_line_documents() {
     assert!(!hits.is_empty());
     assert!(hits.iter().all(|hit| hit.excerpt.len() <= 160 + 4 + 160));
     assert!(serde_json::to_vec(&hits).unwrap().len() < 64 * 1024);
+}
+
+#[test]
+fn paper_search_counts_lines_from_one_hit_to_the_next() {
+    let fixture = fixture();
+    let paper_path = fixture.root.join("notes.txt");
+    fs::write(&paper_path, "one alpha\ntwo\nalpha three\n\nfour ALPHA end").unwrap();
+    let paper = import_paper(
+        &fixture.store,
+        ImportPaperRequest {
+            workspace_id: fixture.workspace_id.clone(),
+            paper_id: None,
+            title: "Notes".into(),
+            role: "other".into(),
+            document_type: None,
+            path: paper_path.to_string_lossy().into_owned(),
+            operation_id: "notes".into(),
+        },
+    )
+    .unwrap();
+    let revision = paper.revision.unwrap().id;
+    let hits = paper_search(
+        &fixture.store,
+        &fixture.workspace_id,
+        &revision,
+        "alpha",
+        20,
+    )
+    .unwrap();
+    let found = hits
+        .iter()
+        .map(|hit| (hit.line, hit.excerpt.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        found,
+        vec![(1, "one alpha"), (3, "alpha three"), (5, "four ALPHA end")]
+    );
 }
 
 fn bound_scope(fixture: &Fixture) -> (crate::orchestration::store::Scope, String) {

@@ -275,6 +275,24 @@ describe("App navigation", () => {
     await waitFor(() => expect(search()).not.toBeNull());
   });
 
+  it("leaves Search to Shift+K and to keys the focused editor handled", async () => {
+    localStorage.setItem("pipeline.ui.page", "home");
+    render(<App />);
+    await screen.findByRole("button", { name: "Home" });
+    const search = () => screen.queryByRole("dialog", { name: "Search" });
+    fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+    const editor = document.createElement("div");
+    document.body.append(editor);
+    editor.addEventListener("keydown", (event) => event.preventDefault());
+    fireEvent.keyDown(editor, { key: "k", ctrlKey: true });
+    editor.remove();
+    await act(async () => {});
+    expect(search()).toBeNull();
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(search()).not.toBeNull());
+  });
+
   it.each(["home", "project-index"])(
     "starts a chat without a project from %s",
     async (page) => {

@@ -231,6 +231,10 @@ pub(super) fn cleanup_managed_engine_storage_at(
         Ok(count) => removed += count,
         Err(error) => errors.push(error),
     }
+    match sweep_gpu_partials_at(native_root, now) {
+        Ok(count) => removed += count,
+        Err(error) => errors.push(error),
+    }
 
     let parser_root = native_root.join("paddleocr-parser");
     let versions = parser_root.join("versions");

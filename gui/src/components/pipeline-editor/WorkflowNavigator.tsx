@@ -1,11 +1,5 @@
 import "./WorkflowNavigator.css";
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { stageOptions } from "./stageOptions";
 import Select from "../../ui/Select";
 import Button from "../../ui/Button";
@@ -13,6 +7,7 @@ import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Icon } from "../../ui/icons";
 
 import { lintCrossStepReferences } from "../../lib/pipelineHelpers";
+import { stepSelection } from "../../lib/workflowOverview";
 import WorkflowWarnings from "./WorkflowWarnings";
 import { SchemaBrowser } from "./SchemaBrowser";
 import { confirmDialog } from "../DialogService";
@@ -76,9 +71,6 @@ export function WorkflowNavigator({
   } = view;
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileTrigger = useRef<HTMLButtonElement>(null);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const exportTrigger = useRef<HTMLButtonElement>(null);
-  const exportId = useId();
   const surface = useRef<HTMLDivElement>(null);
   const returnStage = useRef<string | null>(null);
   const schemas = navigatorView === "schemas" && editing !== null;
@@ -118,12 +110,12 @@ export function WorkflowNavigator({
   return (
     <div className="ui-layout-workspace designer-layout" ref={surface}>
       <header className="designer-page-head">
-        <h1 className="sr-only">Review designer</h1>
         <div className="designer-title-row">
           <div
             className="designer-review-name"
             aria-busy={profileMutationPending}
           >
+            <h1 className="ui-workspace-title mb-2">Review designer</h1>
             <Select
               label="Active review design"
               value={activeProfile}
@@ -201,7 +193,7 @@ export function WorkflowNavigator({
           warnings={lintCrossStepReferences(config)}
           steps={config.steps}
           onSelect={(warning) => {
-            setEditing(warning.stepId);
+            setEditing(stepSelection(warning.stepId));
             setNavigatorView("stage");
             view.setWarningTarget((last) => ({
               ...warning,
@@ -280,39 +272,6 @@ export function WorkflowNavigator({
             <Button size="sm" variant="link" onClick={redo} disabled={!canRedo}>
               Redo
             </Button>
-            <div className="shrink-0">
-              <Button
-                ref={exportTrigger}
-                size="sm"
-                className="w-full"
-                aria-haspopup="menu"
-                aria-expanded={exportMenuOpen}
-                aria-controls={exportId}
-                onClick={() => setExportMenuOpen(!exportMenuOpen)}
-              >
-                Export <Icon name="chevron-down" className="h-3.5 w-3.5" />
-              </Button>
-              <Menu
-                id={exportId}
-                open={exportMenuOpen}
-                onClose={() => setExportMenuOpen(false)}
-                anchorRef={exportTrigger}
-                label="Export review design"
-                side="bottom"
-                align="end"
-                width={288}
-              >
-                <MenuItem onSelect={handleExportItem} disabled={!editingStep}>
-                  Export selected step
-                </MenuItem>
-                <MenuItem onSelect={handleExportProfile}>
-                  Export design &ldquo;{activeProfileName}&rdquo;
-                </MenuItem>
-                <MenuItem onSelect={handleExportBundle}>
-                  Export all (designs + settings)
-                </MenuItem>
-              </Menu>
-            </div>
             <Button
               ref={profileTrigger}
               size="sm"
@@ -321,8 +280,7 @@ export function WorkflowNavigator({
               aria-expanded={profileMenuOpen}
               onClick={() => setProfileMenuOpen((open) => !open)}
             >
-              Design actions{" "}
-              <Icon name="chevron-down" className="h-3.5 w-3.5" />
+              Design <Icon name="chevron-down" className="h-3.5 w-3.5" />
             </Button>
             <Menu
               open={profileMenuOpen}
@@ -356,6 +314,15 @@ export function WorkflowNavigator({
               </MenuItem>
               <MenuSeparator />
               <MenuItem onSelect={handleImport}>Import</MenuItem>
+              <MenuItem onSelect={handleExportItem} disabled={!editingStep}>
+                Export selected step
+              </MenuItem>
+              <MenuItem onSelect={handleExportProfile}>
+                Export design &ldquo;{activeProfileName}&rdquo;
+              </MenuItem>
+              <MenuItem onSelect={handleExportBundle}>
+                Export all (designs + settings)
+              </MenuItem>
               <MenuSeparator />
               <MenuItem
                 onSelect={handleReset}

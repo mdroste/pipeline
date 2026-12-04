@@ -30,8 +30,16 @@ export const reviewHistoryClient = {
     invoke<unknown>("permanently_delete_trashed_run", args),
   report: (args: { runId: string }) =>
     invoke<PipelineReport>("get_run_report", args),
-  reconcile: (args: { runA: string; runB: string }) =>
-    invoke<string>("reconcile_runs", args),
+  reconcile: (args: {
+    runA: string;
+    runB: string;
+    model?: {
+      provider: string;
+      model: string;
+      effort: string;
+      accessMode: string;
+    };
+  }) => invoke<string>("reconcile_runs", args),
   previewPurge: (args: { keep: number; maxBytes: number }) =>
     invoke<PurgePreview>("preview_purge_runs", args),
   purge: (args: { keep: number; maxBytes: number; previewToken: string }) =>

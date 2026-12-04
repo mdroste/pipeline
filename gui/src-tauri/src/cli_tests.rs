@@ -71,6 +71,38 @@ fn run_parser_supports_current_input_and_runtime_options() {
 }
 
 #[test]
+fn values_may_start_with_a_dash_or_follow_an_equals_sign() {
+    let action = parse_cli(&strings(&[
+        "run",
+        "-i",
+        "-draft.pdf",
+        "--author-note",
+        "- Please check the IV assumptions",
+        "--var=audience=editor",
+        "--out=-",
+    ]))
+    .unwrap();
+    let ParseAction::Execute(Command::Run(parsed)) = action else {
+        panic!("expected parsed run command");
+    };
+    assert_eq!(parsed.input.as_deref(), Some("-draft.pdf"));
+    assert_eq!(
+        parsed.author_note.as_deref(),
+        Some("- Please check the IV assumptions")
+    );
+    assert_eq!(
+        parsed.variables.get("audience").map(String::as_str),
+        Some("editor")
+    );
+    assert_eq!(parsed.out.as_deref(), Some("-"));
+    // A following flag is still a missing value, not the value.
+    for next in ["--json", "-o", "--force"] {
+        let error = parse_cli(&strings(&["check", "--author-note", next])).unwrap_err();
+        assert_eq!(error, "--author-note requires a value");
+    }
+}
+
+#[test]
 fn run_parser_allows_no_input_but_not_an_orphaned_interpretation() {
     assert!(matches!(
         parse_cli(&strings(&["run", "--profile", "prompt-only"])),

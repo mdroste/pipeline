@@ -16,7 +16,7 @@ impl Default for ReadToolDef {
     fn default() -> Self {
         Self {
             name: "Read".to_string(),
-            description: "Read the contents of a file at the given absolute path. Returns the file's text content.".to_string(),
+            description: "Read the contents of a file at the given absolute path. Returns up to 256 KiB of the file's text; continue a longer file with ReadTextBatch, using the offset given at the end of the result.".to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {

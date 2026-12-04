@@ -64,28 +64,18 @@ pub(super) fn create_run_workspace(
         .map_err(|error| format!("Could not initialize the durable run manifest: {error}"))?;
 
     super::orchestration::mark_run(writer.dir())?;
-    {
-        let logs_dir = writer.dir().join("logs");
-        let log_path = logs_dir.join("run.log");
-        let opened = std::fs::create_dir_all(&logs_dir).and_then(|()| {
-            if let Some(source) = preprocessing_log {
-                std::fs::copy(source, &log_path)?;
-            }
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&log_path)
-        });
-        match opened {
-            Ok(file) => crate::pipeline::logging::set_log_sink(Some(file)),
-            Err(error) => {
-                let _ = app.emit_event(
-                    "pipeline:log",
-                    serde_json::json!({
-                        "line": format!("WARNING: could not open run log file: {error}")
-                    }),
-                );
-            }
+    match adopt_run_log(&writer.dir().join("logs"), preprocessing_log) {
+        Ok(file) => crate::pipeline::logging::set_log_sink(Some(file)),
+        Err(error) => {
+            let kept = preprocessing_log
+                .map(|path| format!(" The preprocessing log stays at {}.", path.display()))
+                .unwrap_or_default();
+            let _ = app.emit_event(
+                "pipeline:log",
+                serde_json::json!({
+                    "line": format!("WARNING: could not open run log file: {error}.{kept}")
+                }),
+            );
         }
     }
 
@@ -98,6 +88,28 @@ pub(super) fn create_run_workspace(
     );
     crate::pipeline::api_common::reset_write_budget();
     Ok((Some(writer), artifact_dir))
+}
+
+/// Open the run's `logs/run.log`, starting it with the preprocessing log.
+/// The preprocessing log is removed only once its copy is in place and the
+/// run log is open; on any failure it stays where it is.
+fn adopt_run_log(
+    logs_dir: &std::path::Path,
+    preprocessing_log: Option<&std::path::Path>,
+) -> std::io::Result<std::fs::File> {
+    let log_path = logs_dir.join("run.log");
+    std::fs::create_dir_all(logs_dir)?;
+    if let Some(source) = preprocessing_log {
+        std::fs::copy(source, &log_path)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)?;
+    if let Some(source) = preprocessing_log {
+        let _ = std::fs::remove_file(source);
+    }
+    Ok(file)
 }
 
 /// Begin mirroring logs before extraction has produced a paper hash/run
@@ -381,5 +393,31 @@ mod durable_write_tests {
         assert!(refused
             .unwrap_err()
             .contains("Run history cannot be durably synced"));
+    }
+}
+
+#[cfg(test)]
+mod run_log_tests {
+    use super::adopt_run_log;
+
+    #[test]
+    fn the_preprocessing_log_is_removed_only_after_the_run_log_has_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let preprocessing = temp.path().join("extract.log");
+        std::fs::write(&preprocessing, "extracted\n").unwrap();
+
+        // A logs folder under a regular file cannot be created.
+        let blocked = temp.path().join("run-file");
+        std::fs::write(&blocked, "file").unwrap();
+        assert!(adopt_run_log(&blocked.join("logs"), Some(&preprocessing)).is_err());
+        assert!(preprocessing.is_file());
+
+        let logs = temp.path().join("run").join("logs");
+        drop(adopt_run_log(&logs, Some(&preprocessing)).unwrap());
+        assert!(!preprocessing.exists());
+        assert_eq!(
+            std::fs::read_to_string(logs.join("run.log")).unwrap(),
+            "extracted\n"
+        );
     }
 }

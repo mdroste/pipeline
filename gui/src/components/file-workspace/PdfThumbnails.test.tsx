@@ -1,0 +1,65 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import PdfThumbnails from "./PdfThumbnails";
+
+it("cancels previews scrolled out of view and keeps landscape previews inside their slots", async () => {
+  const tasks: Array<{ cancel: ReturnType<typeof vi.fn> }> = [];
+  const renderPage = vi.fn(() => {
+    const task = { cancel: vi.fn(), promise: new Promise<void>(() => {}) };
+    tasks.push(task);
+    return task;
+  });
+  const pdf = {
+    numPages: 500,
+    getPage: vi.fn(async () => ({
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: 800 * scale,
+        height: 400 * scale,
+      }),
+      render: renderPage,
+    })),
+  } as unknown as PDFDocumentProxy;
+  const { container, unmount } = render(
+    <PdfThumbnails pdf={pdf} page={1} labels={[]} onPage={vi.fn()} />,
+  );
+  await waitFor(() => expect(renderPage).toHaveBeenCalledTimes(6));
+  const canvas = container.querySelector("canvas")!;
+  expect(Number.parseFloat(canvas.style.width)).toBeCloseTo(110);
+  expect(Number.parseFloat(canvas.style.height)).toBeCloseTo(55);
+  const initial = [...tasks];
+  fireEvent.scroll(screen.getByLabelText("Page thumbnails"), {
+    target: { scrollTop: 50 * 176 },
+  });
+  await waitFor(() => expect(renderPage).toHaveBeenCalledTimes(15));
+  expect(initial.every((task) => task.cancel.mock.calls.length === 1)).toBe(
+    true,
+  );
+  expect(container.querySelectorAll("canvas")).toHaveLength(9);
+  unmount();
+  expect(tasks.every((task) => task.cancel.mock.calls.length === 1)).toBe(true);
+});
+
+it("does not render late page requests after the sidebar closes", async () => {
+  let resolvePage!: (page: unknown) => void;
+  const renderPage = vi.fn();
+  const pdf = {
+    numPages: 1,
+    getPage: () =>
+      new Promise((resolve) => {
+        resolvePage = resolve;
+      }),
+  } as unknown as PDFDocumentProxy;
+  const { unmount } = render(
+    <PdfThumbnails pdf={pdf} page={1} labels={[]} onPage={vi.fn()} />,
+  );
+  unmount();
+  await act(async () => resolvePage({ render: renderPage }));
+  expect(renderPage).not.toHaveBeenCalled();
+});

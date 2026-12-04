@@ -123,16 +123,25 @@ export default function useConversationTabs(
       saveConversationTabs(workspaceId, state.tabs);
   }, [state, workspaceId]);
 
-  const update = (next: (tabs: ConversationTab[]) => ConversationTab[]) =>
-    setState((old) => ({ ...old, tabs: next(old.tabs) }));
+  // A change applies to the project it was made in. A caller can run after
+  // the page has switched projects, such as a move that follows the
+  // conversation, and must not edit the new project's tabs.
+  const update = (
+    scope: string | null,
+    next: (tabs: ConversationTab[]) => ConversationTab[],
+  ) =>
+    setState((old) =>
+      old.scope === scope ? { ...old, tabs: next(old.tabs) } : old,
+    );
 
   return {
     tabs: titled,
     /** Closes a tab here. */
-    close: (id: string) => update((old) => old.filter((tab) => tab.id !== id)),
+    close: (id: string) =>
+      update(workspaceId, (old) => old.filter((tab) => tab.id !== id)),
     /** Moves a tab to `index` among the tabs. */
     move: (id: string, index: number) =>
-      update((old) => {
+      update(workspaceId, (old) => {
         const from = old.findIndex((tab) => tab.id === id);
         if (from < 0) return old;
         const rest = old.filter((tab) => tab.id !== id);
@@ -141,13 +150,13 @@ export default function useConversationTabs(
       }),
     /** Closes a conversation's tab in a project, open here or not. */
     forget: (id: string, scope: string | null) => {
-      if (scope === workspaceId)
-        update((old) => old.filter((tab) => tab.id !== id));
-      else
-        saveConversationTabs(
-          scope,
-          loadConversationTabs(scope).filter((tab) => tab.id !== id),
-        );
+      // Saved first: the page may already show another project, and then
+      // nothing else would save this project's list.
+      saveConversationTabs(
+        scope,
+        loadConversationTabs(scope).filter((tab) => tab.id !== id),
+      );
+      update(scope, (old) => old.filter((tab) => tab.id !== id));
     },
   };
 }

@@ -73,7 +73,7 @@ export default function StorageSettings({
       {location ? (
         <div className="mt-5 space-y-3">
           <label
-            className="block text-xs font-medium"
+            className="block text-ui-label font-medium"
             htmlFor="research-data-folder"
           >
             {location.restartRequired

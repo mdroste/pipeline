@@ -47,6 +47,13 @@ pub(crate) struct ManuscriptIndex<'a> {
 #[derive(Default, Serialize)]
 struct Entry<'a> {
     page: Option<u32>,
+    /// 0 for the manuscript; supporting inputs count from 1 in supply order.
+    #[serde(skip)]
+    scope: usize,
+    /// Position in the manuscript's text, or `usize::MAX` for entries that
+    /// only the bundle supplies.
+    #[serde(skip)]
+    order: usize,
     #[serde(skip)]
     text: Vec<&'a str>,
     has_text: bool,
@@ -108,9 +115,10 @@ fn page_id(page: u32) -> String {
 
 impl<'a> ManuscriptIndex<'a> {
     pub(super) fn add_supporting(&mut self, inputs: &'a [super::SupportingInput]) {
-        for input in inputs {
+        for (position, input) in inputs.iter().enumerate() {
             if let Some(index) = Self::new(&input.text, None, None) {
-                for (id, entry) in index.entries {
+                for (id, mut entry) in index.entries {
+                    entry.scope = position + 1;
                     self.entries
                         .insert(format!("input:{}:{id}", input.key), entry);
                 }
@@ -141,9 +149,21 @@ impl<'a> ManuscriptIndex<'a> {
     ) -> Option<Self> {
         let mut entries = BTreeMap::<String, Entry>::new();
         let mut segment = 0;
+        let mut sequence = 0;
+        let mut in_order = || {
+            sequence += 1;
+            Entry {
+                order: sequence,
+                ..Default::default()
+            }
+        };
+        let unordered = || Entry {
+            order: usize::MAX,
+            ..Default::default()
+        };
         for (page, text) in split_pages(text) {
             if let Some(page) = page {
-                let entry = entries.entry(page_id(page)).or_default();
+                let entry = entries.entry(page_id(page)).or_insert_with(&mut in_order);
                 entry.page = Some(page);
                 entry.text.push(text);
             } else {
@@ -161,7 +181,7 @@ impl<'a> ManuscriptIndex<'a> {
                     segment += 1;
                     entries
                         .entry(format!("text:{segment}"))
-                        .or_default()
+                        .or_insert_with(&mut in_order)
                         .text
                         .push(chunk);
                     rest = tail;
@@ -170,14 +190,17 @@ impl<'a> ManuscriptIndex<'a> {
         }
         if let Some(bundle) = bundle {
             for page in &bundle.pages {
-                entries.entry(page_id(page.number)).or_default().page = Some(page.number);
+                entries
+                    .entry(page_id(page.number))
+                    .or_insert_with(unordered)
+                    .page = Some(page.number);
             }
             for asset in &bundle.assets {
                 if let Some(page) = asset.page.filter(|_| {
                     asset.kind == "page"
                         && matches!(asset.media_type.as_str(), "image/png" | "image/jpeg")
                 }) {
-                    let entry = entries.entry(page_id(page)).or_default();
+                    let entry = entries.entry(page_id(page)).or_insert_with(unordered);
                     entry.page = Some(page);
                     entry.image = artifact_root.map(|_| asset.rel_path.as_str());
                     entry.has_image = entry.image.is_some();
@@ -191,7 +214,7 @@ impl<'a> ManuscriptIndex<'a> {
             nodes.sort_by_key(|node| node.order);
             for node in nodes {
                 let key = node.page.map_or_else(|| "unlocated".to_string(), page_id);
-                let entry = entries.entry(key).or_default();
+                let entry = entries.entry(key).or_insert_with(unordered);
                 entry.page = node.page;
                 entry.structures.push(Structure {
                     id: Some(&node.id),
@@ -272,7 +295,16 @@ impl<'a> ManuscriptIndex<'a> {
     pub(crate) fn prompt(&self) -> String {
         let mut output = format!("\n\nWHOLE-DOCUMENT INDEX\n{PLANNING}\n");
         let mut entries = self.entries.iter().collect::<Vec<_>>();
-        entries.sort_by_key(|(id, entry)| (entry.page.unwrap_or(u32::MAX), *id));
+        // Document order: the manuscript first, then each supporting input in
+        // the order supplied; pages by number and text segments as they occur.
+        entries.sort_by_key(|(id, entry)| {
+            (
+                entry.scope,
+                entry.page.unwrap_or(u32::MAX),
+                entry.order,
+                *id,
+            )
+        });
         let id_bytes = entries.iter().map(|(id, _)| id.len() + 1).sum::<usize>();
         let share = PROMPT_BYTES.saturating_sub(output.len() + id_bytes) / entries.len().max(1);
         for (id, entry) in entries {
@@ -622,6 +654,62 @@ mod tests {
         assert!(follow_up.contains("Unique evidence on page 24."));
         assert!(follow_up.contains("Unique evidence on page 96."));
         assert!(!follow_up.contains("Unique evidence on page 25."));
+    }
+
+    fn listed_ids(prompt: &str) -> Vec<&str> {
+        prompt
+            .lines()
+            .filter_map(|line| line.split(" | ").next())
+            .filter(|id| {
+                id.starts_with("text:") || id.starts_with("page:") || id.starts_with("input:")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_index_lists_entries_in_document_order() {
+        let document = "A line of manuscript text.\n".repeat(5_000);
+        let index = ManuscriptIndex::new(&document, None, None).unwrap();
+        let prompt = index.prompt();
+        let ids = listed_ids(&prompt);
+        assert!(ids.len() >= 12, "{ids:?}");
+        let expected = (1..=ids.len())
+            .map(|n| format!("text:{n}"))
+            .collect::<Vec<_>>();
+        assert_eq!(ids, expected);
+
+        let paged = |label: &str| {
+            (1..=3)
+                .map(|page| format!("<!-- PAGE {page} -->\n{label} page {page}.\n"))
+                .collect::<String>()
+        };
+        let manuscript = paged("Manuscript");
+        let inputs = vec![
+            super::super::SupportingInput {
+                key: "appendix".into(),
+                text: paged("Appendix"),
+            },
+            super::super::SupportingInput {
+                key: "data".into(),
+                text: paged("Data"),
+            },
+        ];
+        let mut index = ManuscriptIndex::new(&manuscript, None, None).unwrap();
+        index.add_supporting(&inputs);
+        assert_eq!(
+            listed_ids(&index.prompt()),
+            [
+                "page:1",
+                "page:2",
+                "page:3",
+                "input:appendix:page:1",
+                "input:appendix:page:2",
+                "input:appendix:page:3",
+                "input:data:page:1",
+                "input:data:page:2",
+                "input:data:page:3",
+            ]
+        );
     }
 
     #[test]

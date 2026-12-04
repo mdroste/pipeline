@@ -23,10 +23,11 @@ pub mod github;
 mod home;
 mod inventory;
 mod operations;
+pub(crate) use operations::compact as compact_operations;
 mod records;
 pub mod submissions;
 
-use blobs::{blob, blob_read};
+use blobs::{blob, blob_on, blob_read};
 pub(super) use home::home_record;
 pub(crate) use home::prepare_home;
 use home::save_home;
@@ -35,7 +36,12 @@ pub use home::{
     ProjectHomeSettings,
 };
 pub(crate) use inventory::InventoryScan;
-use inventory::{check_for_changes, ignored, inventory_at, refresh};
+// Only the Unix-only tests still scan with the time limit directly.
+#[cfg(all(test, unix))]
+use inventory::inventory_at;
+use inventory::{
+    capture_inventory_at, check_for_changes, ignored, listing_at, refresh, scan_limited,
+};
 pub(crate) use inventory::{materialize_research_files, task_capture};
 pub use inventory::{FileEntry, Inventory};
 pub use records::{
@@ -83,7 +89,7 @@ mod task_pages;
 mod tasks;
 pub use documents::*;
 pub use studio::*;
-pub use task_pages::{task_page, TaskCursor, TaskPage};
+pub use task_pages::{search_task_page, task_page, TaskCursor, TaskPage};
 pub use tasks::*;
 #[cfg(test)]
 mod acceptance_tests;
@@ -175,6 +181,21 @@ fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
             .transient()
     })?;
     Ok(file)
+}
+/// The project lock, waiting up to two seconds while another operation (a
+/// scan, a Git action, a save) finishes instead of failing at once. Only the
+/// lock is retried, so any other conflict still surfaces immediately.
+fn lock_waiting(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
+    let mut attempts = 0;
+    loop {
+        match lock(store, workspace_id) {
+            Err(error) if error.code == "storage_conflict" && error.transient && attempts < 20 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
 }
 pub fn capabilities() -> Value {
     let tool =

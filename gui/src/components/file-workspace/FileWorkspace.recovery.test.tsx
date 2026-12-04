@@ -258,13 +258,6 @@ it("notices a file restored with the stamp it left with", async () => {
 
 it("closes a tab whose file is gone, with a readable message", async () => {
   restore("gone", ["a.py"], "a.py");
-  localStorage.setItem(
-    "pipeline.files.draft.gone.a.py",
-    JSON.stringify({
-      file: { path: "a.py", hash: "h", text: "Old" },
-      draft: "Mine",
-    }),
-  );
   const read = vi.fn(async () => {
     throw { message: "Missing file: a.py", code: "file_missing" };
   });
@@ -275,9 +268,32 @@ it("closes a tab whose file is gone, with a readable message", async () => {
   expect(screen.queryByText(/Opening/)).toBeNull();
   expect(screen.queryByText(/object Object/)).toBeNull();
   expect(screen.queryAllByRole("tab")).toEqual([]);
-  expect(localStorage.getItem("pipeline.files.draft.gone.a.py")).toContain(
-    "Mine",
+});
+
+it("keeps the retained draft of a file that is gone open in its tab", async () => {
+  restore("gone-draft", ["a.py"], "a.py");
+  localStorage.setItem(
+    "pipeline.files.draft.gone-draft.a.py",
+    JSON.stringify({
+      file: { path: "a.py", hash: "h", text: "Old" },
+      draft: "Mine",
+    }),
   );
+  const read = vi.fn(async () => {
+    throw { message: "Missing file: a.py", code: "file_missing" };
+  });
+  render(<FileWorkspace adapter={{ id: "gone-draft", read }} paths={[]} />);
+  expect(await editor("a.py")).toHaveValue("Mine");
+  expect(
+    screen.getByText(
+      "This file was moved or deleted. Your draft is still open.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/Opening/)).toBeNull();
+  expect(screen.getByRole("tab", { name: "a.py •" })).toBeVisible();
+  expect(
+    localStorage.getItem("pipeline.files.draft.gone-draft.a.py"),
+  ).toContain("Mine");
 });
 
 it("stops saying Opening when a file can't be read", async () => {

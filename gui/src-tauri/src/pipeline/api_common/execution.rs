@@ -10,9 +10,33 @@ pub(crate) struct ToolBudget {
     tool_calls: usize,
     argument_bytes: usize,
     pub(super) encoded_media_bytes: usize,
+    /// PDFs already copied for page rendering in this invocation, keyed by
+    /// path, size and modification time, so paging copies each file once.
+    staged_pdfs: std::collections::HashMap<StagedPdfKey, std::sync::Arc<StagedPdf>>,
 }
 
+type StagedPdfKey = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+/// A private copy of a PDF the model is paging through.
+struct StagedPdf {
+    _dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+}
+/// Distinct PDFs kept staged per invocation; others are copied per page.
+const MAX_STAGED_PDFS: usize = 4;
+/// Largest rendered page image returned to the model.
+const MAX_PDF_PAGE_IMAGE_BYTES: usize = 4 * 1024 * 1024;
+
 impl ToolBudget {
+    /// [`Self::reserve_tool_call`] for a provider tool loop: a used-up call
+    /// count or cumulative argument budget returns `Ok(false)` so the loop can
+    /// ask for a final answer. An oversized single call stays an error.
+    pub(super) fn reserve_loop_tool_call(&mut self, argument_bytes: usize) -> Result<bool, String> {
+        if argument_bytes > MAX_TOOL_ARGUMENT_BYTES {
+            return self.reserve_tool_call(argument_bytes).map(|()| true);
+        }
+        Ok(self.reserve_tool_call(argument_bytes).is_ok())
+    }
+
     pub(super) fn reserve_tool_call(&mut self, argument_bytes: usize) -> Result<(), String> {
         if argument_bytes > MAX_TOOL_ARGUMENT_BYTES {
             return Err(format!(
@@ -79,8 +103,43 @@ fn encoded_media_bytes(result: &ToolResult) -> usize {
     }
 }
 
+/// Below this much encoded room, the media budget is described as used up.
+const MEDIA_BUDGET_USED_UP_FLOOR: usize = 256 * 1024;
+/// Most text one `Read` call returns. Larger files continue through
+/// `ReadTextBatch`, so one result cannot fill the model's context window.
+pub(super) const READ_RESULT_BYTES: usize = 256 * 1024;
+
+/// Raw bytes that still fit in the provider's per-request media budget after
+/// `pending_encoded` bytes not yet charged to it. Base64 turns every 3 raw
+/// bytes into 4, so a read capped here always fits once encoded.
+fn media_raw_left(budget: &ToolBudget, media: &MediaPolicy, pending_encoded: usize) -> usize {
+    let encoded_left = media
+        .encoded_media_budget
+        .saturating_sub(budget.encoded_media_bytes)
+        .saturating_sub(pending_encoded);
+    (encoded_left / 4) * 3
+}
+
+const MEDIA_BUDGET_USED_UP: &str =
+    "The image/PDF budget for this request is used up. Reason from the images already provided.";
+
+/// Point an oversized media read at the request's media budget when that,
+/// rather than the file-size or read limits, is what refused it.
+fn explain_media_cap(error: String, media_limited: bool, media_raw_left: usize) -> String {
+    if media_limited && error.starts_with("File too large") {
+        format!(
+            "{error}. The image/PDF budget for this request has room for {:.1} MB more; request fewer or smaller images.",
+            media_raw_left as f64 / 1024.0 / 1024.0
+        )
+    } else {
+        error
+    }
+}
+
 /// Replace a media-bearing result with a tool error once its payload would
-/// push the conversation past the provider's per-request media budget.
+/// push the conversation past the provider's per-request media budget. The
+/// read tools cap their reads to the remaining budget first, so this is a
+/// backstop.
 pub(super) fn enforce_media_budget(
     result: ToolResult,
     budget: &mut ToolBudget,
@@ -92,9 +151,18 @@ pub(super) fn enforce_media_budget(
     }
     let next = budget.encoded_media_bytes.saturating_add(encoded);
     if next > media.encoded_media_budget {
+        let left = media
+            .encoded_media_budget
+            .saturating_sub(budget.encoded_media_bytes);
+        if left < MEDIA_BUDGET_USED_UP_FLOOR {
+            return ToolResult::Error(MEDIA_BUDGET_USED_UP.into());
+        }
+        let mb = |bytes: usize| bytes as f64 / 1024.0 / 1024.0;
         return ToolResult::Error(format!(
-            "The image/PDF budget for this request ({} MB encoded) is exhausted; reason from the already-provided content instead of requesting more media",
-            media.encoded_media_budget / 1024 / 1024
+            "This result needs {:.1} MB encoded, but only {:.1} MB of the {:.0} MB image/PDF budget for this request remains; request fewer or smaller images",
+            mb(encoded),
+            mb(left),
+            mb(media.encoded_media_budget)
         ));
     }
     budget.encoded_media_bytes = next;
@@ -314,6 +382,7 @@ pub(super) async fn execute_read_assets_batch(
     input: &serde_json::Value,
     budget: &mut ToolBudget,
     access: &ToolAccess,
+    media: &MediaPolicy,
 ) -> ToolResult {
     let Some(paths) = input
         .get("file_paths")
@@ -334,6 +403,9 @@ pub(super) async fn execute_read_assets_batch(
     let mut images = Vec::new();
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut returned_raw_bytes = 0usize;
+    // Encoded bytes of this batch's images, charged to the media budget only
+    // when the whole result is returned.
+    let mut batch_encoded = 0usize;
 
     for (index, value) in paths.iter().enumerate() {
         let Some(path) = value.as_str().filter(|path| !path.is_empty()) else {
@@ -352,6 +424,12 @@ pub(super) async fn execute_read_assets_batch(
         }
         seen.insert(path.to_string(), index);
 
+        // Checked before reserving a read, so a skipped item costs nothing.
+        let media_left = media_raw_left(budget, media, batch_encoded);
+        if media_left == 0 {
+            items.push(serde_json::json!({ "index": index, "error": MEDIA_BUDGET_USED_UP }));
+            continue;
+        }
         let global_remaining = match budget.reserve_read() {
             Ok(remaining) => remaining,
             Err(error) => {
@@ -370,13 +448,15 @@ pub(super) async fn execute_read_assets_batch(
             }));
             continue;
         }
-        let remaining = global_remaining.min(batch_remaining);
+        let remaining = global_remaining.min(batch_remaining).min(media_left);
+        let media_limited = media_left < global_remaining.min(batch_remaining);
         let owned_path = path.to_string();
         let access = access.clone();
         match run_blocking_tool(move || read_image_for_tool(&access, &owned_path, remaining)).await
         {
             Ok((data, media_type, raw_bytes)) => {
                 returned_raw_bytes = returned_raw_bytes.saturating_add(raw_bytes);
+                batch_encoded = batch_encoded.saturating_add(data.len());
                 budget.record_read_bytes(raw_bytes);
                 let media_index = images.len();
                 items.push(serde_json::json!({
@@ -386,7 +466,10 @@ pub(super) async fn execute_read_assets_batch(
                 }));
                 images.push(ToolImage { data, media_type });
             }
-            Err(error) => items.push(serde_json::json!({ "index": index, "error": error })),
+            Err(error) => items.push(serde_json::json!({
+                "index": index,
+                "error": explain_media_cap(error, media_limited, media_left)
+            })),
         }
     }
 
@@ -402,6 +485,37 @@ pub(super) async fn execute_read_assets_batch(
         ToolResult::Text(metadata)
     } else {
         ToolResult::ImageBatch { metadata, images }
+    }
+}
+
+pub(super) struct BoundedRead {
+    pub(super) content: String,
+    pub(super) returned_bytes: usize,
+}
+
+/// Cap a whole-file `Read` at [`READ_RESULT_BYTES`] on a character boundary,
+/// with a note telling the model where `ReadTextBatch` continues.
+pub(super) fn bounded_read_text(content: String) -> BoundedRead {
+    if content.len() <= READ_RESULT_BYTES {
+        let returned_bytes = content.len();
+        return BoundedRead {
+            content,
+            returned_bytes,
+        };
+    }
+    let mut end = READ_RESULT_BYTES;
+    while !content.is_char_boundary(end) {
+        end -= 1;
+    }
+    let total = content.len();
+    let mut text = content;
+    text.truncate(end);
+    text.push_str(&format!(
+        "\n\n[Read stopped after {end} of {total} bytes. Continue with ReadTextBatch using offset={end}.]"
+    ));
+    BoundedRead {
+        content: text,
+        returned_bytes: end,
     }
 }
 
@@ -437,6 +551,10 @@ pub(super) async fn execute_tool(
                     "This provider cannot accept PDF content from Read. Use the extracted document text or rendered page assets instead.".to_string(),
                 );
             }
+            let media_left = media_raw_left(budget, media, 0);
+            if is_pdf && media_left == 0 {
+                return ToolResult::Error(MEDIA_BUDGET_USED_UP.into());
+            }
             let remaining = match budget.reserve_read() {
                 Ok(remaining) => remaining,
                 Err(error) => return ToolResult::Error(error),
@@ -444,14 +562,16 @@ pub(super) async fn execute_tool(
             if is_pdf {
                 let owned_path = path.to_string();
                 let access = access.clone();
-                match run_blocking_tool(move || read_pdf_for_tool(&access, &owned_path, remaining))
+                let limit = remaining.min(media_left);
+                let media_limited = media_left < remaining.min(MAX_TOOL_PDF_SIZE);
+                match run_blocking_tool(move || read_pdf_for_tool(&access, &owned_path, limit))
                     .await
                 {
                     Ok(data) => {
                         budget.record_read_bytes(data.len().saturating_mul(3) / 4);
                         ToolResult::PdfBase64(data)
                     }
-                    Err(e) => ToolResult::Error(e),
+                    Err(e) => ToolResult::Error(explain_media_cap(e, media_limited, media_left)),
                 }
             } else {
                 let owned_path = path.to_string();
@@ -462,8 +582,9 @@ pub(super) async fn execute_tool(
                 .await
                 {
                     Ok(content) => {
-                        budget.record_read_bytes(content.len());
-                        ToolResult::Text(content)
+                        let text = bounded_read_text(content);
+                        budget.record_read_bytes(text.returned_bytes);
+                        ToolResult::Text(text.content)
                     }
                     Err(e) => ToolResult::Error(e),
                 }
@@ -489,20 +610,27 @@ pub(super) async fn execute_tool(
                     iteration + 1
                 ),
             );
+            let media_left = media_raw_left(budget, media, 0);
+            if media_left == 0 {
+                return ToolResult::Error(MEDIA_BUDGET_USED_UP.into());
+            }
             let remaining = match budget.reserve_read() {
                 Ok(remaining) => remaining,
                 Err(error) => return ToolResult::Error(error),
             };
             let owned_path = path.to_string();
             let access = access.clone();
-            match run_blocking_tool(move || read_image_for_tool(&access, &owned_path, remaining))
-                .await
+            let limit = remaining.min(media_left);
+            let media_limited = media_left < remaining.min(MAX_IMAGE_SIZE);
+            match run_blocking_tool(move || read_image_for_tool(&access, &owned_path, limit)).await
             {
                 Ok((data, media_type, raw_bytes)) => {
                     budget.record_read_bytes(raw_bytes);
                     ToolResult::ImageBase64 { data, media_type }
                 }
-                Err(error) => ToolResult::Error(error),
+                Err(error) => {
+                    ToolResult::Error(explain_media_cap(error, media_limited, media_left))
+                }
             }
         }
         "ReadDocumentAssetsBatch" => {
@@ -513,7 +641,7 @@ pub(super) async fn execute_tool(
                     iteration + 1
                 ),
             );
-            execute_read_assets_batch(input, budget, access).await
+            execute_read_assets_batch(input, budget, access, media).await
         }
         "Write" => {
             let path = input
@@ -594,28 +722,59 @@ pub(crate) async fn execute_native_tool(
         if page == 0 || page > crate::pipeline::extract::MAX_RENDERED_PDF_PAGES as u64 {
             return ToolResult::Error("PDF page is outside the supported range".into());
         }
+        // The read budget counts what reaches the model, one page image per
+        // call, not the whole PDF behind it.
         let remaining = match budget.reserve_read() {
             Ok(n) => n,
             Err(e) => return ToolResult::Error(e),
         };
         let access = access.clone();
         let path = path.to_string();
+        let key = match run_blocking_tool(move || {
+            let canonical = validate_tool_path(&access, &path, MAX_TOOL_PDF_SIZE)?;
+            let metadata = std::fs::metadata(&canonical).map_err(|e| e.to_string())?;
+            Ok((canonical, metadata.len(), metadata.modified().ok()))
+        })
+        .await
+        {
+            Ok(key) => key,
+            Err(error) => return ToolResult::Error(error),
+        };
+        let cached = budget.staged_pdfs.get(&key).cloned();
+        let source = key.0.clone();
         let result = run_blocking_tool(move || {
-            let canonical = validate_tool_path(&access, &path, MAX_TOOL_PDF_SIZE.min(remaining))?;
-            let pdf = read_bytes_limited(&canonical, MAX_TOOL_PDF_SIZE.min(remaining))?;
-            let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-            let staged = temp.path().join("input.pdf");
-            std::fs::write(&staged, &pdf).map_err(|e| e.to_string())?;
-            let output = temp.path().join("pages");
-            let preview = crate::pipeline::extract::render_pdf_page_preview(&staged, &output, page as u32)?;
-            let bytes = read_bytes_limited(&output.join(&preview.name), 4 * 1024 * 1024)?;
-            Ok((pdf.len(), ToolResult::ImageBatch {
+            let staged = match cached {
+                Some(staged) => staged,
+                None => {
+                    let pdf = read_bytes_limited(&source, MAX_TOOL_PDF_SIZE)?;
+                    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+                    let path = dir.path().join("input.pdf");
+                    std::fs::write(&path, &pdf).map_err(|e| e.to_string())?;
+                    std::sync::Arc::new(StagedPdf { _dir: dir, path })
+                }
+            };
+            let pages = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let output = pages.path().join("pages");
+            let preview = crate::pipeline::extract::render_pdf_page_preview(&staged.path, &output, page as u32)?;
+            let bytes = read_bytes_limited(&output.join(&preview.name), MAX_PDF_PAGE_IMAGE_BYTES)?;
+            Ok((staged, bytes.len(), ToolResult::ImageBatch {
                 metadata: serde_json::json!({"page":page,"has_next":preview.has_next,"next_page":preview.has_next.then_some(page+1),"instruction":"Call ReadPdfPage with file_path and page to inspect another page."}).to_string(),
                 images: vec![ToolImage { data: STANDARD.encode(bytes), media_type: "image/jpeg".into() }],
             }))
         }).await;
         return match result {
-            Ok((bytes, result)) => {
+            Ok((staged, bytes, result)) => {
+                if budget.staged_pdfs.len() < MAX_STAGED_PDFS
+                    || budget.staged_pdfs.contains_key(&key)
+                {
+                    budget.staged_pdfs.insert(key, staged);
+                }
+                if bytes > remaining {
+                    return ToolResult::Error(format!(
+                        "PDF page read budget exhausted for this invocation ({} MB of page images). Reason from the pages already viewed.",
+                        MAX_TOOL_READ_BYTES / 1024 / 1024
+                    ));
+                }
                 budget.record_read_bytes(bytes);
                 enforce_media_budget(result, budget, &OPENAI_MEDIA_POLICY)
             }
@@ -635,5 +794,9 @@ pub(crate) async fn execute_native_tool(
     .await
 }
 
+#[cfg(test)]
+mod media_budget_tests;
+#[cfg(test)]
+mod pdf_page_tests;
 #[cfg(test)]
 mod write_ownership_tests;

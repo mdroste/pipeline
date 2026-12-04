@@ -16,7 +16,7 @@ import TokenUsage from "./TokenUsage";
 function TruncatedPreviewBadge({ truncated }: { truncated?: boolean }) {
   if (!truncated) return null;
   return (
-    <span className="rounded bg-warning-soft px-1.5 py-px text-[0.625rem] font-medium uppercase tracking-wide text-warning">
+    <span className="rounded bg-warning-soft px-1.5 py-px text-ui-meta font-medium uppercase tracking-wide text-warning">
       Preview truncated
     </span>
   );

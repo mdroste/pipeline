@@ -577,4 +577,5 @@ use process::*;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use gpu_recognition::gpu_update_pending;
 pub(crate) use runtime::paddle_full_parser_lease;

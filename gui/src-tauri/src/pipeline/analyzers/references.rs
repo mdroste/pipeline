@@ -151,7 +151,7 @@ fn project_bibliography_files(root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
 
 /// UTF-8, or Latin-1 for the older files that are not. Citation keys are ASCII
 /// either way, and each Latin-1 byte maps to a character, so nothing is dropped.
-fn decode_bibliography(bytes: Vec<u8>) -> String {
+pub(super) fn decode_bibliography(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap_or_else(|error| {
         error
             .as_bytes()
@@ -445,6 +445,11 @@ fn list_limitations(lists: &bibliography::Lists) -> Vec<String> {
             if lists.cut_short == 1 { "list" } else { "lists" },
         ));
     }
+    if lists.last_cut_short {
+        limitations.push(
+            "The reference list ended at a heading, table, figure, caption, or equation. If the list goes on after it, the entries there were not checked.".into(),
+        );
+    }
     limitations
 }
 
@@ -488,6 +493,7 @@ fn document_references(
             .into_iter()
             .map(|node| Block {
                 node_id: node.id.as_str(),
+                kind: node.kind.as_str(),
                 text: node.text.as_str(),
             })
             .collect();

@@ -22,7 +22,7 @@ export default function AuthorNoteSummary({
           <button
             type="button"
             onClick={onEdit}
-            className="rounded text-xs text-gray-600 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-300"
+            className="rounded text-ui-label text-gray-600 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-300"
           >
             Edit
           </button>

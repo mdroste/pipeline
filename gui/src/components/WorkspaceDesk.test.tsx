@@ -102,7 +102,7 @@ it("keeps the chat beside artifacts and restores the project split on collapse",
   const message = screen.getByLabelText("Message");
   expect(notes).toBeVisible();
   view.rerender(layout(true));
-  const pane = screen.getByRole("region", { name: "Artifacts" });
+  const pane = screen.getByRole("region", { name: "Conversation files" });
   expect(pane.parentElement).toBe(message.closest(".workspace-desk-panes"));
   expect(message).toBeVisible();
   expect(notes).not.toBeVisible();
@@ -150,7 +150,7 @@ it("clamps the split to actual space and restores each project's saved width and
   expect(localStorage.getItem("pipeline.workspace.view.beta")).toBe(
     "assistant",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Project layout" }));
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Reset layout" }));
   expect(screen.getByText("Beta")).toBeVisible();
   expect(localStorage.getItem("pipeline.workspace.assistantWidth.beta")).toBe(
@@ -208,7 +208,7 @@ it("names the assistant pane a conversation in its controls", () => {
   expect(
     screen.getByRole("button", { name: "Hide conversation" }),
   ).toHaveTextContent("Conversation");
-  fireEvent.click(screen.getByRole("button", { name: "Project layout" }));
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
   expect(
     screen.getByRole("menuitemradio", { name: "Conversation only" }),
   ).toBeVisible();
@@ -251,7 +251,7 @@ it("docks the conversation left, right or at the bottom from the layout menu", (
     screen.getByText("Chat content").closest(".workspace-desk-assistant");
   expect(panes()).toHaveAttribute("data-dock", "right");
   const choose = (name: string) => {
-    fireEvent.click(screen.getByRole("button", { name: "Project layout" }));
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name }));
   };
   choose("Left");
@@ -267,7 +267,7 @@ it("docks the conversation left, right or at the bottom from the layout menu", (
   expect(
     screen.getByRole("separator", { name: "Resize conversation" }),
   ).toHaveAttribute("aria-orientation", "horizontal");
-  fireEvent.click(screen.getByRole("button", { name: "Project layout" }));
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Reset layout" }));
   expect(panes()).toHaveAttribute("data-dock", "right");
 });

@@ -9,6 +9,8 @@ const DEFAULT_MAX_REFERENCES: usize = 150;
 const STRONG_TITLE: f64 = 0.85;
 const WEAK_TITLE: f64 = 0.6;
 const MAX_CONSECUTIVE_FAILURES: usize = 3;
+/// Why a document bibliography entry was not sent to a Crossref search.
+pub(super) const NOT_ENTRY_SHAPED: &str = "Not sent to Crossref, because this text does not read like a bibliography entry: it has no DOI or arXiv ID, and does not open with author names and a year.";
 
 fn work_json(work: &crossref::Work) -> Value {
     json!({
@@ -31,7 +33,10 @@ pub(super) fn classify(reference: &mut Reference, work: &crossref::Work, by_doi:
     };
     reference.matched = Some(work_json(work));
     let detailed = super::super::fold::tokens(&reference.text).len() >= 6;
-    let (status, reason) = if by_doi && detailed && coverage < 0.5 {
+    // A DOI record without a title cannot contradict the cited title, so its
+    // authors and year decide.
+    let titled = crossref::title_words(&work.title) > 0;
+    let (status, reason) = if by_doi && titled && detailed && coverage < 0.5 {
         (
             "metadata_mismatch",
             "The DOI belongs to a work with a different title.",
@@ -188,6 +193,15 @@ pub(super) async fn resolve(
             reference.reason = "Stopped after repeated Crossref failures.".into();
             continue;
         }
+        // A search sends the entry's text, so text a list ran on into, such
+        // as an appendix paragraph, must not reach it.
+        if reference.doi.is_none()
+            && reference.origin == "bibliography"
+            && !super::bibliography::may_search(&reference.text)
+        {
+            reference.reason = NOT_ENTRY_SHAPED.into();
+            continue;
+        }
         let lookup = match reference.doi.clone() {
             Some(doi) => client
                 .work(&doi)
@@ -283,18 +297,26 @@ pub(super) fn record_lookup_gaps(
         .iter()
         .filter(|reference| reference.status == "lookup_failed")
         .collect();
+    let kept_back = references
+        .iter()
+        .filter(|reference| {
+            reference.status == "not_checked" && reference.reason == NOT_ENTRY_SHAPED
+        })
+        .count();
     let not_checked = |stopped: bool| {
         references
             .iter()
             .filter(|reference| {
-                reference.status == "not_checked" && reference.reason.is_empty() != stopped
+                reference.status == "not_checked"
+                    && reference.reason != NOT_ENTRY_SHAPED
+                    && reference.reason.is_empty() != stopped
             })
             .count()
     };
     let stopped = not_checked(true);
     let over_limit = not_checked(false);
     if let Some(first) = failed.first() {
-        if failed.len() + stopped + over_limit == total {
+        if failed.len() + stopped + over_limit + kept_back == total {
             let notices = if options.check_retractions {
                 ", and retractions, expressions of concern, and corrections"
             } else {
@@ -310,6 +332,11 @@ pub(super) fn record_lookup_gaps(
             "{} of {total} references were not checked against Crossref, because lookups failed: {}",
             failed.len() + stopped,
             first.reason
+        ));
+    }
+    if kept_back > 0 {
+        checks.lookup_limitations.push(format!(
+            "{kept_back} of {total} references were not sent to Crossref, because their text does not read like a bibliography entry: no DOI or arXiv ID, and no author names and year at the start. Check them by hand."
         ));
     }
     if over_limit > 0 {

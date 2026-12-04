@@ -1,3 +1,5 @@
+import useConversationIndex from "../hooks/useConversationIndex";
+import SegmentedControl from "../ui/SegmentedControl";
 // Chat lists share the active Workspace's session actions and paged metadata.
 // A separate outlet lets the project pane retain its editors while the list is open.
 import {
@@ -60,6 +62,7 @@ type Actions = Omit<
 >;
 export default function WorkspaceChatList({
   sessions,
+  workspaceId,
   sessionId,
   hasOlderSessions,
   onLoadOlderSessions,
@@ -72,6 +75,7 @@ export default function WorkspaceChatList({
   background,
 }: {
   sessions: WorkbenchSession[];
+  workspaceId?: string | null;
   sessionId?: string | null;
   hasOlderSessions?: boolean;
   onLoadOlderSessions?: () => void;
@@ -84,11 +88,22 @@ export default function WorkspaceChatList({
   background?: { sessionId: string; waiting: number } | null;
 }) {
   const [query, setQuery] = useState("");
-  const listed = sessions.filter(
-    (s) =>
-      Boolean(s.archivedAt) === showArchived &&
-      s.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  const project =
+    workspaceId === undefined ? sessions[0]?.workspaceId : workspaceId;
+  const searching = Boolean(query.trim());
+  const index = useConversationIndex(
+    searching,
+    showArchived,
+    query,
+    !project,
+    false,
+    project,
   );
+  const listed = searching
+    ? index.conversations.map(
+        ({ session }) => sessions.find((s) => s.id === session.id) ?? session,
+      )
+    : sessions.filter((s) => Boolean(s.archivedAt) === showArchived);
   return (
     <section aria-label="Conversations" className="focused-page">
       <header>
@@ -116,79 +131,86 @@ export default function WorkspaceChatList({
         onChange={(e) => setQuery(e.target.value)}
       />
       {onArchived && (
-        <div
-          className="focused-tabs"
-          role="group"
-          aria-label="Show conversations"
-        >
-          {["Current", "Archived"].map((label, i) => (
-            <button
-              type="button"
-              key={label}
-              disabled={disabled}
-              aria-pressed={Boolean(i) === showArchived}
-              onClick={() => onArchived(Boolean(i))}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Show conversations"
+          disabled={disabled}
+          value={showArchived ? "archived" : "current"}
+          onChange={(value) => onArchived(value === "archived")}
+          options={[
+            { value: "current", label: "Current" },
+            { value: "archived", label: "Archived" },
+          ]}
+        />
       )}
       <ul className="focused-chat-list">
-        {listed.map((session) => (
-          <li key={session.id}>
-            <button
-              type="button"
-              className="focused-chat-open"
-              disabled={disabled}
-              aria-current={session.id === sessionId ? "true" : undefined}
-              onClick={() => onSelectSession(session.id)}
-            >
-              <strong>{session.title}</strong>
-              <small>
-                {[
-                  session.id === sessionId ? "Current conversation" : null,
-                  session.draft ? "Unsent draft" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </small>
-            </button>
-            {background?.sessionId === session.id && (
-              <Badge
-                kind={background.waiting ? "attention" : "running"}
-                label={
-                  background.waiting ? "Needs your approval" : "Responding"
-                }
-              />
-            )}
-            {conversationActions && (
-              <ConversationMenu
-                session={session}
+        {listed.map((session) => {
+          const loaded = sessions.find((s) => s.id === session.id);
+          return (
+            <li key={session.id}>
+              <button
+                type="button"
+                className="focused-chat-open"
                 disabled={disabled}
-                {...conversationActions(session)}
-              />
-            )}
-          </li>
-        ))}
+                aria-current={session.id === sessionId ? "true" : undefined}
+                onClick={() => onSelectSession(session.id)}
+              >
+                <strong>{session.title}</strong>
+                <small>
+                  {[
+                    session.id === sessionId ? "Current conversation" : null,
+                    "draft" in session && session.draft ? "Unsent draft" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              </button>
+              {background?.sessionId === session.id && (
+                <Badge
+                  kind={background.waiting ? "attention" : "running"}
+                  label={
+                    background.waiting ? "Needs your approval" : "Responding"
+                  }
+                />
+              )}
+              {conversationActions && loaded && (
+                <ConversationMenu
+                  session={loaded}
+                  disabled={disabled}
+                  {...conversationActions(loaded)}
+                />
+              )}
+            </li>
+          );
+        })}
       </ul>
-      {!listed.length && (
+      {searching && index.loading && (
+        <p role="status">Searching conversations…</p>
+      )}
+      {searching && index.error && (
+        <p role="alert">
+          {index.error}{" "}
+          <button className="ui-button" onClick={index.refresh}>
+            Retry
+          </button>
+        </p>
+      )}
+      {!listed.length && !(searching && (index.loading || index.error)) && (
         <p role="status">
           {query
-            ? "No matching conversations on these pages."
+            ? "No matching conversations."
             : showArchived
-              ? "No archived conversations on these pages."
+              ? "No archived conversations."
               : "No conversations yet."}
         </p>
       )}
-      {hasOlderSessions && (
+      {(searching ? index.more : hasOlderSessions) && (
         <button
           type="button"
           className="ui-page-button"
           disabled={disabled}
-          onClick={onLoadOlderSessions}
+          onClick={searching ? index.loadMore : onLoadOlderSessions}
         >
-          Show older conversations
+          {searching ? "More matches" : "Show older conversations"}
         </button>
       )}
     </section>

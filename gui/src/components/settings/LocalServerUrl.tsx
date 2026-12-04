@@ -23,7 +23,7 @@ export default function LocalServerUrl({
     setConfirming(false);
   }, [saved]);
   const changed = draft !== saved;
-  useSettingsOperation({ pending: changed });
+  useSettingsOperation({ dirty: changed });
   const commit = () => {
     if (!changed) return;
     if (settings.local_api_key) setConfirming(true);

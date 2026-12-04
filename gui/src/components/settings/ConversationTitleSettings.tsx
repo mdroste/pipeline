@@ -16,7 +16,8 @@ export default function ConversationTitleSettings() {
   const sequence = useRef(0);
   const queue = useRef(Promise.resolve());
   useSettingsOperation({
-    pending: saving || Boolean(titlesError && titles),
+    dirty: Boolean(titlesError && titles),
+    pending: saving,
     error: titlesError,
   });
   useEffect(() => {
@@ -94,7 +95,7 @@ export default function ConversationTitleSettings() {
               Name new conversations automatically
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-medium">
+              <label className="block text-ui-label font-medium">
                 Model
                 <select
                   aria-label="Title model"
@@ -125,7 +126,7 @@ export default function ConversationTitleSettings() {
                     )}
                 </select>
               </label>
-              <label className="block text-xs font-medium">
+              <label className="block text-ui-label font-medium">
                 Thinking level
                 <select
                   aria-label="Title thinking level"

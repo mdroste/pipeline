@@ -89,10 +89,13 @@ pub async fn automation_list(
     app: tauri::AppHandle,
     view: String,
     offset: Option<u32>,
+    filters: Option<store::AutomationFilters>,
 ) -> Result<Vec<store::AutomationSummary>> {
     manager(app)
         .await?
-        .db(move |s| s.automations(&view, offset.unwrap_or(0)))
+        .db(move |s| {
+            s.filtered_automations(&view, offset.unwrap_or(0), &filters.unwrap_or_default())
+        })
         .await
 }
 #[tauri::command]
@@ -170,7 +173,16 @@ async fn control_request(
     action: String,
     corrected_papers: Option<std::collections::BTreeMap<String, String>>,
 ) -> Result<TaskRun> {
-    let _gate = m.gate.lock().await;
+    // Reconcile, Refresh and Retry can wait on the runtime, saved turns and
+    // Review profiles. That work runs outside the gate, so ticks and action
+    // completions go on meanwhile; the gate is taken only to save, and the
+    // save's revision check refuses a run that changed in the meantime.
+    let slow = matches!(action.as_str(), "reconcile" | "refreshContext" | "retry");
+    let mut gate = if slow {
+        None
+    } else {
+        Some(m.gate.lock().await)
+    };
     let child_id = id.clone();
     if m.db(move |s| {
         let mission = super::missions::storage::owner(&s, &child_id)?;
@@ -300,6 +312,7 @@ async fn control_request(
                     && run.deadline_at > now()
                 {
                     run.requeue_after_reconcile();
+                    let _gate = m.gate.lock().await;
                     m.save(&mut run, "reconciled", "Adopted saved results before retry")
                         .await?;
                     return Ok(run);
@@ -310,6 +323,7 @@ async fn control_request(
             }
             m.adopt_own_turn(&mut run).await?;
             adapters::repin_checks(&mut run.scope).await?;
+            let _gate = m.gate.lock().await;
             let next = m
                 .db(move |s| {
                     s.retry(&mut run)?;
@@ -324,7 +338,11 @@ async fn control_request(
         }
         _ => return Err("This action is unavailable in the current task state".into()),
     }
+    if gate.is_none() {
+        gate = Some(m.gate.lock().await);
+    }
     m.save(&mut run, &action, "Task updated").await?;
+    drop(gate);
     Ok(run)
 }
 #[tauri::command]
@@ -375,7 +393,8 @@ pub async fn task_update_schedule(
     refresh: Option<bool>,
 ) -> Result<Schedule> {
     let m = manager(app).await?;
-    let _gate = m.gate.lock().await;
+    // Preparing a refreshed scope pins Review profiles: do it before taking
+    // the gate. The save below refuses a schedule that changed meanwhile.
     let refreshed = if refresh.unwrap_or(false) {
         let key = id.clone();
         let schedule = m
@@ -390,6 +409,7 @@ pub async fn task_update_schedule(
     } else {
         None
     };
+    let _gate = m.gate.lock().await;
     let result = m
         .db(move |s| {
             let mut schedule = s

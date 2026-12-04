@@ -1,6 +1,12 @@
 //! Provider tool loops for direct API providers.
 
+use super::finalize::{
+    anthropic_append_final_note, anthropic_final_body, google_finalize, kept_calling_tools,
+    log_finalizing, must_finalize, openai_append_final_note, openai_final_body, reserve_turn,
+    MAX_PAUSE_CONTINUATIONS, TOOL_BUDGET_EXHAUSTED,
+};
 use super::*;
+use crate::pipeline::provider_error::{API_CAPABILITY_MARKER, API_REFUSAL_MARKER};
 use crate::{agent_runtime::api::authorize, connections::ApiProvider};
 
 // Every exit (including a later HTTP/tool failure or cancellation) accounts for
@@ -27,15 +33,85 @@ impl Drop for UsageReceipt<'_> {
     }
 }
 
-/// Whether an Anthropic stop reason fails the call. A cache warm-up accepts the
-/// output cap: the provider read the prompt, which was the point of the
-/// request, and adaptive thinking can spend a small cap before any answer.
-pub(crate) fn anthropic_stop_fails(reason: Option<&str>, accept_output_cap: bool) -> bool {
-    anthropic_output_incomplete(reason) && !accept_output_cap
+/// Why an Anthropic stop reason fails the call, or `None` when the reply is
+/// complete. Only known-good reasons pass. A cache warm-up accepts the output
+/// cap and a full context window: the provider read the prompt, which was the
+/// point of the request, and adaptive thinking can spend a small cap before
+/// any answer. A context overflow or a refusal is marked non-retryable, since
+/// the same request would stop the same way again.
+pub(crate) fn anthropic_stop_error(
+    reason: Option<&str>,
+    accept_output_cap: bool,
+    label: &str,
+) -> Option<String> {
+    match reason {
+        None | Some("end_turn" | "stop_sequence" | "tool_use") => None,
+        Some("max_tokens" | "model_context_window_exceeded") if accept_output_cap => None,
+        Some(reason) if anthropic_output_incomplete(Some(reason)) => Some(format!(
+            "Anthropic truncated {label} because the output-token limit was reached"
+        )),
+        Some("model_context_window_exceeded") => Some(format!(
+            "{API_CAPABILITY_MARKER} Anthropic stopped {label} because the request filled the model's context window. Use fewer page images or a model with a larger context window."
+        )),
+        Some("refusal") => Some(format!(
+            "{API_REFUSAL_MARKER} Anthropic declined to complete {label} (stop reason: refusal)"
+        )),
+        Some(other) => Some(format!(
+            "Anthropic did not complete {label} (stop reason: {other})"
+        )),
+    }
+}
+
+/// Why an OpenAI-compatible reply fails the call, or `None` when it is
+/// complete. A warm-up accepts the output cap: see [`anthropic_stop_error`].
+/// A `message.refusal` fails the call even when the finish reason is `stop`.
+pub(crate) fn openai_stop_error(
+    finish_reason: Option<&str>,
+    refusal: Option<&str>,
+    accept_output_cap: bool,
+    provider: &str,
+    label: &str,
+) -> Option<String> {
+    if let Some(refusal) = refusal.map(str::trim).filter(|text| !text.is_empty()) {
+        return Some(format!(
+            "{API_REFUSAL_MARKER} {provider} declined to complete {label}: {refusal}"
+        ));
+    }
+    let stopped_at_cap = finish_reason == Some("length");
+    (openai_output_incomplete(finish_reason) && !(stopped_at_cap && accept_output_cap)).then(|| {
+        format!(
+            "{provider} did not complete {label} (finish reason: {})",
+            finish_reason.unwrap_or("unknown")
+        )
+    })
+}
+
+/// The first choice's `message.refusal`, which the shared response record does
+/// not keep. Read only for a final answer, so tool rounds pay nothing extra.
+pub(crate) fn openai_refusal(bytes: &[u8]) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Message {
+        refusal: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Choice {
+        message: Message,
+    }
+    #[derive(serde::Deserialize)]
+    struct Body {
+        choices: Vec<Choice>,
+    }
+    serde_json::from_slice::<Body>(bytes)
+        .ok()?
+        .choices
+        .into_iter()
+        .next()?
+        .message
+        .refusal
 }
 
 /// Whether a Google finish reason fails the call. Only the output cap can be
-/// accepted, by a warm-up: see [`anthropic_stop_fails`]. A blocked or malformed
+/// accepted, by a warm-up: see [`anthropic_stop_error`]. A blocked or malformed
 /// response never counts.
 pub(crate) fn google_stop_fails(reason: Option<&str>, accept_output_cap: bool) -> bool {
     google_output_incomplete(reason) && !(reason == Some("MAX_TOKENS") && accept_output_cap)
@@ -48,7 +124,7 @@ pub async fn anthropic_tool_loop(
     client: &reqwest::Client,
     api_key: &str,
     mut request: AnthropicRequest,
-    timeout_secs: u64,
+    clock: StepClock,
     label: &str,
     accept_output_cap: bool,
     access: &ToolAccess,
@@ -58,21 +134,24 @@ pub async fn anthropic_tool_loop(
         usage: Usage::default(),
     };
     let mut tool_budget = ToolBudget::default();
-    let start = std::time::Instant::now();
+    let mut requests_sent = 0usize;
+    let mut tool_rounds = 0usize;
+    let mut pauses = 0usize;
+    let mut finalizing = false;
 
-    for iteration in 0..MAX_TOOL_ITERATIONS {
+    loop {
         if crate::cancellation::is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
         validate_tool_history(&request.messages, "Anthropic")?;
 
-        let elapsed = start.elapsed().as_secs();
-        if elapsed + MIN_REMAINING_SECS > timeout_secs {
+        if !clock.has_time_for_request() {
             return Err(format!(
-                "Step timeout ({timeout_secs}s) exceeded after {iteration} API requests"
+                "Step timeout ({}s) exceeded after {requests_sent} API requests",
+                clock.timeout_secs()
             ));
         }
-        let request_timeout = timeout_secs - elapsed;
+        let request_timeout = clock.remaining();
 
         let pass_key = crate::pipeline::logging::current_pass();
         let request_builder = authorize(
@@ -80,8 +159,12 @@ pub async fn anthropic_tool_loop(
             client.post("https://api.anthropic.com/v1/messages"),
             api_key,
         )
-        .timeout(std::time::Duration::from_secs(request_timeout))
-        .json(&request);
+        .timeout(request_timeout);
+        let request_builder = if finalizing {
+            request_builder.json(&anthropic_final_body(&request)?)
+        } else {
+            request_builder.json(&request)
+        };
         let (resp, receipt) = send_with_status_retry(
             app,
             "Anthropic",
@@ -90,9 +173,11 @@ pub async fn anthropic_tool_loop(
             pass_key.as_deref(),
             &request.model,
             u64::from(request.max_tokens),
-            iteration == 0,
+            requests_sent == 0,
+            clock.deadline(),
         )
         .await?;
+        requests_sent += 1;
 
         let status = resp.status();
         if !status.is_success() {
@@ -134,6 +219,12 @@ pub async fn anthropic_tool_loop(
         }
 
         if body.stop_reason.as_deref() == Some("pause_turn") {
+            pauses += 1;
+            if pauses > MAX_PAUSE_CONTINUATIONS {
+                return Err(format!(
+                    "Anthropic paused {label} more than {MAX_PAUSE_CONTINUATIONS} times"
+                ));
+            }
             request.messages.push(AnthropicMessage {
                 role: "assistant".to_string(),
                 content: serde_json::Value::Array(body.content),
@@ -143,25 +234,35 @@ pub async fn anthropic_tool_loop(
 
         if !anthropic_has_tool_use(&body.content) || body.stop_reason.as_deref() != Some("tool_use")
         {
-            if anthropic_stop_fails(body.stop_reason.as_deref(), accept_output_cap) {
-                return Err(format!(
-                    "Anthropic truncated {label} because the output-token limit was reached"
-                ));
+            if let Some(error) =
+                anthropic_stop_error(body.stop_reason.as_deref(), accept_output_cap, label)
+            {
+                return Err(error);
             }
             return Ok((anthropic_extract_text(&body.content), usage.usage.clone()));
         }
+        if finalizing {
+            return Err(kept_calling_tools("Anthropic", label));
+        }
 
+        let mut argument_bytes = Vec::new();
         for block in &body.content {
             if block.get("type").and_then(serde_json::Value::as_str) == Some("tool_use") {
                 let input = block.get("input").unwrap_or(&serde_json::Value::Null);
-                let argument_bytes = serialized_size_limited(
+                argument_bytes.push(serialized_size_limited(
                     input,
                     MAX_TOOL_ARGUMENT_BYTES,
                     "Anthropic tool-call arguments",
-                )?;
-                tool_budget.reserve_tool_call(argument_bytes)?;
-                if let Some(name) = block.get("name").and_then(serde_json::Value::as_str) {
-                    usage.tool_calls.add_kind(direct_tool_kind(name), 1);
+                )?);
+            }
+        }
+        let budget_left = reserve_turn(&mut tool_budget, argument_bytes)?;
+        if budget_left {
+            for block in &body.content {
+                if block.get("type").and_then(serde_json::Value::as_str) == Some("tool_use") {
+                    if let Some(name) = block.get("name").and_then(serde_json::Value::as_str) {
+                        usage.tool_calls.add_kind(direct_tool_kind(name), 1);
+                    }
                 }
             }
         }
@@ -181,17 +282,21 @@ pub async fn anthropic_tool_loop(
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("");
             let input = block.get("input").unwrap_or(&serde_json::Value::Null);
-            let result = execute_tool(
-                app,
-                name,
-                input,
-                label,
-                iteration,
-                &mut tool_budget,
-                access,
-                &ANTHROPIC_MEDIA_POLICY,
-            )
-            .await;
+            let result = if budget_left {
+                execute_tool(
+                    app,
+                    name,
+                    input,
+                    label,
+                    tool_rounds,
+                    &mut tool_budget,
+                    access,
+                    &ANTHROPIC_MEDIA_POLICY,
+                )
+                .await
+            } else {
+                ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
+            };
             let (content, is_error) = anthropic_tool_result_content(result);
             let mut tool_result = serde_json::json!({
                 "type": "tool_result",
@@ -213,11 +318,13 @@ pub async fn anthropic_tool_loop(
             role: "user".to_string(),
             content: serde_json::Value::Array(tool_results),
         });
+        tool_rounds += 1;
+        if must_finalize(tool_rounds, !budget_left) {
+            finalizing = true;
+            anthropic_append_final_note(&mut request.messages);
+            log_finalizing(app, label);
+        }
     }
-
-    Err(format!(
-        "Tool loop exceeded {MAX_TOOL_ITERATIONS} iterations"
-    ))
 }
 
 /// Run the tool-use loop for an OpenAI-compatible Chat Completions endpoint.
@@ -237,7 +344,7 @@ pub async fn openai_tool_loop(
     api_key: &str,
     provider: &str,
     mut request: OpenAIRequest,
-    timeout_secs: u64,
+    clock: StepClock,
     label: &str,
     drop_tools_on_400: bool,
     accept_output_cap: bool,
@@ -249,29 +356,34 @@ pub async fn openai_tool_loop(
     };
     let mut tool_budget = ToolBudget::default();
     let mut web_budget = web::Budget::default();
-    let start = std::time::Instant::now();
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
     let mut tools_retry_used = false;
     let mut effort_retry_used = false;
+    // Compatibility retries are one-shot each and don't count as tool rounds.
+    let mut requests_sent = 0usize;
+    let mut tool_rounds = 0usize;
+    let mut finalizing = false;
 
-    for iteration in 0..MAX_TOOL_ITERATIONS {
+    loop {
         if crate::cancellation::is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
         validate_tool_history(&request.messages, provider)?;
 
-        let elapsed = start.elapsed().as_secs();
-        if elapsed + MIN_REMAINING_SECS > timeout_secs {
+        if !clock.has_time_for_request() {
             return Err(format!(
-                "Step timeout ({timeout_secs}s) exceeded after {iteration} API requests"
+                "Step timeout ({}s) exceeded after {requests_sent} API requests",
+                clock.timeout_secs()
             ));
         }
-        let request_timeout = timeout_secs - elapsed;
+        let request_timeout = clock.remaining();
 
-        let mut req = client
-            .post(&url)
-            .timeout(std::time::Duration::from_secs(request_timeout))
-            .json(&request);
+        let mut req = client.post(&url).timeout(request_timeout);
+        req = if finalizing {
+            req.json(&openai_final_body(&request)?)
+        } else {
+            req.json(&request)
+        };
         req = authorize(ApiProvider::OpenAi, req, api_key);
         let pass_key = crate::pipeline::logging::current_pass();
         let (resp, receipt) = send_with_status_retry(
@@ -282,9 +394,11 @@ pub async fn openai_tool_loop(
             pass_key.as_deref(),
             &request.model,
             u64::from(request.max_completion_tokens.unwrap_or(4096)),
-            iteration == 0,
+            requests_sent == 0,
+            clock.deadline(),
         )
         .await?;
+        requests_sent += 1;
 
         let status = resp.status();
         if !status.is_success() {
@@ -363,11 +477,21 @@ pub async fn openai_tool_loop(
 
         if let Some(tool_calls) = &choice.message.tool_calls {
             if !tool_calls.is_empty() {
-                for tool_call in tool_calls {
-                    tool_budget.reserve_tool_call(tool_call.function.arguments.len())?;
-                    usage
-                        .tool_calls
-                        .add_kind(direct_tool_kind(&tool_call.function.name), 1);
+                if finalizing {
+                    return Err(kept_calling_tools(provider, label));
+                }
+                let budget_left = reserve_turn(
+                    &mut tool_budget,
+                    tool_calls
+                        .iter()
+                        .map(|tool_call| tool_call.function.arguments.len()),
+                )?;
+                if budget_left {
+                    for tool_call in tool_calls {
+                        usage
+                            .tool_calls
+                            .add_kind(direct_tool_kind(&tool_call.function.name), 1);
+                    }
                 }
                 // Append assistant message with tool calls
                 request.messages.push(choice.message.clone());
@@ -375,7 +499,9 @@ pub async fn openai_tool_loop(
                 // Execute each tool and append results
                 let mut pending_images = Vec::new();
                 for tc in tool_calls {
-                    let result =
+                    let result = if !budget_left {
+                        ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
+                    } else {
                         match serde_json::from_str::<serde_json::Value>(&tc.function.arguments) {
                             Ok(_) if !web::declared(&request.tools, &tc.function.name) => {
                                 ToolResult::Error(format!(
@@ -384,8 +510,7 @@ pub async fn openai_tool_loop(
                                 ))
                             }
                             Ok(input) if web::is_web(&tc.function.name) => {
-                                let remaining = std::time::Duration::from_secs(timeout_secs)
-                                    .saturating_sub(start.elapsed());
+                                let remaining = clock.remaining();
                                 web::within_deadline(
                                     web::execute(
                                         app,
@@ -405,7 +530,7 @@ pub async fn openai_tool_loop(
                                     &tc.function.name,
                                     &input,
                                     label,
-                                    iteration,
+                                    tool_rounds,
                                     &mut tool_budget,
                                     access,
                                     &OPENAI_MEDIA_POLICY,
@@ -415,7 +540,8 @@ pub async fn openai_tool_loop(
                             Err(error) => ToolResult::Error(format!(
                                 "Tool arguments were not valid JSON: {error}"
                             )),
-                        };
+                        }
+                    };
                     append_openai_tool_result(
                         &mut request.messages,
                         &tc.id,
@@ -426,6 +552,12 @@ pub async fn openai_tool_loop(
                 // OpenAI requires the complete set of tool messages to follow
                 // the assistant tool-call message before any new user content.
                 append_openai_image_message(&mut request.messages, pending_images);
+                tool_rounds += 1;
+                if must_finalize(tool_rounds, !budget_left) {
+                    finalizing = true;
+                    openai_append_final_note(&mut request.messages);
+                    log_finalizing(app, label);
+                }
                 continue;
             }
         }
@@ -437,22 +569,17 @@ pub async fn openai_tool_loop(
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        // `accept_output_cap` is a warm-up's: see `anthropic_stop_fails`.
-        let stopped_at_cap = choice.finish_reason.as_deref() == Some("length");
-        if openai_output_incomplete(choice.finish_reason.as_deref())
-            && !(stopped_at_cap && accept_output_cap)
-        {
-            return Err(format!(
-                "{provider} did not complete {label} (finish reason: {})",
-                choice.finish_reason.as_deref().unwrap_or("unknown")
-            ));
+        if let Some(error) = openai_stop_error(
+            choice.finish_reason.as_deref(),
+            openai_refusal(&bytes).as_deref(),
+            accept_output_cap,
+            provider,
+            label,
+        ) {
+            return Err(error);
         }
         return Ok((text, usage.usage.clone()));
     }
-
-    Err(format!(
-        "Tool loop exceeded {MAX_TOOL_ITERATIONS} iterations"
-    ))
 }
 
 pub struct GoogleToolLoopContext<'a> {
@@ -460,7 +587,7 @@ pub struct GoogleToolLoopContext<'a> {
     pub client: &'a reqwest::Client,
     pub api_key: &'a str,
     pub model: &'a str,
-    pub timeout_secs: u64,
+    pub clock: StepClock,
     pub label: &'a str,
     pub access: &'a ToolAccess,
     pub accept_output_cap: bool,
@@ -476,7 +603,7 @@ pub async fn google_tool_loop(
         client,
         api_key,
         model,
-        timeout_secs,
+        clock,
         label,
         access,
         accept_output_cap,
@@ -490,25 +617,27 @@ pub async fn google_tool_loop(
         usage: Usage::default(),
     };
     let mut tool_budget = ToolBudget::default();
-    let start = std::time::Instant::now();
+    let mut requests_sent = 0usize;
+    let mut tool_rounds = 0usize;
+    let mut finalizing = false;
 
-    for iteration in 0..MAX_TOOL_ITERATIONS {
+    loop {
         if crate::cancellation::is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
         validate_tool_history(&request.contents, "Google")?;
 
-        let elapsed = start.elapsed().as_secs();
-        if elapsed + MIN_REMAINING_SECS > timeout_secs {
+        if !clock.has_time_for_request() {
             return Err(format!(
-                "Step timeout ({timeout_secs}s) exceeded after {iteration} API requests"
+                "Step timeout ({}s) exceeded after {requests_sent} API requests",
+                clock.timeout_secs()
             ));
         }
-        let request_timeout = timeout_secs - elapsed;
+        let request_timeout = clock.remaining();
 
         let pass_key = crate::pipeline::logging::current_pass();
         let request_builder = authorize(ApiProvider::Google, client.post(&url), api_key)
-            .timeout(std::time::Duration::from_secs(request_timeout))
+            .timeout(request_timeout)
             .json(&request);
         let (resp, receipt) = send_with_status_retry(
             app,
@@ -522,9 +651,11 @@ pub async fn google_tool_loop(
                 .as_ref()
                 .and_then(|v| v["maxOutputTokens"].as_u64())
                 .unwrap_or(4096),
-            iteration == 0,
+            requests_sent == 0,
+            clock.deadline(),
         )
         .await?;
+        requests_sent += 1;
 
         let status = resp.status();
         if !status.is_success() {
@@ -612,16 +743,24 @@ pub async fn google_tool_loop(
             .collect::<Result<_, _>>()?;
 
         if !function_calls.is_empty() {
+            if finalizing {
+                return Err(kept_calling_tools("Google", label));
+            }
+            let mut argument_bytes = Vec::with_capacity(function_calls.len());
             for function_call in &function_calls {
-                let argument_bytes = serialized_size_limited(
+                argument_bytes.push(serialized_size_limited(
                     &function_call.args,
                     MAX_TOOL_ARGUMENT_BYTES,
                     "Google tool-call arguments",
-                )?;
-                tool_budget.reserve_tool_call(argument_bytes)?;
-                usage
-                    .tool_calls
-                    .add_kind(direct_tool_kind(&function_call.name), 1);
+                )?);
+            }
+            let budget_left = reserve_turn(&mut tool_budget, argument_bytes)?;
+            if budget_left {
+                for function_call in &function_calls {
+                    usage
+                        .tool_calls
+                        .add_kind(direct_tool_kind(&function_call.name), 1);
+                }
             }
             // Append model response to contents
             request.contents.push(candidate.content.clone());
@@ -631,17 +770,21 @@ pub async fn google_tool_loop(
                 Vec::with_capacity(function_calls.len());
             let mut image_parts = Vec::new();
             for fc in &function_calls {
-                let result = execute_tool(
-                    app,
-                    &fc.name,
-                    &fc.args,
-                    label,
-                    iteration,
-                    &mut tool_budget,
-                    access,
-                    &GOOGLE_MEDIA_POLICY,
-                )
-                .await;
+                let result = if budget_left {
+                    execute_tool(
+                        app,
+                        &fc.name,
+                        &fc.args,
+                        label,
+                        tool_rounds,
+                        &mut tool_budget,
+                        access,
+                        &GOOGLE_MEDIA_POLICY,
+                    )
+                    .await
+                } else {
+                    ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
+                };
                 let (function_response, images) = google_tool_result_parts(fc, result);
                 response_parts.push(function_response);
                 image_parts.extend(images);
@@ -652,6 +795,12 @@ pub async fn google_tool_loop(
                 role: "user".to_string(),
                 parts: response_parts,
             });
+            tool_rounds += 1;
+            if must_finalize(tool_rounds, !budget_left) {
+                finalizing = true;
+                google_finalize(&mut request);
+                log_finalizing(app, label);
+            }
             continue;
         }
 
@@ -673,10 +822,6 @@ pub async fn google_tool_loop(
 
         return Ok((text, usage.usage.clone()));
     }
-
-    Err(format!(
-        "Tool loop exceeded {MAX_TOOL_ITERATIONS} iterations"
-    ))
 }
 
 // ── Shared helpers ─────────────────────────────────────────────────

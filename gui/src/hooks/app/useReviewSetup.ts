@@ -51,6 +51,11 @@ export function useReviewSetup() {
   >(null);
   const [parallelOverrides, setParallelOverrides] =
     useState<RunParallelOverrides | null>(null);
+  // The Settings default model that New review copied into parallelOverrides.
+  // While the overrides still hold that copy, a new default replaces it.
+  const [parallelOverridesSeed, setParallelOverridesSeed] = useState<
+    string | null
+  >(null);
   // Variables and extra input slots the active profile declares; both drive
   // the pre-run options modal.
   const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
@@ -159,6 +164,7 @@ export function useReviewSetup() {
       }
       setRunProfileConfigSnapshotId(null);
       setParallelOverrides(null);
+      setParallelOverridesSeed(null);
       setDepsScope("system");
       dependencyRequest.current += 1;
       setDepsReport(null);
@@ -206,6 +212,8 @@ export function useReviewSetup() {
     setRunConfigError,
     parallelOverrides,
     setParallelOverrides,
+    parallelOverridesSeed,
+    setParallelOverridesSeed,
     pendingRun,
     setPendingRun,
     loadRunSetup,

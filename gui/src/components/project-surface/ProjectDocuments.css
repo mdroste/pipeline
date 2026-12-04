@@ -1,0 +1,63 @@
+.project-document-reader {
+  container: document-reader / inline-size;
+}
+.document-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.document-picker-trigger {
+  min-width: 0;
+  flex: 1 1 12rem;
+  justify-content: space-between;
+}
+.document-layout-choice {
+  width: auto;
+  max-width: 100%;
+}
+.project-document-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: 0.75rem;
+  flex-direction: column;
+}
+.project-document-panes > * {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+@container document-reader (min-width: 42rem) {
+  .project-document-panes[data-layout="side-by-side"] {
+    flex-direction: row;
+  }
+}
+@container document-reader (min-width: 60rem) {
+  .project-document-panes[data-layout="auto"] {
+    flex-direction: row;
+  }
+}
+
+.document-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+@container document-reader (max-width: 42rem) {
+  .document-picker-trigger {
+    flex-basis: 100%;
+  }
+  .document-toolbar-actions {
+    width: 100%;
+  }
+  .document-toolbar-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: normal;
+  }
+}

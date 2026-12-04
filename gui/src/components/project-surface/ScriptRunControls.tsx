@@ -243,7 +243,7 @@ export default function ScriptRunControls({
               Pipeline stops this command after {review.profile.timeoutSeconds}{" "}
               seconds.
             </p>
-            <pre className="overflow-auto whitespace-pre-wrap text-[0.6875rem]">
+            <pre className="overflow-auto whitespace-pre-wrap text-ui-meta">
               {JSON.stringify(
                 {
                   command: review.preview.command,

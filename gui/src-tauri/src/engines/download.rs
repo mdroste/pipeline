@@ -40,6 +40,8 @@ enum Failure {
     },
     /// This source cannot supply the artifact, but another one might.
     Source(String),
+    /// The finished file failed its checksum; its bytes must not be kept.
+    Mismatch(String),
     /// Cancellation or a local error that no other source can fix.
     Stop(String),
 }
@@ -100,6 +102,49 @@ impl Transfer {
             bytes: 0,
             total_bytes: None,
             meter: Meter::new(Instant::now(), 0),
+        })
+    }
+
+    /// Continue a file kept from an earlier, interrupted attempt. Its bytes
+    /// are hashed again from disk, so the digest always covers exactly what
+    /// is stored; a file over the size limit starts again.
+    fn resume(destination: &Path, max_bytes: u64) -> std::io::Result<Self> {
+        use std::io::Read as _;
+        if let Ok(metadata) = std::fs::symlink_metadata(destination) {
+            if !metadata.is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "a partial download is not a regular file",
+                ));
+            }
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(destination)?;
+        let mut hasher = Sha256::new();
+        let mut bytes = 0u64;
+        if file.metadata()?.len() <= max_bytes {
+            let mut chunk = vec![0u8; 1024 * 1024];
+            loop {
+                let count = file.read(&mut chunk)?;
+                if count == 0 {
+                    break;
+                }
+                hasher.update(&chunk[..count]);
+                bytes += count as u64;
+            }
+        }
+        file.set_len(bytes)?;
+        file.seek(SeekFrom::Start(bytes))?;
+        Ok(Self {
+            file,
+            hasher,
+            bytes,
+            total_bytes: None,
+            meter: Meter::new(Instant::now(), bytes),
         })
     }
 
@@ -206,31 +251,75 @@ pub(super) async fn download_verified(
     fetch_verified(&job, sources, destination, expected_sha256).await
 }
 
+/// Download into `partial`, continuing whatever an earlier, interrupted
+/// attempt left there, so a cancelled multi-GB download is not started over.
+/// A file that fails its checksum is emptied: only bytes still on their way
+/// to the pinned digest survive a failed call.
+pub(super) async fn download_verified_resuming(
+    app: &crate::emit::EventBus,
+    sources: &[String],
+    partial: &Path,
+    expected_sha256: &str,
+    max_bytes: u64,
+    label: &str,
+) -> Result<u64, String> {
+    let path = partial.to_path_buf();
+    let transfer = tokio::task::spawn_blocking(move || Transfer::resume(&path, max_bytes))
+        .await
+        .map_err(|error| format!("Failed to stage {label}: {error}"))?
+        .map_err(|error| format!("Failed to stage {label}: {error}"))?;
+    if transfer.bytes > 0 {
+        if format!("{:x}", transfer.hasher.clone().finalize()) == expected_sha256 {
+            log(app, format!("Using the {label} already downloaded"));
+            return Ok(transfer.bytes);
+        }
+        log(
+            app,
+            format!(
+                "Resuming the {label} download at {} MB",
+                transfer.bytes / 1_000_000
+            ),
+        );
+    }
+    let client = download_client(true)?;
+    let job = Job {
+        client: &client,
+        app,
+        max_bytes,
+        label,
+    };
+    let result = fetch_into(&job, sources, transfer, expected_sha256).await;
+    report_download(app, None);
+    result
+}
+
 async fn fetch_verified(
     job: &Job<'_>,
     sources: &[String],
     destination: &Path,
     expected_sha256: &str,
 ) -> Result<u64, String> {
-    let result = fetch_first_source(job, sources, destination, expected_sha256).await;
+    let result = match Transfer::create(destination) {
+        Ok(transfer) => fetch_into(job, sources, transfer, expected_sha256).await,
+        Err(error) => Err(format!("Failed to stage {}: {error}", job.label)),
+    };
     report_download(job.app, None);
     result
 }
 
-async fn fetch_first_source(
+async fn fetch_into(
     job: &Job<'_>,
     sources: &[String],
-    destination: &Path,
+    mut transfer: Transfer,
     expected_sha256: &str,
 ) -> Result<u64, String> {
     let label = job.label;
-    let mut transfer = Transfer::create(destination)
-        .map_err(|error| format!("Failed to stage {label}: {error}"))?;
     let mut failures = Vec::new();
-    for url in sources {
+    for (index, url) in sources.iter().enumerate() {
         log(job.app, format!("Downloading {label} ({url})"));
         job.report(&transfer, false);
-        let message = match fetch_source(job, url, &mut transfer, expected_sha256).await {
+        let (message, corrupt) = match fetch_source(job, url, &mut transfer, expected_sha256).await
+        {
             Ok(()) => {
                 log(
                     job.app,
@@ -239,13 +328,17 @@ async fn fetch_first_source(
                 return Ok(transfer.bytes);
             }
             Err(Failure::Stop(message)) => return Err(message),
-            Err(Failure::Source(message) | Failure::Transient { message, .. }) => message,
+            Err(Failure::Source(message) | Failure::Transient { message, .. }) => (message, false),
+            Err(Failure::Mismatch(message)) => (message, true),
         };
         log(job.app, format!("{label}: {message}"));
         failures.push(message);
-        transfer
-            .restart()
-            .map_err(|error| format!("Failed to reset {label}: {error}"))?;
+        // Bytes that may still be good stay for a later, resumed attempt.
+        if corrupt || index + 1 < sources.len() {
+            transfer
+                .restart()
+                .map_err(|error| format!("Failed to reset {label}: {error}"))?;
+        }
     }
     Err(format!("{label} download failed: {}", failures.join("; ")))
 }
@@ -296,7 +389,7 @@ async fn fetch_source(
         .map_err(|error| Failure::Stop(format!("Failed to sync {}: {error}", job.label)))?;
     let actual = format!("{:x}", transfer.hasher.clone().finalize());
     if actual != expected_sha256 {
-        return Err(Failure::Source(format!(
+        return Err(Failure::Mismatch(format!(
             "checksum mismatch from {host} (expected {expected_sha256}, got {actual}). \
              Refusing to install."
         )));

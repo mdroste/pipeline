@@ -740,3 +740,88 @@ fn a_legacy_configuration_never_replaces_a_migrated_profile() {
         b"an old default"
     );
 }
+
+fn mark_all_catalog_migrations_except_these(dir: &Path, skipped: &[&str]) {
+    for marker in CATALOG_MIGRATION_MARKERS {
+        if !skipped.contains(marker) {
+            fs::write(dir.join(marker), b"recorded\n").unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_suite_replaced_during_an_old_store_upgrade_keeps_its_current_artifact_flow() {
+    // A store from before the v6 marker, holding the free-form grant suite.
+    let dir = tempfile::tempdir().unwrap();
+    mark_all_catalog_migrations_except_these(
+        dir.path(),
+        &[
+            ".builtin-catalog-v6",
+            ".structured-grant-review-contract-v2",
+        ],
+    );
+    let current = grant_review_profile();
+    let legacy_steps = current
+        .steps
+        .iter()
+        .filter(|step| step.id != "grant_validate")
+        .map(|step| StepConfig {
+            output_schema: None,
+            ..step.clone()
+        })
+        .collect::<Vec<_>>();
+    let legacy = ProfileData::new(
+        "Grant Proposal Review",
+        legacy_steps,
+        MergeConfig::default(),
+    );
+    let path = dir.path().join(format!("{GRANT_REVIEW_ID}.json"));
+    fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+
+    migrate_builtin_catalog(dir.path()).unwrap();
+
+    let replaced: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&replaced).unwrap(),
+        serde_json::to_value(&current).unwrap(),
+        "the v6 artifact-flow refresh must not rewrite a suite installed in this upgrade"
+    );
+    assert!(dir.path().join(".builtin-catalog-v6").exists());
+}
+
+#[test]
+fn a_damaged_builtin_never_blocks_the_one_time_migrations() {
+    let dir = tempfile::tempdir().unwrap();
+    let skipped = [
+        ".builtin-catalog-v4",
+        ".builtin-catalog-v6",
+        ".builtin-catalog-v8",
+        ".builtin-catalog-v10",
+        ".structured-auto-review-contract-v2",
+        ".modular-auto-review-contract-v1",
+        ".compact-auto-review-prompt-v1",
+        ".prompt-parsimony-v1",
+        ".structured-grant-review-contract-v2",
+        ".declaude-editorial-contract-v1",
+    ];
+    mark_all_catalog_migrations_except_these(dir.path(), &skipped);
+    let damaged = b"{\"name\": \"Truncated by a sync tool\", \"steps\": [";
+    let files = [
+        format!("{PAPER_REVIEW_ID}.json"),
+        format!("{PAPER_REVIEW_FAST_ID}.json"),
+        format!("{GRANT_REVIEW_ID}.json"),
+        "declaude.json".to_string(),
+    ];
+    for file in &files {
+        fs::write(dir.path().join(file), damaged).unwrap();
+    }
+
+    migrate_builtin_catalog(dir.path()).unwrap();
+
+    for file in &files {
+        assert_eq!(fs::read(dir.path().join(file)).unwrap(), damaged, "{file}");
+    }
+    for marker in skipped {
+        assert!(dir.path().join(marker).exists(), "{marker}");
+    }
+}

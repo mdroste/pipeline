@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { projectClient } from "../lib/projectClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
-import { detectReportIssues } from "../lib/issues";
+import { detectReportIssues, type Issue } from "../lib/issues";
 import { listProjectReviewLinks } from "../lib/workbench/releaseClient";
 import {
   reviewsForProject,
@@ -144,16 +144,46 @@ export default function useResearchSearch(
         .sort((a, b) => (b.created ?? "").localeCompare(a.created ?? "")),
     [runs, projectId, runProjects],
   );
+  // Findings read so far, by run, so showing more reads only the new reports.
+  // A failed read is kept as null until Retry.
+  const reports = useRef<{
+    attempt: number;
+    issues: Map<string, Issue[] | null>;
+  }>({ attempt, issues: new Map() });
   useEffect(() => {
     let live = true;
-    setFindings({ entries: [], notices: [], loading: true });
-    if (content.loading)
+    if (reports.current.attempt !== attempt)
+      reports.current = { attempt, issues: new Map() };
+    const read = reports.current.issues;
+    const wanted = scopedRuns.slice(0, limit);
+    const collect = () => {
+      const entries: ResearchSearchEntry[] = [];
+      const notices: string[] = [];
+      for (const run of wanted) {
+        if (!read.has(run.run_id)) continue;
+        const issues = read.get(run.run_id);
+        if (issues)
+          entries.push(
+            ...findingSearchEntries(
+              run.run_id,
+              run.title || run.input_name,
+              issues,
+              runProjects.get(run.run_id),
+            ),
+          );
+        else
+          notices.push(`Findings unavailable: ${run.title || run.input_name}.`);
+      }
+      return { entries, notices };
+    };
+    if (content.loading) {
+      setFindings({ entries: [], notices: [], loading: true });
       return () => {
         live = false;
       };
-    const pending = scopedRuns.slice(0, limit);
-    const entries: ResearchSearchEntry[] = [];
-    const notices: string[] = [];
+    }
+    setFindings({ ...collect(), loading: true });
+    const pending = wanted.filter((run) => !read.has(run.run_id));
     const worker = async () => {
       while (live && pending.length) {
         const run = pending.shift()!;
@@ -162,22 +192,15 @@ export default function useResearchSearch(
             runId: run.run_id,
           });
           if (!live) return;
-          entries.push(
-            ...findingSearchEntries(
-              run.run_id,
-              run.title || run.input_name,
-              detectReportIssues(report) ?? [],
-              runProjects.get(run.run_id),
-            ),
-          );
+          read.set(run.run_id, detectReportIssues(report) ?? []);
         } catch {
           if (!live) return;
-          notices.push(`Findings unavailable: ${run.title || run.input_name}.`);
+          read.set(run.run_id, null);
         }
       }
     };
     void Promise.all([worker(), worker(), worker()]).then(() => {
-      if (live) setFindings({ entries, notices, loading: false });
+      if (live) setFindings({ ...collect(), loading: false });
     });
     return () => {
       live = false;

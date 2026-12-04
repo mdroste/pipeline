@@ -263,7 +263,19 @@ export function createProjectTutorialEnvironment(
     projectClient: {
       home: async () => sample.home,
       mutate,
-      taskPage: async () => ({ records: [], nextCursor: null }),
+      taskPage: async (_workspaceId, _cursor, query = "", status = "all") => ({
+        records: sample.home.tasks.filter(
+          (task) =>
+            task.body.objective
+              .toLocaleLowerCase()
+              .includes(query.trim().toLocaleLowerCase()) &&
+            (status === "all" ||
+              (status === "open"
+                ? !["completed", "rejected"].includes(task.body.status)
+                : task.body.status === status)),
+        ),
+        nextCursor: null,
+      }),
     },
     workspaceClient: {
       createWorkspace: async ({ name, root }) => {

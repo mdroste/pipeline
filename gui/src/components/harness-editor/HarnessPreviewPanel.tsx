@@ -58,7 +58,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-3">
         {facts.map(([label, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            <dt className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
               {label}
             </dt>
             <dd
@@ -71,14 +71,14 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
         ))}
       </dl>
       <section>
-        <h3 className="text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
           Modules
         </h3>
         <div className="mt-1 flex flex-wrap gap-1">
           {effective.enabledModules.map((id) => (
             <span
               key={id}
-              className="rounded bg-success-soft px-2 py-0.5 text-[0.6875rem] text-success"
+              className="rounded bg-success-soft px-2 py-0.5 text-ui-meta text-success"
             >
               {name(id)}
             </span>
@@ -86,7 +86,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
           {effective.unavailableModules.map((id) => (
             <span
               key={id}
-              className="rounded bg-gray-200 px-2 py-0.5 text-[0.6875rem] text-gray-500 dark:bg-neutral-800"
+              className="rounded bg-gray-200 px-2 py-0.5 text-ui-meta text-gray-500 dark:bg-neutral-800"
             >
               {name(id)} · unavailable
             </span>
@@ -94,7 +94,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
           {effective.enabledModules.length +
             effective.unavailableModules.length ===
             0 && (
-            <span className="text-[0.6875rem] text-gray-500">
+            <span className="text-ui-meta text-gray-500">
               No research modules selected.
             </span>
           )}
@@ -109,7 +109,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
         </p>
       ))}
       <section className="space-y-2">
-        <h3 className="text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
           Developer instructions, in order
         </h3>
         {instructionSections(effective).map((section) => (
@@ -117,17 +117,17 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
             key={section.id}
             className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
           >
-            <h4 className="border-b border-gray-100 px-3 py-1.5 text-[0.6875rem] font-semibold text-gray-700 dark:border-gray-800 dark:text-gray-300">
+            <h4 className="border-b border-gray-100 px-3 py-1.5 text-ui-meta font-semibold text-gray-700 dark:border-gray-800 dark:text-gray-300">
               {section.label}
             </h4>
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 text-[0.6875rem] leading-relaxed text-gray-700 dark:text-gray-300">
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 text-ui-meta leading-relaxed text-gray-700 dark:text-gray-300">
               {section.text}
             </pre>
           </article>
         ))}
       </section>
-      <section className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
-        <h3 className="text-[0.625rem] font-semibold uppercase tracking-wide">
+      <section className="text-ui-meta text-gray-500 dark:text-gray-400">
+        <h3 className="text-ui-meta font-semibold uppercase tracking-wide">
           Other instruction sources
         </h3>
         <p className="mt-1">

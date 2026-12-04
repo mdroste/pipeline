@@ -283,6 +283,41 @@ fn an_unchanged_folder_keeps_its_fingerprint_from_run_to_run() {
     assert_ne!(first, fingerprint("third-run"));
 }
 
+/// The copy keeps `build/`, so the inventory, the fingerprint and fan-out
+/// must all see the code there too.
+#[test]
+fn a_package_build_folder_reaches_inventory_fingerprint_and_fan_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let package = temp.path().join("package");
+    std::fs::create_dir_all(package.join("build/code")).unwrap();
+    std::fs::create_dir_all(package.join("analysis/code")).unwrap();
+    std::fs::write(package.join("build/code/clean.do"), "do clean").unwrap();
+    std::fs::write(package.join("analysis/code/run.do"), "do run").unwrap();
+    let ingest = |run: &str| {
+        let captured = capture(&package, "folder", &temp.path().join(run));
+        let tree = captured.source_path.unwrap();
+        let inventory = crate::pipeline::extract::ingest_folder(tree.to_str().unwrap()).unwrap();
+        (tree, inventory)
+    };
+
+    let (tree, inventory) = ingest("first-run");
+    assert!(inventory.text.contains("| build/code/clean.do |"));
+    assert!(inventory.text.contains("| analysis/code/run.do |"));
+    let mut matched = crate::pipeline::glob::expand(&tree, "**/*.do", 10).matches;
+    matched.sort();
+    assert_eq!(matched.len(), 2, "{matched:?}");
+    assert!(matched[0]
+        .replace('\\', "/")
+        .ends_with("analysis/code/run.do"));
+    assert!(matched[1]
+        .replace('\\', "/")
+        .ends_with("build/code/clean.do"));
+
+    // A same-size edit inside build/ is a different package.
+    std::fs::write(package.join("build/code/clean.do"), "do CLEAN").unwrap();
+    assert_ne!(inventory.paper_hash, ingest("second-run").1.paper_hash);
+}
+
 #[test]
 fn a_complete_folder_copy_leaves_no_record() {
     let temp = tempfile::tempdir().unwrap();

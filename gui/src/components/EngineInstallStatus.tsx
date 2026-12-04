@@ -203,12 +203,12 @@ export default function EngineInstallStatus({
 
       {logLines.length > 0 && (
         <details onToggle={followLog}>
-          <summary className="cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          <summary className="cursor-pointer select-none text-ui-label text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
             Show details
           </summary>
           <pre
             ref={logRef}
-            className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-white p-2.5 font-mono text-[0.6875rem] leading-relaxed text-gray-600 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-400"
+            className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-white p-2.5 font-mono text-ui-meta leading-relaxed text-gray-600 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-400"
           >
             {logLines.join("\n")}
           </pre>

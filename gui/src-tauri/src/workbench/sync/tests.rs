@@ -3,12 +3,12 @@ use serde_json::json;
 use std::fs;
 use tempfile::TempDir;
 
-struct Device {
+pub(super) struct Device {
     _temp: TempDir,
-    store: Store,
+    pub(super) store: Store,
 }
 impl Device {
-    fn new(folder: &Path, name: &str) -> Self {
+    pub(super) fn new(folder: &Path, name: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::open_at(&temp.path().join("library")).unwrap();
         configure(
@@ -22,13 +22,13 @@ impl Device {
         .unwrap();
         Self { _temp: temp, store }
     }
-    fn sql(&self, sql: &str) {
+    pub(super) fn sql(&self, sql: &str) {
         self.store.connection().unwrap().execute_batch(sql).unwrap();
     }
-    fn run(&self) -> Status {
+    pub(super) fn run(&self) -> Status {
         cycle(&self.store, json!({}), None).unwrap()
     }
-    fn title(&self) -> String {
+    pub(super) fn title(&self) -> String {
         self.store
             .connection()
             .unwrap()
@@ -38,7 +38,7 @@ impl Device {
             .unwrap()
     }
 }
-fn seed(device: &Device) {
+pub(super) fn seed(device: &Device) {
     device.sql("INSERT INTO workspaces(id,name,created_at,updated_at) VALUES('project','Study','2026-12-01','2026-12-01'); INSERT INTO sessions(id,workspace_id,title,draft,created_at,updated_at) VALUES('chat','project','Analysis','local draft','2026-12-01','2026-12-01');");
 }
 
@@ -220,8 +220,10 @@ fn incomplete_history_waits_and_malformed_delivery_cannot_change_local_data() {
     assert!(parent.exists());
     b.run();
     assert_eq!(b.title(), "New title");
+    // A damaged file is reported and left out; it never stops other records.
     fs::write(root.join("revisions/broken.json"), b"{partial").unwrap();
-    assert!(cycle(&b.store, json!({}), None).is_err());
+    let result = cycle(&b.store, json!({}), None).unwrap();
+    assert!(result.pending.iter().any(|p| p.contains("broken.json")));
     assert_eq!(b.title(), "New title");
 }
 

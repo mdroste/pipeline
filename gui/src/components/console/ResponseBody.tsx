@@ -90,9 +90,14 @@ function PagedText({
   followTail?: boolean;
   onPause?: () => void;
 }) {
-  const [page, setPage] = useState(0);
+  // null means "the last page": set while following, so the reader stays on
+  // the page it was showing when following stops. A page number is only kept
+  // after the reader picks one.
+  const [page, setPage] = useState<number | null>(followTail ? null : 0);
+  if (followTail && page !== null) setPage(null);
   const pages = Math.max(1, Math.ceil(text.length / PAGE_CHARS));
-  const current = followTail ? pages - 1 : Math.min(page, pages - 1);
+  const current =
+    followTail || page === null ? pages - 1 : Math.min(page, pages - 1);
   const chunk = text.slice(current * PAGE_CHARS, (current + 1) * PAGE_CHARS);
   return (
     <>

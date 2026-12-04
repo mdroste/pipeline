@@ -343,3 +343,118 @@ fn text_fallback_without_a_bundle_still_verifies() {
     let outcome = verify_evidence(&index, &evidence("a memorable sentence"), &mut no_source);
     assert_eq!(outcome.status, VERIFIED);
 }
+
+fn source_evidence(quote: &str, line: u32) -> FindingEvidence {
+    let mut item = evidence(quote);
+    item.evidence_type = "source".into();
+    item.source_path = "code/main.do".into();
+    item.artifact_path = "evidence/main.do".into();
+    item.line_start = Some(line);
+    item
+}
+
+#[test]
+fn a_repeated_source_line_verifies_at_the_cited_occurrence() {
+    let index = DocumentIndex::from_text("", false);
+    let mut text = String::from("use data, clear\nreg y x, robust\n");
+    for line in 3..=19 {
+        text.push_str(&format!("display {line}\n"));
+    }
+    text.push_str("reg y x, robust\n");
+    let mut read = |_: &str| Some(text.clone());
+    let outcome = verify_evidence(&index, &source_evidence("reg y x, robust", 20), &mut read);
+    assert_eq!(outcome.status, VERIFIED);
+    assert_eq!(outcome.matched.unwrap().line, Some(20));
+    let outcome = verify_evidence(&index, &source_evidence("reg y x, robust", 2), &mut read);
+    assert_eq!(outcome.status, VERIFIED);
+    assert_eq!(outcome.matched.unwrap().line, Some(2));
+    // Cited where the line is not: the first occurrence is reported.
+    let outcome = verify_evidence(&index, &source_evidence("reg y x, robust", 11), &mut read);
+    assert_eq!(outcome.status, PARTIAL);
+    assert_eq!(outcome.reason, "locator_mismatch");
+    assert_eq!(outcome.matched.unwrap().line, Some(2));
+}
+
+#[test]
+fn ellipsis_segments_far_apart_do_not_verify() {
+    let filler = "Unrelated material fills this section of the paper. ".repeat(60);
+    let text = format!(
+        "The minimum wage rose sharply in the treated states. {filler}Employment among teenagers did not fall at all."
+    );
+    let index = DocumentIndex::from_text(&text, false);
+    let quote = "The minimum wage rose sharply ... teenagers did not fall at all";
+    let outcome = verify_evidence(&index, &evidence(quote), &mut no_source);
+    assert_ne!(outcome.method, "ellipsis");
+    assert!(![VERIFIED, VERIFIED_NORMALIZED].contains(&outcome.status));
+
+    // A later, close pair of segments still verifies when an earlier
+    // occurrence of the first segment is too far away.
+    let text = format!(
+        "The minimum wage rose sharply in 1990. {filler}The minimum wage rose sharply again, and teenagers did not fall at all."
+    );
+    let index = DocumentIndex::from_text(&text, false);
+    let outcome = verify_evidence(&index, &evidence(quote), &mut no_source);
+    assert_eq!(outcome.status, VERIFIED_NORMALIZED);
+    assert_eq!(outcome.method, "ellipsis");
+}
+
+#[test]
+fn captured_latin1_sources_verify_and_binary_ones_are_not_text() {
+    let run = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(run.path().join("evidence")).unwrap();
+    std::fs::write(
+        run.path().join("evidence/refs.bib"),
+        b"@article{m,\n  author = {M\xfcller, Anna},\n}\n",
+    )
+    .unwrap();
+    std::fs::write(run.path().join("evidence/data.dta"), b"M\xfcller\0\0\x01").unwrap();
+    let index = DocumentIndex::from_text("", false);
+    let mut read = |relative: &str| read_captured(run.path(), relative);
+    let mut item = source_evidence("M\u{fc}ller, Anna", 2);
+    item.source_path = "refs.bib".into();
+    item.artifact_path = "evidence/refs.bib".into();
+    let outcome = verify_evidence(&index, &item, &mut read);
+    assert_eq!(outcome.status, VERIFIED);
+    item.artifact_path = "evidence/data.dta".into();
+    let outcome = verify_evidence(&index, &item, &mut read);
+    assert_eq!(outcome.status, NOT_CHECKABLE);
+    assert_eq!(outcome.reason, "source_not_text");
+    item.artifact_path = "evidence/missing.do".into();
+    let outcome = verify_evidence(&index, &item, &mut read);
+    assert_eq!(outcome.reason, "source_not_captured");
+}
+
+#[test]
+fn each_cited_source_file_is_read_once_per_run() {
+    let text = "use data, clear\nreg y x, robust\n".to_string();
+    let reads = std::cell::Cell::new(0);
+    let mut read = |_: &str| {
+        reads.set(reads.get() + 1);
+        Some(text.clone())
+    };
+    let mut products = RunProducts {
+        findings: Some(FindingSet {
+            source_step_id: "replication".into(),
+            findings: vec![Finding {
+                id: "code".into(),
+                title: "t".into(),
+                body: "b".into(),
+                evidence: vec![
+                    source_evidence("use data, clear", 1),
+                    source_evidence("reg y x, robust", 2),
+                    source_evidence("not in the file at all, this one", 2),
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let index = DocumentIndex::from_text("", false);
+    verify_products(&mut products, &index, "", &mut read);
+    assert_eq!(reads.get(), 1);
+    let evidence = &products.findings.as_ref().unwrap().findings[0].evidence;
+    assert_eq!(evidence[0].verification_status, VERIFIED);
+    assert_eq!(evidence[1].verification_status, VERIFIED);
+    assert_eq!(evidence[2].verification_status, NOT_FOUND);
+}

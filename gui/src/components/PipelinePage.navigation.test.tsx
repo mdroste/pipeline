@@ -42,15 +42,25 @@ beforeEach(() => {
 it("keeps all export actions, skips disabled steps, and restores trigger focus", async () => {
   const user = userEvent.setup();
   render(<PipelinePage onClose={() => {}} />);
-  const trigger = await screen.findByRole("button", { name: "Export" });
+  const trigger = await screen.findByRole("button", { name: "Design" });
   await user.click(trigger);
-  const menu = screen.getByRole("menu", { name: "Export review design" });
-  const items = within(menu).getAllByRole("menuitem");
-  expect(items).toHaveLength(3);
-  expect(items[0]).toBeDisabled();
-  expect(items[1]).toHaveFocus();
-  await user.keyboard("{End}");
-  expect(items[2]).toHaveFocus();
+  const menu = screen.getByRole("menu", { name: "Design actions" });
+  const selectedStep = within(menu).getByRole("menuitem", {
+    name: "Export selected step",
+  });
+  expect(selectedStep).toBeDisabled();
+  const exportDesign = within(menu).getByRole("menuitem", {
+    name: /Export design/,
+  });
+  within(menu).getByRole("menuitem", { name: "Import" }).focus();
+  await user.keyboard("{ArrowDown}");
+  expect(exportDesign).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(
+    within(menu).getByRole("menuitem", {
+      name: "Export all (designs + settings)",
+    }),
+  ).toHaveFocus();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();

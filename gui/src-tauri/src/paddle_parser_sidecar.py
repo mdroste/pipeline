@@ -72,6 +72,9 @@ HTML_TAG = re.compile(
 MARKDOWN_IGNORED_LABELS = ["number", "header", "header_image", "footer", "footer_image"]
 # The classes Paddle recognizes when `use_ocr_for_image_block` is on.
 IMAGE_RECOGNITION_BLOCK_LABELS = {"image", "header_image", "footer_image"}
+# PaddleX names these labels' crops imgs/img_in_{label}_box_{x1}_{y1}_{x2}_{y2}.jpg.
+CROP_BLOCK_LABELS = {"image", "chart", "header_image", "footer_image", "seal"}
+MARGIN_CROP = re.compile(r"img_in_(?:header_image|footer_image|seal)_")
 IMAGE_BLOCK_TEXT = re.compile(
     r"(?is)^\s*(?:<div\b[^<>]*>)?\s*(?:<img\b[^<>]*>)?\s*(.*?)\s*(?:</div>)?\s*$"
 )
@@ -752,34 +755,32 @@ def _safe_asset_name(page: int, name: str, ordinal: int) -> str:
     return f"page-{page:04}-{ordinal:04}-{safe}"
 
 
+def _markdown_images(result: Any) -> dict[Any, Any]:
+    """The result's crops by original name, before _jsonable stringifies them."""
+    info = _property(result, "markdown", {})
+    images = info.get("markdown_images", info.get("images")) if isinstance(info, dict) else None
+    return images if isinstance(images, dict) else {}
+
+
 def _save_markdown_images(
     result: Any,
     page: int,
     assets_dir: Path,
     markdown: str,
     exported_names: set[str] | None = None,
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[str], dict[str, str]]:
     info = _jsonable(_property(result, "markdown", {}))
-    if not isinstance(info, dict):
-        return markdown, []
-    images = info.get("markdown_images", info.get("images", {}))
+    images = info.get("markdown_images", info.get("images")) if isinstance(info, dict) else None
     if not isinstance(images, dict):
-        return markdown, []
+        return markdown, [], {}
     saved: list[str] = []
+    origins: dict[str, str] = {}
+    raw_images = _markdown_images(result)
     for ordinal, (original_name, original_image) in enumerate(images.items(), start=1):
         original_path = Path(str(original_name))
-        if exported_names and (
-            str(original_name) in exported_names or original_path.name in exported_names
-        ):
+        if exported_names and {str(original_name), original_path.name} & exported_names:
             continue
-        image = original_image
-        # _jsonable stringifies PIL objects, so retrieve them from the original
-        # property when possible.
-        raw_info = _property(result, "markdown", {})
-        if isinstance(raw_info, dict):
-            raw_images = raw_info.get("markdown_images", raw_info.get("images", {}))
-            if isinstance(raw_images, dict):
-                image = raw_images.get(original_name, original_image)
+        image = raw_images.get(original_name, original_image)
         target_name = _safe_asset_name(page, str(original_name), ordinal)
         target = assets_dir / target_name
         try:
@@ -794,7 +795,8 @@ def _save_markdown_images(
         relative = f"assets/{target_name}"
         markdown = markdown.replace(str(original_name), relative)
         saved.append(relative)
-    return markdown, saved
+        origins[str(original_name)] = origins[original_path.name] = relative
+    return markdown, saved, origins
 
 
 def _saved_markdown(
@@ -803,7 +805,7 @@ def _saved_markdown(
     assets_dir: Path,
     show_formula_numbers: bool,
     quality_notes: list[str],
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[str], dict[str, str]]:
     info = _jsonable(_property(result, "markdown", {}))
     fallback = ""
     if isinstance(info, dict):
@@ -817,71 +819,43 @@ def _saved_markdown(
         temp_path = Path(temp)
         try:
             result.save_to_markdown(
-                save_path=temp_path,
-                pretty=False,
-                show_formula_number=show_formula_numbers,
+                save_path=temp_path, pretty=False, show_formula_number=show_formula_numbers
             )
             markdown_files = sorted(temp_path.rglob("*.md"))
             if markdown_files:
                 fallback = markdown_files[0].read_text(encoding="utf-8")
             saved: list[str] = []
+            origins: dict[str, str] = {}
             exported_names: set[str] = set()
-            raw_info = _property(result, "markdown", {})
-            raw_images = (
-                raw_info.get("markdown_images", raw_info.get("images", {}))
-                if isinstance(raw_info, dict)
-                else {}
-            )
-            original_image_names = (
-                [str(name) for name in raw_images]
-                if isinstance(raw_images, dict)
-                else []
-            )
-            for ordinal, source in enumerate(
-                sorted(
-                    path
-                    for path in temp_path.rglob("*")
-                    if path.is_file()
-                    and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-                ),
-                start=1,
-            ):
+            original_image_names = [str(name) for name in _markdown_images(result)]
+            suffixes = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+            crops = [p for p in temp_path.rglob("*") if p.is_file() and p.suffix.lower() in suffixes]
+            for ordinal, source in enumerate(sorted(crops), start=1):
                 target_name = _safe_asset_name(page, source.name, ordinal)
                 target = assets_dir / target_name
                 shutil.copy2(source, target)
-                try:
-                    relative_source = source.relative_to(temp_path).as_posix()
-                except ValueError:
-                    relative_source = source.name
-                aliases = {relative_source, source.name}
+                aliases = {source.relative_to(temp_path).as_posix(), source.name}
                 aliases.update(
                     name for name in original_image_names if Path(name).name == source.name
                 )
                 exported_names.update(aliases)
                 relative = f"assets/{target_name}"
-                matched_reference = False
-                for alias in sorted(aliases, key=len, reverse=True):
-                    if alias in fallback:
-                        fallback = fallback.replace(alias, relative)
-                        matched_reference = True
-                        break
-                if not matched_reference:
-                    fallback = fallback.replace(source.name, relative)
+                origins.update(dict.fromkeys(aliases, relative))
+                by_length = sorted(aliases, key=len, reverse=True)
+                alias = next((alias for alias in by_length if alias in fallback), source.name)
+                fallback = fallback.replace(alias, relative)
                 saved.append(relative)
-            fallback, property_assets = _save_markdown_images(
-                result,
-                page,
-                assets_dir,
-                fallback,
-                exported_names,
+            fallback, property_assets, property_origins = _save_markdown_images(
+                result, page, assets_dir, fallback, exported_names
             )
-            return fallback.strip(), sorted(set(saved + property_assets))
+            origins.update(property_origins)
+            return fallback.strip(), sorted(set(saved + property_assets)), origins
         except Exception as error:  # Paddle result writers vary by patch release.
             quality_notes.append(
                 f"Page {page}: PaddleOCR markdown export fell back to the in-memory result ({error})."
             )
-            fallback, saved = _save_markdown_images(result, page, assets_dir, fallback)
-            return fallback.strip(), saved
+            fallback, saved, origins = _save_markdown_images(result, page, assets_dir, fallback)
+            return fallback.strip(), saved, origins
 
 
 def _normalize_page(
@@ -894,7 +868,7 @@ def _normalize_page(
     raw = _result_json(result)
     raw_page = raw.get("page_index")
     page = int(raw_page) + 1 if isinstance(raw_page, int) else ordinal
-    markdown, page_assets = _saved_markdown(
+    markdown, page_assets, origins = _saved_markdown(
         result, page, assets_dir, show_formula_numbers, quality_notes
     )
     layout = raw.get("layout_det_res", {})
@@ -931,11 +905,12 @@ def _normalize_page(
         order = int(order_value) if isinstance(order_value, (int, float)) else fallback_order
         block_id = item.get("block_id", fallback_order)
         confidence = _layout_confidence(label, bbox, layout_boxes)
-        block_assets = [
-            asset
-            for asset in page_assets
-            if Path(asset).name in content or asset in content
-        ]
+        # A block's crop is one it names, or PaddleX's name for its label and box.
+        refs = [a or b for a, b in re.findall(r'src="([^"]+)"|!\[[^\]]*\]\(([^)\s]+)\)', content)]
+        if label in CROP_BLOCK_LABELS and len(bbox) == 4:
+            refs.append("imgs/img_in_{}_box_{}_{}_{}_{}.jpg".format(label, *map(int, bbox)))
+        found = (origins.get(ref) or origins.get(Path(ref).name) for ref in refs)
+        block_assets = list(dict.fromkeys(asset for asset in found if asset))
         raw_block = _jsonable(item)
         if unverified_text:
             raw_block["block_content" if "block_content" in raw_block else "content"] = content
@@ -961,19 +936,16 @@ def _normalize_page(
             }
         )
     blocks.sort(key=lambda block: (block["order"], block["block_id"]))
-    # Markdown exports do not expose a stable image-to-block identifier in
-    # every PaddleOCR patch release. Preserve deterministic associations for
-    # image-like regions even when the original filename was rewritten by the
-    # result writer.
-    image_blocks = [
-        block
-        for block in blocks
-        if block["block_label"].lower()
-        in {"image", "figure", "chart", "image_body", "chart_body"}
+    # Unnamed body crops go to unnamed figure blocks in reading order, and only
+    # when the counts agree; a margin crop such as a logo never does.
+    claimed = {asset for block in blocks for asset in block["asset_files"]}
+    spare = [a for a in page_assets if a not in claimed and not MARGIN_CROP.search(a)]
+    unclaimed = [
+        b for b in blocks if not b["asset_files"] and b["block_label"].lower() in FIGURE_REGION_BLOCK_LABELS
     ]
-    for index, block in enumerate(image_blocks):
-        if not block["asset_files"] and index < len(page_assets):
-            block["asset_files"] = [page_assets[index]]
+    if len(spare) == len(unclaimed):
+        for block, asset in zip(unclaimed, spare):
+            block["asset_files"] = [asset]
     if not markdown:
         markdown = "\n\n".join(
             block["markdown"] for block in blocks if block["markdown"].strip()

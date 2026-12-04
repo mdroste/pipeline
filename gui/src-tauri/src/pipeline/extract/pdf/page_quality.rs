@@ -4,12 +4,18 @@ use super::super::core::PADDLE_REGION_WARNING_PREFIX;
 use super::llm::{LLM_CHUNK_MAX_PAGES, LLM_CHUNK_TARGET_BASELINE_CHARS};
 use regex::Regex;
 
+/// Characters that carry text, in the unit every completeness check uses:
+/// Unicode scalar values that are not whitespace. Counting bytes instead
+/// would make CJK, Greek or Cyrillic pages look three times longer.
+fn substantive_chars(text: &str) -> usize {
+    text.chars().filter(|value| !value.is_whitespace()).count()
+}
+
 pub(in crate::pipeline::extract) fn paddle_substantive_chars(text: &str) -> usize {
     text.lines()
         .filter(|line| !line.contains(PADDLE_REGION_WARNING_PREFIX))
-        .flat_map(str::chars)
-        .filter(|value| !value.is_whitespace())
-        .count()
+        .map(substantive_chars)
+        .sum()
 }
 
 pub(in crate::pipeline::extract) fn paddle_char_count_is_suspicious(
@@ -51,11 +57,11 @@ pub(in crate::pipeline::extract) fn baseline_page_metrics(text: &str) -> Vec<Pdf
     let mut pages: Vec<PdfPageTextBaseline> = text
         .split('\u{0C}')
         .map(|page| {
-            let total_chars = page.chars().filter(|value| !value.is_whitespace()).count();
+            let total_chars = substantive_chars(page);
             let prose_chars = page
                 .lines()
                 .map(|line| {
-                    let chars = line.chars().filter(|value| !value.is_whitespace()).count();
+                    let chars = substantive_chars(line);
                     let words = line.split_whitespace().count();
                     let alphabetic_words = line
                         .split_whitespace()
@@ -144,7 +150,9 @@ pub(in crate::pipeline::extract) fn find_suspect_pages(
         match sections.get(&page) {
             None => suspects.push(page),
             Some(content) => {
-                if base_len >= SUSPECT_BASELINE_MIN_CHARS && content.trim().len() < base_len / 4 {
+                if base_len >= SUSPECT_BASELINE_MIN_CHARS
+                    && substantive_chars(content) < base_len / 4
+                {
                     suspects.push(page);
                 }
             }
@@ -245,4 +253,23 @@ pub(in crate::pipeline::extract) fn split_ranges(
         }
     }
     split
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_measured_in_the_baseline_unit() {
+        let mut sections = std::collections::BTreeMap::new();
+        // 84 characters in 252 bytes: a summarized CJK page.
+        sections.insert(1, "\u{4E2D}".repeat(84));
+        // 300 bytes, of which 150 characters carry text.
+        sections.insert(2, "a ".repeat(150));
+        sections.insert(3, "\u{4E2D}".repeat(260));
+        assert_eq!(
+            find_suspect_pages(&sections, &[1000, 1000, 1000]),
+            vec![1, 2]
+        );
+    }
 }

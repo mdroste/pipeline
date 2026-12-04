@@ -101,6 +101,8 @@ export interface FollowupContextReview {
   workspaceName: string | null;
   conversationChanged: boolean;
   settingsChanged: boolean;
+  modelReset: boolean;
+  previousModel: string | null;
   settings: {
     preset: string;
     permissions: string;

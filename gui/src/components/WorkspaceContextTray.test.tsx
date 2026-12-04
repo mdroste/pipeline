@@ -5,13 +5,27 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, afterAll, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceContextTray, {
   addContextObject,
   addContextObjectsWhenReady,
 } from "./WorkspaceContextTray";
+import DialogService from "./DialogService";
 import { appEvents } from "../lib/appEvents";
 import type { ContextSelection, OpenResearchObject } from "../lib/deskClient";
+const dialogMethods = {
+  showModal: HTMLDialogElement.prototype.showModal,
+  close: HTMLDialogElement.prototype.close,
+};
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+  };
+});
+afterAll(() => Object.assign(HTMLDialogElement.prototype, dialogMethods));
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   read: vi.fn(),
@@ -241,4 +255,36 @@ it("keeps the names it could read when one source can't be read", async () => {
   await waitFor(() => expect(mocks.saveContext).toHaveBeenCalled());
   await act(async () => {});
   expect(mocks.read).not.toHaveBeenCalled();
+});
+
+it("keeps exact versions and passages in selectable details and displays real capture dates", async () => {
+  mocks.context.mockResolvedValue({
+    revision: 1,
+    items: [
+      { role: "main", object },
+      {
+        role: "prior_draft",
+        object: { ...object, id: "old", revision: "older-full-hash" },
+      },
+    ],
+  });
+  mocks.read.mockImplementation(async (_ws, ref) => ({
+    title: "Same document",
+    capturedAt:
+      ref.id === "old" ? "2025-01-02T12:30:00Z" : "2026-02-03T12:30:00Z",
+  }));
+  render(<DialogService>{tray()}</DialogService>);
+  const sources = await screen.findAllByRole("button", {
+    name: /Same document, used as .*Captured/,
+  });
+  expect(sources).toHaveLength(2);
+  expect(sources[0].getAttribute("aria-label")).toContain("2026");
+  expect(sources[1].getAttribute("aria-label")).toContain("2025");
+  fireEvent.click(sources[0]);
+  expect(screen.queryByText(/captured-hash/)).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Details…" }));
+  const details = await screen.findByRole("dialog", { name: "Source details" });
+  expect(details).toHaveTextContent("Version captured-hash");
+  expect(details).toHaveTextContent("Bytes 20–80");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
 });

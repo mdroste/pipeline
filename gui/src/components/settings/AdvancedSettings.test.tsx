@@ -16,9 +16,8 @@ vi.mock("@tauri-apps/api/app", () => ({
 }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: openUrl }));
 vi.mock("./CommandLineSettings", () => ({ default: () => null }));
-vi.mock("../../lib/projectClient", () => ({
-  projectClient: { capabilities: () => Promise.reject(new Error("n/a")) },
-}));
+const capabilities = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/projectClient", () => ({ projectClient: { capabilities } }));
 
 const available: UpdateInfo = {
   current: appVersion,
@@ -65,6 +64,13 @@ function renderSettings() {
 
 describe("AdvancedSettings updates", () => {
   beforeEach(() => {
+    capabilities.mockReset().mockResolvedValue({
+      platform: "Windows",
+      git: null,
+      latex: null,
+      pdfPages: null,
+      stataPolicy: "Not found",
+    });
     invoke.mockReset();
     openUrl.mockReset();
     openUrl.mockResolvedValue(undefined);
@@ -216,5 +222,25 @@ describe("AdvancedSettings updates", () => {
       await screen.findByRole("button", { name: "Check for updates" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+  it("shows pending diagnostics without a failure and retries a failed check", async () => {
+    let reject!: (error: Error) => void;
+    capabilities.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    respond({ update_status: () => status() });
+    const user = userEvent.setup();
+    renderSettings();
+    expect(screen.getByText("Checking installed tools…")).toBeVisible();
+    expect(screen.queryByText(/Could not check installed tools/)).toBeNull();
+    await act(async () => reject(new Error("Tool check unavailable")));
+    expect(
+      await screen.findByRole("button", { name: "Retry tools check" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry tools check" }));
+    expect(await screen.findByText("Windows")).toBeVisible();
   });
 });

@@ -54,7 +54,7 @@ export default function AgentProfileDialog({
           }}
         >
           <fieldset disabled={busy}>
-            <label className="mt-4 block text-xs">
+            <label className="mt-4 block text-ui-label">
               Profile name
               <input
                 autoFocus
@@ -65,7 +65,7 @@ export default function AgentProfileDialog({
                 className="mt-1 w-full rounded border border-gray-300 bg-transparent p-2 dark:border-gray-600"
               />
             </label>
-            <label className="mt-3 block text-xs">
+            <label className="mt-3 block text-ui-label">
               Available in
               <select
                 value={scope}

@@ -457,7 +457,7 @@ it("preserves a new context note across closing", async () => {
   const trigger = screen.getByRole("button", { name: "Context" });
   trigger.focus();
   fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
   fireEvent.change(screen.getByRole("textbox", { name: "New note" }), {
     target: { value: "How does credit affect investment?" },
   });
@@ -498,9 +498,13 @@ it("switches brief to notes in a single modal and retains note drafts", async ()
   fireEvent.change(screen.getByRole("textbox", { name: "Edit note" }), {
     target: { value: "Unsaved question wording" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Suggested" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Notes filter" }), {
+    target: { value: "suggested" },
+  });
   expect(screen.queryByRole("textbox", { name: "Edit note" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Brief" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Notes filter" }), {
+    target: { value: "brief" },
+  });
   expect(screen.getByRole("textbox", { name: "Edit note" })).toHaveValue(
     "Unsaved question wording",
   );

@@ -49,12 +49,31 @@ export async function refreshDropboxSync() {
     return null;
   }
 }
-export async function runDropboxSync(
+// The sync or folder change in progress. Work the user asked for waits for
+// it instead of being dropped; background passes skip a busy turn.
+let inFlight: Promise<unknown> | null = null;
+async function exclusive<T>(quiet: boolean, work: () => Promise<T>) {
+  while (inFlight) {
+    if (quiet) return undefined;
+    await inFlight.catch(() => {});
+  }
+  const run = work();
+  inFlight = run;
+  update({ busy: true });
+  try {
+    return await run;
+  } finally {
+    inFlight = null;
+    update({ busy: false });
+  }
+}
+export function runDropboxSync(
   resolution: SyncResolution | null = null,
   quiet = false,
 ) {
-  if (state.busy) return;
-  update({ busy: true });
+  return exclusive(quiet, () => syncOnce(resolution, quiet));
+}
+async function syncOnce(resolution: SyncResolution | null, quiet: boolean) {
   try {
     flushDrafts();
     const status = await dropboxSyncClient.sync(
@@ -81,25 +100,21 @@ export async function runDropboxSync(
       );
     if (!quiet || !deferred) update({ error: message });
     if (!quiet) throw cause;
-  } finally {
-    update({ busy: false });
   }
 }
 export async function configureDropboxSync(
   request: Parameters<typeof dropboxSyncClient.configure>[0],
 ) {
-  if (state.busy) throw new Error("Wait for the current sync to finish.");
-  update({ busy: true });
-  try {
-    const status = await dropboxSyncClient.configure(request);
-    update({ status, error: "" });
-    return status;
-  } catch (cause) {
-    update({ error: workbenchErrorMessage(cause) });
-    throw cause;
-  } finally {
-    update({ busy: false });
-  }
+  const status = await exclusive(false, async () => {
+    try {
+      return await dropboxSyncClient.configure(request);
+    } catch (cause) {
+      update({ error: workbenchErrorMessage(cause) });
+      throw cause;
+    }
+  });
+  update({ status, error: "" });
+  return status;
 }
 export const dismissIncomingSyncNotice = () => update({ incoming: false });
 
@@ -121,13 +136,14 @@ export function useDropboxSyncBackground() {
       )
         return;
       const target = document.activeElement;
+      const dialog = '[role="dialog"], dialog[open]';
       if (
         target instanceof HTMLElement &&
         (target.matches("input,textarea,select,[contenteditable=true]") ||
-          target.closest('[role="dialog"]'))
+          target.closest(dialog))
       )
         return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector(dialog)) return;
       void runDropboxSync(null, true);
     };
     const timer = window.setInterval(tick, 30_000);

@@ -22,6 +22,13 @@ const mocks = vi.hoisted(() => ({
   listExecutions: vi.fn(),
 }));
 const projectMocks = vi.hoisted(() => ({ previewExecution: vi.fn() }));
+const conversationMocks = vi.hoisted(() => ({
+  sessionSnapshot: vi.fn(),
+  updateSession: vi.fn(),
+}));
+vi.mock("../lib/workbench/conversationClient", () => ({
+  conversationClient: conversationMocks,
+}));
 vi.mock("../lib/workbench/harnessClient", () => ({ harnessClient: mocks }));
 vi.mock("../lib/workbench/researchClient", () => ({ researchClient: mocks }));
 vi.mock("../lib/workbench/executionClient", () => ({ executionClient: mocks }));
@@ -137,6 +144,51 @@ it("shows a read-only harness summary and hands editing to the harness editor", 
     screen.getByRole("button", { name: "Manage agent profiles…" }),
   );
   expect(onEditHarness).toHaveBeenCalledTimes(1);
+});
+
+it("applies the agent profile and access mode the user picks", async () => {
+  const writing = { ...preset, id: "writing", name: "Writing" };
+  mocks.harnessCatalog.mockResolvedValue({
+    schemaVersion: 1,
+    toolCatalogVersion: 4,
+    modules: CATALOG,
+    presets: [preset, writing],
+  });
+  const current = snapshot();
+  current.session.overrides = { runtime: "codex" };
+  conversationMocks.sessionSnapshot.mockResolvedValue(current);
+  conversationMocks.updateSession.mockImplementation(async () => ({
+    record: current.session,
+    sequence: 2,
+  }));
+  render(
+    <WorkspaceResearchPanel
+      snapshot={current}
+      onSnapshot={vi.fn()}
+      onClose={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  const profile = await screen.findByDisplayValue("Research");
+  fireEvent.change(profile, { target: { value: "writing" } });
+  await vi.waitFor(() =>
+    expect(conversationMocks.updateSession).toHaveBeenCalledWith(
+      expect.objectContaining({ presetId: "writing" }),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(screen.getByLabelText("Access mode")).toBeEnabled(),
+  );
+  fireEvent.change(screen.getByLabelText("Access mode"), {
+    target: { value: "inspect" },
+  });
+  await vi.waitFor(() =>
+    expect(conversationMocks.updateSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        overrides: { runtime: "codex", mode: "inspect" },
+      }),
+    ),
+  );
 });
 
 it("requires an explicit paper choice for a project review without a conversation", async () => {

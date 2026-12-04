@@ -79,8 +79,33 @@ fn resolve_schema_catalogs_at(
 pub fn resolve_schema_catalogs(schema: &serde_json::Value) -> Result<serde_json::Value, String> {
     let mut resolved = schema.clone();
     resolve_schema_catalogs_at(&mut resolved, "$", 0)?;
+    derive_selection_note_bounds(&mut resolved);
     crate::pipeline::structured::validate_schema(&resolved)?;
     Ok(resolved)
+}
+
+/// A router plan carries exactly one selection note per selected specialist,
+/// so the note bounds follow the specialist bounds. Deriving them here keeps a
+/// profile whose method or subject bound was edited from asking the provider
+/// for a plan that no note count can satisfy.
+fn derive_selection_note_bounds(schema: &mut serde_json::Value) {
+    if schema
+        .get("x-pipeline-contract")
+        .and_then(serde_json::Value::as_str)
+        != Some(AUTO_REVIEW_CONTRACT)
+    {
+        return;
+    }
+    let Ok(bounds) = super::adaptive_agent_bounds(schema) else {
+        return;
+    };
+    if let Some(notes) = schema
+        .pointer_mut("/properties/review_plan/properties/selection_notes")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        notes.insert("minItems".into(), serde_json::json!(bounds.total_min()));
+        notes.insert("maxItems".into(), serde_json::json!(bounds.total_max()));
+    }
 }
 
 /// The structured output contract shared by every core reviewer and

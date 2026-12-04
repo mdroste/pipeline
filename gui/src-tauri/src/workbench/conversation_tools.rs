@@ -362,10 +362,17 @@ async fn execute(context: Context, input: Value) -> WorkbenchResult<Value> {
             }).await?;
             Ok(response(true, value))
         }
-        "shell" => Ok(response(
-            true,
-            super::shell::call(&context.session, args).await?,
-        )),
+        "shell" => {
+            // Admission just compared this access with the conversation's
+            // current harness, so the command needn't resolve it again.
+            let capabilities =
+                serde_json::from_value(context.access["capabilities"].clone()).map_err(err)?;
+            let network = context.access["network"].as_bool().unwrap_or(false);
+            Ok(response(
+                true,
+                super::shell::call(&context.session, args, capabilities, network).await?,
+            ))
+        }
         "writing_samples" | "writing_sample_read" => {
             let name = tool.to_owned();
             let value = run_store(move |store| {

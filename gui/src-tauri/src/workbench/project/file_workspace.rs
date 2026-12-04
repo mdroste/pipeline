@@ -161,7 +161,7 @@ pub(super) fn read_workspace_source(
         ).optional().map_err(err)?.ok_or_else(|| WorkbenchError::invalid("The captured file is unavailable"))?;
         crate::workbench::store::require_available("This saved document", &storage)?;
         let storage = PathBuf::from(storage);
-        if storage.parent() != Some(store.root_path().join("blobs").as_path()) {
+        if !crate::workbench::store::is_immutable_blob(store.root_path(), &storage) {
             return Err(WorkbenchError::invalid(
                 "Captured file is outside immutable storage",
             ));
@@ -174,7 +174,11 @@ pub(super) fn read_workspace_source(
                 .and_then(|items| {
                     items
                         .iter()
-                        .find(|entry| entry["path"].as_str() == Some(&request.path))
+                        // Revisions captured on Windows store '\' paths.
+                        .find(|entry| {
+                            entry["path"].as_str().map(|path| path.replace('\\', "/"))
+                                == Some(request.path.replace('\\', "/"))
+                        })
                 })
                 .ok_or_else(|| {
                     WorkbenchError::invalid("This link was not included in the captured revision")
@@ -204,11 +208,15 @@ pub(super) fn read_workspace_source(
                 .file_name()
                 .and_then(|n| n.to_str())
                 .ok_or_else(|| WorkbenchError::invalid("Invalid captured file"))?;
-            let blobs = store.root_path().join("blobs");
+            // A synced file sits in blobs/synced/, so open it from its own folder.
+            let folder = storage
+                .parent()
+                .ok_or_else(|| WorkbenchError::invalid("Invalid captured file"))?
+                .to_path_buf();
             (
                 name.to_string(),
                 revision.content_hash.clone(),
-                blobs,
+                folder,
                 disk_name.to_string(),
             )
         };
@@ -476,23 +484,90 @@ pub(super) fn snapshot_for_opening(
     #[cfg(unix)]
     crate::safety::restrict_permissions(&directory, 0o700).map_err(err)?;
     let target = directory.join(format!("{digest}{suffix}"));
+    remove_stale_snapshots(&directory, &target);
     if target.exists() {
-        verify_conversation_snapshot(&target, &bytes)?;
-        return Ok(target);
+        match verify_conversation_snapshot(&target, &bytes) {
+            Ok(()) => {
+                seal_snapshot(&target)?;
+                return Ok(target);
+            }
+            // An editor saved into the app's copy. Put the checked bytes back.
+            Err(error) if error.code == "storage_conflict" => unseal_snapshot(&target)?,
+            Err(error) => return Err(error),
+        }
     }
     crate::workbench::desk::write_blob_atomic(&target, &bytes, &digest).map_err(err)?;
     // Verify the final directory entry even when another writer got there first.
     // Never hand the shell a path based only on the bytes that were validated
     // before publication.
     verify_conversation_snapshot(&target, &bytes)?;
+    seal_snapshot(&target)?;
     #[cfg(unix)]
-    {
-        crate::safety::restrict_permissions(&target, 0o400).map_err(err)?;
-        if let Ok(directory) = fs::File::open(&directory) {
-            crate::safety::sync_landed(&directory);
-        }
+    if let Ok(directory) = fs::File::open(&directory) {
+        crate::safety::sync_landed(&directory);
     }
     Ok(target)
+}
+
+/// How long an opened snapshot is kept. Each open writes a fresh one.
+const SNAPSHOT_LIFETIME: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Make a snapshot read-only, so an editor opens it as a copy it can't save
+/// over. On Windows this is the read-only attribute.
+fn seal_snapshot(target: &Path) -> WorkbenchResult<()> {
+    #[cfg(unix)]
+    crate::safety::restrict_permissions(target, 0o400).map_err(err)?;
+    #[cfg(not(unix))]
+    {
+        let mut permissions = fs::metadata(target).map_err(err)?.permissions();
+        if !permissions.readonly() {
+            permissions.set_readonly(true);
+            fs::set_permissions(target, permissions).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// Let a snapshot be replaced or removed. On Unix renaming over or removing
+/// a read-only file needs only the folder's permission.
+fn unseal_snapshot(_target: &Path) -> WorkbenchResult<()> {
+    #[cfg(not(unix))]
+    {
+        let mut permissions = fs::metadata(_target).map_err(err)?.permissions();
+        if permissions.readonly() {
+            // Windows: this clears the read-only attribute only.
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            fs::set_permissions(_target, permissions).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove snapshots older than `SNAPSHOT_LIFETIME`, except `keep`. A file an
+/// editor still holds open on Windows can't be removed and stays for later.
+fn remove_stale_snapshots(directory: &Path, keep: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == keep {
+            continue;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let stale = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age > SNAPSHOT_LIFETIME);
+        if metadata.is_file() && stale && unseal_snapshot(&path).is_ok() {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 /// The snapshot can sit on a volume that marks every file as a program, where a
@@ -518,4 +593,57 @@ fn verify_conversation_snapshot(target: &Path, expected: &[u8]) -> WorkbenchResu
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_an_editor_saved_into_is_restored_and_stays_read_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let root = temp.path().join("conversation");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("table.csv"), "a,b\n1,2\n").unwrap();
+
+        let snapshot = snapshot_for_opening(&store, &root, "table.csv").unwrap();
+        assert!(fs::metadata(&snapshot).unwrap().permissions().readonly());
+
+        // An editor that ignores the attribute saves over the copy.
+        unseal_snapshot(&snapshot).unwrap();
+        #[cfg(unix)]
+        crate::safety::restrict_permissions(&snapshot, 0o600).unwrap();
+        fs::write(&snapshot, "edited elsewhere\n").unwrap();
+
+        let again = snapshot_for_opening(&store, &root, "table.csv").unwrap();
+        assert_eq!(again, snapshot);
+        assert_eq!(fs::read(&again).unwrap(), b"a,b\n1,2\n");
+        assert!(fs::metadata(&again).unwrap().permissions().readonly());
+    }
+
+    #[test]
+    fn snapshots_older_than_a_week_are_removed_when_another_file_opens() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let root = temp.path().join("conversation");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("old.csv"), "old\n").unwrap();
+        fs::write(root.join("new.csv"), "new\n").unwrap();
+        let old = snapshot_for_opening(&store, &root, "old.csv").unwrap();
+        unseal_snapshot(&old).unwrap();
+        #[cfg(unix)]
+        crate::safety::restrict_permissions(&old, 0o600).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - SNAPSHOT_LIFETIME * 2)
+            .unwrap();
+        seal_snapshot(&old).unwrap();
+
+        let new = snapshot_for_opening(&store, &root, "new.csv").unwrap();
+        assert!(new.is_file());
+        assert!(!old.exists());
+    }
 }

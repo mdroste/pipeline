@@ -167,6 +167,73 @@ it("keeps a draft and says so when its file changes on disk", async () => {
   expect(screen.getByLabelText("Source editor: a.py")).toHaveValue("My draft");
 });
 
+it("shows the current file after discarding a draft it changed under", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  dialogs.confirmDialog.mockResolvedValue(true);
+  let stamp = "stamp-1";
+  const read = vi.fn(async (path: string) =>
+    file(
+      path,
+      stamp === "stamp-1"
+        ? {}
+        : { hash: "second", text: "From a collaborator", stamp },
+    ),
+  );
+  render(
+    <FileWorkspace
+      adapter={polled(read, () => stamp)}
+      paths={[]}
+      initial={{ path: "a.py" }}
+    />,
+  );
+  const editor = await screen.findByLabelText("Source editor: a.py");
+  fireEvent.change(editor, { target: { value: "My draft" } });
+  stamp = "stamp-2";
+  await tick();
+  expect(await screen.findByText(/The file changed on disk/)).toBeVisible();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" })),
+  );
+  await waitFor(() => expect(editor).toHaveValue("From a collaborator"));
+  expect(screen.queryByText(/The file changed on disk/)).toBeNull();
+});
+
+it("reloads a discarded draft's file on the next check when reading it failed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  dialogs.confirmDialog.mockResolvedValue(true);
+  let stamp = "stamp-1";
+  let failing = false;
+  const read = vi.fn(async (path: string) => {
+    if (failing) throw new Error("busy");
+    return file(
+      path,
+      stamp === "stamp-1"
+        ? {}
+        : { hash: "second", text: "From a collaborator", stamp },
+    );
+  });
+  render(
+    <FileWorkspace
+      adapter={polled(read, () => stamp)}
+      paths={[]}
+      initial={{ path: "a.py" }}
+    />,
+  );
+  const editor = await screen.findByLabelText("Source editor: a.py");
+  fireEvent.change(editor, { target: { value: "My draft" } });
+  stamp = "stamp-2";
+  await tick();
+  await screen.findByText(/The file changed on disk/);
+  failing = true;
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" })),
+  );
+  await waitFor(() => expect(editor).toHaveValue("Original"));
+  failing = false;
+  await tick();
+  await waitFor(() => expect(editor).toHaveValue("From a collaborator"));
+});
+
 it("adopts a new stamp silently when the bytes are the same", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let stamp = "stamp-1";

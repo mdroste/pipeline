@@ -212,10 +212,10 @@ function stubResizeObserver() {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      callback: () => void;
-      constructor(callback: () => void) {
+      callback: (entries: ResizeObserverEntry[]) => void;
+      constructor(callback: (entries: ResizeObserverEntry[]) => void) {
         this.callback = callback;
-        observers.push(() => callback());
+        observers.push(() => callback([]));
       }
       observe() {}
       disconnect() {}
@@ -601,3 +601,26 @@ it.each([
     expect(readers.chat).toHaveBeenCalledWith("s", "chart.png");
   },
 );
+
+it("allows a follow-up draft while stopping remains the only dispatch action", () => {
+  const onDraft = vi.fn();
+  onSend.mockClear();
+  onStop.mockClear();
+  render(
+    view({
+      active: true,
+      disabled: true,
+      canEditDraft: true,
+      draft: "Next question",
+      onDraft,
+    }),
+  );
+  const field = screen.getByRole("textbox", { name: "Message" });
+  expect(field).not.toHaveAttribute("readonly");
+  fireEvent.change(field, { target: { value: "Next question revised" } });
+  expect(onDraft).toHaveBeenCalledWith("Next question revised");
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
+  expect(onStop).toHaveBeenCalledOnce();
+});

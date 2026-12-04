@@ -1,5 +1,7 @@
 //! Conflict inspection and revision-preserving human decisions.
-use super::authority::{note_status, record_body};
+use super::authority::{as_sent, note_status, record_body};
+use super::fingerprint;
+use super::import_plan::local_value;
 use super::types::{ExchangeConflict, RECORD_KINDS};
 use super::{err, now, text};
 use crate::workbench::research::validate_text;
@@ -65,6 +67,24 @@ pub fn resolve_conflict(
     if conflict.state != "open" {
         return Err(WorkbenchError::invalid("This conflict is already resolved"));
     }
+    // A stale question must never overwrite a newer local edit. Read before
+    // the write lock, refused once the imported copy itself has been checked.
+    let stale = take_imported && {
+        let kind = conflict.object_kind.as_str();
+        let mut current = local_value(store, ws, kind, &conflict.object_id)?;
+        let mut recorded = conflict.local.clone();
+        as_sent(kind, &mut current);
+        as_sent(kind, &mut recorded);
+        fingerprint(&current) != fingerprint(&recorded)
+    };
+    let refuse_stale = || {
+        if stale {
+            return Err(WorkbenchError::conflict(
+                "The local copy changed after this conflict was recorded. Import the package again to compare it with the current version.",
+            ));
+        }
+        Ok(())
+    };
     let mut conn = store.connection()?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -77,6 +97,7 @@ pub fn resolve_conflict(
                     &text(&conflict.imported, "body"),
                     64 * 1024,
                 )?;
+                refuse_stale()?;
                 let (state, origin) = note_status(&conflict.imported);
                 tx.execute("UPDATE research_notes SET body=?2, state=?3, origin=?4, pinned=?5, revision=revision+1, updated_at=?6 WHERE id=?1 AND workspace_id=?7", params![conflict.object_id, body, state, origin, conflict.imported["pinned"].as_bool().unwrap_or(false), now(), ws]).map_err(err)?;
             }
@@ -86,6 +107,7 @@ pub fn resolve_conflict(
                         "The imported copy of this record has no content; keep the local version",
                     ));
                 }
+                refuse_stale()?;
                 let namespace: String = tx
                     .query_row(
                         "SELECT source_namespace FROM exchange_imports WHERE id=?1",

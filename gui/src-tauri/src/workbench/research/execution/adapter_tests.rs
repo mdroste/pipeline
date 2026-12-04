@@ -119,26 +119,36 @@ fn direct_stata_uses_platform_batch_flags_and_requires_its_log() {
 
 #[test]
 fn stata_custom_launchers_accept_shell_aliases_and_refuse_shell_syntax() {
-    for command in [
-        "oldstata -q -b do export_results.do",
-        "stata -q -b do main.do",
-        "stata -b do 'code/My Analysis.do' first",
-        "oldstata -q -b do '/Users/researcher/Project One/main.do'",
-        "stata18 -b do \"code/main.do\"",
-        "oldstata -q -b do '/Users/o'\\''brien/main.do'",
+    for (command, log) in [
+        ("oldstata -q -b do export_results.do", "export_results.log"),
+        ("stata -q -b do main.do", "main.log"),
+        ("stata -b do 'code/My Analysis.do' first", "My Analysis.log"),
+        (
+            "oldstata -q -b do '/Users/researcher/Project One/main.do'",
+            "main.log",
+        ),
+        ("stata18 -b do \"code/main.do\"", "main.log"),
+        ("oldstata -q -b do '/Users/o'\\''brien/main.do'", "main.log"),
     ] {
-        accepts("stata", &["/bin/zsh", "-lic", command], &[], false);
+        accepts("stata", &["/bin/zsh", "-lic", command], &[log], false);
+        // Every Stata run is checked against its log, so a launcher profile
+        // must declare it just as a direct one does.
+        let message = rejects("stata", &["/bin/zsh", "-lic", command], &[], false);
+        assert!(
+            message.contains(&format!("Add {log}")),
+            "{command}: {message}"
+        );
     }
     accepts(
         "stata",
         &["/bin/bash", "-lic", "stata -b do main.do"],
-        &[],
+        &["main.log"],
         false,
     );
     accepts(
         "stata",
         &["/bin/zsh", "-ic", "stata -b do main.do"],
-        &[],
+        &["main.log"],
         false,
     );
     for command in [

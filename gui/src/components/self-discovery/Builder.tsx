@@ -1,3 +1,9 @@
+import {
+  automationDraftKey,
+  readAutomationDraft,
+  clearAutomationDraft,
+  useAutomationDraft,
+} from "../../lib/automationDraft";
 import { displayPath } from "../../lib/displayPath";
 import { Icon } from "../../ui/icons";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -23,27 +29,68 @@ export default function Builder({
   initialMode,
   initialSessionId,
   onChooseType,
+  onDirtyChange,
   onStarted,
   onClose,
 }: {
   initialMode: DiscoveryMode;
   initialSessionId?: string | null;
   onChooseType?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onStarted: (run: DiscoveryRun) => void;
   onClose: () => void;
 }) {
-  const [definition, setDefinition] = useState(() => ({
-    ...newDiscovery(initialMode),
-    acquireLiterature: !initialSessionId,
-  }));
-  const [session, setSession] = useState(initialSessionId ?? "");
-  const [projectRoot, setProjectRoot] = useState<string | null>(null);
+  const draftKey = automationDraftKey("discovery");
+  const [recovered] = useState(() =>
+    readAutomationDraft<{
+      definition: DiscoveryDefinition;
+      session: string;
+      projectRoot: string | null;
+      operation: string;
+    }>(
+      draftKey,
+      (value) =>
+        value.definition?.schemaVersion === 1 &&
+        typeof value.definition.prompt === "string" &&
+        typeof value.session === "string" &&
+        typeof value.operation === "string",
+    ),
+  );
+  const [preview, setPreview] = useState(false);
+  const [definition, setDefinition] = useState<DiscoveryDefinition>(
+    () =>
+      recovered?.definition ?? {
+        ...newDiscovery(initialMode),
+        acquireLiterature: !initialSessionId,
+      },
+  );
+  const [session, setSession] = useState(
+    initialSessionId ?? recovered?.session ?? "",
+  );
+  const [projectRoot, setProjectRoot] = useState<string | null>(
+    recovered?.projectRoot ?? null,
+  );
   const [sessions, setSessions] = useState<SessionChoice[]>([]);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
-  const [operation, setOperation] = useState(() => crypto.randomUUID());
+  const [operation, setOperation] = useState(() =>
+    recovered && (!initialSessionId || initialSessionId === recovered.session)
+      ? recovered.operation
+      : crypto.randomUUID(),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const draftError = useAutomationDraft(draftKey, {
+    definition,
+    session,
+    projectRoot,
+    operation,
+  });
   const mounted = useRef(true);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (preview) previewHeading.current?.focus();
+  }, [preview]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const blockedId = useId();
   const modeGroup = useId();
   useEffect(() => {
@@ -102,6 +149,8 @@ export default function Builder({
         operation,
         session ? null : projectRoot,
       );
+      clearAutomationDraft(draftKey);
+      onDirtyChange?.(false);
       if (mounted.current) onStarted(result);
     } catch (e) {
       if (mounted.current) setError(String(e));
@@ -109,13 +158,105 @@ export default function Builder({
       if (mounted.current) setBusy(false);
     }
   }
+  if (preview)
+    return (
+      <section
+        className="task-detail discovery-preview"
+        aria-label="Review discovery automation"
+      >
+        <h2 ref={previewHeading} tabIndex={-1}>
+          Review discovery automation
+        </h2>
+        <p className="whitespace-pre-wrap break-words">{definition.prompt}</p>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-ui-label">
+          <dt>Project</dt>
+          <dd className="break-words">
+            {session
+              ? (sessions.find((item) => item.id === session)?.workspaceName ??
+                session)
+              : projectRoot}
+          </dd>
+          <dt>Project selection</dt>
+          <dd>
+            {definition.mode === "supervised"
+              ? "You choose the projects"
+              : "Pipeline chooses the projects"}
+          </dd>
+          <dt>Plan</dt>
+          <dd>
+            {definition.candidateCount} candidates · {definition.shortlistCount}{" "}
+            shortlisted · up to {definition.paperCount} papers
+          </dd>
+          <dt>Limits</dt>
+          <dd>
+            {definition.maxActions} actions · {definition.deadlineHours} hours ·{" "}
+            {definition.maxApiCostCents == null
+              ? "No additional API cap"
+              : `$${(definition.maxApiCostCents / 100).toFixed(2)} API allowance`}
+          </dd>
+          <dt>Models</dt>
+          <dd>
+            Author: {definition.authorModel || "Project default"} · Reviewer:{" "}
+            {definition.reviewerModel || "Project default"}
+          </dd>
+          <dt>Sources</dt>
+          <dd className="whitespace-pre-wrap break-words">
+            {definition.inputPaths.filter((path) => path.trim()).join("\n") ||
+              "No selected files"}
+            {definition.acquireLiterature ? " · Literature search enabled" : ""}
+          </dd>
+          <dt>Computation</dt>
+          <dd>{definition.allowComputation ? "Allowed" : "Off"}</dd>
+          <dt>Start</dt>
+          <dd>Immediately after you choose Start</dd>
+          <dt>Review design</dt>
+          <dd>
+            {profiles.find((item) => item.id === definition.reviewProfileId)
+              ?.name ?? "Default review design"}
+          </dd>
+        </dl>
+        <BudgetPreview definition={definition} />
+        <p className="task-muted">
+          Starting creates the automation and may begin model calls. Keep
+          Pipeline open and the computer awake.
+        </p>
+        {error && (
+          <p role="alert" className="task-error">
+            {error}
+          </p>
+        )}
+        <footer className="automation-builder-footer">
+          <button
+            className="ui-button"
+            disabled={busy}
+            onClick={() => {
+              setPreview(false);
+              setError("");
+            }}
+          >
+            Back to configure
+          </button>
+          <button
+            className="ui-button ui-button--primary"
+            disabled={busy || Boolean(invalid)}
+            onClick={() => void start()}
+          >
+            {busy ? "Starting…" : "Start research discovery"}
+          </button>
+        </footer>
+      </section>
+    );
   return (
     <form
       className="task-detail discovery-builder"
       aria-label="New research discovery automation"
+      onChangeCapture={() => onDirtyChange?.(true)}
       onSubmit={(e) => {
         e.preventDefault();
-        void start();
+        if (!invalid) {
+          setError("");
+          setPreview(true);
+        }
       }}
     >
       <div className="task-section-heading">
@@ -138,6 +279,27 @@ export default function Builder({
           </IconButton>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
+        <span>
+          {recovered ? "Draft restored. " : ""}Draft saved on this device.
+        </span>
+        <button
+          type="button"
+          className="ui-button ui-button--sm"
+          onClick={() => {
+            clearAutomationDraft(draftKey);
+            onDirtyChange?.(false);
+            onClose();
+          }}
+        >
+          Discard draft
+        </button>
+      </div>
+      {draftError && (
+        <p role="alert" className="task-error">
+          {draftError}
+        </p>
+      )}
       <p className="task-muted">
         Describe the research topic, methods, and constraints you want Pipeline
         to explore.
@@ -300,7 +462,7 @@ export default function Builder({
           disabled={busy || Boolean(invalid)}
           aria-describedby={invalid ? blockedId : undefined}
         >
-          {busy ? "Starting…" : "Start research discovery"}
+          {busy ? "Preparing…" : "Preview automation →"}
         </button>
       </footer>
     </form>

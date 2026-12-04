@@ -3,11 +3,14 @@ import { useId, useRef, useState } from "react";
 import { Icon } from "../ui/icons";
 import { moveFocusInList } from "../ui/listKeys";
 import type { WorkspaceModel } from "../lib/workbench/runtimeTypes";
+import "./WorkspaceModelPicker.css";
 
 const OPTION = '[role="option"]:not([aria-disabled="true"])';
 
 export default function WorkspaceModelList({
   models,
+  automaticLabel = "Automatic",
+  savedModelLabel,
   model,
   disabled,
   unknownModel,
@@ -15,6 +18,8 @@ export default function WorkspaceModelList({
   onChange,
 }: {
   models: WorkspaceModel[];
+  automaticLabel?: string;
+  savedModelLabel?: string;
   model: string;
   disabled: boolean;
   unknownModel: boolean;
@@ -27,14 +32,16 @@ export default function WorkspaceModelList({
   const descriptionId = useId();
   const automatic = `Uses the default model from your ${provider} connection.`;
   const options = [
-    { value: "", label: "Automatic", description: automatic, tag: "" },
+    { value: "", label: automaticLabel, description: automatic, tag: "" },
     ...(unknownModel
       ? [
           {
             value: model,
-            label: model,
-            description: "No longer offered. Choose another model.",
-            tag: "Unavailable",
+            label: savedModelLabel || model,
+            description: savedModelLabel
+              ? "This saved role is preserved. Choose an exact model to replace it."
+              : "No longer offered. Choose another model.",
+            tag: savedModelLabel ? "Saved role" : "Unavailable",
           },
         ]
       : []),
@@ -52,9 +59,10 @@ export default function WorkspaceModelList({
   );
   const selected = options.find((item) => item.value === model);
   const described = visible.find((item) => item.value === preview) ?? selected;
-  const focusable = visible.some((item) => item.value === model)
-    ? model
-    : visible[0]?.value;
+  const focusable =
+    !unknownModel && visible.some((item) => item.value === model)
+      ? model
+      : visible.find((item) => !(unknownModel && item.value === model))?.value;
 
   return (
     <>
@@ -95,9 +103,12 @@ export default function WorkspaceModelList({
           <div
             key={item.value}
             role="option"
+            aria-label={`${item.label}${item.tag ? ` · ${item.tag}` : ""}`}
             tabIndex={!disabled && item.value === focusable ? 0 : -1}
             aria-selected={item.value === model}
-            aria-disabled={disabled || undefined}
+            aria-disabled={
+              disabled || (unknownModel && item.value === model) || undefined
+            }
             aria-describedby={
               described?.value === item.value ? descriptionId : undefined
             }
@@ -107,7 +118,8 @@ export default function WorkspaceModelList({
             onFocus={() => setPreview(item.value)}
             onMouseEnter={() => setPreview(item.value)}
             onClick={() => {
-              if (!disabled) onChange(item.value);
+              if (!disabled && !(unknownModel && item.value === model))
+                onChange(item.value);
             }}
             className="workspace-model-option"
           >
@@ -115,7 +127,7 @@ export default function WorkspaceModelList({
               {item.label}
             </span>
             {item.tag && (
-              <span className="workspace-model-tag">{item.tag}</span>
+              <span className="workspace-model-tag"> {item.tag}</span>
             )}
             <span className="w-4 shrink-0">
               {item.value === model && (
@@ -130,7 +142,7 @@ export default function WorkspaceModelList({
           No matching models.
         </p>
       )}
-      {unknownModel && (
+      {unknownModel && !savedModelLabel && (
         <p className="px-3 pb-2 text-ui-meta text-warning">
           {model} is no longer offered. Choose another model.
         </p>

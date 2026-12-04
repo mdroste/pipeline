@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Spinner } from "../../ui";
 import {
   conflictRows,
@@ -30,7 +30,7 @@ function rowsFor(diff: FileDiff): DiffRow[] {
   return [];
 }
 
-function Rows({ rows }: { rows: DiffRow[] }) {
+const Rows = memo(function Rows({ rows }: { rows: DiffRow[] }) {
   const visible = rows.slice(0, MAX_ROWS);
   return (
     <div className="vc-diff-table" role="table" aria-label="Changed lines">
@@ -58,9 +58,11 @@ function Rows({ rows }: { rows: DiffRow[] }) {
       )}
     </div>
   );
-}
+});
 
-export default function DiffView({
+/** Memoized: typing a commit summary redraws the Changes pane, and a long diff
+ * must not redraw with it. */
+export default memo(function DiffView({
   workspaceId,
   request,
   stamp,
@@ -108,4 +110,4 @@ export default function DiffView({
   if (!rows.length)
     return <p className="vc-diff-message">No changes to show.</p>;
   return <Rows rows={rows} />;
-}
+});

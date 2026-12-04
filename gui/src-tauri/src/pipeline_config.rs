@@ -92,7 +92,7 @@ use persistence::{
     save_profile_unlocked_at,
 };
 use profiles::restore_profile_bytes;
-use storage::{profile_path, profiles_dir, validate_profile_id};
+use storage::{profile_id_for, profile_path, profiles_dir, validate_profile_id};
 use validation::{validate_profile_data, validate_profile_steps};
 
 #[cfg(test)]

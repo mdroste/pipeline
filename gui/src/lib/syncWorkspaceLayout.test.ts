@@ -13,7 +13,7 @@ describe("portable workspace layout", () => {
   it("carries navigation and file tabs, excluding credentials, buffers and provider settings", () => {
     localStorage.setItem("pipeline.workspace.workspaceId", "study");
     localStorage.setItem(
-      "pipeline.files.layout.study",
+      "pipeline.files.layout.workspace:study:working",
       '{"active":"analysis.py"}',
     );
     localStorage.setItem("pipeline.files.draft.study", "unwritten code");
@@ -21,8 +21,47 @@ describe("portable workspace layout", () => {
     localStorage.setItem("pipeline.settings", '{"mode":"edit"}');
     expect(captureSyncLayout()).toEqual({
       "pipeline.workspace.workspaceId": "study",
-      "pipeline.files.layout.study": '{"active":"analysis.py"}',
+      "pipeline.files.layout.workspace:study:working":
+        '{"active":"analysis.py"}',
     });
+  });
+
+  it("keeps per-conversation file panes local and cuts the rest to fit instead of failing", () => {
+    localStorage.setItem("pipeline.workspace.workspaceId", "study");
+    for (const id of [
+      "conversation:chat:",
+      "run:7",
+      "task:3",
+      "workspace:study:rev-2",
+    ])
+      localStorage.setItem(`pipeline.files.layout.${id}`, "{}");
+    localStorage.setItem("pipeline.desk.huge", "x".repeat(70 * 1024));
+    for (let index = 0; index < 1200; index++)
+      localStorage.setItem(`pipeline.desk.view-${index}`, "1");
+    const layout = captureSyncLayout();
+    expect(layout["pipeline.workspace.workspaceId"]).toBe("study");
+    expect(Object.keys(layout)).toHaveLength(1000);
+    expect(
+      Object.keys(layout).some((key) => key.startsWith("pipeline.files.")),
+    ).toBe(false);
+    expect(layout["pipeline.desk.huge"]).toBeUndefined();
+    expect(() => validateSyncLayout(layout)).not.toThrow();
+  });
+
+  it("leaves local file panes alone when another computer's layout is applied", () => {
+    localStorage.setItem("pipeline.files.layout.conversation:chat:", "{}");
+    localStorage.setItem("pipeline.files.layout.workspace:study:working", "{}");
+    restoreSyncLayout({ "pipeline.workspace.workspaceId": "remote" });
+    expect(
+      localStorage.getItem("pipeline.files.layout.conversation:chat:"),
+    ).toBe("{}");
+    expect(
+      localStorage.getItem("pipeline.files.layout.workspace:study:working"),
+    ).toBeNull();
+    undoSyncLayout();
+    expect(
+      localStorage.getItem("pipeline.files.layout.workspace:study:working"),
+    ).toBe("{}");
   });
 
   it("resumes and undoes without changing local buffers or credentials", () => {

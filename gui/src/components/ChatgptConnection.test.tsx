@@ -6,7 +6,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import ChatgptConnection from "./ChatgptConnection";
 const events = vi.hoisted(() => ({ changed: null as null | (() => void) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -165,4 +167,44 @@ it("keeps a failed action's error through background polls until the next action
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("ignores a status read that started before a sign-out and finished after it", async () => {
+  signedIn = true;
+  render(<ChatgptConnection />);
+  await screen.findByText("Signed in as test@example.invalid");
+  const original = mocked.getMockImplementation()!;
+  let finishPoll: () => void = () => {};
+  mocked.mockImplementationOnce(async (command, args) => {
+    // This read sees the account before the sign-out but answers late.
+    const before = await original(command, args);
+    await new Promise<void>((resolve) => (finishPoll = resolve));
+    return before;
+  });
+  await act(async () => {
+    events.changed?.();
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await screen.findByText("Not signed in to ChatGPT.");
+  await act(async () => finishPoll());
+  expect(screen.getByText("Not signed in to ChatGPT.")).toBeInTheDocument();
+});
+
+it("removes every account listener after a StrictMode mount", async () => {
+  const stops = [vi.fn(), vi.fn()];
+  const ready: Array<() => void> = [];
+  for (const stop of stops)
+    vi.mocked(listen).mockImplementationOnce(
+      () => new Promise((resolve) => ready.push(() => resolve(stop))),
+    );
+  const view = render(
+    <StrictMode>
+      <ChatgptConnection />
+    </StrictMode>,
+  );
+  await screen.findByText("Not signed in to ChatGPT.");
+  expect(ready).toHaveLength(2);
+  await act(async () => ready.forEach((resolve) => resolve()));
+  view.unmount();
+  for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
 });

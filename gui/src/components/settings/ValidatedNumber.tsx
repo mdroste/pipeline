@@ -23,7 +23,7 @@ export default function ValidatedNumber({
   useEffect(() => {
     setDraft(String(value));
   }, [value]);
-  useSettingsOperation({ pending: draft !== String(value) });
+  useSettingsOperation({ dirty: draft !== String(value) });
   const commit = () => {
     if (draft === String(value)) return;
     const number = Number(draft);

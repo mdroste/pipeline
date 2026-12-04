@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/icons";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactEntry, PageArtifactIndex } from "../../lib/artifactTypes";
 import {
   MAX_INDEXED_PAGES,
@@ -46,6 +46,8 @@ export const PageBrowser = memo(function PageBrowser({
     );
   }, [index, indexedCount, legacyPages, selected]);
   const [draftPage, setDraftPage] = useState("");
+  // Escape blurs the box; the blur must not commit the abandoned draft.
+  const cancelDraft = useRef(false);
 
   useEffect(() => {
     setDraftPage(selectedNumber?.toString() ?? "");
@@ -133,9 +135,16 @@ export const PageBrowser = memo(function PageBrowser({
           pattern="[0-9]*"
           value={draftPage}
           onChange={(event) => setDraftPage(event.target.value)}
-          onBlur={commitDraft}
+          onBlur={() => {
+            if (cancelDraft.current) {
+              cancelDraft.current = false;
+              return;
+            }
+            commitDraft();
+          }}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
+              cancelDraft.current = true;
               setDraftPage(selectedNumber?.toString() ?? "");
               event.currentTarget.blur();
             }
@@ -147,10 +156,10 @@ export const PageBrowser = memo(function PageBrowser({
               ? `Enter a page from 1 to ${lastPage}`
               : "No pages available"
           }
-          className="min-w-0 flex-1 bg-transparent px-2 py-1 text-right text-xs tabular-nums text-gray-700
+          className="min-w-0 flex-1 bg-transparent px-2 py-1 text-right text-ui-label tabular-nums text-gray-700
                      outline-none placeholder:text-gray-400 dark:text-gray-200 dark:placeholder:text-gray-600"
         />
-        <span className="shrink-0 pr-2 text-[0.6875rem] tabular-nums text-gray-400 dark:text-gray-500">
+        <span className="shrink-0 pr-2 text-ui-meta tabular-nums text-gray-400 dark:text-gray-500">
           / {lastPage}
         </span>
       </form>

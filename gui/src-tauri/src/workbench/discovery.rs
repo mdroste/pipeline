@@ -110,6 +110,33 @@ pub fn revoke(store: &Store, run: &str) -> WorkbenchResult<()> {
     Ok(())
 }
 
+/// Disables a single-use read-only role and reclaims its folder once its one
+/// action has been adopted, rather than keeping every copy until the run ends.
+/// A writer role is never released here. Returns whether a role was released.
+pub fn release_role(store: &Store, session: &str) -> WorkbenchResult<bool> {
+    let conn = store.connection()?;
+    let key: Option<String> = conn
+        .query_row(
+            "SELECT root_key FROM discovery_roles WHERE session_id=?1 AND writable=0",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(error)?;
+    let Some(key) = key else {
+        return Ok(false);
+    };
+    conn.execute(
+        "UPDATE discovery_roles SET enabled=0 WHERE session_id=?1 AND writable=0",
+        [session],
+    )
+    .map_err(error)?;
+    if let Some(dir) = existing_directory(store, &key)? {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    Ok(true)
+}
+
 /// The role folder for `folder`, only when it is a real directory inside the
 /// store's discovery area; never creates it.
 fn existing_directory(store: &Store, folder: &str) -> WorkbenchResult<Option<PathBuf>> {

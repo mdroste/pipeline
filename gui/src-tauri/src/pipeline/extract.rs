@@ -38,16 +38,18 @@ pub use folder::{effective_input_mode, ingest_folder, ingest_folder_async, inges
 #[cfg(test)]
 pub(crate) use folder_snapshot::FolderOmissions;
 pub(crate) use folder_snapshot::{
-    folder_omissions, plan_folder_copy, slow_scan_notice, FOLDER_OMISSIONS_FILE,
+    folder_omissions, plan_folder_copy, slow_scan_notice, FOLDER_OMISSIONS_FILE, GENERATED_DIRS,
     MAX_FOLDER_COPY_BYTES, MAX_FOLDER_COPY_FILES, MAX_FOLDER_COPY_FILE_BYTES,
 };
-pub(crate) use latex::{latex_without_comments, stage_selected_source, TEX_GRAPHICS_PATTERN};
+pub(crate) use latex::{
+    latex_without_comments, stage_selected_source, tex_file_name, TEX_GRAPHICS_PATTERN,
+};
 pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
 pub use rendering::{
     render_pdf_page_preview, render_pdf_pages, render_retained_pdf_page, render_retained_pdf_pages,
     RenderedPdfPagePreview, RenderedPdfPages,
 };
-pub(crate) use staged::reference as captured_reference;
+pub(crate) use staged::{open as open_captured, reference as captured_reference, Captured};
 #[allow(unused_imports)]
 pub(crate) use structured::{
     paddle_full_image_inventory, read_paddle_structure_for_method,

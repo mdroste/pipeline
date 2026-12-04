@@ -55,7 +55,14 @@ pub(super) fn closest_assets(
         .collect()
 }
 
-pub(super) fn add_tex_nodes(bundle: &mut DocumentBundle, source: &str, method: &str) {
+/// `graphics` lists the figures `copy_tex_assets` copied, as (run-relative
+/// path, `\includegraphics` name, group).
+pub(super) fn add_tex_nodes(
+    bundle: &mut DocumentBundle,
+    source: &str,
+    method: &str,
+    graphics: &[(String, String, String)],
+) {
     let section_re = Regex::new(
         r"(?s)\\(?P<kind>section|subsection|subsubsection)\*?\{(?P<title>[^{}]{1,500})\}",
     )
@@ -126,16 +133,7 @@ pub(super) fn add_tex_nodes(bundle: &mut DocumentBundle, source: &str, method: &
             let caption = extract_tex_command(body, &TEX_CAPTION).unwrap_or_default();
             let number = extract_tex_label(body);
             let asset_ids = if kind == "figure" {
-                tex_graphic_names(body)
-                    .into_iter()
-                    .flat_map(|name| {
-                        bundle
-                            .assets
-                            .iter()
-                            .filter(move |asset| asset.label.contains(&name))
-                            .map(|asset| asset.id.clone())
-                    })
-                    .collect()
+                figure_asset_ids(bundle, &tex_graphic_names(body), graphics)
             } else {
                 Vec::new()
             };
@@ -162,6 +160,26 @@ pub(super) fn add_tex_nodes(bundle: &mut DocumentBundle, source: &str, method: &
     }
 }
 
+/// The assets a figure's `\includegraphics` names were copied to. Names
+/// match exactly: `fig1` is not `fig10`, and `plots/fig1` is found although
+/// the copied file is named after its last component.
+fn figure_asset_ids(
+    bundle: &DocumentBundle,
+    names: &[String],
+    graphics: &[(String, String, String)],
+) -> Vec<String> {
+    let mut ids = Vec::new();
+    for name in names {
+        for (rel_path, _, _) in graphics.iter().filter(|(_, raw, _)| raw == name) {
+            let id = format!("asset-{}", stable_suffix(rel_path));
+            if !ids.contains(&id) && bundle.assets.iter().any(|asset| asset.id == id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
 static TEX_CAPTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)\\caption\s*\{([^{}]{0,4000})\}").unwrap());
 static TEX_LABEL: LazyLock<Regex> =
@@ -183,12 +201,16 @@ fn tex_graphic_names(source: &str) -> Vec<String> {
     regex
         .captures_iter(source)
         .filter_map(|capture| capture.get(1))
-        .map(|value| value.as_str().trim().to_string())
+        .map(|value| crate::pipeline::extract::tex_file_name(value.as_str()))
         .collect()
 }
 
-fn resolve_tex_graphic(root: &Path, raw: &str) -> Option<PathBuf> {
-    if let Some(captured) = crate::pipeline::extract::captured_reference(root, root, raw) {
+fn resolve_tex_graphic(
+    captured: &crate::pipeline::extract::Captured,
+    root: &Path,
+    raw: &str,
+) -> Option<PathBuf> {
+    if let Some(captured) = captured.reference(root, root, raw) {
         return captured;
     }
     let raw_path = Path::new(raw);
@@ -229,8 +251,14 @@ pub(super) fn copy_tex_assets(
         .map_err(|error| format!("Failed to create document figure directory: {error}"))?;
     let mut added = Vec::new();
     let mut seen = HashSet::new();
+    let mut copied_names = HashSet::new();
+    let captured = crate::pipeline::extract::open_captured(root);
     for (index, raw) in names.iter().enumerate() {
-        let Some(source) = resolve_tex_graphic(root, raw) else {
+        // A graphic shown twice is copied once.
+        if !copied_names.insert(raw.as_str()) {
+            continue;
+        }
+        let Some(source) = resolve_tex_graphic(&captured, root, raw) else {
             continue;
         };
         let Some(file_name) = source.file_name().and_then(|value| value.to_str()) else {
@@ -309,6 +337,14 @@ fn read_docx_optional_xml(path: &Path, name: &str) -> Result<Option<String>, Str
         .map_err(|error| format!("{name} is not valid UTF-8: {error}"))
 }
 
+/// A Word table cell as one Markdown table cell: its lines become `<br>` and
+/// a literal pipe is escaped, so neither ends the row early.
+fn markdown_cell(cell: Option<&String>) -> String {
+    cell.map_or_else(String::new, |cell| {
+        cell.replace('|', "\\|").replace('\n', "<br>")
+    })
+}
+
 pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
     let xml = read_docx_xml(path)?;
     let body = super::docx_xml::body(&xml)?;
@@ -341,7 +377,7 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
             markdown.push('|');
             for column in 0..width {
                 markdown.push(' ');
-                markdown.push_str(first.get(column).map(String::as_str).unwrap_or(""));
+                markdown.push_str(&markdown_cell(first.get(column)));
                 markdown.push_str(" |");
             }
             markdown.push('\n');
@@ -354,7 +390,7 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
                 markdown.push('|');
                 for column in 0..width {
                     markdown.push(' ');
-                    markdown.push_str(row.get(column).map(String::as_str).unwrap_or(""));
+                    markdown.push_str(&markdown_cell(row.get(column)));
                     markdown.push_str(" |");
                 }
                 markdown.push('\n');
@@ -441,6 +477,67 @@ pub fn extract_docx_text(path: &Path) -> Result<String, String> {
     }
 }
 
+/// Media copied into the run, as (run-relative path, name, group), and notes
+/// on the media left out.
+pub(super) type MediaCopy = (Vec<(String, String, String)>, Vec<String>);
+
+/// Images a Word or PowerPoint file holds that its bundle leaves out.
+#[derive(Default)]
+pub(super) struct SkippedMedia {
+    pub(super) oversized: Vec<String>,
+    pub(super) too_many: usize,
+    pub(super) over_total: usize,
+    pub(super) missing: Vec<String>,
+}
+
+impl SkippedMedia {
+    pub(super) fn notes(
+        &self,
+        kind: &str,
+        max_entry_bytes: u64,
+        max_total_bytes: u64,
+        max_files: usize,
+    ) -> Vec<String> {
+        fn names(names: &[String]) -> String {
+            let mut listed = names.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+            if names.len() > 5 {
+                listed.push_str(&format!(" and {} more", names.len() - 5));
+            }
+            listed
+        }
+        let mut notes = Vec::new();
+        if !self.oversized.is_empty() {
+            notes.push(format!(
+                "Left out {} {kind} image(s) larger than {} MB: {}.",
+                self.oversized.len(),
+                max_entry_bytes / 1_000_000,
+                names(&self.oversized)
+            ));
+        }
+        if self.too_many > 0 {
+            notes.push(format!(
+                "Left out {} {kind} image(s) past the first {max_files}.",
+                self.too_many
+            ));
+        }
+        if self.over_total > 0 {
+            notes.push(format!(
+                "Left out {} {kind} image(s) once the images reached {} MB in total.",
+                self.over_total,
+                max_total_bytes / 1_000_000
+            ));
+        }
+        if !self.missing.is_empty() {
+            notes.push(format!(
+                "Left out {} {kind} image(s) the file refers to but does not contain: {}.",
+                self.missing.len(),
+                names(&self.missing)
+            ));
+        }
+        notes
+    }
+}
+
 pub(super) fn copy_docx_media_with_limits(
     path: &Path,
     run_dir: &Path,
@@ -448,7 +545,7 @@ pub(super) fn copy_docx_media_with_limits(
     max_total_bytes: u64,
     max_files: usize,
     max_archive_entries: usize,
-) -> Result<Vec<(String, String, String)>, String> {
+) -> Result<MediaCopy, String> {
     let file = crate::safety::open_regular_file(path)?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|error| format!("Invalid DOCX archive: {error}"))?;
@@ -465,6 +562,7 @@ pub(super) fn copy_docx_media_with_limits(
         .map_err(|error| format!("Failed to create DOCX media staging directory: {error}"))?;
     let staged_destination = staging.path().join("figures");
     let mut added = Vec::new();
+    let mut skipped = SkippedMedia::default();
     let mut total_bytes = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive
@@ -476,12 +574,6 @@ pub(super) fn copy_docx_media_with_limits(
             .into_owned();
         if !name.starts_with("word/media/") || entry.is_dir() {
             continue;
-        }
-        if entry.size() > max_entry_bytes {
-            return Err(format!(
-                "DOCX media entry '{}' exceeds the {max_entry_bytes} byte decompressed safety limit",
-                name
-            ));
         }
         let Some(file_name) = Path::new(&name)
             .file_name()
@@ -500,30 +592,37 @@ pub(super) fn copy_docx_media_with_limits(
         ) {
             continue;
         }
+        // A limit costs the images past it, never the document's text,
+        // tables and equations.
         if added.len() >= max_files {
-            return Err(format!(
-                "DOCX contains more than {max_files} supported media files"
-            ));
+            skipped.too_many += 1;
+            continue;
         }
         let remaining = max_total_bytes.saturating_sub(total_bytes);
-        if remaining == 0 || entry.size() > remaining {
-            return Err(format!(
-                "DOCX media exceeds the {max_total_bytes} byte cumulative decompressed safety limit"
-            ));
+        if entry.size() > max_entry_bytes {
+            skipped.oversized.push(name);
+            continue;
+        }
+        if entry.size() > remaining {
+            skipped.over_total += 1;
+            continue;
         }
         fs::create_dir_all(&staged_destination)
             .map_err(|error| format!("Failed to create DOCX media directory: {error}"))?;
         let safe_name = format!("{:03}_{}", added.len() + 1, file_name);
         let rel_path = format!("artifacts/document/figures/{safe_name}");
         let limit = max_entry_bytes.min(remaining);
-        let mut output = fs::File::create(staged_destination.join(&safe_name))
+        let staged_file = staged_destination.join(&safe_name);
+        let mut output = fs::File::create(&staged_file)
             .map_err(|error| format!("Failed to stage DOCX media artifact: {error}"))?;
         let copied = std::io::copy(&mut (&mut entry).take(limit.saturating_add(1)), &mut output)
             .map_err(|error| format!("Failed to extract DOCX media: {error}"))?;
         if copied > limit {
-            return Err(format!(
-                "DOCX media entry '{file_name}' exceeds the {limit} byte decompressed safety limit"
-            ));
+            // The entry's recorded size understated it.
+            drop(output);
+            let _ = fs::remove_file(&staged_file);
+            skipped.oversized.push(name);
+            continue;
         }
         output
             .flush()
@@ -546,13 +645,11 @@ pub(super) fn copy_docx_media_with_limits(
         fs::rename(&staged_destination, &destination)
             .map_err(|error| format!("Failed to publish DOCX media artifacts: {error}"))?;
     }
-    Ok(added)
+    let notes = skipped.notes("Word", max_entry_bytes, max_total_bytes, max_files);
+    Ok((added, notes))
 }
 
-pub(super) fn copy_docx_media(
-    path: &Path,
-    run_dir: &Path,
-) -> Result<Vec<(String, String, String)>, String> {
+pub(super) fn copy_docx_media(path: &Path, run_dir: &Path) -> Result<MediaCopy, String> {
     copy_docx_media_with_limits(
         path,
         run_dir,

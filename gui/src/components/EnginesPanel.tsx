@@ -336,15 +336,15 @@ export default function EnginesPanel({
                     {engine.label}
                   </span>
                   {!available ? (
-                    <span className="text-[0.625rem] uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-warning-soft text-warning">
+                    <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-warning-soft text-warning">
                       unavailable
                     </span>
                   ) : engine.installed ? (
-                    <span className="text-[0.625rem] uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-success-soft text-success">
+                    <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-success-soft text-success">
                       installed{engine.version ? ` v${engine.version}` : ""}
                     </span>
                   ) : (
-                    <span className="text-[0.625rem] uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                    <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                       not installed
                     </span>
                   )}
@@ -354,7 +354,7 @@ export default function EnginesPanel({
                     <button
                       type="button"
                       onClick={cancel}
-                      className="text-xs py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                      className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                     >
                       Cancel
                     </button>
@@ -364,7 +364,7 @@ export default function EnginesPanel({
                         type="button"
                         onClick={() => install(engine.id, engine.label)}
                         disabled={actionBlocked || !available}
-                        className="text-xs py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                        className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                       >
                         Repair
                       </button>
@@ -372,7 +372,7 @@ export default function EnginesPanel({
                         type="button"
                         onClick={() => uninstall(engine.id)}
                         disabled={actionBlocked}
-                        className="text-xs py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                        className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                       >
                         Uninstall
                       </button>

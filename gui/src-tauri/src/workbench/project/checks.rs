@@ -53,21 +53,6 @@ fn concerns(policy: &CheckPolicy, paths: &[String]) -> bool {
             .any(|path| path == &policy.source_path || policy.bibliographies.contains(path))
 }
 
-/// The project lock for a check, waiting briefly while another operation (a
-/// scan, a Git action, another save) finishes instead of failing the check.
-fn check_lock(store: &Store, ws: &str) -> WorkbenchResult<fs::File> {
-    let mut attempts = 0;
-    loop {
-        match lock(store, ws) {
-            Err(error) if error.code == "storage_conflict" && attempts < 20 => {
-                attempts += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            result => return result,
-        }
-    }
-}
-
 pub fn run(
     store: &Store,
     ws: &str,
@@ -86,7 +71,8 @@ pub fn run(
             return Ok(None);
         }
     }
-    let _guard = check_lock(store, ws)?;
+    // Wait briefly for another operation rather than failing the check.
+    let _guard = lock_waiting(store, ws)?;
     let Some(policy_record) = records(store, ws, "check_policy")?.into_iter().next() else {
         return Ok(None);
     };

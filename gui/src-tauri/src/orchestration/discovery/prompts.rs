@@ -64,6 +64,8 @@ pub fn prompt(p: &Portfolio) -> Result<String> {
     if !r.phase.reviewer() {
         context["selectedSourceContext"] = json!(short(&r.source_context, 18000));
     }
+    // A reviewer's folder holds what fits in one action's size limit.
+    let mut left_out = false;
     if let Some(index) = r.phase.paper() {
         let paper = p.papers.get(index).ok_or("Paper index is unavailable")?;
         let c = p
@@ -75,6 +77,23 @@ pub fn prompt(p: &Portfolio) -> Result<String> {
         context["project"] = serde_json::to_value(&c.proposal).map_err(|e| e.to_string())?;
         context["research"] = json!(paper.rounds.iter().rev().take(3).collect::<Vec<_>>());
         context["evidence"] = json!(paper.evidence);
+        if r.phase.reviewer() {
+            let folder = super::bundle::for_paper(p, index);
+            for id in &folder.omitted {
+                if let Some(entry) = context["evidence"].get_mut(id) {
+                    entry["inFolder"] = json!(false);
+                }
+            }
+            for (id, name) in &folder.duplicates {
+                if let Some(entry) = context["evidence"].get_mut(id) {
+                    entry["inFolderAs"] = json!(name);
+                }
+            }
+            if !folder.omitted.is_empty() {
+                context["notInFolder"] = json!(folder.omitted);
+                left_out = true;
+            }
+        }
         if !matches!(r.phase, Phase::Review { .. } | Phase::AssessPaper { .. }) {
             context["challenges"] =
                 json!(paper.challenges.iter().rev().take(2).collect::<Vec<_>>());
@@ -150,7 +169,7 @@ pub fn prompt(p: &Portfolio) -> Result<String> {
             json!({"assessment":"...","unresolved":[],"progress":true,"next":"draft"})),
         Phase::Draft {paper} => {
             context["nextVersion"]=json!(p.papers[paper].versions.len()+1);
-            ("List the centralClaims of this exact version, including unresolved conclusions, in manuscript order. Write or revise a complete academic working paper in the field's appropriate structure and style, using only the retained dossier. Return Markdown, standalone LaTeX and BibTeX. The central claims, quotations, tables and figures must agree with retained evidence. State unresolved limitations in the paper. For revision, answer each material referee finding with an actual change, new evidence or reasoned rebuttal in responseToReview. If a finding requires unavailable research, retain it openly. If computation is enabled, you may write source and compile a PDF in a fresh version-specific subdirectory using an available TeX toolchain with shell escape disabled. List only actually created, relevant files, including source/code/figures and any compiled PDF. The returned LaTeX/BibTeX must equal any listed compiled source. Never fabricate PDF success or populate empirical tables with invented values. An incomplete project must be described as incomplete rather than made to look successful.",manuscript_contract())
+            ("List the centralClaims of this exact version, including unresolved conclusions, in manuscript order. Write or revise a complete academic working paper in the field's appropriate structure and style, using only the retained dossier. Return Markdown, standalone LaTeX and BibTeX. The central claims, quotations, tables and figures must agree with retained evidence. State unresolved limitations in the paper. For revision, answer each material referee finding with an actual change, new evidence or reasoned rebuttal in responseToReview. If a finding requires unavailable research, retain it openly. If computation is enabled, you may compile a PDF in a fresh version-specific subdirectory using an available TeX toolchain with shell escape disabled. Name its source paper.tex (and references.bib) in that same folder, byte-identical to the returned latex/bibliography, and list both with the PDF. List only actually created, relevant files, including source/code/figures and any compiled PDF. Never fabricate PDF success or populate empirical tables with invented values. An incomplete project must be described as incomplete rather than made to look successful.",manuscript_contract())
         }
         Phase::Review {paper} => {
             let n=p.papers[paper].versions.last().ok_or("Manuscript missing")?.reviews.len();
@@ -166,7 +185,11 @@ pub fn prompt(p: &Portfolio) -> Result<String> {
         }
         _ => return Err("This phase does not make a model call".into()),
     };
-    context["contextCoverage"]=json!("The three most recent research rounds and two recent challenges are shown. Long supporting fields may be marked as excerpts. Full captured files remain available in the isolated folder and export. Never treat an excerpt or metadata as inspected full text.");
+    context["contextCoverage"] = json!(if left_out {
+        "The three most recent research rounds and two recent challenges are shown. Long supporting fields may be marked as excerpts. Captured files are in the isolated folder except those listed in notInFolder, which were captured but not provided in this folder to keep it within the 64 MiB limit; they remain in the export. Do not claim to have inspected a file that is not in the folder. Never treat an excerpt or metadata as inspected full text."
+    } else {
+        "The three most recent research rounds and two recent challenges are shown. Long supporting fields may be marked as excerpts. Full captured files remain available in the isolated folder and export. Never treat an excerpt or metadata as inspected full text."
+    });
     for limit in [2000, 1000, 500, 256, 128, 64] {
         if context.to_string().len() < 225 * 1024 {
             break;

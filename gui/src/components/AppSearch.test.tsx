@@ -63,6 +63,7 @@ beforeEach(() => {
     matches: [],
     searchedFiles: 0,
     skippedFiles: 0,
+    onlineOnlyFiles: 0,
     truncated: false,
   });
   mocks.workspace = null;
@@ -408,6 +409,7 @@ it("finds live file contents outside the saved inventory and opens their line", 
     matches: [{ path: "new/code.do", line: 73, text: "distinctive mechanism" }],
     searchedFiles: 1,
     skippedFiles: 0,
+    onlineOnlyFiles: 0,
     truncated: false,
   });
   render(<AppSearch {...props()} />);
@@ -442,4 +444,23 @@ it("includes project automations and preserves their project on opening", async 
     taskId: "task",
     projectId: "trade",
   });
+});
+
+it("opens with recent work and compact coverage, without borrowing project tools on Home", async () => {
+  mocks.listWorkspaces.mockResolvedValue({
+    workspaces: [
+      { id: "old", name: "A old project", updatedAt: "2026-10-01" },
+      { id: "new", name: "Z recent project", updatedAt: "2026-11-01" },
+    ],
+  });
+  render(<AppSearch {...props()} />);
+  await screen.findByRole("option", { name: /Z recent project/ });
+  expect(screen.queryByText("Project tools", { selector: "h3" })).toBeNull();
+  const options = within(screen.getByRole("listbox")).getAllByRole("option");
+  expect(options[0]).toHaveTextContent("Z recent project");
+  const coverage = screen.getByText("Search coverage", {
+    selector: "summary",
+  }).parentElement;
+  expect(coverage).not.toHaveAttribute("open");
+  expect(screen.queryByText(/Enter at least 2 characters/)).toBeNull();
 });

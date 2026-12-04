@@ -3,6 +3,8 @@ import {
   buildOverview,
   preparationKind,
   preparationTitle,
+  selectedStepId,
+  stepSelection,
 } from "./workflowOverview";
 import type { MergeConfig, StepConfig } from "./workflowTypes";
 
@@ -203,5 +205,26 @@ describe("preparation naming", () => {
     expect(preparationTitle(preparationKind("none"))).toBe(
       "Prepare review context",
     );
+  });
+});
+
+describe("a step whose id is also a stage's", () => {
+  it("is selected apart from the stage", () => {
+    expect(stepSelection("merge")).toBe("step:merge");
+    expect(selectedStepId("step:merge")).toBe("merge");
+    expect(selectedStepId("merge")).toBeNull();
+    expect(stepSelection("methods")).toBe("methods");
+    expect(selectedStepId("methods")).toBe("methods");
+  });
+
+  it("gets its own overview node", () => {
+    const model = buildOverview({
+      steps: [step({ id: "merge", label: "Merge" })],
+      merge: { enabled: false } as MergeConfig,
+    } as Parameters<typeof buildOverview>[0]);
+    const ids = model.stages.flatMap((stage) =>
+      stage.nodes.map((node) => node.id),
+    );
+    expect(ids).toContain("step:merge");
   });
 });

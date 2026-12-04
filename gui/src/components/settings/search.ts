@@ -1,3 +1,4 @@
+import { NAV_RAIL_MODES, readNavRailMode } from "../../lib/navRailPreferences";
 import type { EngineStatus } from "../../lib/engineTypes";
 import type { Settings } from "../../lib/settingsTypes";
 import type { AppPreferences } from "../../lib/appPreferences";
@@ -23,8 +24,34 @@ export interface SettingsSearchEntry {
   target: string;
   label: string;
   description: string;
+  keywords?: string;
   value: string;
 }
+
+const SEARCH_DESCRIPTIONS: Record<string, string> = {
+  "general-preferences": "Choose the interface theme and palette.",
+  "interface-typeface": "Choose a font for the interface and reading.",
+  "interface-scale": "Adjust interface text size.",
+  "report-scale": "Set the reading size for reports.",
+  "sidebar-mode": "Choose how the sidebar expands.",
+  "startup-page": "Choose where to start when Pipeline opens.",
+  "guided-setup": "Connect your accounts and try an example review.",
+  "about-you-background": "Set the context assistants know about you.",
+  "about-you-writing": "Add examples of your writing.",
+  "about-you-style": "Set your writing style preferences.",
+  "send-shortcut": "Choose the keyboard shortcut for sending messages.",
+  "composer-controls": "Group model and approval controls in one menu.",
+  "anthropic-provider": "Connect Claude with an account or API key.",
+  "openai-provider": "Connect reviews to OpenAI.",
+  "workspace-provider": "Manage your ChatGPT account connection.",
+  "local-provider": "Connect a model running on your own server.",
+  "workflow-models": "Set review defaults and stage exceptions.",
+  "default-model": "Choose the default for reviews and new conversations.",
+  "review-limits": "Limit review spending, calls, and time.",
+  "workflow-extraction": "Choose how Pipeline reads PDF documents.",
+  "dropbox-sync": "Keep your research workspace in sync across computers.",
+  "workspace-research-data": "Back up, restore, or clean up research data.",
+};
 
 /** Parser controls that exist only where the graphics engine does. */
 export interface ParserControls {
@@ -63,7 +90,12 @@ export function settingsSearchEntries(
       section,
       target,
       label,
-      description,
+      keywords: description,
+      description:
+        SEARCH_DESCRIPTIONS[target] ??
+        (description.includes(",")
+          ? `Configure ${label.charAt(0).toLowerCase() + label.slice(1)}.`
+          : description),
       value:
         typeof value === "boolean"
           ? value
@@ -98,6 +130,13 @@ export function settingsSearchEntries(
     "Default report text size",
     "Reading, reports, font, zoom",
     `${p.reportScale}%`,
+  );
+  add(
+    "general",
+    "sidebar-mode",
+    "Sidebar",
+    "Automatic expanded icons navigation width",
+    NAV_RAIL_MODES.find((mode) => mode.value === readNavRailMode())!.label,
   );
   add(
     "general",
@@ -555,7 +594,7 @@ export function searchSettings(entries: SettingsSearchEntry[], query: string) {
   return words.length
     ? entries.filter((entry) =>
         words.every((word) =>
-          `${entry.label} ${entry.description} ${entry.value}`
+          `${entry.label} ${entry.description} ${entry.keywords ?? ""} ${entry.value}`
             .toLowerCase()
             .includes(word),
         ),

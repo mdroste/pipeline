@@ -34,6 +34,37 @@ it("classifies actual task and mission notices, ignores cancellation, and distin
   );
   expect(automationNotice("tasks", { id: "a", state: "cancelled" })).toBeNull();
   expect(
+    automationNotice("missions", {
+      id: "a",
+      state: "waiting",
+      reason: "Waiting for a tracked project change",
+    }),
+  ).toBeNull();
+  expect(
+    automationNotice("missions", {
+      id: "a",
+      state: "waiting",
+      reason: "Waiting for your research input",
+    })?.kind,
+  ).toBe("attention");
+  // The structured field decides when present, whatever the reason says.
+  expect(
+    automationNotice("missions", {
+      id: "a",
+      state: "waiting",
+      reason: "Resuming within the remaining budget",
+      waitingFor: "change",
+    }),
+  ).toBeNull();
+  expect(
+    automationNotice("missions", {
+      id: "a",
+      state: "waiting",
+      reason: "Waiting for a tracked project change",
+      waitingFor: "input",
+    })?.kind,
+  ).toBe("attention");
+  expect(
     workspaceNotice({
       kind: "turnCompleted",
       epoch: 1,

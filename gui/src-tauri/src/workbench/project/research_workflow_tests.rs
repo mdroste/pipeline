@@ -220,3 +220,20 @@ fn github_comment_import_deduplicates_and_retains_source_identity() {
         .contains(&source.content_hash));
     assert_eq!(task.body["status"], "open");
 }
+#[test]
+fn a_long_github_comment_imports_as_a_shortened_task() {
+    let f = fixture();
+    // Multibyte text, so the cut must land on a character boundary.
+    let body = "Referee report: é ".repeat(2300);
+    assert!(body.len() > 40_000);
+    let source = desk::insert(&f.store, &f.ws, "github_collaboration", "Checked PR", json!({"repository":"owner/repo","issues":[{"id":"issue-one","body":body,"url":"https://github.com/owner/repo/issues/1"}]}), None, "gh-long").unwrap();
+    let task = github::import_comment(&f.store, &f.ws, &source.id, "issue-one").unwrap();
+    let objective = task.body["objective"].as_str().unwrap();
+    assert!(objective.len() <= 16000);
+    assert!(objective.starts_with("Referee report"));
+    assert!(objective.contains("shortened"));
+    assert!(objective.contains("https://github.com/owner/repo/issues/1"));
+    assert!(objective.contains(&source.content_hash));
+    let saved = records(&f.store, &f.ws, "github_comment").unwrap();
+    assert_eq!(saved[0].body["comment"]["body"].as_str().unwrap(), body);
+}

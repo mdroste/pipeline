@@ -1,3 +1,5 @@
+import WorkspaceMenu from "./WorkspaceMenu";
+import { MenuItem } from "../ui/Menu";
 import useTabList from "../hooks/useTabList";
 import {
   lazy,
@@ -19,7 +21,6 @@ import {
   type AutomationDetail,
   type AutomationSummary,
 } from "../lib/automationClient";
-import { confirmDialog } from "./DialogService";
 import NewAutomation from "./tasks/NewAutomation";
 import Detail from "./tasks/Detail";
 import ScheduleCard from "./tasks/ScheduleCard";
@@ -53,16 +54,30 @@ export default function TasksPage({
   initialAutomatePath?: string | null;
 }) {
   const { route } = useRouteSnapshot();
+  const [filters, setFilters] = useState({
+    query: "",
+    project: "",
+    kind: "",
+    state: "",
+  });
+  const backgroundTrigger = useRef<HTMLButtonElement>(null);
+  const filtered = Object.values(filters).some(Boolean);
+  const updateFilter = (key: keyof typeof filters, value: string) => {
+    setFilters((old) => ({ ...old, [key]: value }));
+    setOffset(0);
+  };
   const [view, setView] = useState("active");
   const views = ["active", "scheduled", "history"];
   const tabList = useTabList(
     views,
     view,
     (id) => {
-      void discardDraft().then((ok) => {
+      void leaveSetup().then((ok) => {
         if (!ok) return;
         setCreating(false);
         setView(id);
+        if ((id === "scheduled") !== (view === "scheduled"))
+          setFilters((old) => ({ ...old, kind: "", state: "" }));
         setOffset(0);
       });
     },
@@ -83,37 +98,26 @@ export default function TasksPage({
   const [creating, setCreating] = useState(
     Boolean((initialSessionId || initialAutomatePath) && !initialTaskId),
   );
-  const builderDirty = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const handleDirtyChange = useCallback(
     (dirty: boolean) => {
-      builderDirty.current = dirty;
       onDirtyChange?.(dirty);
     },
     [onDirtyChange],
   );
-  /** Ask before an in-page action throws away an unsaved builder draft. */
-  const discardDraft = async () => {
-    if (!creating || !builderDirty.current) return true;
-    const discard = await confirmDialog(
-      "This automation has not been previewed or saved. Discard it?",
-      {
-        title: "Discard automation draft?",
-        confirmLabel: "Discard",
-        cancelLabel: "Keep editing",
-        destructive: true,
-      },
-    );
-    if (discard) {
-      setCreating(false);
-      handleDirtyChange(false);
-    }
-    return discard;
+  // Builders retain their drafts locally; only their explicit Discard action removes one.
+  const leaveSetup = async () => {
+    setCreating(false);
+    handleDirtyChange(false);
+    return true;
   };
   const [issues, setIssues] = useState<
     { kind: string; id: string; diagnostic: string }[]
   >([]);
+  // Errors from coordinator events and actions stay until dismissed. A refresh
+  // reports only its own reads, so it must not erase them.
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [background, setBackground] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
@@ -125,7 +129,7 @@ export default function TasksPage({
       const [rows, planned, detail] = await Promise.all([
         view === "scheduled"
           ? Promise.resolve([])
-          : automationClient.list(view, offset),
+          : automationClient.list(view, offset, filtered ? filters : undefined),
         view === "scheduled" ? taskClient.schedules() : Promise.resolve([]),
         // Task cleanup can remove a run a saved route still names. Research
         // records persist, so failed reads should preserve their open detail.
@@ -150,17 +154,17 @@ export default function TasksPage({
         if (!detail) selectedRef.current = null;
         setSelected(detail);
       }
-      setError(diagnostics.error);
+      setRefreshError(diagnostics.error);
     } catch (e) {
       if (
         version === refreshVersion.current &&
         selectedId === selectedRef.current
       )
-        setError(String(e));
+        setRefreshError(String(e));
     } finally {
       if (version === refreshVersion.current) setLoading(false);
     }
-  }, [view, offset]);
+  }, [view, offset, filters, filtered]);
   useEffect(() => {
     refreshVersion.current++;
     selectedRef.current = initialDiscoveryId
@@ -241,7 +245,7 @@ export default function TasksPage({
     setSelected(null);
   };
   const openDetail = async (ref: AutomationRef) => {
-    if (!(await discardDraft())) return;
+    if (!(await leaveSetup())) return;
     selectedRef.current = ref;
     setSelected(null);
     setCreating(false);
@@ -274,6 +278,14 @@ export default function TasksPage({
     : route.page === "tasks"
       ? route.projectId
       : undefined;
+  const visibleSchedules = schedules.filter(
+    (s) =>
+      s.name.toLowerCase().includes(filters.query.toLowerCase()) &&
+      (s.scope.projectName ?? "")
+        .toLowerCase()
+        .includes(filters.project.toLowerCase()) &&
+      (!filters.state || filters.state === (s.enabled ? "enabled" : "paused")),
+  );
   return (
     <main className="ui-page ui-page--index tasks-page">
       {detailProjectId && (
@@ -305,21 +317,108 @@ export default function TasksPage({
             </button>
           ))}
         </div>
-        <label className="task-background">
-          <input
-            id="task-background-mode"
-            type="checkbox"
+        <WorkspaceMenu
+          label="Automation options"
+          text="Options"
+          triggerRef={backgroundTrigger}
+        >
+          <MenuItem
             checked={background === true}
-            onChange={(e) => {
+            disabled={background === null}
+            onSelect={() =>
               void taskClient
-                .background(e.target.checked)
+                .background(background !== true)
                 .then(setBackground)
-                .catch((e) => setError(String(e)));
-            }}
-          />
-          Keep running when the window closes
-        </label>
+                .catch((e) => setError(String(e)))
+            }
+          >
+            Keep running when the window closes
+          </MenuItem>
+        </WorkspaceMenu>
       </div>
+      {!creating && (
+        <div
+          className="ui-page-toolbar task-collection-filters"
+          aria-label="Filter automations"
+        >
+          <input
+            className="ui-input"
+            aria-label="Search automations"
+            placeholder="Search automations…"
+            value={filters.query}
+            onChange={(e) => updateFilter("query", e.target.value)}
+          />
+          <input
+            className="ui-input"
+            aria-label="Filter by project"
+            placeholder="Project…"
+            value={filters.project}
+            onChange={(e) => updateFilter("project", e.target.value)}
+          />
+          {view !== "scheduled" && (
+            <select
+              className="ui-select"
+              aria-label="Automation type"
+              value={filters.kind}
+              onChange={(e) => updateFilter("kind", e.target.value)}
+            >
+              <option value="">All types</option>
+              {(["task", "research", "discovery"] as const).map((kind) => (
+                <option key={kind} value={kind}>
+                  {automationKindLabel(kind)}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            className="ui-select"
+            aria-label="Automation status"
+            value={filters.state}
+            onChange={(e) => updateFilter("state", e.target.value)}
+          >
+            <option value="">All statuses</option>
+            {(view === "scheduled"
+              ? ["enabled", "paused"]
+              : [
+                  "draft",
+                  "cancelling",
+                  "stopping",
+                  "queued",
+                  "running",
+                  "waiting",
+                  "awaitingSelection",
+                  "attention",
+                  "paused",
+                  "finished",
+                  "completed",
+                  "partial",
+                  "exhausted",
+                  "blocked",
+                  "failed",
+                  "cancelled",
+                  "stopped",
+                ]
+            ).map((state) => (
+              <option key={state} value={state}>
+                {state === "awaitingSelection"
+                  ? "Awaiting selection"
+                  : state.charAt(0).toUpperCase() + state.slice(1)}
+              </option>
+            ))}
+          </select>
+          {filtered && (
+            <button
+              className="ui-button"
+              onClick={() => {
+                setFilters({ query: "", project: "", kind: "", state: "" });
+                setOffset(0);
+              }}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
       {issues?.length > 0 && (
         <details className="task-error">
           <summary>Automation records needing repair ({issues.length})</summary>
@@ -332,9 +431,22 @@ export default function TasksPage({
           </ul>
         </details>
       )}
+      {refreshError && (
+        <p className="task-error" role="alert">
+          {refreshError}
+          <ReportIssueLink />
+        </p>
+      )}
       {error && (
         <p className="task-error" role="alert">
-          {error}
+          {error}{" "}
+          <button
+            type="button"
+            className="ui-button ui-button--link ui-button--sm"
+            onClick={() => setError("")}
+          >
+            Dismiss
+          </button>
           <ReportIssueLink />
         </p>
       )}
@@ -368,7 +480,7 @@ export default function TasksPage({
               showDetail({ kind: "discovery", run });
             }}
             onClose={() =>
-              void discardDraft().then((ok) => {
+              void leaveSetup().then((ok) => {
                 if (ok) setCreating(false);
               })
             }
@@ -382,8 +494,8 @@ export default function TasksPage({
               {loading ? (
                 <p className="task-empty">Loading automations…</p>
               ) : view === "scheduled" ? (
-                schedules.length ? (
-                  schedules.map((s) => (
+                visibleSchedules.length ? (
+                  visibleSchedules.map((s) => (
                     <ScheduleCard
                       key={`${s.id}-${s.revision}`}
                       schedule={s}
@@ -391,7 +503,7 @@ export default function TasksPage({
                       onError={setError}
                       onOpenRun={async (id) => {
                         const run = await taskClient.get(id);
-                        if (!(await discardDraft())) return;
+                        if (!(await leaveSetup())) return;
                         setView("active");
                         select(run);
                       }}
@@ -399,7 +511,11 @@ export default function TasksPage({
                   ))
                 ) : (
                   <div className="task-empty">
-                    <h2>Make time for recurring work.</h2>
+                    <h2>
+                      {filtered
+                        ? "No schedules match these filters."
+                        : "Make time for recurring work."}
+                    </h2>
                     <p>Choose a schedule when creating an automation.</p>
                   </div>
                 )
@@ -424,6 +540,7 @@ export default function TasksPage({
                         <strong>{run.name}</strong>
                         <small className="task-muted">
                           {automationKindLabel(run.kind)}
+                          {run.projectName ? ` · ${run.projectName}` : ""}
                         </small>
                         <span>
                           {run.reason ||
@@ -443,6 +560,12 @@ export default function TasksPage({
                     </button>
                   ))}
                   <div className="task-actions">
+                    <span className="task-muted">
+                      {runs.length
+                        ? `${offset + 1}–${offset + runs.length}`
+                        : `After ${offset}`}{" "}
+                      automations
+                    </span>
                     {offset > 0 && (
                       <button
                         onClick={() => setOffset(Math.max(0, offset - 50))}
@@ -463,9 +586,11 @@ export default function TasksPage({
                     ○—○—○
                   </div>
                   <h2>
-                    {view === "history"
-                      ? "Completed work will appear here."
-                      : "No active automations."}
+                    {filtered
+                      ? "No automations match these filters."
+                      : view === "history"
+                        ? "Completed work will appear here."
+                        : "No active automations."}
                   </h2>
                   <p>
                     Connect project conversations and reviews, pause for input,
@@ -483,11 +608,7 @@ export default function TasksPage({
                 run={selected.run}
                 background={background}
                 onBackgroundSetup={() => {
-                  const control = document.getElementById(
-                    "task-background-mode",
-                  );
-                  control?.scrollIntoView?.({ block: "center" });
-                  control?.focus();
+                  backgroundTrigger.current?.click();
                 }}
                 onUpdated={(run) => updateDetail({ kind: "task", run })}
                 onClose={closeDetail}

@@ -10,8 +10,8 @@ fn annotations_require_a_bounded_json_object() {
 
 #[test]
 fn retention_preview_matches_count_and_byte_limits() {
-    // Newest first. The running oldest entry is protected, so the next
-    // oldest completed run is selected when the count limit is exceeded.
+    // Newest first. The running oldest entry is protected, and the middle
+    // run is inside the newest two, so the count limit selects nothing.
     let plan = retention_plan_from_state(
         &[
             ("newest".to_string(), false, 10),
@@ -22,12 +22,24 @@ fn retention_preview_matches_count_and_byte_limits() {
         0,
     );
     let preview = plan.preview;
-    assert_eq!(preview.delete_count, 1);
-    assert_eq!(preview.delete_bytes, 20);
-    assert_eq!(preview.remaining_count, 2);
-    assert_eq!(preview.remaining_bytes, 40);
+    assert_eq!(preview.delete_count, 0);
+    assert_eq!(preview.delete_bytes, 0);
+    assert_eq!(preview.remaining_count, 3);
+    assert_eq!(preview.remaining_bytes, 60);
     assert!(!preview.preview_token.is_empty());
-    assert_eq!(plan.candidates, vec!["middle".to_string()]);
+    assert!(plan.candidates.is_empty());
+
+    let plan = retention_plan_from_state(
+        &[
+            ("newest".to_string(), false, 10),
+            ("middle".to_string(), false, 20),
+            ("oldest".to_string(), false, 30),
+        ],
+        2,
+        0,
+    );
+    assert_eq!(plan.candidates, vec!["oldest".to_string()]);
+    assert_eq!(plan.preview.remaining_count, 2);
 
     let preview = retention_plan_from_state(
         &[
@@ -43,6 +55,36 @@ fn retention_preview_matches_count_and_byte_limits() {
     assert_eq!(preview.delete_bytes, 50);
     assert_eq!(preview.remaining_count, 1);
     assert_eq!(preview.remaining_bytes, 10);
+}
+
+#[test]
+fn protected_runs_that_fill_the_count_limit_never_push_out_recent_runs() {
+    // keep = 5: three completed runs, then five failed (protected) ones.
+    let mut state = vec![
+        ("d0".to_string(), false, 1),
+        ("d1".to_string(), false, 1),
+        ("d2".to_string(), false, 1),
+    ];
+    state.extend((3..8).map(|index| (format!("f{index}"), true, 1)));
+    let plan = retention_plan_from_state(&state, 5, 0);
+    assert!(plan.candidates.is_empty());
+    assert_eq!(plan.preview.remaining_count, 8);
+}
+
+#[test]
+fn completed_runs_past_the_newest_keep_still_go_when_protected_runs_remain() {
+    // keep = 2: [d0, f1, d2, f3, d4]. d2 and d4 sit outside the newest two
+    // and go; the protected runs keep the total above the limit.
+    let state = vec![
+        ("d0".to_string(), false, 1),
+        ("f1".to_string(), true, 1),
+        ("d2".to_string(), false, 1),
+        ("f3".to_string(), true, 1),
+        ("d4".to_string(), false, 1),
+    ];
+    let plan = retention_plan_from_state(&state, 2, 0);
+    assert_eq!(plan.candidates, vec!["d4".to_string(), "d2".to_string()]);
+    assert_eq!(plan.preview.remaining_count, 3);
 }
 
 #[test]

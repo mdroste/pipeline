@@ -158,9 +158,17 @@ pub async fn workbench_conversation_index(
     query: String,
     palette: bool,
     cursor: Option<crate::workbench::store::IndexCursor>,
+    workspace_id: Option<String>,
 ) -> WorkbenchResult<Value> {
     run_store(move |store| {
-        store.conversation_index(archived, unfiled, &query, palette, cursor.as_ref())
+        store.scoped_conversation_index(
+            archived,
+            unfiled,
+            &query,
+            palette,
+            cursor.as_ref(),
+            workspace_id.as_deref(),
+        )
     })
     .await
 }

@@ -2,6 +2,7 @@ import useContainerWidth from "../../hooks/useContainerWidth";
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import { isAutoReview } from "../../lib/autoReview";
 import type { PipelineConfig, StepConfig } from "../../lib/workflowTypes";
+import { stepSelection } from "../../lib/workflowOverview";
 import Select from "../../ui/Select";
 import SidebarPanel from "../SidebarPanel";
 import type { ReactNode } from "react";
@@ -19,7 +20,7 @@ interface Group {
 
 function schemaGroups(config: PipelineConfig): Group[] {
   const stepEntry = (step: StepConfig): Entry => ({
-    id: step.id,
+    id: stepSelection(step.id),
     label: step.label,
     detail: [
       step.phase === "parallel" ? "Parallel" : "Sequential",

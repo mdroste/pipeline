@@ -1,7 +1,8 @@
 //! Filesystem-operation journal. Callers hold the project lock and serialize
 //! the original request before dispatch. Unknown is durable before side effects;
 //! replay returns the stored JSON, and failed operations are never auto-retried.
-use super::{err, hash, now};
+//! Large stored records are compacted once they are old; see `compact`.
+use super::{err, hash, now, record};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _};
 use serde_json::{json, Value};
@@ -33,7 +34,8 @@ pub(super) fn begin(
         if old != fingerprint {
             return Err(WorkbenchError::conflict(conflict));
         }
-        return Ok(Begin::Replay(serde_json::from_str(&response).map_err(err)?));
+        let stored: Value = serde_json::from_str(&response).map_err(err)?;
+        return Ok(Begin::Replay(expanded(store, stored)));
     }
     store
         .connection()?
@@ -64,9 +66,49 @@ impl Receipt {
     }
 }
 
+/// Rows older than this keep a receipt instead of a large record.
+const KEEP_FULL_DAYS: i64 = 1;
+/// Responses at least this long are compacted once old.
+const LARGE_RESPONSE: i64 = 64 * 1024;
+
+/// Every journalled change keeps its row, as the record of what was done, but a
+/// row's response can be a whole edit with thousands of files in it. The app
+/// sends a fresh operation ID per request, so once a day has passed a project
+/// record in a response is replaced by its identity: a later replay reads the
+/// record as it is now. Rows whose outcome is still unknown are kept whole for
+/// recovery. Returns how many rows were compacted.
+pub(crate) fn compact(store: &Store) -> WorkbenchResult<usize> {
+    let cutoff = (chrono::Utc::now() - chrono::Duration::days(KEEP_FULL_DAYS)).to_rfc3339();
+    store
+        .connection()?
+        .execute(
+            "UPDATE project_operations SET response_json=json_object('compacted',json('true'),'workspaceId',json_extract(response_json,'$.workspaceId'),'id',json_extract(response_json,'$.id'),'kind',json_extract(response_json,'$.kind'),'revision',json_extract(response_json,'$.revision')) WHERE created_at < ?1 AND length(CAST(response_json AS BLOB)) >= ?2 AND json_valid(response_json) AND json_type(response_json,'$.workspaceId')='text' AND json_type(response_json,'$.id')='text' AND json_type(response_json,'$.kind')='text' AND json_type(response_json,'$.revision')='integer' AND json_extract(response_json,'$.outcome') IS NOT 'unknown'",
+            params![cutoff, LARGE_RESPONSE],
+        )
+        .map_err(err)
+}
+
+/// A compacted response replays as the record it names, read now.
+fn expanded(store: &Store, stored: Value) -> Value {
+    if stored["compacted"] != true {
+        return stored;
+    }
+    let (Some(ws), Some(id), Some(kind)) = (
+        stored["workspaceId"].as_str(),
+        stored["id"].as_str(),
+        stored["kind"].as_str(),
+    ) else {
+        return stored;
+    };
+    record(store, ws, id, kind)
+        .ok()
+        .and_then(|current| serde_json::to_value(current).ok())
+        .unwrap_or(stored)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{begin, Begin};
+    use super::{begin, compact, Begin};
     use crate::workbench::project::test_support::fixture;
     use serde_json::json;
     #[test]
@@ -99,5 +141,56 @@ mod tests {
             panic!("must replay")
         };
         assert_eq!(saved, value);
+    }
+    #[test]
+    fn old_large_records_are_compacted_and_replay_the_current_record() {
+        use crate::workbench::project::test_support::task;
+        let f = fixture();
+        let current = task(&f);
+        let mut large = serde_json::to_value(&current).unwrap();
+        large["body"]["padding"] = json!("x".repeat(70 * 1024));
+        let connection = f.store.connection().unwrap();
+        for (operation, response, created) in [
+            ("old-large", large.to_string(), "2000-01-01T00:00:00+00:00"),
+            (
+                "old-small",
+                json!({"saved":true}).to_string(),
+                "2000-01-01T00:00:00+00:00",
+            ),
+            ("new-large", large.to_string(), "2999-01-01T00:00:00+00:00"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO project_operations VALUES(?1,'digest',?2,?3)",
+                    rusqlite::params![operation, response, created],
+                )
+                .unwrap();
+        }
+        assert_eq!(compact(&f.store).unwrap(), 1);
+        let stored = |operation: &str| -> String {
+            connection
+                .query_row(
+                    "SELECT response_json FROM project_operations WHERE operation_id=?1",
+                    [operation],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert!(stored("old-large").len() < 1024);
+        assert!(stored("new-large").len() > 64 * 1024);
+        assert_eq!(stored("old-small"), json!({"saved":true}).to_string());
+        // The replay hashes `digest` as its request, so fake the matching hash.
+        connection
+            .execute(
+                "UPDATE project_operations SET request_hash=?1 WHERE operation_id='old-large'",
+                [crate::workbench::project::hash(b"request")],
+            )
+            .unwrap();
+        let Begin::Replay(replayed) =
+            begin(&f.store, "old-large", b"request", "conflict", "recover").unwrap()
+        else {
+            panic!("must replay")
+        };
+        assert_eq!(replayed, serde_json::to_value(&current).unwrap());
     }
 }

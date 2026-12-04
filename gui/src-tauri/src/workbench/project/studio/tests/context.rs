@@ -90,3 +90,73 @@ fn unsaved_context_is_a_labeled_snapshot_without_writing_the_file() {
         "saved"
     );
 }
+
+#[test]
+fn response_evidence_is_bounded_and_finds_an_older_tasks_changes() {
+    let f = fixture();
+    fs::write(f.root.join("main.tex"), "before").unwrap();
+    let task = tasks::create_task(
+        &f.store,
+        &f.ws,
+        "Address comment".into(),
+        None,
+        vec![],
+        vec![],
+    )
+    .unwrap();
+    let cp = tasks::checkpoint(&f.store, &f.ws, &task.id, vec!["main.tex".into()], "copy").unwrap();
+    let copy = tasks::session_task_root(&f.store, &f.ws, &cp.id).unwrap();
+    fs::write(copy.join("main.tex"), "after").unwrap();
+    tasks::capture_changes(&f.store, &f.ws, &cp.id).unwrap();
+    let connection = f.store.connection().unwrap();
+    // More than a page of newer checkpoints from other tasks (every editor save
+    // adds one), plus a linked run with about 1 MiB of output.
+    connection
+        .execute(
+            "UPDATE project_records SET updated_at='2000-01-01T00:00:00+00:00' WHERE id=?1",
+            [&cp.id],
+        )
+        .unwrap();
+    connection.execute("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<510) INSERT INTO project_records(id,workspace_id,kind,revision,body_json,updated_at) SELECT 'checkpoint_other'||i,?1,'checkpoint',1,'{\"taskId\":\"task_other\"}','2026-10-01T00:00:00+00:00' FROM n", [&f.ws]).unwrap();
+    connection.execute("INSERT INTO research_executions(id,workspace_id,adapter,command_json,cwd,input_manifest_json,dependency_hash,outcome,output_manifest_json,validation_json,snapshot_consistency,created_at,stdout_text) VALUES('run_verbose',?1,'command','[\"Rscript\"]','root','{}','hash','completed','{}','{}','complete','2026-10-01',?2)", rusqlite::params![f.ws, "coefficient 0.42\n".repeat(64 * 1024)]).unwrap();
+    drop(connection);
+    let response = put(
+        &f.store,
+        &f.ws,
+        "response_one",
+        "response",
+        0,
+        &json!({"source":{"comment":{"text":"Show robustness"}},"flags":[],"decision":{
+            "number":"1","category":"missing_robustness","severity":"major","disposition":"open",
+            "intendedResponse":"","taskId":task.id,"manuscriptRevisionId":null,"applicationId":null,
+            "executionId":"run_verbose","evidenceAnchorIds":[],"draft":"","rationale":"",
+            "disputedPremise":"","counterargument":"","resolvingCheck":"","reportsAnalysisAdded":false}}),
+    )
+    .unwrap();
+    let context = response_context(
+        &f.store,
+        &f.ws,
+        &response.id,
+        response.revision,
+        "draft-reply",
+    )
+    .unwrap();
+    assert!(serde_json::to_string(&context.body).unwrap().len() <= 240 * 1024);
+    assert_eq!(context.body["changeCount"], 1);
+    assert_eq!(context.body["changesTruncated"], false);
+    let change = &context.body["changes"][0];
+    assert_eq!(change["id"], json!(cp.id));
+    assert_eq!(change["changedPaths"], json!(["main.tex"]));
+    assert!(change.get("base").is_none() && change.get("instruction").is_none());
+    let check = &context.body["check"];
+    assert_eq!(check["outcome"], "completed");
+    assert!(check["stdout"]
+        .as_str()
+        .unwrap()
+        .ends_with("coefficient 0.42\n"));
+    assert!(check["detailLookup"]["stdout"].is_object());
+    assert!(!context.body["scope"]
+        .as_str()
+        .unwrap()
+        .contains("leaves out"));
+}

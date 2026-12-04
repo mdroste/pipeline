@@ -47,21 +47,30 @@ impl RunWriter {
     pub fn create_unique(paper_hash: &str) -> Result<Self, String> {
         let base = runs_dir()?;
         for _ in 0..16 {
-            let run_id = new_run_id(paper_hash);
-            match Self::create_in(&base, &run_id) {
-                Ok(writer) => return Ok(writer),
-                Err(_) if base.join(&run_id).exists() => continue,
-                Err(error) => return Err(error),
+            // Only an id that is already taken is tried again; any other
+            // failure is reported as it is.
+            if let Some(writer) = Self::create_new(&base, &new_run_id(paper_hash))? {
+                return Ok(writer);
             }
         }
         Err("Could not allocate a unique run id".to_string())
     }
 
     pub(crate) fn create_in(base: &Path, run_id: &str) -> Result<Self, String> {
+        Self::create_new(base, run_id)?
+            .ok_or_else(|| format!("Failed to create run dir: run {run_id} already exists"))
+    }
+
+    /// A writer for a new run folder, or `None` when the id is taken.
+    fn create_new(base: &Path, run_id: &str) -> Result<Option<Self>, String> {
         validate_run_id(run_id)?;
         let dir = base.join(run_id);
-        fs::create_dir(&dir).map_err(|e| format!("Failed to create run dir: {e}"))?;
-        let writer = Self {
+        match fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
+            Err(error) => return Err(format!("Failed to create run dir: {error}")),
+        }
+        let mut writer = Self {
             dir,
             run_id: run_id.to_string(),
             artifacts: Vec::new(),
@@ -76,8 +85,13 @@ impl RunWriter {
         // A manifest is created before any artifacts. If a later stage fails,
         // the run remains visible to history and retention instead of becoming
         // an orphan directory.
-        writer.persist_current()?;
-        Ok(writer)
+        if let Err(error) = writer.persist_current() {
+            // Without its first manifest the folder is no run at all.
+            writer.finished = true;
+            let _ = fs::remove_dir_all(&writer.dir);
+            return Err(error);
+        }
+        Ok(Some(writer))
     }
 
     pub fn run_id(&self) -> &str {

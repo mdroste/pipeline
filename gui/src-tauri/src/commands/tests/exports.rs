@@ -340,3 +340,30 @@ fn core_export_writes_structured_step_artifacts_as_standalone_json() {
         .join("pipeline-core-export/steps/01_structured.md")
         .exists());
 }
+
+#[test]
+fn package_totals_and_checksums_match_a_full_rescan() {
+    let source = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    write_export_test_run(source.path());
+    copy_export_tree(source.path(), destination.path()).unwrap();
+    let (count, bytes, checksum, _) = finalize_export_metadata(
+        destination.path(),
+        "export-test-run",
+        ExportMode::Forensic,
+        &ExportSelection::default(),
+    )
+    .unwrap();
+    let files = enumerate_export_files(destination.path()).unwrap();
+    assert_eq!(count, files.len() as u64);
+    assert_eq!(bytes, files.iter().map(|file| file.bytes).sum::<u64>());
+    let listed = files
+        .iter()
+        .filter(|file| file.path != "checksums.sha256")
+        .map(|file| format!("{}  {}\n", file.sha256, file.path))
+        .collect::<String>();
+    let written = std::fs::read(destination.path().join("checksums.sha256")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&written), listed);
+    use sha2::{Digest as _, Sha256};
+    assert_eq!(checksum, format!("{:x}", Sha256::digest(&written)));
+}

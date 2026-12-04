@@ -1,3 +1,7 @@
+import ViewMenu from "../ViewMenu";
+import { MenuItem, MenuLabel } from "../../ui/Menu";
+import IconButton from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import {
   createContext,
   useContext,
@@ -21,6 +25,8 @@ const Context = createContext<{
   position: ConsolePosition;
   preferred: ConsolePosition;
   compact: boolean;
+  resetGeneration: number;
+  reset: () => void;
   setPosition: (position: ConsolePosition) => void;
   setOpen: (open: boolean) => void;
   drag: (event: React.PointerEvent<HTMLElement>) => void;
@@ -43,6 +49,7 @@ export default function ConsoleWorkspace({
       : "bottom";
   });
   const [open, setOpen] = useState(true);
+  const [resetGeneration, setResetGeneration] = useState(0);
   const [preview, setPreview] = useState<ConsolePosition | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   useEffect(() => () => cancel.current?.(), []);
@@ -51,6 +58,13 @@ export default function ConsoleWorkspace({
   const setPosition = (next: ConsolePosition) => {
     setPreferred(next);
     writeOptionalPreference(KEY, next);
+  };
+  const reset = () => {
+    cancel.current?.();
+    setPosition("bottom");
+    writeOptionalPreference("pipeline.review.console.width", "440");
+    writeOptionalPreference("pipeline.review.console.height", "240");
+    setResetGeneration((value) => value + 1);
   };
   const drag = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -88,7 +102,16 @@ export default function ConsoleWorkspace({
   };
   return (
     <Context.Provider
-      value={{ position, preferred, compact, setPosition, setOpen, drag }}
+      value={{
+        position,
+        preferred,
+        compact,
+        setPosition,
+        setOpen,
+        drag,
+        reset,
+        resetGeneration,
+      }}
     >
       <div
         ref={ref}
@@ -116,30 +139,35 @@ export function ConsoleDockControls() {
   if (!dock) return null;
   return (
     <>
-      <button
-        type="button"
+      <IconButton
+        label="Drag console to dock"
+        tooltip="Drag to an edge, or use View to choose the console position."
+        size="sm"
         className="console-drag-handle"
-        aria-label="Drag console to dock"
-        title="Drag to the left, right, or bottom. Use Console position to move with the keyboard."
         onPointerDown={dock.drag}
       >
-        ⠿
-      </button>
-      <select
-        className="console-position"
-        aria-label="Console position"
-        value={dock.preferred}
-        onChange={(e) => dock.setPosition(e.target.value as ConsolePosition)}
-        title={
-          dock.compact
-            ? "Docked below to fit this window; your side preference is remembered"
-            : "Console position"
-        }
-      >
-        <option value="bottom">Bottom</option>
-        <option value="left">Left</option>
-        <option value="right">Right</option>
-      </select>
+        <Icon name="grip" />
+      </IconButton>
+      <ViewMenu scope="Review output · all reviews" onReset={dock.reset}>
+        <div role="group" aria-label="Console position">
+          {positions.map((position) => (
+            <MenuItem
+              key={position}
+              checked={dock.preferred === position}
+              onSelect={() => dock.setPosition(position)}
+            >
+              {position === "bottom"
+                ? "Bottom"
+                : position === "left"
+                  ? "Left"
+                  : "Right"}
+            </MenuItem>
+          ))}
+        </div>
+        {dock.compact && dock.preferred !== "bottom" && (
+          <MenuLabel>Below to fit this window</MenuLabel>
+        )}
+      </ViewMenu>
     </>
   );
 }

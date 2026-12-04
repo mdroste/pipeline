@@ -112,7 +112,8 @@ pub(super) async fn prepare_foreground_launch(
     author_note: Option<&str>,
     match_writing: bool,
 ) -> Result<RunSnapshot, String> {
-    let _ = crate::runs::recover_resumable_runs();
+    // Store-wide recovery runs at startup and with History refreshes, not on
+    // every launch: it reads every manifest under the OS run lock.
     crate::safety::validate_runtime_context(variables, "Run variables")?;
     crate::safety::validate_runtime_context(extra_inputs, "Named input paths")?;
     let snapshot = bind_model_overrides(load_run_snapshot()?, run_parallel_overrides)?;
@@ -362,7 +363,12 @@ pub async fn run_headless_batch_item(
     batch: Option<&HeadlessBatchSnapshot>,
 ) -> Result<serde_json::Value, String> {
     let run = crate::run_scope::ActiveScope::begin(super::run_queue::next_run_key());
-    let _ = crate::runs::recover_resumable_runs();
+    // A CLI process has no app startup to recover runs at; its first run does
+    // it once, not every item of a batch.
+    static RECOVERED: std::sync::Once = std::sync::Once::new();
+    RECOVERED.call_once(|| {
+        let _ = crate::runs::recover_resumable_runs();
+    });
     let (snapshot, dependencies) = match batch {
         Some(batch) => prepare_headless_snapshot(&options, batch.0.clone()).await?,
         None => prepare_headless_run(&options).await?,

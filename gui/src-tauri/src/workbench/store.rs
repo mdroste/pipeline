@@ -8,7 +8,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 29;
+pub const CURRENT_SCHEMA_VERSION: u32 = 31;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -309,7 +309,13 @@ impl Store {
         if let Some(store) = OPENED.get().filter(|store| store.root == root) {
             return Ok(store.clone());
         }
-        let store = Self::open_default_at(&root)?;
+        if let Some(error) = recent_open_failure(&root) {
+            return Err(error);
+        }
+        let store = Self::open_default_at(&root).inspect_err(|error| {
+            *OPEN_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some((root.clone(), std::time::Instant::now(), error.clone()));
+        })?;
         if OPENED.set(store.clone()).is_ok() {
             *IDLE_CONNECTION
                 .lock()
@@ -446,10 +452,20 @@ impl Store {
         }
         configure_database(&connection)?;
         if version < CURRENT_SCHEMA_VERSION {
-            if existed && database_has_objects(&connection)? {
+            // A migration that keeps failing must not copy the store on each
+            // try: the backup from its first failed attempt still holds.
+            let key = (self.database.clone(), version);
+            let mut backed_up = BACKED_UP.lock().unwrap_or_else(|e| e.into_inner());
+            if existed && !backed_up.contains(&key) && database_has_objects(&connection)? {
                 self.backup(&connection, version)?;
+                backed_up.insert(key.clone());
             }
+            drop(backed_up);
             migrator(&mut connection, version)?;
+            BACKED_UP
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&key);
         }
         Ok(())
     }
@@ -477,6 +493,21 @@ impl Store {
         secure_file(&path)?;
         Ok(path)
     }
+}
+
+/// Databases (and source versions) backed up before a migration that failed.
+static BACKED_UP: std::sync::Mutex<std::collections::BTreeSet<(PathBuf, u32)>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// The last failed default open, so a burst of store commands does not rerun a
+/// failing migration on every call. It is tried again after this pause.
+static OPEN_FAILURE: std::sync::Mutex<Option<(PathBuf, std::time::Instant, WorkbenchError)>> =
+    std::sync::Mutex::new(None);
+const OPEN_RETRY_AFTER: Duration = Duration::from_secs(15);
+
+fn recent_open_failure(root: &Path) -> Option<WorkbenchError> {
+    let failure = OPEN_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
+    let (path, at, error) = failure.as_ref()?;
+    (path == root && at.elapsed() < OPEN_RETRY_AFTER).then(|| error.clone())
 }
 
 fn require_revision(current: i64, expected: i64, label: &str) -> WorkbenchResult<()> {
@@ -537,9 +568,9 @@ pub(crate) use roots::{canonical_workspace_root, root_identity};
 
 mod relocation;
 pub(crate) use relocation::{
-    is_left_out_reference, is_local_reference, left_out_file, left_out_reference,
-    outside_folder_error, portable_reference, record_location, require_available,
-    resolve_reference, REFERENCE_COLUMNS,
+    is_immutable_blob, is_left_out_reference, is_local_reference, left_out_file,
+    left_out_reference, outside_folder_error, portable_reference, record_location,
+    require_available, resolve_reference, REFERENCE_COLUMNS,
 };
 
 mod history;

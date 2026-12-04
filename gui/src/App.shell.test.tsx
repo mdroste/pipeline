@@ -148,7 +148,7 @@ describe("App shell", () => {
   });
 
   it.each(["expanded", "collapsed"])(
-    "restores the %s sidebar after leaving Settings",
+    "keeps the %s sidebar policy while entering and leaving Settings",
     async (mode) => {
       localStorage.setItem("pipeline.ui.navRailMode", mode);
       const user = userEvent.setup();
@@ -156,17 +156,21 @@ describe("App shell", () => {
       await user.click(screen.getByRole("button", { name: "Settings" }));
       await screen.findByText("Settings workspace");
       expect(
-        screen.getByRole("button", { name: "Expand sidebar" }),
-      ).toHaveAttribute("aria-expanded", "false");
+        screen.getByRole("button", {
+          name: mode === "expanded" ? "Collapse sidebar" : "Expand sidebar",
+        }),
+      ).toHaveAttribute("aria-expanded", String(mode === "expanded"));
       expect(
         screen.getByRole("navigation", { name: "Primary" }).closest("aside"),
-      ).toHaveStyle({ width: "56px" });
+      ).toHaveStyle({ width: mode === "expanded" ? "216px" : "56px" });
 
       await act(async () => {
         await router.navigate({ page: "settings", section: "providers" });
       });
       expect(
-        screen.getByRole("button", { name: "Expand sidebar" }),
+        screen.getByRole("button", {
+          name: mode === "expanded" ? "Collapse sidebar" : "Expand sidebar",
+        }),
       ).toBeVisible();
       await user.click(screen.getByRole("button", { name: "Home" }));
       expect(
@@ -323,7 +327,7 @@ describe("App shell", () => {
       expect(enqueue).toHaveBeenCalledTimes(1);
     });
     expect(
-      await screen.findByRole("heading", { name: "test-paper.pdf is queued" }),
+      await screen.findByRole("heading", { name: "test-paper.pdf" }),
     ).toBeVisible();
     expect(router.route).toEqual({ page: "main", runKey: "test-paper" });
     await user.click(screen.getByRole("button", { name: /^All activity/ }));

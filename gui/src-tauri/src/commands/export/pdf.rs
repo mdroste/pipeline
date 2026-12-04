@@ -52,8 +52,9 @@ fn prepare(request: ReportPdfRequest) -> Result<(String, Vec<PathBuf>), String> 
     }
     let mut protected: Vec<PathBuf> = request.input_path.into_iter().map(PathBuf::from).collect();
     if let Some(run_id) = request.run_id {
-        let (_, manifest) = formats::resolve_run(&run_id)?;
-        protected.push(PathBuf::from(manifest.input_path));
+        // The same set the other formats protect: for a folder Review the
+        // input is the folder, so the reviewed file and named inputs count too.
+        protected.extend(formats::run_protected_inputs(&run_id)?);
     }
     Ok((
         native::document(&build_pdf_report_html(
@@ -121,7 +122,7 @@ fn render_and_save(
     let target = formats::check_destination(target, protected)?;
     formats::write_atomically(&target, &bytes)?;
     record_export_path(&target);
-    Ok(target.to_string_lossy().into_owned())
+    Ok(formats::display_path(&target))
 }
 
 pub(super) async fn save(

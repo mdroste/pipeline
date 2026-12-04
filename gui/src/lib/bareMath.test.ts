@@ -22,6 +22,9 @@ describe("bare mathematical notation", () => {
     "2 + 2 = 4",
     "Read /tmp/x_i.csv",
     "Ambiguous α^K_life and σ̂_K stay as written.",
+    "Η μελέτη δείχνει ότι το δείγμα είναι μικρό και η μέθοδος ισχύει.",
+    "ΤΟ ΚΕΙΜΕΝΟ ΚΑΙ Η ΜΕΘΟΔΟΣ",
+    "Ο ερευνητής και η ομάδα",
   ])("leaves prose and ambiguous notation alone: %s", (text) => {
     expect(bareMathRanges(text)).toEqual([]);
   });

@@ -16,6 +16,7 @@ export default function WorkspaceConversationOutline({
   onJump,
   onClose,
   embedded = false,
+  hideHeader = false,
   onOlder,
   loadingOlder = false,
 }: {
@@ -24,6 +25,7 @@ export default function WorkspaceConversationOutline({
   onJump: (id: string) => void;
   onClose: () => void;
   embedded?: boolean;
+  hideHeader?: boolean;
   onOlder?: () => void;
   loadingOlder?: boolean;
 }) {
@@ -72,20 +74,22 @@ export default function WorkspaceConversationOutline({
         }
       }}
     >
-      <SidebarHeader
-        title="Outline"
-        actions={
-          <button
-            type="button"
-            aria-label="Close conversation outline"
-            onClick={onClose}
-            className="workspace-sidebar-icon-button"
-          >
-            <WorkspaceIcon name="close" />
-          </button>
-        }
-      />
-      <div className="space-y-2 px-5 pb-4">
+      {!hideHeader && (
+        <SidebarHeader
+          title="Outline"
+          actions={
+            <button
+              type="button"
+              aria-label="Close conversation outline"
+              onClick={onClose}
+              className="workspace-sidebar-icon-button"
+            >
+              <WorkspaceIcon name="close" />
+            </button>
+          }
+        />
+      )}
+      <div className="space-y-2 px-5 py-4">
         <input
           autoFocus
           type="search"
@@ -137,7 +141,7 @@ export default function WorkspaceConversationOutline({
               onClick={() => onJump(entry.id)}
               className={`mb-1 block w-full rounded-lg px-2 py-3 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/60 ${selectedId === entry.id ? "bg-gray-100 dark:bg-gray-800" : ""}`}
             >
-              <span className="mb-1 block text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500">
+              <span className="mb-1 block text-ui-meta font-semibold uppercase tracking-wide text-gray-500">
                 {entry.number} · {entry.role === "You" ? "Prompt" : "Response"}
               </span>
               <span className="line-clamp-2 break-words text-xs">

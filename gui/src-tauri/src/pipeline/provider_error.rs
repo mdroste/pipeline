@@ -18,6 +18,8 @@ pub fn is_usage_limit_error(error: &str) -> bool {
 
     [
         "hit your limit",
+        // Codex CLI: "You've hit your usage limit. Upgrade to Pro ...".
+        "hit your usage limit",
         "reached your limit",
         "usage limit reached",
         "usage limit exceeded",
@@ -38,6 +40,11 @@ pub fn is_usage_limit_error(error: &str) -> bool {
         "credit balance is too low",
         "out of credits",
         "no credits remaining",
+        // Anthropic's console spend limit: the structured `error_code` and
+        // its message ("You have reached your specified API usage limits").
+        "enforced_spend_limit",
+        "api usage limits",
+        "reached your specified",
     ]
     .iter()
     .any(|pattern| lower.contains(pattern))
@@ -56,6 +63,12 @@ pub fn is_throttling_error(error: &str) -> bool {
 /// Opens the error of a step stopped for what it wrote to disk.
 pub const ARTIFACT_LIMIT_PREFIX: &str = "Stopped at the artifact safety limit:";
 
+/// Marks a request a direct API provider cannot complete as sent, such as one
+/// that fills the model's context window. Retrying it would fail the same way.
+pub const API_CAPABILITY_MARKER: &str = "[api-capability]";
+/// Marks a provider refusal. The same prompt would be refused again.
+pub const API_REFUSAL_MARKER: &str = "[api-refusal]";
+
 /// Runtime uncertainty, rejected capabilities, and a breach of the artifact
 /// safety limit must never enter a model retry loop.
 pub fn is_non_retryable_error(error: &str) -> bool {
@@ -64,6 +77,8 @@ pub fn is_non_retryable_error(error: &str) -> bool {
         "[codex-capability]",
         "[codex-auth]",
         "[claude-auth]",
+        API_CAPABILITY_MARKER,
+        API_REFUSAL_MARKER,
         ARTIFACT_LIMIT_PREFIX,
         super::executor::budget::BUDGET_STOP_PREFIX,
     ]
@@ -102,7 +117,8 @@ impl<'a> Failure<'a> {
             FailureKind::Cancelled
         } else if message.contains("[codex-outcome-unknown]") {
             FailureKind::OutcomeUnknown
-        } else if message.contains("[codex-capability]") {
+        } else if message.contains("[codex-capability]") || message.contains(API_CAPABILITY_MARKER)
+        {
             FailureKind::Capability
         } else if message.contains("[codex-auth]") || message.contains("[claude-auth]") {
             FailureKind::Authentication
@@ -174,6 +190,9 @@ mod tests {
         ));
         assert!(is_usage_limit_error(
             "OpenAI: insufficient_quota: credit balance is too low"
+        ));
+        assert!(is_usage_limit_error(
+            "You've hit your usage limit. Upgrade to Pro or try again in 2 hours."
         ));
         assert!(is_usage_limit_error(
             "Google API error: RESOURCE_EXHAUSTED: quota exceeded"

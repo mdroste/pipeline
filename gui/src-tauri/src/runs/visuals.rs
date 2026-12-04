@@ -110,7 +110,10 @@ impl RunWriter {
         let mut missing = HashSet::new();
         // Rendered on the first removed page, then reused for the rest.
         let mut rebuilt: Option<Option<super::RebuiltPages>> = None;
+        // Whether any rebuilt page differs from the image the run captured.
+        let mut redrawn = false;
         for asset in &bundle.assets {
+            let mut rerendered = false;
             let entry = manifest
                 .artifacts
                 .iter()
@@ -130,8 +133,10 @@ impl RunWriter {
                             .map_err(|e| e.to_string())?;
                         meta.len()
                     }
-                    // A finished run drops page images that its PDF renders
-                    // again exactly; the checks below still apply to them.
+                    // A finished run drops page images that its PDF rendered
+                    // again exactly. `RebuiltPages` checks that PDF against
+                    // the parent's manifest, so a newer Poppler's slightly
+                    // different render is still the same page.
                     Err(error)
                         if error.kind() == std::io::ErrorKind::NotFound && asset.kind == "page" =>
                     {
@@ -146,6 +151,7 @@ impl RunWriter {
                             .take(limit + 1)
                             .read_to_end(&mut bytes)
                             .map_err(|e| e.to_string())?;
+                        rerendered = true;
                         bytes.len() as u64
                     }
                     Err(error) => return Err(error.to_string()),
@@ -153,18 +159,17 @@ impl RunWriter {
                 let len = bytes.len() as u64;
                 remaining = remaining.saturating_sub(len);
                 let digest = short_sha256(&bytes);
-                if len > limit
-                    || len != stored_len
-                    || asset
-                        .identity
-                        .as_ref()
-                        .is_some_and(|i| i.bytes != len || i.sha256 != digest)
+                let differs = asset
+                    .identity
+                    .as_ref()
+                    .is_some_and(|i| i.bytes != len || i.sha256 != digest)
                     || entry.is_some_and(|e| {
                         e.bytes != len || (!e.sha256.is_empty() && e.sha256 != digest)
-                    })
-                {
+                    });
+                if len > limit || len != stored_len || (differs && !rerendered) {
                     return Err("size or checksum differs from the captured image".to_string());
                 }
+                redrawn |= differs;
                 Ok(bytes)
             })();
             match data {
@@ -185,6 +190,14 @@ impl RunWriter {
                     });
                 }
             }
+        }
+        if redrawn {
+            bundle.quality.push(DocumentQualityNote {
+                severity: "warning".into(),
+                scope: "visuals".into(),
+                message: "Page images were rendered again from the verified PDF with a different                           version of Poppler. They may differ slightly from the originals."
+                    .into(),
+            });
         }
         bundle.assets.retain(|a| !missing.contains(&a.id));
         for page in &mut bundle.pages {

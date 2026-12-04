@@ -268,6 +268,30 @@ fn a_truncated_dataset_blob_is_repaired_by_the_next_import() {
 }
 
 #[test]
+fn the_same_bytes_import_again_under_another_extension() {
+    let (temp, store, ws) = store();
+    let text = "id\twage\n1\t12.5\n";
+    let csv_path = temp.path().join("wages.csv");
+    let tsv_path = temp.path().join("wages.tsv");
+    std::fs::write(&csv_path, text).unwrap();
+    std::fs::write(&tsv_path, text).unwrap();
+    import(&store, local(&ws, &csv_path, "as-csv")).unwrap();
+    let record = import(&store, local(&ws, &tsv_path, "as-tsv")).unwrap();
+    let page = preview_rows(&store, &ws, &record.id, 0, false).unwrap();
+    assert_eq!(page.rows[0][1].as_deref(), Some("12.5"));
+    let kinds: Vec<String> = store
+        .connection()
+        .unwrap()
+        .prepare("SELECT media_kind FROM artifacts WHERE origin='dataset' ORDER BY media_kind")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(kinds, ["csv", "tsv"]);
+}
+
+#[test]
 fn csv_ending_in_blank_lines_keeps_its_rows() {
     for text in ["a,b\n1,2\n\n", "a,b\r\n1,2\r\n\r\n\r\n", "a,b\n1,2\n\n\n\n"] {
         assert_eq!(csv::parse(text, b',').unwrap().len(), 2, "{text:?}");

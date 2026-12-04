@@ -140,12 +140,12 @@ function ModelOverrides({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="text-[0.6875rem] text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
+        className="text-ui-label text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
       >
         <span>{open ? "▾" : "▸"}</span>
         <span>Model overrides</span>
         {hasOverride && !open && (
-          <span className="text-[0.625rem] text-gray-600 dark:text-gray-400 font-mono ml-1">
+          <span className="text-ui-meta text-gray-600 dark:text-gray-400 font-mono ml-1">
             {[
               step.model,
               step.effort,
@@ -161,7 +161,7 @@ function ModelOverrides({
       </button>
       {open && (
         <div className="mt-2 space-y-2 pl-3 border-l-2 border-gray-200 dark:border-gray-700">
-          <p className="text-[0.625rem] text-gray-600 dark:text-gray-400 leading-relaxed">
+          <p className="text-ui-meta text-gray-600 dark:text-gray-400 leading-relaxed">
             Keep what this step inherits, or choose a model role or a model by
             name.
           </p>
@@ -199,7 +199,7 @@ function ModelOverrides({
             );
             return (
               <div key={key} className="space-y-1.5">
-                <div className="text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500">
+                <div className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500">
                   {reviewConnectionLabel(provider, transportFor(provider))}
                 </div>
                 <select
@@ -223,7 +223,7 @@ function ModelOverrides({
                   }
                   value={value}
                   onChange={(event) => updateModel(key, event.target.value)}
-                  className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
+                  className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-ui-label text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
                 >
                   <option value="inherit">
                     {inheritedModel(
@@ -269,7 +269,7 @@ function ModelOverrides({
                     }
                     value={step.effort_overrides?.[key] ?? ""}
                     onChange={(event) => updateEffort(key, event.target.value)}
-                    className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
+                    className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-ui-label text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
                   >
                     <option value="">
                       {inheritedEffort(provider, key, effectiveSelection, true)}

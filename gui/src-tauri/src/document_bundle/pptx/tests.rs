@@ -75,6 +75,49 @@ fn pptx_preserves_presentation_order_notes_and_slide_images() {
 }
 
 #[test]
+fn a_missing_slide_image_costs_only_that_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let full = deck(dir.path(), "slides/slide9.xml");
+    let path = dir.path().join("no-image.pptx");
+    let mut source = zip::ZipArchive::new(fs::File::open(&full).unwrap()).unwrap();
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    for index in 0..source.len() {
+        let entry = source.by_index(index).unwrap();
+        let image = entry.name().unwrap() == "ppt/media/image1.png";
+        if !image {
+            zip.raw_copy_file(entry).unwrap();
+        }
+    }
+    zip.finish().unwrap();
+    let extraction = ExtractionResult {
+        text: extract_pptx_text(&path).unwrap(),
+        method: "pptx".into(),
+        source_path: path.to_string_lossy().into_owned(),
+        paper_hash: "fixture".into(),
+        quality_notes: vec![],
+    };
+    let run = tempfile::tempdir().unwrap();
+    let built = build(&extraction, run.path()).unwrap();
+    assert!(built.added_artifacts.is_empty());
+    assert_eq!(built.bundle.pages.len(), 2);
+    assert!(
+        built.bundle.quality.iter().any(|note| note
+            .message
+            .contains("does not contain: ppt/media/image1.png")),
+        "{:?}",
+        built.bundle.quality
+    );
+}
+
+#[test]
+fn pptx_soft_line_breaks_with_run_properties_keep_words_apart() {
+    let slide = r#"<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>Minimum Wages</a:t></a:r><a:br><a:rPr lang="en-US" dirty="0"/></a:br><a:r><a:t>and Employment</a:t></a:r></a:p></p:sld>"#;
+    assert_eq!(text(slide).unwrap(), "Minimum Wages\nand Employment");
+    let notes = r#"<notes xmlns:a="a"><a:p><a:r><a:t>First point</a:t></a:r><a:br><a:rPr/></a:br><a:r><a:t>second</a:t></a:r><a:br/><a:r><a:t>third</a:t></a:r></a:p></notes>"#;
+    assert_eq!(text(notes).unwrap(), "First point\nsecond\nthird");
+}
+
+#[test]
 fn pptx_rejects_escaping_targets_and_malformed_or_excessive_xml() {
     let dir = tempfile::tempdir().unwrap();
     let path = deck(dir.path(), "../../secret.xml");
@@ -87,7 +130,11 @@ fn pptx_rejects_escaping_targets_and_malformed_or_excessive_xml() {
         .unwrap_err()
         .contains("Missing PowerPoint part"));
     let mut archive = open(&path).unwrap();
-    assert!(xml(&mut archive, "ppt/presentation.xml", &mut 10).is_err());
+    let error = xml(&mut archive, "ppt/presentation.xml", &mut 10).unwrap_err();
+    assert!(
+        error.contains("MB total for one deck at ppt/presentation.xml"),
+        "{error}"
+    );
 }
 
 #[tokio::test]

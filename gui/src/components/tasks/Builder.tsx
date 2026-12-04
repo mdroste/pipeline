@@ -1,3 +1,10 @@
+import { router } from "../../lib/router";
+import {
+  automationDraftKey,
+  readAutomationDraft,
+  clearAutomationDraft,
+  useAutomationDraft,
+} from "../../lib/automationDraft";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import { AllowanceField } from "./Budget";
@@ -55,29 +62,59 @@ export default function Builder({
   onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
 }) {
+  const draftKey = automationDraftKey(initialKind);
+  const [recovered] = useState(() =>
+    readAutomationDraft<
+      Draft & { session: string; operation: string; selectedTemplate: string }
+    >(
+      draftKey,
+      (value) =>
+        typeof value.prompt === "string" &&
+        typeof value.name === "string" &&
+        typeof value.operation === "string" &&
+        typeof value.session === "string" &&
+        typeof value.inputs === "string" &&
+        !!value.trigger &&
+        ["review", "prompt", "input", "blank"].includes(value.kind),
+    ),
+  );
+  useEffect(() => {
+    if (recovered) onDirtyChange?.(true);
+  }, [recovered, onDirtyChange]);
+  const [attempted, setAttempted] = useState(false);
+  const surface = useRef<HTMLElement>(null);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  const [kind, setKind] = useState<TemplateKind>(initialKind);
-  const [prompt, setPrompt] = useState("");
-  const [profile, setProfile] = useState("");
-  const [rounds, setRounds] = useState(3);
-  const [path, setPath] = useState(initialPath ?? "");
+  const [kind, setKind] = useState<TemplateKind>(
+    recovered?.kind ?? initialKind,
+  );
+  const [prompt, setPrompt] = useState(recovered?.prompt ?? "");
+  const [profile, setProfile] = useState(recovered?.profile ?? "");
+  const [rounds, setRounds] = useState(recovered?.rounds ?? 3);
+  const [path, setPath] = useState(initialPath ?? recovered?.path ?? "");
   // While pristine, the outline regenerates from the quick fields above it;
   // the first structural edit takes ownership of the chain.
-  const [pristine, setPristine] = useState(true);
-  const [editedChain, setEditedChain] = useState<Chain | null>(null);
+  const [pristine, setPristine] = useState(recovered?.pristine ?? true);
+  const [editedChain, setEditedChain] = useState<Chain | null>(
+    recovered?.editedChain ?? null,
+  );
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
   const [sessions, setSessions] = useState<SessionChoice[]>([]);
-  const [session, setSession] = useState(initialSessionId ?? "");
-  const [trigger, setTrigger] = useState<Trigger>({ kind: "now" });
+  const [session, setSession] = useState(
+    initialSessionId ?? recovered?.session ?? "",
+  );
+  const [trigger, setTrigger] = useState<Trigger>(
+    recovered?.trigger ?? { kind: "now" },
+  );
   const [saved, setSaved] = useState<{ id: string; chain: Chain }[]>([]);
-  const [inputs, setInputs] = useState("{}");
+  const [inputs, setInputs] = useState(recovered?.inputs ?? "{}");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [name, setName] = useState(
-    initialKind === "blank"
-      ? "New automation"
-      : template(initialKind, "", "").name,
+    recovered?.name ??
+      (initialKind === "blank"
+        ? "New automation"
+        : template(initialKind, "", "").name),
   );
   const [section, setSection] = useState(
     initialKind === "blank" ? "steps" : "setup",
@@ -88,10 +125,33 @@ export default function Builder({
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
-  const [selectedTemplate, setSelectedTemplate] = useState<string>(initialKind);
+  const [selectedTemplate, setSelectedTemplate] = useState<string>(
+    recovered?.selectedTemplate ?? initialKind,
+  );
   const drafts = useRef(new Map<string, Draft>());
   const [pathValid, setPathValid] = useState(!initialPath);
-  const operation = useRef(crypto.randomUUID());
+  const operation = useRef(
+    recovered &&
+      (!initialSessionId || initialSessionId === recovered.session) &&
+      !initialPath
+      ? recovered.operation
+      : crypto.randomUUID(),
+  );
+  const draftError = useAutomationDraft(draftKey, {
+    kind,
+    prompt,
+    profile,
+    rounds,
+    path,
+    pristine,
+    editedChain,
+    name,
+    inputs,
+    trigger,
+    session,
+    operation: operation.current,
+    selectedTemplate,
+  });
   const blank: Chain = {
     schemaVersion: 1,
     name: "New automation",
@@ -104,12 +164,14 @@ export default function Builder({
     (kind === "blank" ? blank : template(kind, prompt, profile, rounds, path));
   const chain = { ...source, name };
   const setChain = (next: Chain) => {
+    operation.current = crypto.randomUUID();
     onDirtyChange?.(true);
     setEditedChain(next);
     setPristine(false);
     setName(next.name);
   };
   function selectTemplate(key: string, savedChain?: Chain) {
+    operation.current = crypto.randomUUID();
     if (key === selectedTemplate) return;
     drafts.current.set(
       selectedTemplate,
@@ -170,9 +232,11 @@ export default function Builder({
         if (!alive) return;
         setProfiles(p);
         setProfile(
-          p.find((v) => /automatic.*paper|auto.*review/i.test(v.name))?.id ??
-            p[0]?.id ??
-            "",
+          (old) =>
+            old ||
+            (p.find((v) => /automatic.*paper|auto.*review/i.test(v.name))?.id ??
+              p[0]?.id ??
+              ""),
         );
         setSessions(s);
         setSaved(c);
@@ -184,7 +248,66 @@ export default function Builder({
       alive = false;
     };
   }, []);
+  const blocked = !name.trim()
+    ? {
+        message: "Name the automation.",
+        field: "automation-name",
+        section: "setup",
+      }
+    : pristine && kind !== "blank" && !session
+      ? {
+          message: "Choose a conversation.",
+          field: "automation-session",
+          section: "setup",
+        }
+      : pristine && kind === "review" && !profile
+        ? {
+            message: "Choose a review design.",
+            field: "automation-profile",
+            section: "setup",
+          }
+        : pristine && kind !== "blank" && !prompt.trim() && !path
+          ? {
+              message: "Add instructions or choose an existing paper.",
+              field: "automation-prompt",
+              section: "setup",
+            }
+          : pristine && kind === "review" && !!path && !pathValid
+            ? {
+                message:
+                  "Choose an available paper in this conversation’s project.",
+                field: "automation-paper",
+                section: "setup",
+              }
+            : !chain.steps.length
+              ? {
+                  message: "Add at least one step.",
+                  field: "automation-steps",
+                  section: "steps",
+                }
+              : null;
   async function prepare() {
+    setAttempted(true);
+    if (blocked) {
+      setSection(blocked.section);
+      requestAnimationFrame(() => {
+        const field = document.getElementById(blocked.field);
+        if (field instanceof HTMLDetailsElement) field.open = true;
+        (field?.querySelector<HTMLElement>("input, button") ?? field)?.focus();
+      });
+      return;
+    }
+    const invalid = surface.current?.querySelector<HTMLElement>(
+      "input:invalid, select:invalid, textarea:invalid",
+    );
+    if (invalid) {
+      const panel = invalid.closest<HTMLElement>("[data-builder-section]");
+      if (panel?.dataset.builderSection)
+        setSection(panel.dataset.builderSection);
+      requestAnimationFrame(() => invalid.focus());
+      return;
+    }
+
     setBusy(true);
     setError("");
     try {
@@ -199,6 +322,7 @@ export default function Builder({
         trigger,
         operation.current,
       );
+      clearAutomationDraft(draftKey);
       onDirtyChange?.(false);
       onPrepared(run);
     } catch (e) {
@@ -225,9 +349,13 @@ export default function Builder({
   }
   return (
     <section
+      ref={surface}
       className="task-builder"
       aria-label="New automation"
-      onChangeCapture={() => onDirtyChange?.(true)}
+      onChangeCapture={() => {
+        operation.current = crypto.randomUUID();
+        onDirtyChange?.(true);
+      }}
     >
       <div className="task-section-heading">
         <h2 ref={heading} tabIndex={-1}>
@@ -252,35 +380,77 @@ export default function Builder({
           </IconButton>
         </div>
       </div>
-      <div className="task-template-picker" aria-label="Automation template">
-        {(
-          [
-            ["review", "Review and revise"],
-            ["prompt", "Follow up"],
-            ["input", "Wait for input"],
-            ["blank", "Start empty"],
-          ] as const
-        ).map(([id, title]) => (
-          <button
-            key={id}
-            type="button"
-            aria-label={title}
-            aria-pressed={selectedTemplate === id}
-            onClick={() => selectTemplate(id)}
+      {!onChooseType && (
+        <details>
+          <summary>Change type</summary>{" "}
+          <div
+            className="task-template-picker"
+            aria-label="Automation template"
           >
-            <strong>{title}</strong>
-          </button>
-        ))}
+            {(
+              [
+                ["review", "Review and revise"],
+                ["prompt", "Follow up"],
+                ["input", "Wait for input"],
+                ["blank", "Start empty"],
+              ] as const
+            ).map(([id, title]) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={title}
+                aria-pressed={selectedTemplate === id}
+                onClick={() => selectTemplate(id)}
+              >
+                <strong>{title}</strong>
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
+        <span>
+          {recovered ? "Draft restored. " : ""}Draft saved on this device.
+        </span>
+        <button
+          type="button"
+          className="ui-button ui-button--sm"
+          disabled={busy}
+          onClick={() => {
+            clearAutomationDraft(draftKey);
+            onDirtyChange?.(false);
+            onClose();
+          }}
+        >
+          Discard draft
+        </button>
       </div>
+      {draftError && (
+        <p role="alert" className="task-error">
+          {draftError}
+        </p>
+      )}
       <fieldset disabled={busy} className="automation-builder-fields">
         <div className="automation-builder-context">
           <label>
             Automation name
-            <input value={name} onChange={(e) => setName(e.target.value)} />
+            <input
+              id="automation-name"
+              aria-invalid={attempted && !name.trim()}
+              aria-describedby={
+                attempted && !name.trim() ? "automation-blocked" : undefined
+              }
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
           <label>
             Conversation
             <select
+              id="automation-session"
+              aria-invalid={
+                attempted && blocked?.field === "automation-session"
+              }
               value={session}
               onChange={(e) => setSession(e.target.value)}
             >
@@ -294,6 +464,53 @@ export default function Builder({
             </select>
           </label>
         </div>
+        {!sessions.length && (
+          <p className="task-muted">
+            Create a conversation to give this automation a project and model
+            connection.{" "}
+            <button
+              type="button"
+              onClick={() =>
+                void router.navigate({ page: "workspace", surface: "chat" })
+              }
+            >
+              Create conversation
+            </button>
+          </p>
+        )}
+        <details>
+          <summary>My templates</summary>
+          <label>
+            My templates
+            <select
+              value={
+                selectedTemplate.startsWith("saved:")
+                  ? selectedTemplate.slice(6)
+                  : ""
+              }
+              onChange={(e) => {
+                const item = saved.find((v) => v.id === e.target.value);
+                if (item) selectTemplate(`saved:${item.id}`, item.chain);
+              }}
+            >
+              <option value="">
+                {saved.length ? "Choose a template" : "No saved templates yet"}
+              </option>
+              {saved.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.chain.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={busy || !name.trim() || !chain.steps.length}
+            onClick={() => void saveAsTemplate()}
+          >
+            Save as template
+          </button>
+        </details>
         <div
           className="ui-page-tabs"
           role="tablist"
@@ -311,7 +528,11 @@ export default function Builder({
             </button>
           ))}
         </div>
-        <div {...tabs.panelProps("setup")} hidden={section !== "setup"}>
+        <div
+          data-builder-section="setup"
+          {...tabs.panelProps("setup")}
+          hidden={section !== "setup"}
+        >
           <div className="automation-builder-columns">
             <section
               className="automation-builder-card automation-builder-stack"
@@ -324,6 +545,10 @@ export default function Builder({
                       ? "Idea or instructions"
                       : "What should happen next?"}
                     <textarea
+                      id="automation-prompt"
+                      aria-invalid={
+                        attempted && blocked?.field === "automation-prompt"
+                      }
                       value={prompt}
                       onChange={(e) => setPrompt(e.target.value)}
                       rows={4}
@@ -340,6 +565,11 @@ export default function Builder({
                         <label>
                           Review design
                           <select
+                            id="automation-profile"
+                            aria-invalid={
+                              attempted &&
+                              blocked?.field === "automation-profile"
+                            }
                             value={profile}
                             onChange={(e) => setProfile(e.target.value)}
                           >
@@ -360,7 +590,7 @@ export default function Builder({
                           />
                         </label>
                       </div>
-                      <details>
+                      <details id="automation-paper" tabIndex={-1}>
                         <summary>Start from an existing paper</summary>
                         <PaperInput
                           sessionId={session}
@@ -401,13 +631,19 @@ export default function Builder({
             </section>
           </div>
         </div>
-        <div {...tabs.panelProps("steps")} hidden={section !== "steps"}>
+        <div
+          data-builder-section="steps"
+          {...tabs.panelProps("steps")}
+          hidden={section !== "steps"}
+        >
           <div className="automation-builder-columns automation-builder-step-columns">
             <section
               className="automation-builder-card"
               aria-label="Automation steps"
             >
-              <h3>Steps</h3>
+              <h3 id="automation-steps" tabIndex={-1}>
+                Steps
+              </h3>
               <OutlineEditor
                 chain={chain}
                 onChange={setChain}
@@ -459,43 +695,14 @@ export default function Builder({
                   />
                 </label>
               </div>
-              <h3>Templates</h3>
-              <label>
-                My templates
-                <select
-                  value={
-                    selectedTemplate.startsWith("saved:")
-                      ? selectedTemplate.slice(6)
-                      : ""
-                  }
-                  onChange={(e) => {
-                    const item = saved.find((v) => v.id === e.target.value);
-                    if (item) selectTemplate(`saved:${item.id}`, item.chain);
-                  }}
-                >
-                  <option value="">
-                    {saved.length
-                      ? "Choose a template"
-                      : "No saved templates yet"}
-                  </option>
-                  {saved.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.chain.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                disabled={busy || !name.trim() || !chain.steps.length}
-                onClick={() => void saveAsTemplate()}
-              >
-                Save as template
-              </button>
             </section>
           </div>
         </div>
-        <div {...tabs.panelProps("advanced")} hidden={section !== "advanced"}>
+        <div
+          data-builder-section="advanced"
+          {...tabs.panelProps("advanced")}
+          hidden={section !== "advanced"}
+        >
           <section className="automation-builder-card task-advanced">
             <h3>Definition (advanced)</h3>
             <pre className="task-code" aria-label="Automation definition">
@@ -550,6 +757,15 @@ export default function Builder({
       </fieldset>
       <footer className="automation-builder-footer">
         <div>
+          {blocked && (
+            <p
+              id="automation-blocked"
+              role={attempted ? "alert" : "status"}
+              className="task-muted"
+            >
+              {blocked.message}
+            </p>
+          )}
           {error && (
             <p className="task-error" role="alert">
               {error}
@@ -564,17 +780,8 @@ export default function Builder({
         </div>
         <button
           className="ui-button ui-button--primary"
-          disabled={
-            busy ||
-            !name.trim() ||
-            (pristine && kind === "review" && !!path && !pathValid) ||
-            chain.steps.length === 0 ||
-            (pristine &&
-              kind !== "blank" &&
-              (!session ||
-                (kind === "review" && !profile) ||
-                (!prompt.trim() && !path)))
-          }
+          disabled={busy}
+          aria-describedby={blocked ? "automation-blocked" : undefined}
           onClick={() => void prepare()}
         >
           {busy ? "Preparing…" : "Preview automation →"}

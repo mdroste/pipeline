@@ -55,7 +55,7 @@ export default function AnalyzerStepPanel({
   return (
     <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
       <div>
-        <label className="block text-xs font-medium text-gray-500 mb-1">
+        <label className="block text-ui-label font-medium text-gray-500 mb-1">
           Step name
         </label>
         <input
@@ -84,7 +84,7 @@ export default function AnalyzerStepPanel({
             <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-gray-400">
               {info.description}
             </p>
-            <p className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
               Reads: {info.reads.join("; ")}. Runs on this computer and makes no
               model call.
             </p>
@@ -106,7 +106,7 @@ export default function AnalyzerStepPanel({
         />
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-400">
+        <label className="flex flex-col gap-1 text-ui-label text-gray-600 dark:text-gray-400">
           When it runs
           <select
             aria-label="Step phase"
@@ -120,7 +120,7 @@ export default function AnalyzerStepPanel({
             <option value="sequential">After earlier steps, on its own</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 self-end text-xs text-gray-700 dark:text-gray-300">
+        <label className="flex items-center gap-2 self-end text-ui-label text-gray-700 dark:text-gray-300">
           <input
             type="checkbox"
             checked={publishesFindings}
@@ -132,14 +132,14 @@ export default function AnalyzerStepPanel({
           <span>
             Use this check&apos;s results as the Review&apos;s findings
             {step.phase !== "sequential" && (
-              <span className="block text-[0.6875rem] text-gray-500">
+              <span className="block text-ui-meta text-gray-500">
                 Available when it runs after earlier steps.
               </span>
             )}
           </span>
         </label>
       </div>
-      <p className="text-[0.6875rem] leading-5 text-gray-500 dark:text-gray-400">
+      <p className="text-ui-meta leading-5 text-gray-500 dark:text-gray-400">
         Later model steps can read this check&apos;s results by selecting this
         step&apos;s output under Inputs.
       </p>

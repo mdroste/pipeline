@@ -39,8 +39,25 @@ fn snapshot_contract(
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
-    assert_eq!(config_body, serde_json::to_string(&effective).unwrap());
+    // The stored body drops the copies of the context that only the live
+    // harness needs, and keeps everything the tool gate reads back.
+    assert_eq!(
+        config_body,
+        super::snapshots::stored_config_body(&effective).unwrap()
+    );
+    let stored: EffectiveHarness = serde_json::from_str(&config_body).unwrap();
+    assert!(stored.context_preview.is_empty());
+    assert!(stored.instruction_sections.is_empty());
+    assert_eq!(stored.dynamic_tools, effective.dynamic_tools);
+    assert_eq!(
+        stored.developer_instructions,
+        effective.developer_instructions
+    );
     assert_eq!(config_created, context_created);
+    // An unchanged harness and context reuse the turn's rows.
+    let again = prepare_turn(store, session).unwrap();
+    assert_eq!(again.config_snapshot_id, prepared.config_snapshot_id);
+    assert_eq!(again.context_snapshot_id, prepared.context_snapshot_id);
     let counts: (i64, i64) = connection
         .query_row(
             "SELECT (SELECT COUNT(*) FROM config_snapshots),(SELECT COUNT(*) FROM context_snapshots)",

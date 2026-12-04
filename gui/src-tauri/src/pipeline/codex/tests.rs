@@ -92,6 +92,44 @@ fn resume_errors_are_distinguished_from_provider_failures() {
 }
 
 #[test]
+fn only_capability_warm_up_failures_disable_the_shared_session() {
+    for transient in [
+        "Codex call failed (exit 1): exceeded retry limit, last status: 429 Too Many Requests",
+        "Codex timed out after 600s",
+        "You've hit your usage limit. Upgrade to Pro",
+        "Pipeline cancelled",
+    ] {
+        let mut base = None;
+        remember_codex_warmup_failure(&mut base, transient);
+        assert_eq!(base, None, "{transient}");
+    }
+    for capability in [
+        "error: unexpected argument '--output-schema' found",
+        "Codex did not report a reusable thread id",
+    ] {
+        let mut base = None;
+        remember_codex_warmup_failure(&mut base, capability);
+        assert!(
+            base.as_deref()
+                .is_some_and(|value| value.starts_with(SESSION_UNAVAILABLE_PREFIX)),
+            "{capability}"
+        );
+    }
+}
+
+#[test]
+fn exhausted_or_non_retryable_shared_failures_send_no_fallback_call() {
+    assert!(shared_failure_ends_call("Pipeline cancelled"));
+    assert!(shared_failure_ends_call(
+        "You've hit your usage limit. Upgrade to Pro"
+    ));
+    assert!(shared_failure_ends_call("[codex-auth] sign in again"));
+    assert!(!shared_failure_ends_call(
+        "Codex call failed (exit 1): stream disconnected"
+    ));
+}
+
+#[test]
 fn reads_only_the_terminal_message_file() {
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), "  ## Final report\n\nClean.  \n").unwrap();

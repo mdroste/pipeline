@@ -105,6 +105,58 @@ fn importing_an_earlier_revision_again_selects_it_and_stales_later_evidence() {
 }
 
 #[test]
+fn new_evidence_on_a_superseded_revision_starts_stale() {
+    let fixture = fixture();
+    let path = fixture.root.join("draft.tex");
+    fs::write(&path, "Draft A: output rises.\n").unwrap();
+    let a = import(&fixture, None, "Draft", &path, "draft-a");
+    let paper = a.paper.id.clone();
+    let revision_a = a.revision.unwrap().id;
+    fs::write(&path, "Draft B: output falls.\n").unwrap();
+    let b = import(&fixture, Some(paper.clone()), "Draft", &path, "draft-b");
+    let revision_b = b.revision.unwrap().id;
+    let claim = propose_claim(
+        &fixture.store,
+        ProposeClaimRequest {
+            workspace_id: fixture.workspace_id.clone(),
+            paper_id: Some(paper),
+            claim: "Output rises.".into(),
+            kind: "mechanism".into(),
+            origin: "user".into(),
+            operation_id: "old-claim".into(),
+        },
+        false,
+    )
+    .unwrap();
+    let propose = |target: &str, operation: &str| {
+        propose_evidence(
+            &fixture.store,
+            ProposeEvidenceRequest {
+                workspace_id: fixture.workspace_id.clone(),
+                claim_version_id: claim.version_id.clone(),
+                target_type: "paper_revision".into(),
+                target_id: target.into(),
+                locator: None,
+                relation: "supports".into(),
+                assessor: "model:test".into(),
+                operation_id: operation.into(),
+            },
+            true,
+        )
+        .unwrap()
+    };
+    let old = propose(&revision_a, "old-evidence");
+    assert_eq!(old.freshness, "stale");
+    assert_eq!(
+        old.stale_reason.as_deref(),
+        Some("Another paper revision was selected")
+    );
+    let selected = propose(&revision_b, "new-evidence");
+    assert_eq!(selected.freshness, "current");
+    assert_eq!(selected.stale_reason, None);
+}
+
+#[test]
 fn folder_import_reads_latin1_and_reports_what_it_leaves_out() {
     let fixture = fixture();
     let tree = fixture.root.join("old-paper");
@@ -204,4 +256,42 @@ fn a_truncated_text_blob_is_repaired_by_the_next_import() {
     )
     .unwrap();
     assert_eq!(hit.len(), 1);
+}
+
+#[test]
+fn a_failed_capture_leaves_no_staged_copy_behind() {
+    let fixture = fixture();
+    let blobs = fixture.store.root_path().join("blobs");
+    let staged = || {
+        fs::read_dir(&blobs)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .filter(|name| name.ends_with(".pending"))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let tree = fixture.root.join("tree");
+    fs::create_dir(&tree).unwrap();
+    fs::write(tree.join("main.tex"), "\\input{section}\n").unwrap();
+    fs::write(tree.join("section.tex"), "Text.\n").unwrap();
+    let request = |path: &Path, operation: &str| ImportPaperRequest {
+        workspace_id: fixture.workspace_id.clone(),
+        paper_id: None,
+        title: "Tree".into(),
+        role: "manuscript".into(),
+        document_type: None,
+        path: path.to_string_lossy().into_owned(),
+        operation_id: operation.into(),
+    };
+    for (path, operation) in [(tree.clone(), "tree"), (tree.join("main.tex"), "file")] {
+        super::super::papers::FAIL_NEXT_COPY.with(|fail| fail.set(true));
+        assert!(import_paper(&fixture.store, request(&path, operation)).is_err());
+        assert_eq!(staged(), Vec::<String>::new(), "{operation}");
+    }
+    // The next attempt is unaffected.
+    import_paper(&fixture.store, request(&tree, "tree-again")).unwrap();
+    assert_eq!(staged(), Vec::<String>::new());
 }

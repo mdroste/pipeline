@@ -352,11 +352,26 @@ export function completeRun(view: RunView, result: PipelineResult): RunView {
   };
 }
 
+/** The stop messages Pipeline itself writes (see cancellation.rs and
+ *  syncWithQueue). A provider error that merely mentions "cancelled" is a
+ *  failure, not a stop. */
+export function isCancellationMessage(message: string | undefined): boolean {
+  if (!message) return false;
+  return (
+    message === "Pipeline cancelled" ||
+    message === "Pipeline cancelled by interrupt" ||
+    message.startsWith("Pipeline cancelled during ") ||
+    message === "Review cancelled." ||
+    message === "Cancelled before it started."
+  );
+}
+
 /** `lastStage` stands in for the failing stage when no events were seen. */
 export function failRun(
   view: RunView,
   message: string,
   lastStage?: string | null,
+  cancelled = false,
 ): RunView {
   if (view.state.kind === "error") return view;
   const fallback =
@@ -368,6 +383,7 @@ export function failRun(
       kind: "error",
       message,
       failedAt: view.state.kind === "idle" ? fallback : view.state.kind,
+      ...(cancelled ? { cancelled: true } : {}),
     },
     stageHistory: settleStages(view.stageHistory, "failed"),
   };
@@ -414,6 +430,7 @@ export function syncWithQueue(
           ? "Cancelled before it started."
           : "Review cancelled.",
         run.stage,
+        true,
       );
   }
 }

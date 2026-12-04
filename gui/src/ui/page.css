@@ -20,12 +20,12 @@
 }
 .ui-layout-workspace {
   --ui-workspace-gutter: var(--ui-space-4);
-  --ui-workspace-top: var(--ui-space-4);
+  --ui-workspace-top: var(--ui-space-6);
 }
 .ui-workspace-header {
   flex-shrink: 0;
   min-width: 0;
-  padding: var(--ui-workspace-top, var(--ui-space-4)) var(--ui-page-gutter);
+  padding: var(--ui-workspace-top, var(--ui-space-6)) var(--ui-page-gutter);
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-surface);
 }
@@ -64,9 +64,10 @@
   gap: var(--ui-space-4);
 }
 .ui-page-header {
+  align-items: flex-start;
   margin-bottom: var(--ui-section-gap);
 }
-.ui-page-header > div {
+.ui-page-header > .ui-page-identity {
   flex: 1 1 280px;
   min-width: 0;
 }
@@ -117,7 +118,10 @@
 .ui-page-button {
   border: 1px solid var(--ui-page-line);
   border-radius: var(--ui-radius-sm);
-  padding: 0.5rem 0.75rem;
+  padding: max(0.125rem, calc((var(--ui-control-height) - 1.25rem - 2px) / 2))
+    0.75rem;
+  line-height: 1.25rem;
+  font-weight: 500;
   font-size: var(--ui-text-label);
   background: transparent;
   color: inherit;
@@ -158,6 +162,7 @@
 @media (max-width: 1050px) {
   .ui-layout-workspace {
     --ui-page-gutter: var(--ui-space-4);
+    --ui-workspace-top: var(--ui-space-4);
   }
   .ui-page {
     padding: var(--ui-space-4);
@@ -170,7 +175,7 @@
 .ui-page-header--compact {
   margin-bottom: var(--ui-space-4);
 }
-.ui-page-header--compact > div {
+.ui-page-header--compact > .ui-page-identity {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -209,4 +214,46 @@
 .ui-page .ui-page-tabs[role="tablist"] button:hover {
   background: transparent;
   color: var(--ui-text);
+}
+
+/* Identity slots are shared across index, setup, workspace and settings shells.
+   Reading widths belong in the body; action slots wrap independently of titles. */
+.ui-page-actions,
+.ui-page-context,
+.ui-pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+.ui-page-context {
+  margin-top: var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+}
+.ui-page-header--workspace {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--ui-workspace-top, var(--ui-space-6)) var(--ui-page-gutter);
+  border-bottom: 1px solid var(--ui-border);
+}
+.ui-pane-header {
+  flex-shrink: 0;
+  min-width: 0;
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border);
+}
+.ui-pane-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+.ui-pane-header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ui-text-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }

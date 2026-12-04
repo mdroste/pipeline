@@ -118,7 +118,7 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-muted);
-  font-size: 10px;
+  font-size: var(--ui-text-meta);
   font-weight: 400;
 }
 .file-table-note {
@@ -134,6 +134,12 @@
 .file-notebook-cell {
   position: relative;
   margin-bottom: 14px;
+}
+/* A markdown cell uses report typography without the reader's page margins. */
+.file-notebook-cell.report-content {
+  max-width: 52em;
+  margin: 0 0 14px;
+  padding: 0;
 }
 .file-notebook-count {
   display: block;

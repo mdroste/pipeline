@@ -4,6 +4,13 @@ use crate::orchestration::{definition::Chain, state::Progress};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 
+/// A run's deadline, as `run_active_deadline` indexes it for queued, running
+/// and waiting runs. Queries spell it exactly so and name that index: it then
+/// answers them without parsing run bodies, which hold full step outputs. A
+/// damaged body reads as deadline 0.
+pub(super) const RUN_DEADLINE: &str =
+    "(CASE WHEN json_valid(body) THEN json_extract(body,'$.deadlineAt') ELSE 0 END)";
+
 impl Store {
     pub fn create(
         &self,
@@ -203,7 +210,7 @@ impl Store {
 
     pub fn ready_ids(&self, time: i64) -> Result<Vec<String>> {
         let c = self.connection()?;
-        let mut s=c.prepare("SELECT id FROM runs WHERE (state IN ('queued','running','waiting') AND due_at<=?1) OR (state IN ('queued','running','waiting') AND (CASE WHEN json_valid(body) THEN json_extract(body,'$.deadlineAt') ELSE 0 END)<=?1) ORDER BY updated_at,id LIMIT 32").map_err(err)?;
+        let mut s = c.prepare(&ready_sql()).map_err(err)?;
         let result = s
             .query_map([time], |r| r.get(0))
             .map_err(err)?
@@ -213,9 +220,21 @@ impl Store {
     }
 
     pub fn next_due(&self) -> Result<Option<i64>> {
-        self.connection()?.query_row("SELECT MIN(t) FROM (SELECT due_at t FROM runs WHERE state IN ('queued','running','waiting') UNION ALL SELECT CASE WHEN json_valid(body) THEN json_extract(body,'$.deadlineAt') ELSE 0 END t FROM runs WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM missions WHERE state IN ('queued','running','waiting','paused','stopping') UNION ALL SELECT json_extract(body,'$.deadlineAt') t FROM missions WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') UNION ALL SELECT deadline_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') AND json_extract(body,'$.selectionSince') IS NULL UNION ALL SELECT next_due_at t FROM schedules s WHERE enabled=1 AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.schedule_id=s.id AND r.state NOT IN ('finished','cancelled','failed')))",[],|r|r.get(0)).map_err(err)
+        self.connection()?
+            .query_row(&next_due_sql(), [], |r| r.get(0))
+            .map_err(err)
     }
+}
 
+fn ready_sql() -> String {
+    format!("SELECT id FROM (SELECT id,updated_at FROM runs WHERE state IN ('queued','running','waiting') AND due_at<=?1 UNION SELECT id,updated_at FROM runs INDEXED BY run_active_deadline WHERE state IN ('queued','running','waiting') AND {RUN_DEADLINE}<=?1) ORDER BY updated_at,id LIMIT 32")
+}
+
+fn next_due_sql() -> String {
+    format!("SELECT MIN(t) FROM (SELECT due_at t FROM runs WHERE state IN ('queued','running','waiting') UNION ALL SELECT {RUN_DEADLINE} t FROM runs INDEXED BY run_active_deadline WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM missions WHERE state IN ('queued','running','waiting','paused','stopping') UNION ALL SELECT json_extract(body,'$.deadlineAt') t FROM missions WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') UNION ALL SELECT deadline_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused') AND json_extract(body,'$.selectionSince') IS NULL UNION ALL SELECT next_due_at t FROM schedules s WHERE enabled=1 AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.schedule_id=s.id AND r.state NOT IN ('finished','cancelled','failed')))")
+}
+
+impl Store {
     /// One unreadable record must not keep the coordinator from starting, so
     /// each interrupted run is handled alone. Nothing here adds to a run, so a
     /// run already over its budget is still marked.
@@ -288,6 +307,13 @@ impl Store {
                 receipt.error=Some("Pipeline stopped before the action outcome was recorded. Reconcile before retrying.".into());
             }
         }
+        // A stop the researcher asked for stands: the run ends as stopped,
+        // keeping its reason, and its Review pins are released as abandoned.
+        if run.state == "cancelling" {
+            run.state = "cancelled".into();
+            run.due_at = None;
+            return self.write(&mut run, "cancelled", "Task stopped");
+        }
         run.state = "attention".into();
         run.reason = Some("Interrupted task; inspect the recorded work before continuing".into());
         self.write(&mut run, "recovery", "Task interrupted")?;
@@ -346,4 +372,60 @@ pub(super) fn summaries_sql(view: &str, session: bool) -> String {
             ORDER BY updated_at DESC,id LIMIT ?4 OFFSET ?2
         ) page JOIN runs r ON r.id=page.id ORDER BY r.updated_at DESC,r.id"
     )
+}
+
+#[cfg(test)]
+mod deadline_index_tests {
+    use super::*;
+
+    fn plan(s: &Store, sql: &str, bound: bool) -> String {
+        let c = s.connection().unwrap();
+        let mut q = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let params: &[&dyn rusqlite::ToSql] = if bound { &[&0] } else { &[] };
+        let rows = q
+            .query_map(params, |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap();
+        rows.join("\n")
+    }
+
+    #[test]
+    fn run_deadlines_are_read_from_their_index() {
+        let temp = tempfile::tempdir().unwrap();
+        let s = Store::open(temp.path()).unwrap();
+        let ready = plan(&s, &ready_sql(), true);
+        assert!(ready.contains("run_active_deadline"), "{ready}");
+        assert!(!ready.contains("SCAN runs"), "{ready}");
+        let due = plan(&s, &next_due_sql(), false);
+        assert!(due.contains("COVERING INDEX run_active_deadline"), "{due}");
+        // The indexed expression gives what the body says.
+        let step = crate::orchestration::definition::Step {
+            id: "wait".into(),
+            label: "Wait".into(),
+            action: crate::orchestration::definition::Action::Delay { seconds: 60 },
+        };
+        let chain = Chain {
+            schema_version: 1,
+            name: "Deadline".into(),
+            description: String::new(),
+            limits: Default::default(),
+            steps: vec![step],
+        };
+        let mut run = s
+            .create(
+                "deadline",
+                chain,
+                Scope::default(),
+                serde_json::json!({}),
+                now() + 3600,
+                true,
+            )
+            .unwrap();
+        run.deadline_at = now() - 1;
+        run.due_at = None;
+        s.write(&mut run, "deadline", "Deadline passed").unwrap();
+        assert_eq!(s.ready_ids(now()).unwrap(), [run.id.clone()]);
+        assert!(s.next_due().unwrap().is_some_and(|t| t <= now()));
+    }
 }

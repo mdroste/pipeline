@@ -232,7 +232,6 @@ pub fn inspect(store: &Store, ws: &str, request: CitationRequest) -> WorkbenchRe
         }
     }
     let source = if let Some(text) = request.source_text {
-        bounded(&text, 2 * 1024 * 1024)?;
         text
     } else if let Some(path) = &request.source_path {
         let bytes = safe.read(path)?;
@@ -241,7 +240,13 @@ pub fn inspect(store: &Store, ws: &str, request: CitationRequest) -> WorkbenchRe
     } else {
         String::new()
     };
-    bounded(&source, 2 * 1024 * 1024)?;
+    // A new or blank source has no citations to check, which is not an error:
+    // its bibliography can still be browsed and cited from.
+    if source.len() > 2 * 1024 * 1024 || source.contains('\0') {
+        return Err(WorkbenchError::invalid(
+            "The source text exceeds 2 MiB or contains NUL bytes",
+        ));
+    }
     let (keys, parser_warnings) = scan_citations(&source);
     warnings.extend(parser_warnings);
     let missing = keys
@@ -303,6 +308,40 @@ mod tests {
             checks::run(&f.store, &f.ws, None).unwrap().unwrap().body["outcome"],
             "needs_attention"
         );
+    }
+    #[test]
+    fn an_empty_or_blank_source_still_indexes_its_bibliography() {
+        use super::super::test_support::fixture;
+        let f = fixture();
+        fs::write(f.root.join("refs.bib"), "@article{known,title={Known}}").unwrap();
+        for text in ["", "  \n"] {
+            let index = inspect(
+                &f.store,
+                &f.ws,
+                CitationRequest {
+                    bibliographies: vec!["refs.bib".into()],
+                    source_path: Some("main.tex".into()),
+                    source_text: Some(text.into()),
+                    checkpoint_id: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(index["entries"][0]["key"], "known");
+            assert_eq!(index["citations"], json!([]));
+            assert_eq!(index["missing"], json!([]));
+        }
+        let error = inspect(
+            &f.store,
+            &f.ws,
+            CitationRequest {
+                bibliographies: vec!["refs.bib".into()],
+                source_path: None,
+                source_text: Some("\\cite{a}\0".into()),
+                checkpoint_id: None,
+            },
+        )
+        .unwrap_err();
+        assert!(error.message.contains("NUL"));
     }
     #[test]
     fn keys_skip_comments_verbatim_and_all_entries_command() {

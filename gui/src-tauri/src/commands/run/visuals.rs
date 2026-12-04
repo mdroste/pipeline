@@ -1,166 +1,166 @@
 //! Generated slide PDFs, page images, and full-parser figures for a fresh run.
 
+use crate::runs::RunWriter;
+
 pub(super) async fn collect_visual_artifacts(
     app: &crate::emit::EventBus,
     input_mode: &str,
     captured_visual_pdf: Option<std::path::PathBuf>,
     extraction: &mut crate::models::ExtractionResult,
-    run_writer: &mut Option<crate::runs::RunWriter>,
+    run_writer: &mut Option<RunWriter>,
 ) {
+    let log = |line: String| {
+        let _ = app.emit_event("pipeline:log", serde_json::json!({ "line": line }));
+    };
+    let max_pages = crate::pipeline::extract::MAX_RENDERED_PDF_PAGES;
     // Render page images for PDF inputs, and for LaTeX projects that have a
     // compiled companion PDF. The semantic LaTeX source remains primary, but
     // the page renders preserve the visual evidence needed to inspect figures,
     // tables, equation layout, and extraction quality.
-    let visual_pdf = captured_visual_pdf;
     if input_mode == "document" {
-        if let (Some(pdf), Some(w)) = (visual_pdf, run_writer.as_mut()) {
-            let out_dir = w.dir().join("artifacts").join("pages");
-            let rendered = crate::run_scope::spawn_blocking(move || {
-                crate::pipeline::extract::render_pdf_pages(
-                    &pdf,
-                    &out_dir,
-                    crate::pipeline::extract::MAX_RENDERED_PDF_PAGES,
-                )
+        if let Some(pdf) = captured_visual_pdf {
+            let rendered = with_writer_blocking(run_writer, move |w| {
+                let out_dir = w.dir().join("artifacts").join("pages");
+                let rendered =
+                    crate::pipeline::extract::render_pdf_pages(&pdf, &out_dir, max_pages)?;
+                let warnings = register_pages(w, &rendered.names);
+                Ok::<_, String>((rendered.names.len(), rendered.truncated, warnings))
             })
             .await;
             match rendered {
-                Ok(Ok(rendered)) => {
-                    let names = rendered.names;
-                    let count = names.len();
-                    for name in &names {
-                        let page_num = std::path::Path::new(name)
-                            .file_stem()
-                            .and_then(|stem| stem.to_str())
-                            .unwrap_or(name)
-                            .rsplit('-')
-                            .next()
-                            .and_then(|n| n.parse::<u32>().ok());
-                        let label = match page_num {
-                            Some(n) => format!("Page {n}"),
-                            None => name.clone(),
-                        };
-                        if let Err(e) =
-                            w.register_existing(&format!("artifacts/pages/{name}"), &label, "pages")
-                        {
-                            let _ = app.emit_event(
-                                "pipeline:log",
-                                serde_json::json!({
-                                    "line": format!("WARNING: {e}")
-                                }),
-                            );
-                        }
-                    }
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!("Rendered {count} page images into the run artifacts")
-                        }),
-                    );
-                    if rendered.truncated {
-                        extraction.quality_notes.push(format!("Visual page images stop at page {}; inspect the retained PDF for later pages.", crate::pipeline::extract::MAX_RENDERED_PDF_PAGES));
-                        let _ = app.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({
-                                "line": format!(
-                                    "WARNING: page image rendering reached the {}-page cap; a longer PDF is truncated in the artifact view",
-                                    crate::pipeline::extract::MAX_RENDERED_PDF_PAGES
-                                )
-                            }),
-                        );
+                None => {}
+                Some(Ok(Ok((count, truncated, warnings)))) => {
+                    warnings.into_iter().for_each(&log);
+                    log(format!(
+                        "Rendered {count} page images into the run artifacts"
+                    ));
+                    if truncated {
+                        extraction.quality_notes.push(format!("Visual page images stop at page {max_pages}; inspect the retained PDF for later pages."));
+                        log(format!(
+                            "WARNING: page image rendering reached the {max_pages}-page cap; a longer PDF is truncated in the artifact view"
+                        ));
                     }
                 }
-                Ok(Err(e)) => {
+                Some(Ok(Err(e))) => {
                     extraction.quality_notes.push(format!("Page images could not be rendered: {e}. Use the retained PDF for visual evidence."));
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!("WARNING: page image rendering skipped: {e}")
-                        }),
-                    );
+                    log(format!("WARNING: page image rendering skipped: {e}"));
                 }
-                Err(e) => {
+                Some(Err(e)) => {
                     extraction.quality_notes.push(format!("Page image rendering task failed: {e}. Use the retained PDF for visual evidence."));
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!("WARNING: page image rendering task failed: {e}")
-                        }),
-                    );
+                    log(format!("WARNING: page image rendering task failed: {e}"));
                 }
             }
         }
     }
 
     if extraction.method == "paddleocr-vl-full" {
-        if let Some(w) = run_writer.as_mut() {
-            let inventory =
-                match crate::pipeline::extract::paddle_full_image_inventory(&extraction.paper_hash)
-                {
-                    Ok(inventory) => inventory,
-                    Err(error) => {
-                        let _ = app.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({
-                                "line": format!(
-                                    "WARNING: full-parser image discovery stopped: {error}"
-                                )
-                            }),
-                        );
-                        Default::default()
-                    }
-                };
-            if !inventory.artifacts.is_empty() {
-                let figures_dir = w.dir().join("artifacts").join("figures");
-                if let Err(error) = std::fs::create_dir_all(&figures_dir) {
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!(
-                                "WARNING: could not create full-parser figures directory: {error}"
-                            )
-                        }),
-                    );
-                } else {
-                    let mut copied = 0usize;
-                    for artifact in &inventory.artifacts {
-                        let Some(name) = artifact
-                            .source_path
-                            .file_name()
-                            .and_then(|name| name.to_str())
-                        else {
-                            continue;
-                        };
-                        if std::fs::copy(&artifact.source_path, figures_dir.join(name)).is_ok()
-                            && w.register_existing(
-                                &format!("artifacts/figures/{name}"),
-                                &artifact.display_name,
-                                "figures",
-                            )
-                            .is_ok()
-                        {
-                            copied += 1;
-                        }
-                    }
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!(
-                                "Collected {copied} image artifact(s) from PaddleOCR-VL Full Parser{}",
-                                if inventory.disambiguated_labels == 0 {
-                                    String::new()
-                                } else {
-                                    format!(
-                                        " (disambiguated {} repeated figure/table label(s))",
-                                        inventory.disambiguated_labels
-                                    )
-                                }
-                            )
-                        }),
-                    );
-                }
-            }
+        let paper_hash = extraction.paper_hash.clone();
+        match with_writer_blocking(run_writer, move |w| collect_figures(w, &paper_hash)).await {
+            None => {}
+            Some(Ok(lines)) => lines.into_iter().for_each(&log),
+            Some(Err(e)) => log(format!("WARNING: full-parser image collection failed: {e}")),
         }
     }
+}
+
+/// Runs artifact file work (rendering, copying, hashing each file) on a
+/// blocking worker, which a few hundred page images would otherwise hold up the
+/// async runtime with. The writer goes with the work and comes back even if the
+/// work panics. `None` means there is no writer to register with.
+async fn with_writer_blocking<T: Send + 'static>(
+    run_writer: &mut Option<RunWriter>,
+    work: impl FnOnce(&mut RunWriter) -> T + Send + 'static,
+) -> Option<Result<T, String>> {
+    let mut writer = run_writer.take()?;
+    let joined = crate::run_scope::spawn_blocking(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut writer)));
+        (writer, result)
+    })
+    .await;
+    Some(match joined {
+        Ok((writer, result)) => {
+            *run_writer = Some(writer);
+            result.map_err(|_| "it stopped unexpectedly".to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    })
+}
+
+/// Registers each rendered page image. A page that can't be registered is a
+/// warning, not a failure.
+fn register_pages(w: &mut RunWriter, names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter_map(|name| {
+            let page_num = std::path::Path::new(name)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(name)
+                .rsplit('-')
+                .next()
+                .and_then(|n| n.parse::<u32>().ok());
+            let label = match page_num {
+                Some(n) => format!("Page {n}"),
+                None => name.clone(),
+            };
+            w.register_existing(&format!("artifacts/pages/{name}"), &label, "pages")
+                .err()
+                .map(|e| format!("WARNING: {e}"))
+        })
+        .collect()
+}
+
+/// Copies the full parser's figures into the run and registers them. Returns
+/// the log lines to show.
+fn collect_figures(w: &mut RunWriter, paper_hash: &str) -> Vec<String> {
+    let inventory = match crate::pipeline::extract::paddle_full_image_inventory(paper_hash) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            return vec![format!(
+                "WARNING: full-parser image discovery stopped: {error}"
+            )]
+        }
+    };
+    if inventory.artifacts.is_empty() {
+        return Vec::new();
+    }
+    let figures_dir = w.dir().join("artifacts").join("figures");
+    if let Err(error) = std::fs::create_dir_all(&figures_dir) {
+        return vec![format!(
+            "WARNING: could not create full-parser figures directory: {error}"
+        )];
+    }
+    let mut copied = 0usize;
+    for artifact in &inventory.artifacts {
+        let Some(name) = artifact
+            .source_path
+            .file_name()
+            .and_then(|name| name.to_str())
+        else {
+            continue;
+        };
+        if std::fs::copy(&artifact.source_path, figures_dir.join(name)).is_ok()
+            && w.register_existing(
+                &format!("artifacts/figures/{name}"),
+                &artifact.display_name,
+                "figures",
+            )
+            .is_ok()
+        {
+            copied += 1;
+        }
+    }
+    vec![format!(
+        "Collected {copied} image artifact(s) from PaddleOCR-VL Full Parser{}",
+        if inventory.disambiguated_labels == 0 {
+            String::new()
+        } else {
+            format!(
+                " (disambiguated {} repeated figure/table label(s))",
+                inventory.disambiguated_labels
+            )
+        }
+    )]
 }
 
 /// Only a successfully produced PDF supersedes the native extraction's visual
@@ -176,6 +176,28 @@ pub(super) fn apply_slide_render_note(
         });
     }
     extraction.quality_notes.push(rendered.note.clone());
+}
+
+/// Copy the compiled PDF beside a LaTeX source to `destination`, for page
+/// images. The copy is best-effort: when it fails, the review goes on from
+/// the source text and a quality note says why the PDF was not used.
+pub(super) fn capture_companion_pdf(
+    paper_path: &str,
+    destination: &std::path::Path,
+    quality_notes: &mut Vec<String>,
+) -> Option<std::path::PathBuf> {
+    let companion = crate::document_bundle::companion_pdf(paper_path)?;
+    match super::super::reuse_artifacts::copy_tree(&companion, destination) {
+        Ok(()) => Some(destination.to_path_buf()),
+        Err(error) => {
+            let _ = std::fs::remove_file(destination);
+            quality_notes.push(format!(
+                "The compiled PDF {} was not used for page images: {error}",
+                companion.display()
+            ));
+            None
+        }
+    }
 }
 
 pub(super) fn retain_slide_render(
@@ -209,6 +231,70 @@ pub(super) fn retain_slide_render(
 mod tests {
     use super::*;
     use crate::pipeline::extract::slides::{SlideRender, SLIDE_LOG_PATH, SLIDE_PDF_PATH};
+
+    #[tokio::test]
+    async fn page_images_register_off_the_runtime_and_the_writer_comes_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut run_writer = Some(RunWriter::create_in(temp.path(), "pages").unwrap());
+        let pages = run_writer.as_ref().unwrap().dir().join("artifacts/pages");
+        std::fs::create_dir_all(&pages).unwrap();
+        std::fs::write(pages.join("page-007.png"), b"\x89PNG\r\n\x1a\nfixture").unwrap();
+        let names = vec!["page-007.png".to_string(), "missing-2.png".to_string()];
+        let warnings = with_writer_blocking(&mut run_writer, move |w| register_pages(w, &names))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("missing-2.png"));
+        let writer = run_writer.as_ref().expect("the writer is returned");
+        assert!(writer
+            .artifact_digest("artifacts/pages/page-007.png")
+            .is_some());
+
+        // Work that panics still hands the writer back.
+        let failed = with_writer_blocking(&mut run_writer, |_| -> () { panic!("render failed") })
+            .await
+            .unwrap();
+        assert!(failed.is_err());
+        assert!(run_writer.is_some());
+
+        // With no writer there is nothing to register with, and no work runs.
+        let mut none: Option<RunWriter> = None;
+        assert!(with_writer_blocking(&mut none, |_| unreachable!())
+            .await
+            .is_none());
+    }
+
+    #[test]
+    fn a_companion_pdf_that_cannot_be_copied_leaves_a_note_instead_of_failing() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("main.tex");
+        std::fs::write(&source, "\\documentclass{article}").unwrap();
+        std::fs::write(temp.path().join("main.pdf"), b"%PDF-1.7\ncompanion").unwrap();
+        let source = source.to_string_lossy().into_owned();
+
+        let inputs = temp.path().join("inputs");
+        std::fs::create_dir(&inputs).unwrap();
+        let destination = inputs.join("visual-companion.pdf");
+        let mut notes = Vec::new();
+        assert_eq!(
+            capture_companion_pdf(&source, &destination, &mut notes),
+            Some(destination.clone())
+        );
+        assert!(destination.is_file());
+        assert!(notes.is_empty());
+
+        // A destination under a regular file cannot be written.
+        let blocked = temp.path().join("not-a-folder");
+        std::fs::write(&blocked, "file").unwrap();
+        let mut notes = Vec::new();
+        assert_eq!(
+            capture_companion_pdf(&source, &blocked.join("visual-companion.pdf"), &mut notes),
+            None
+        );
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("was not used for page images"));
+    }
 
     #[test]
     fn rendered_pdf_and_log_are_retained_and_linked_in_the_bundle() {

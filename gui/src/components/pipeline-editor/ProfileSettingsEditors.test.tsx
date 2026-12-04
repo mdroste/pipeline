@@ -74,3 +74,55 @@ describe("comma-separated profile lists", () => {
     expect(extensions).toHaveValue("pdf, docx");
   });
 });
+
+describe("input and variable keys", () => {
+  it("commits a key on blur and refuses one another input uses", async () => {
+    const user = userEvent.setup();
+    const onSlots = vi.fn();
+    render(<Harness onVariables={vi.fn()} onSlots={onSlots} />);
+    await user.click(screen.getByRole("button", { name: "+ Add input" }));
+    expect(onSlots).toHaveBeenLastCalledWith([
+      expect.objectContaining({ key: "rubric" }),
+      expect.objectContaining({ key: "input1" }),
+    ]);
+    onSlots.mockClear();
+
+    const key = screen.getByRole("textbox", { name: "Extra input 2 key" });
+    await user.clear(key);
+    await user.type(key, "rub-ric");
+    expect(key).toHaveValue("rubric");
+    expect(onSlots).not.toHaveBeenCalled();
+    await user.tab();
+    expect(onSlots).not.toHaveBeenCalled();
+    expect(key).toHaveValue("input1");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "“rubric” is already used.",
+    );
+
+    await user.clear(key);
+    await user.type(key, "letter{Enter}");
+    expect(onSlots).toHaveBeenLastCalledWith([
+      expect.objectContaining({ key: "rubric" }),
+      expect.objectContaining({ key: "letter" }),
+    ]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("gives a new variable the first unused key", async () => {
+    const user = userEvent.setup();
+    const onVariables = vi.fn();
+    render(<Harness onVariables={onVariables} onSlots={vi.fn()} />);
+    const add = screen.getByRole("button", { name: /Add variable/ });
+    await user.click(add);
+    await user.click(add);
+    await user.click(
+      screen.getByRole("button", { name: "Remove variable var1" }),
+    );
+    await user.click(add);
+    expect(onVariables).toHaveBeenLastCalledWith([
+      expect.objectContaining({ key: "tone" }),
+      expect.objectContaining({ key: "var2" }),
+      expect.objectContaining({ key: "var1" }),
+    ]);
+  });
+});

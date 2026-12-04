@@ -1,4 +1,7 @@
+import { isAutoReview } from "../../lib/autoReview";
 import { stepDependencies } from "../../lib/pipelineHelpers";
+import { workflowSchemaClient } from "../../lib/workflowSchemaClient";
+import { STAGE_SELECTIONS } from "../../lib/workflowOverview";
 import type {
   PipelineConfig,
   StepConfig,
@@ -13,18 +16,54 @@ const PRESERVE_FINDINGS_KEY = "x-pipeline-preserve-findings-from";
 export const MAX_STEP_ID_CHARS = 64;
 export const MAX_STEP_LABEL_CHARS = 200;
 
-/** `base`, shortened to the id limit and numbered when already in use. */
-export function uniqueStepId(base: string, steps: StepConfig[]) {
+/**
+ * `base`, shortened to the id limit and numbered when already in use or
+ * `reserved` (see {@link reservedStepIds}).
+ */
+export function uniqueStepId(
+  base: string,
+  steps: StepConfig[],
+  reserved: Iterable<string> = [],
+) {
   const fitted = (suffix: string) => {
     const room = MAX_STEP_ID_CHARS - suffix.length;
     return base.length > room
       ? `${base.slice(0, room).replace(/_+$/, "")}${suffix}`
       : `${base}${suffix}`;
   };
-  const taken = new Set(steps.map((step) => step.id));
+  // A pseudo-stage's id would hide the step's editor behind the stage's.
+  const taken = new Set([
+    ...STAGE_SELECTIONS,
+    ...reserved,
+    ...steps.map((step) => step.id),
+  ]);
   let id = fitted("");
   for (let number = 2; taken.has(id); number += 1) id = fitted(`_${number}`);
   return id;
+}
+
+/**
+ * Ids a new step may not take in this workflow. Auto Review adds its subject
+ * and method specialists as steps under their catalog ids, and refuses to run
+ * a workflow that already has a step with one of them.
+ */
+export async function reservedStepIds(
+  config: PipelineConfig,
+): Promise<string[]> {
+  if (!isAutoReview(config)) return [];
+  let catalog;
+  try {
+    catalog = await workflowSchemaClient.catalog();
+  } catch (error) {
+    throw new Error(
+      `The Auto Review specialist list did not load. Pipeline needs it to give the step an ID that no specialist uses. ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  return [...catalog.disciplines, ...catalog.methodFamilies].flatMap((group) =>
+    group.roles.map((role) => role.id),
+  );
 }
 
 export function prepareExtractionChange(
@@ -37,9 +76,19 @@ export function prepareExtractionChange(
   const nextInputs = extraction.extra_inputs ?? [];
   const renamedInputs = new Map<string, string>();
   if (previousInputs.length === nextInputs.length) {
+    const count = (slots: typeof previousInputs, key: string) =>
+      slots.filter((slot) => slot.key === key).length;
     previousInputs.forEach((slot, index) => {
       const nextKey = nextInputs[index]?.key;
-      if (nextKey !== undefined && slot.key !== nextKey) {
+      // A rename moves selectors only when both keys name exactly one slot.
+      // Otherwise the selectors may belong to another slot with that key.
+      if (
+        nextKey !== undefined &&
+        slot.key !== nextKey &&
+        count(previousInputs, slot.key) === 1 &&
+        count(nextInputs, nextKey) === 1 &&
+        count(previousInputs, nextKey) === 0
+      ) {
         renamedInputs.set(slot.key, nextKey);
       }
     });

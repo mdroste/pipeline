@@ -1,11 +1,14 @@
 //! Deliberate portable-data allowlist. Permissions, jobs, bindings, and credentials
 //! are never general-purpose rows in the sync protocol.
-use super::protocol::{identifier, Entity};
+use super::blobs::{Exporter, BLOB_PREFIX, TREE_PREFIX};
+use super::protocol::{identifier, value_hash, Entity};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::research::{legacy_document_type, validate_document_type};
+use crate::workbench::store::is_left_out_reference;
 use rusqlite::{
     params, params_from_iter,
     types::{Value as SqlValue, ValueRef},
-    Connection,
+    Connection, OptionalExtension,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -14,22 +17,24 @@ use std::path::Path;
 pub struct Spec {
     pub kind: &'static str,
     pub columns: &'static [&'static str],
+    /// Columns added in sync format 2. Revisions from Pipeline 1.7.0 lack them.
+    optional: &'static [&'static str],
     revision: bool,
     updated: bool,
     filter: &'static str,
 }
 pub const SPECS: &[Spec] = &[
-    Spec { kind:"workspaces", columns:&["id","name","archived_at","created_at"], revision:true, updated:true, filter:"" },
+    Spec { kind:"workspaces", columns:&["id","name","archived_at","created_at"], optional:&[], revision:true, updated:true, filter:"" },
     // Unsent drafts remain local: an open composer's autosave must never
     // overwrite a remotely received draft during navigation or teardown.
-    Spec { kind:"sessions", columns:&["id","workspace_id","paper_id","title","archived_at","created_at"], revision:true, updated:true, filter:"" },
-    Spec { kind:"papers", columns:&["id","workspace_id","title","role","current_revision_id","created_at"], revision:false, updated:true, filter:"" },
-    Spec { kind:"artifacts", columns:&["id","workspace_id","content_hash","media_kind","size_bytes","origin","storage_reference","created_at"], revision:false, updated:false, filter:"" },
-    Spec { kind:"paper_revisions", columns:&["id","paper_id","input_kind","entrypoint","dependency_manifest_json","content_hash","text_reference","compiled_artifact_id","extraction_json","capture_complete","captured_at"], revision:false, updated:false, filter:"" },
-    Spec { kind:"research_notes", columns:&["id","workspace_id","paper_id","kind","body","state","origin","pinned","created_at"], revision:true, updated:true, filter:"" },
-    Spec { kind:"sources", columns:&["id","workspace_id","title","citation_key","identifiers_json","created_at"], revision:false, updated:true, filter:"" },
-    Spec { kind:"source_versions", columns:&["id","source_id","version_label","locator","access_state","acquired_via","accessed_at","content_hash","text_reference","created_at"], revision:false, updated:false, filter:"" },
-    Spec { kind:"project_records", columns:&["id","workspace_id","kind","body_json"], revision:true, updated:true, filter:" WHERE kind IN ('home','anchor','task','response','bibliography','literature','theory','direction')" },
+    Spec { kind:"sessions", columns:&["id","workspace_id","paper_id","title","archived_at","created_at"], optional:&[], revision:true, updated:true, filter:"" },
+    Spec { kind:"papers", columns:&["id","workspace_id","title","role","current_revision_id","created_at"], optional:&["document_type","pinned","archived"], revision:false, updated:true, filter:"" },
+    Spec { kind:"artifacts", columns:&["id","workspace_id","content_hash","media_kind","size_bytes","origin","storage_reference","created_at"], optional:&[], revision:false, updated:false, filter:"" },
+    Spec { kind:"paper_revisions", columns:&["id","paper_id","input_kind","entrypoint","dependency_manifest_json","content_hash","text_reference","compiled_artifact_id","extraction_json","capture_complete","captured_at"], optional:&[], revision:false, updated:false, filter:"" },
+    Spec { kind:"research_notes", columns:&["id","workspace_id","paper_id","kind","body","state","origin","pinned","created_at"], optional:&[], revision:true, updated:true, filter:"" },
+    Spec { kind:"sources", columns:&["id","workspace_id","title","citation_key","identifiers_json","created_at"], optional:&[], revision:false, updated:true, filter:"" },
+    Spec { kind:"source_versions", columns:&["id","source_id","version_label","locator","access_state","acquired_via","accessed_at","content_hash","text_reference","created_at"], optional:&[], revision:false, updated:false, filter:"" },
+    Spec { kind:"project_records", columns:&["id","workspace_id","kind","body_json"], optional:&[], revision:true, updated:true, filter:" WHERE kind IN ('home','anchor','task','response','bibliography','literature','theory','direction')" },
 ];
 const TURN_COLUMNS: &[&str] = &[
     "id",
@@ -47,12 +52,30 @@ const MESSAGE_COLUMNS: &[&str] = &[
     "payload_json",
     "created_at",
 ];
-fn columns(kind: &str) -> Option<&'static [&'static str]> {
+fn columns(kind: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match kind {
-        "turns" => Some(TURN_COLUMNS),
-        "transcript_items" => Some(MESSAGE_COLUMNS),
-        _ => SPECS.iter().find(|s| s.kind == kind).map(|s| s.columns),
+        "turns" => Some((TURN_COLUMNS, &[])),
+        "transcript_items" => Some((MESSAGE_COLUMNS, &[])),
+        _ => SPECS
+            .iter()
+            .find(|s| s.kind == kind)
+            .map(|s| (s.columns, s.optional)),
     }
+}
+/// A record as a device that knows format 2 reads it: a paper from 1.7.0 gets
+/// the type its role implies, and is neither pinned nor archived.
+pub fn normalize(kind: &str, value: &Value) -> Value {
+    let mut value = value.clone();
+    if kind == "papers" {
+        if let Some(map) = value.as_object_mut() {
+            let role = map.get("role").and_then(Value::as_str).unwrap_or("");
+            let default = legacy_document_type(role);
+            map.entry("document_type").or_insert_with(|| json!(default));
+            map.entry("pinned").or_insert_with(|| json!(0));
+            map.entry("archived").or_insert_with(|| json!(0));
+        }
+    }
+    value
 }
 pub fn rank(kind: &str) -> usize {
     SPECS
@@ -65,7 +88,7 @@ pub fn validate(kind: &str, id: &str, value: &Value) -> WorkbenchResult<()> {
     if kind == "layout" {
         return validate_layout(value);
     }
-    let columns = columns(kind).ok_or_else(|| {
+    let (columns, optional) = columns(kind).ok_or_else(|| {
         WorkbenchError::invalid("A sync revision contains an unsupported record type.")
     })?;
     if value.is_null() {
@@ -74,21 +97,32 @@ pub fn validate(kind: &str, id: &str, value: &Value) -> WorkbenchResult<()> {
     let map = value
         .as_object()
         .ok_or_else(|| WorkbenchError::invalid("Invalid sync record."))?;
-    if map.len() != columns.len()
-        || columns.iter().any(|c| !map.contains_key(*c))
+    if columns.iter().any(|c| !map.contains_key(*c))
+        || map
+            .keys()
+            .any(|key| !columns.contains(&key.as_str()) && !optional.contains(&key.as_str()))
         || value["id"].as_str() != Some(id)
     {
         return Err(WorkbenchError::invalid(
             "The sync record has unknown fields or a mismatched identity.",
         ));
     }
-    for column in columns {
+    for column in columns
+        .iter()
+        .chain(optional)
+        .filter(|c| map.contains_key(**c))
+    {
         let field = &value[column];
         if column.ends_with("_json") {
             continue;
         }
-        if matches!(*column, "size_bytes" | "pinned" | "capture_complete") {
-            if field.as_u64().is_none() {
+        if matches!(
+            *column,
+            "size_bytes" | "pinned" | "archived" | "capture_complete"
+        ) {
+            if field.as_u64().is_none()
+                || (matches!(*column, "pinned" | "archived") && field.as_u64() > Some(1))
+            {
                 return Err(WorkbenchError::invalid(
                     "Invalid numeric field in sync record.",
                 ));
@@ -106,16 +140,20 @@ pub fn validate(kind: &str, id: &str, value: &Value) -> WorkbenchResult<()> {
                 "Invalid linked identity in sync record.",
             ));
         }
-        if matches!(*column, "text_reference" | "storage_reference")
-            && !field.is_null()
-            && !field
-                .as_str()
-                .unwrap_or("")
-                .starts_with("workspace://sync-blobs/")
-        {
-            return Err(WorkbenchError::invalid(
-                "A synced document points outside portable blob storage.",
-            ));
+        if matches!(*column, "text_reference" | "storage_reference") && !field.is_null() {
+            let reference = field.as_str().unwrap_or("");
+            // A file a research backup left out stays visibly left out everywhere.
+            if !reference.starts_with(BLOB_PREFIX)
+                && !(*column == "storage_reference" && reference.starts_with(TREE_PREFIX))
+                && !is_left_out_reference(reference)
+            {
+                return Err(WorkbenchError::invalid(
+                    "A synced document points outside portable blob storage.",
+                ));
+            }
+        }
+        if *column == "document_type" {
+            validate_document_type(field.as_str().unwrap_or(""))?;
         }
     }
     if kind == "workspaces"
@@ -223,103 +261,136 @@ pub fn validate_layout(value: &Value) -> WorkbenchResult<()> {
     Ok(())
 }
 
-fn read_rows(
-    connection: &Connection,
-    query: &str,
-    names: &[&str],
-    budget: &mut usize,
-) -> WorkbenchResult<Vec<Value>> {
-    let mut statement = connection.prepare(query).map_err(err)?;
-    let mut rows = statement.query([]).map_err(err)?;
-    let mut result = Vec::new();
-    while let Some(row) = rows.next().map_err(err)? {
-        let mut value = serde_json::Map::new();
-        for (i, name) in names.iter().enumerate() {
-            let field = match row.get_ref(i).map_err(err)? {
-                ValueRef::Null => Value::Null,
-                ValueRef::Integer(n) => json!(n),
-                ValueRef::Text(bytes) => {
-                    let text = std::str::from_utf8(bytes).map_err(err)?;
-                    if name.ends_with("_json") {
-                        serde_json::from_str(text).map_err(err)?
-                    } else {
-                        json!(text)
-                    }
-                }
-                _ => {
-                    return Err(WorkbenchError::invalid(
-                        "Unsupported data in a syncable record.",
-                    ))
-                }
-            };
-            value.insert((*name).into(), field);
-        }
-        let value = Value::Object(value);
-        let bytes = serde_json::to_vec(&value).map_err(err)?.len();
-        *budget += bytes;
-        if bytes > super::protocol::MAX_RECORD_BYTES || *budget > 256 * 1024 * 1024 {
-            return Err(WorkbenchError::invalid("Portable research exceeds the per-record or 256 MiB processing limit. Nothing was replaced."));
-        }
-        result.push(value);
-        if result.len() > 50_000 {
-            return Err(WorkbenchError::invalid(
-                "Too many records for one synchronization pass.",
-            ));
-        }
-    }
-    Ok(result)
+/// One pass's local records, compared with what was last synced by fingerprint.
+pub struct Capture {
+    /// Fingerprint of every record this pass read.
+    pub hashes: BTreeMap<Entity, String>,
+    /// Values of records whose fingerprint differs from the last synced one.
+    pub changed: BTreeMap<Entity, Value>,
+    /// Records left out of this pass and why. They are neither published nor
+    /// overwritten, and never count as deleted.
+    pub skipped: BTreeMap<Entity, String>,
+    /// Changed records left for the next pass by the per-pass memory limit.
+    pub deferred: usize,
 }
-pub fn capture(
-    store: &Store,
-    connection: &Connection,
-    root: &Path,
-) -> WorkbenchResult<BTreeMap<Entity, Value>> {
-    let mut result = BTreeMap::new();
-    let mut budget = 0;
-    for spec in SPECS {
-        for mut value in read_rows(
-            connection,
-            &format!(
-                "SELECT {} FROM {}{} ORDER BY id",
-                spec.columns.join(","),
-                spec.kind,
-                spec.filter
-            ),
-            spec.columns,
-            &mut budget,
-        )? {
-            // A source entrypoint is a relative locator, never another computer's path.
-            if spec.kind == "paper_revisions" {
-                if let Some(path) = value["entrypoint"]
-                    .as_str()
-                    .filter(|p| Path::new(p).is_absolute() || p.contains(":\\"))
-                {
-                    value["entrypoint"] =
-                        json!(path.rsplit(['/', '\\']).next().unwrap_or("document"));
+/// Changed values held in memory in one pass. More wait for the next pass,
+/// so a large library's first sync takes several passes instead of failing.
+const MAX_CHANGED_BYTES: usize = 256 * 1024 * 1024;
+
+fn read_value(row: &rusqlite::Row<'_>, names: &[&str]) -> WorkbenchResult<Value> {
+    let mut value = serde_json::Map::new();
+    for (i, name) in names.iter().enumerate() {
+        let field = match row.get_ref(i).map_err(err)? {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(n) => json!(n),
+            ValueRef::Text(bytes) => {
+                let text = std::str::from_utf8(bytes).map_err(err)?;
+                if name.ends_with("_json") {
+                    serde_json::from_str(text).map_err(err)?
+                } else {
+                    json!(text)
                 }
             }
-            super::transport::export_blobs(store, root, &mut value)?;
-            let id = value["id"].as_str().unwrap_or("").to_string();
-            validate(spec.kind, &id, &value)?;
-            result.insert((spec.kind.into(), id), value);
+            _ => {
+                return Err(WorkbenchError::invalid(
+                    "Unsupported data in a syncable record.",
+                ))
+            }
+        };
+        value.insert((*name).into(), field);
+    }
+    Ok(Value::Object(value))
+}
+
+pub fn capture(
+    exporter: &mut Exporter<'_>,
+    connection: &Connection,
+    synced: &BTreeMap<Entity, String>,
+) -> WorkbenchResult<Capture> {
+    let mut capture = Capture {
+        hashes: BTreeMap::new(),
+        changed: BTreeMap::new(),
+        skipped: BTreeMap::new(),
+        deferred: 0,
+    };
+    let mut held = 0usize;
+    let mut queries = SPECS
+        .iter()
+        .map(|spec| {
+            let names = spec
+                .columns
+                .iter()
+                .chain(spec.optional)
+                .copied()
+                .collect::<Vec<_>>();
+            (
+                spec.kind,
+                format!(
+                    "SELECT {} FROM {}{} ORDER BY id",
+                    names.join(","),
+                    spec.kind,
+                    spec.filter
+                ),
+                names,
+            )
+        })
+        .collect::<Vec<_>>();
+    queries.push(("turns", super::transcripts::turns(), TURN_COLUMNS.to_vec()));
+    queries.push((
+        "transcript_items",
+        super::transcripts::messages(),
+        MESSAGE_COLUMNS.to_vec(),
+    ));
+    for (kind, query, names) in queries {
+        let mut statement = connection.prepare(&query).map_err(err)?;
+        let mut rows = statement.query([]).map_err(err)?;
+        while let Some(row) = rows.next().map_err(err)? {
+            let id = row.get::<_, String>(0).map_err(err)?;
+            let key = (kind.to_string(), id.clone());
+            let prepared = read_value(row, &names).and_then(|mut value| {
+                // A source entrypoint is a relative locator, never another computer's path.
+                if kind == "paper_revisions" {
+                    if let Some(path) = value["entrypoint"]
+                        .as_str()
+                        .filter(|p| Path::new(p).is_absolute() || p.contains(":\\"))
+                    {
+                        value["entrypoint"] =
+                            json!(path.rsplit(['/', '\\']).next().unwrap_or("document"));
+                    }
+                }
+                exporter.export(&mut value)?;
+                validate(kind, &id, &value)?;
+                if serde_json::to_vec(&value).map_err(err)?.len() + 4096
+                    > super::protocol::MAX_RECORD_BYTES
+                {
+                    return Err(WorkbenchError::invalid(
+                        "it is larger than the 8 MiB sync record limit",
+                    ));
+                }
+                Ok(value)
+            });
+            let value = match prepared {
+                Ok(value) => value,
+                Err(error) => {
+                    capture.skipped.insert(key, error.message);
+                    continue;
+                }
+            };
+            let hash = value_hash(&value);
+            if synced.get(&key) != Some(&hash) {
+                let bytes = value.to_string().len();
+                if held > 0 && held + bytes > MAX_CHANGED_BYTES {
+                    capture.deferred += 1;
+                    capture.skipped.insert(key, String::new());
+                    continue;
+                }
+                held += bytes;
+                capture.changed.insert(key.clone(), value);
+            }
+            capture.hashes.insert(key, hash);
         }
     }
-    for (kind, query, names) in [
-        ("turns", super::transcripts::turns(), TURN_COLUMNS),
-        (
-            "transcript_items",
-            super::transcripts::messages(),
-            MESSAGE_COLUMNS,
-        ),
-    ] {
-        for mut value in read_rows(connection, &query, names, &mut budget)? {
-            super::transport::export_blobs(store, root, &mut value)?;
-            let id = value["id"].as_str().unwrap_or("").to_string();
-            validate(kind, &id, &value)?;
-            result.insert((kind.into(), id), value);
-        }
-    }
-    Ok(result)
+    Ok(capture)
 }
 
 fn sql_value(column: &str, value: &Value) -> WorkbenchResult<SqlValue> {
@@ -343,39 +414,125 @@ fn binding(connection: &Connection, session: &str) -> WorkbenchResult<String> {
     connection.execute("INSERT OR IGNORE INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at,retired_at,retirement_reason) SELECT ?1,?2,'sync-history',?1,COALESCE(MAX(incarnation),0)+1,?3,?3,'synced_history_only' FROM session_bindings WHERE session_id=?2",params![id,session,now]).map_err(err)?;
     Ok(id)
 }
+/// The local row holding the same content as `value` under another id. Two
+/// computers that capture the same bytes give them different random ids, and
+/// these kinds allow one row per content.
+fn same_content(
+    connection: &Connection,
+    kind: &str,
+    value: &Value,
+) -> WorkbenchResult<Option<String>> {
+    let id = value["id"].as_str();
+    match kind {
+        "artifacts" => connection.query_row(
+            "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 AND media_kind=?3 AND id<>?4",
+            params![value["workspace_id"].as_str(), value["content_hash"].as_str(), value["media_kind"].as_str(), id],
+            |r| r.get(0),
+        ),
+        "paper_revisions" => connection.query_row(
+            "SELECT id FROM paper_revisions WHERE paper_id=?1 AND content_hash=?2 AND id<>?3",
+            params![value["paper_id"].as_str(), value["content_hash"].as_str(), id],
+            |r| r.get(0),
+        ),
+        _ => return Ok(None),
+    }
+    .optional()
+    .map_err(err)
+}
+/// The local id for a synced record: its own, or the row that already held
+/// its content when it arrived. None when it has not arrived.
+fn local_id(connection: &Connection, kind: &str, id: &str) -> WorkbenchResult<Option<String>> {
+    let present: bool = connection
+        .query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {kind} WHERE id=?1)"),
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if present {
+        return Ok(Some(id.into()));
+    }
+    let heads: Option<String> = connection
+        .query_row(
+            "SELECT heads_json FROM sync_applied WHERE kind=?1 AND entity_id=?2",
+            params![kind, id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let Some(heads) = heads else { return Ok(None) };
+    let heads: Vec<String> = serde_json::from_str(&heads).map_err(err)?;
+    match super::history::load(connection, &heads)?
+        .into_values()
+        .next()
+    {
+        Some(version) => same_content(connection, kind, &version.value),
+        None => Ok(None),
+    }
+}
+/// Applies one incoming record. Returns the value this computer now holds for
+/// it when that differs from the one received: `Null` for content it already
+/// had under another id, or the record with its references pointed there.
 pub fn apply(
     store: &Store,
     connection: &Connection,
     root: &Path,
     kind: &str,
     value: &Value,
-) -> WorkbenchResult<()> {
+) -> WorkbenchResult<Option<Value>> {
     if kind == "layout" {
-        return Ok(());
+        return Ok(None);
     }
     if value.is_null() {
         return Err(WorkbenchError::conflict("Deletion from another computer needs review. Keep the local record or archive the project/conversation locally."));
     }
-    let mut value = value.clone();
-    super::transport::import_blobs(store, root, &mut value)?;
+    // The same content made on both computers stays one row. Its other id is
+    // recorded as synced and absent, so it is neither applied nor deleted.
+    if same_content(connection, kind, value)?.is_some() {
+        return Ok(Some(Value::Null));
+    }
+    let mut held = None;
+    let reference = match kind {
+        "paper_revisions" => Some(("compiled_artifact_id", "artifacts")),
+        "papers" => Some(("current_revision_id", "paper_revisions")),
+        _ => None,
+    };
+    if let Some((column, target)) = reference {
+        if let Some(id) = value[column].as_str() {
+            if let Some(local) = local_id(connection, target, id)?.filter(|local| local != id) {
+                let mut local_value = value.clone();
+                local_value[column] = json!(local);
+                held = Some(local_value);
+            }
+        }
+    }
+    let mut value = held.clone().unwrap_or_else(|| value.clone());
+    super::blobs::import(store, root, kind, &mut value)?;
     let now = chrono::Utc::now().to_rfc3339();
     if let Some(spec) = SPECS.iter().find(|s| s.kind == kind) {
-        let mut names = spec
+        // An optional column a 1.7.0 revision lacks keeps its local value.
+        let present = spec
             .columns
             .iter()
-            .map(|s| s.to_string())
+            .chain(spec.optional.iter().filter(|c| value.get(**c).is_some()))
+            .copied()
             .collect::<Vec<_>>();
-        let mut values = spec
-            .columns
+        let mut names = present.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut values = present
             .iter()
             .map(|c| sql_value(c, &value[c]))
             .collect::<WorkbenchResult<Vec<_>>>()?;
-        let mut updates = spec
-            .columns
+        let mut updates = present
             .iter()
             .skip(1)
             .map(|c| format!("{c}=excluded.{c}"))
             .collect::<Vec<_>>();
+        if kind == "papers" && value.get("document_type").is_none() {
+            names.push("document_type".into());
+            values.push(SqlValue::Text(
+                legacy_document_type(value["role"].as_str().unwrap_or("")).into(),
+            ));
+        }
         if spec.revision {
             names.push("revision".into());
             values.push(SqlValue::Integer(1));
@@ -399,6 +556,30 @@ pub fn apply(
             .map_err(err)?;
     } else {
         let session = value["session_id"].as_str().unwrap_or("");
+        let exists = |sql: &str, id: Option<&str>| -> WorkbenchResult<bool> {
+            connection
+                .query_row(sql, [id], |r| r.get::<_, bool>(0))
+                .map_err(err)
+        };
+        if !exists(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+            Some(session),
+        )? {
+            return Err(WorkbenchError::conflict(
+                "Waiting for its conversation from Dropbox, or the conversation was deleted on this computer.",
+            ));
+        }
+        if kind == "transcript_items"
+            && !value["turn_id"].is_null()
+            && !exists(
+                "SELECT EXISTS(SELECT 1 FROM turns WHERE id=?1)",
+                value["turn_id"].as_str(),
+            )?
+        {
+            return Err(WorkbenchError::conflict(
+                "Waiting for its conversation turn from Dropbox.",
+            ));
+        }
         // A record's durable identity cannot be redirected to another chat.
         let wrong_owner:bool=connection.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {kind} r JOIN session_bindings b ON b.id=r.binding_id WHERE r.id=?1 AND b.session_id<>?2)"),params![value["id"].as_str(),session],|r|r.get(0)).map_err(err)?;
         if wrong_owner {
@@ -435,7 +616,7 @@ pub fn apply(
             .map_err(err)?;
     }
     connection.execute("INSERT INTO change_log(operation_id,entity_type,entity_id,action,workspace_id,session_id,details_json,created_at) VALUES(?1,?2,?3,'synced',?4,?5,'{}',?6)",params![format!("sync-{}",crate::workbench::store::operation_suffix()?),kind,value["id"].as_str(),value["workspace_id"].as_str(),session,now]).map_err(err)?;
-    Ok(())
+    Ok(held)
 }
 
 pub fn title(kind: &str, value: &Value, id: &str) -> String {

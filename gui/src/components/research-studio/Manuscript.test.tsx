@@ -558,6 +558,83 @@ it("discards and reloads a draft only after asking", async () => {
   expect(localStorage.getItem("pipeline.manuscriptDraft.ws")).toBeNull();
 });
 
+it("reopens an unsaved draft in the task copy it was written in", async () => {
+  localStorage.setItem(
+    "pipeline.manuscriptDraft.ws.location",
+    JSON.stringify({ path: "main.tex", checkpointId: "checkpoint" }),
+  );
+  localStorage.setItem(
+    "pipeline.files.draft.workspace:ws:checkpoint.main.tex",
+    JSON.stringify({
+      file: { path: "main.tex", hash: "copy", text: "Copy text" },
+      draft: "Copy draft",
+    }),
+  );
+  mocks.editor.mockImplementation(
+    async (_ws: string, path: string, copy: string | null) => ({
+      path,
+      content: copy ? "Copy text" : "Working text",
+      hash: copy ? "copy" : "hash",
+      checkpointId: copy,
+    }),
+  );
+  render(
+    <Manuscript
+      workspaceId="ws"
+      data={data}
+      onRefresh={vi.fn()}
+      onDocument={vi.fn()}
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Manuscript source editor")).toHaveValue(
+      "Copy draft",
+    ),
+  );
+  expect(mocks.editor).toHaveBeenCalledWith("ws", "main.tex", "checkpoint");
+  expect(screen.getByLabelText("Edit in")).toHaveValue("checkpoint");
+});
+
+it("opens the build's copy when a draft's task copy is gone", async () => {
+  localStorage.setItem(
+    "pipeline.manuscriptDraft.ws.location",
+    JSON.stringify({ path: "main.tex", checkpointId: "gone" }),
+  );
+  localStorage.setItem(
+    "pipeline.files.draft.workspace:ws:gone.main.tex",
+    JSON.stringify({
+      file: { path: "main.tex", hash: "copy", text: "Copy text" },
+      draft: "Copy draft",
+    }),
+  );
+  mocks.editor.mockImplementation(
+    async (_ws: string, path: string, copy: string | null) => {
+      if (copy) throw new Error("Copy unavailable");
+      return {
+        path,
+        content: "Working text",
+        hash: "hash",
+        checkpointId: null,
+      };
+    },
+  );
+  render(
+    <Manuscript
+      workspaceId="ws"
+      data={data}
+      onRefresh={vi.fn()}
+      onDocument={vi.fn()}
+    />,
+  );
+  await screen.findByText(
+    "An unsaved draft of main.tex belongs to an edit copy that is no longer available.",
+  );
+  expect(screen.getByLabelText("Edit in")).toHaveValue("");
+  expect(screen.getByLabelText("Manuscript source editor")).toHaveValue(
+    "Working text",
+  );
+});
+
 it("keeps the original copy selected if opening another copy fails", async () => {
   render(
     <Manuscript
@@ -1009,4 +1086,45 @@ it("does not open a paper's main.tex when a PDF-only deck has no source configur
   );
   await waitFor(() => expect(mocks.records).toHaveBeenCalled());
   expect(mocks.editor).not.toHaveBeenCalled();
+});
+
+it("reads TeX and BibTeX for completion only when one changes, and not while hidden", async () => {
+  const shown = (bib: string, active = true) => (
+    <Manuscript
+      workspaceId="ws"
+      data={
+        {
+          ...data,
+          executions: [],
+          inventory: {
+            body: {
+              files: [
+                { path: "main.tex", hash: "main" },
+                { path: "refs.bib", hash: bib },
+              ],
+            },
+          },
+        } as unknown as ProjectHome
+      }
+      onRefresh={vi.fn()}
+      onDocument={vi.fn()}
+      active={active}
+    />
+  );
+  const reads = () =>
+    mocks.editor.mock.calls.filter(([, path]) => path === "refs.bib").length;
+  const { rerender } = render(shown("v1"));
+  await screen.findByLabelText("Manuscript source editor");
+  await waitFor(() => expect(reads()).toBe(1));
+  const records = mocks.records.mock.calls.length;
+  // A project refresh: new objects, the same files and runs.
+  rerender(shown("v1"));
+  await act(async () => undefined);
+  expect(reads()).toBe(1);
+  expect(mocks.records).toHaveBeenCalledTimes(records);
+  rerender(shown("v2", false));
+  await act(async () => undefined);
+  expect(reads()).toBe(1);
+  rerender(shown("v2"));
+  await waitFor(() => expect(reads()).toBe(2));
 });

@@ -321,7 +321,9 @@ function WorkspaceProjectSurface({
   useEffect(() => {
     if (conversationFirst.current || !thin || !hasConversation) return;
     conversationFirst.current = true;
-    if (!destination && entryTab.current === "overview" && tab === "overview")
+    // The page always passes a destination (the saved view or the overview),
+    // so only where the project opened and where it is now decide this.
+    if (entryTab.current === "overview" && tab === "overview")
       onConversationFirst?.();
   }, [thin, hasConversation]);
   const thinBrief = data && thin ? (briefNotes(data)[0]?.body ?? null) : null;

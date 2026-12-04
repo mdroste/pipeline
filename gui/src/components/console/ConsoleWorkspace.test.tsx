@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import Console from "../Console";
 import ConsoleWorkspace from "./ConsoleWorkspace";
+import useConsoleSize from "./useConsoleSize";
 import { EMPTY_USAGE } from "../../lib/runViews";
 
 class TestPointerEvent extends MouseEvent {
@@ -39,7 +40,11 @@ function setup() {
         />
       }
     >
-      <textarea aria-label="Document" defaultValue="kept" />
+      <textarea
+        style={{ flexGrow: 1 }}
+        aria-label="Document"
+        defaultValue="kept"
+      />
     </ConsoleWorkspace>,
   );
 }
@@ -48,9 +53,8 @@ it("docks through keyboard controls without remounting the reader or document", 
   const panel = screen.getByTestId("console-panel");
   const doc = screen.getByRole("textbox", { name: "Document" });
   fireEvent.change(doc, { target: { value: "unsaved" } });
-  fireEvent.change(screen.getByRole("combobox", { name: "Console position" }), {
-    target: { value: "left" },
-  });
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Left" }));
   expect(panel).toHaveAttribute("data-position", "left");
   expect(screen.getByRole("textbox", { name: "Document" })).toBe(doc);
   expect(doc).toHaveValue("unsaved");
@@ -59,7 +63,7 @@ it("docks through keyboard controls without remounting the reader or document", 
   expect(size).toHaveAttribute("aria-orientation", "vertical");
   const start = Number(size.getAttribute("aria-valuenow"));
   fireEvent.keyDown(size, { key: "ArrowRight" });
-  expect(Number(size.getAttribute("aria-valuenow"))).toBe(start + 16);
+  expect(Number(size.getAttribute("aria-valuenow"))).toBe(start + 8);
 });
 it("previews and drops at the right edge and cancels on Escape", () => {
   setup();
@@ -107,9 +111,11 @@ it("uses the bottom on narrow windows while retaining side preference", () => {
     "data-position",
     "bottom",
   );
-  expect(
-    screen.getByRole("combobox", { name: "Console position" }),
-  ).toHaveValue("right");
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
+  expect(screen.getByRole("menuitemradio", { name: "Right" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
 });
 it("collapses to a bottom bar and restores the side on expansion", () => {
   localStorage.setItem("pipeline.review.console.position", "left");
@@ -141,4 +147,59 @@ it("keeps a collapsed console consistently collapsed when its dock preference is
   expect(localStorage.getItem("pipeline.review.console.position")).toBe(
     "right",
   );
+});
+
+it("resets review layout without replacing unsaved content or other preferences", () => {
+  localStorage.setItem("pipeline.review.console.position", "right");
+  localStorage.setItem("pipeline.review.console.height", "400");
+  localStorage.setItem("pipeline.review.console.width", "600");
+  localStorage.setItem("pipeline.ui.navRailMode", "expanded");
+  setup();
+  const doc = screen.getByRole("textbox", { name: "Document" });
+  fireEvent.change(doc, { target: { value: "unsaved work" } });
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Reset layout" }));
+  expect(doc).toHaveValue("unsaved work");
+  expect(screen.getByTestId("console-panel")).toHaveAttribute(
+    "data-position",
+    "bottom",
+  );
+  expect(localStorage.getItem("pipeline.review.console.height")).toBe("240");
+  expect(localStorage.getItem("pipeline.review.console.width")).toBe("440");
+  expect(localStorage.getItem("pipeline.ui.navRailMode")).toBe("expanded");
+});
+
+function SizeProbe() {
+  const { size, resize } = useConsoleSize(true);
+  return (
+    <button type="button" onClick={() => resize(400)}>
+      Console size {size}
+    </button>
+  );
+}
+
+it("keeps a size chosen after a reset when the console mounts again", () => {
+  const view = (key: string) => (
+    <ConsoleWorkspace
+      console={
+        <>
+          <Console key={key} logs={[]} usage={EMPTY_USAGE} />
+          <SizeProbe key={`probe-${key}`} />
+        </>
+      }
+    >
+      <div />
+    </ConsoleWorkspace>
+  );
+  const { rerender } = render(view("run-a"));
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Reset layout" }));
+  fireEvent.click(screen.getByRole("button", { name: "Console size 240" }));
+  expect(
+    screen.getByRole("button", { name: "Console size 400" }),
+  ).toBeVisible();
+  rerender(view("run-b"));
+  expect(
+    screen.getByRole("button", { name: "Console size 400" }),
+  ).toBeVisible();
 });

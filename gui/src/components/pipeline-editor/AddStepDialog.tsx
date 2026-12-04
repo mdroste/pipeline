@@ -70,7 +70,7 @@ function ChoiceCard({
         <span className="block text-xs font-medium text-gray-800 dark:text-gray-200">
           {title}
         </span>
-        <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-gray-500 dark:text-gray-400">
+        <span className="mt-0.5 block text-ui-meta leading-relaxed text-gray-500 dark:text-gray-400">
           {description}
         </span>
       </span>
@@ -111,15 +111,15 @@ function AdaptiveRoleCard({
         <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
           {role.label}
         </span>
-        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[0.5625rem] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
           {role.level === "discipline" ? "Broad" : group}
         </span>
       </span>
-      <span className="mt-1 block text-[0.6875rem] leading-4 text-gray-600 dark:text-gray-300">
+      <span className="mt-1 block text-ui-meta leading-4 text-gray-600 dark:text-gray-300">
         {role.description}
       </span>
       {selected && (
-        <span className="mt-2 block border-t border-blue-200 pt-2 text-[0.625rem] leading-4 text-gray-500 dark:border-blue-900 dark:text-gray-400">
+        <span className="mt-2 block border-t border-blue-200 pt-2 text-ui-meta leading-4 text-gray-500 dark:border-blue-900 dark:text-gray-400">
           <span className="font-medium">Scope boundary:</span> {role.exclusions}
         </span>
       )}
@@ -310,7 +310,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "guided"}
               onClick={() => setMode("guided")}
-              className={`border-b-2 pb-2 text-xs font-medium ${mode === "guided" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
+              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "guided" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
             >
               Guided setup
             </button>
@@ -319,7 +319,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "adaptive"}
               onClick={() => setMode("adaptive")}
-              className={`border-b-2 pb-2 text-xs font-medium ${mode === "adaptive" ? "border-selection-indicator text-selection font-semibold" : "border-transparent text-gray-500"}`}
+              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "adaptive" ? "border-selection-indicator text-selection font-semibold" : "border-transparent text-gray-500"}`}
             >
               Adaptive agent
             </button>
@@ -328,7 +328,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "blank"}
               onClick={() => setMode("blank")}
-              className={`border-b-2 pb-2 text-xs font-medium ${mode === "blank" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
+              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "blank" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
             >
               Blank step
             </button>
@@ -337,7 +337,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "check"}
               onClick={() => setMode("check")}
-              className={`border-b-2 pb-2 text-xs font-medium ${mode === "check" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
+              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "check" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
             >
               Pipeline check
             </button>
@@ -353,7 +353,7 @@ function AddStepDialog({
                 <p className="text-xs font-medium text-blue-950 dark:text-blue-100">
                   Choose an adaptive agent
                 </p>
-                <p className="mt-1 text-[0.6875rem] leading-4 text-blue-800 dark:text-blue-200">
+                <p className="mt-1 text-ui-meta leading-4 text-blue-800 dark:text-blue-200">
                   Choose a subject or methods specialist to add as an editable
                   step.
                 </p>
@@ -378,7 +378,7 @@ function AddStepDialog({
                   <button
                     type="button"
                     onClick={() => setCatalogAttempt((attempt) => attempt + 1)}
-                    className="mt-2 text-xs font-medium underline underline-offset-2"
+                    className="mt-2 text-ui-label font-medium underline underline-offset-2"
                   >
                     Try again
                   </button>
@@ -399,7 +399,7 @@ function AddStepDialog({
                         role="tab"
                         aria-selected={catalogTab === "subjects"}
                         onClick={() => setCatalogTab("subjects")}
-                        className={`rounded-md px-3 py-1.5 text-xs font-medium ${catalogTab === "subjects" ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500"}`}
+                        className={`rounded-md px-3 py-1.5 text-ui-label font-medium ${catalogTab === "subjects" ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500"}`}
                       >
                         Subjects ({catalog.subjectCount})
                       </button>
@@ -408,7 +408,7 @@ function AddStepDialog({
                         role="tab"
                         aria-selected={catalogTab === "methods"}
                         onClick={() => setCatalogTab("methods")}
-                        className={`rounded-md px-3 py-1.5 text-xs font-medium ${catalogTab === "methods" ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500"}`}
+                        className={`rounded-md px-3 py-1.5 text-ui-label font-medium ${catalogTab === "methods" ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500"}`}
                       >
                         Methods ({catalog.methodCount})
                       </button>
@@ -422,7 +422,7 @@ function AddStepDialog({
                           onChange={(event) =>
                             setSelectedDiscipline(event.target.value)
                           }
-                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label text-gray-900 outline-none focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                         >
                           {catalog.disciplines.map((discipline) => (
                             <option key={discipline.id} value={discipline.id}>
@@ -440,7 +440,7 @@ function AddStepDialog({
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder="Search e.g. macro, causal, proof…"
-                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-blue-950"
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-blue-950"
                       />
                     </label>
                   </div>
@@ -471,7 +471,7 @@ function AddStepDialog({
               <div>
                 <label
                   htmlFor="new-step-name"
-                  className="block text-xs font-medium text-gray-700 dark:text-gray-300"
+                  className="block text-ui-label font-medium text-gray-700 dark:text-gray-300"
                 >
                   Step name
                 </label>
@@ -490,7 +490,7 @@ function AddStepDialog({
                 <div>
                   <label
                     htmlFor="new-step-instructions"
-                    className="block text-xs font-medium text-gray-700 dark:text-gray-300"
+                    className="block text-ui-label font-medium text-gray-700 dark:text-gray-300"
                   >
                     What should this step do?
                   </label>
@@ -615,7 +615,7 @@ function AddStepDialog({
         <div className="border-t border-gray-200 px-6 py-4 dark:border-gray-700">
           {submitError && (
             <p role="alert" className="mb-3 text-xs text-danger">
-              Could not copy this step: {submitError}
+              Could not add this step: {submitError}
               <ReportIssueLink />
             </p>
           )}

@@ -8,6 +8,7 @@ import {
 import ReportIssueLink from "../ReportIssueLink";
 
 export interface SaveState {
+  dirty?: boolean;
   pending?: boolean;
   error?: string | null;
   saved?: boolean;
@@ -27,10 +28,11 @@ export function useSettingsOperation(state: SaveState) {
   useEffect(() => {
     report(id, state);
     return () => report(id, null);
-  }, [report, id, state.pending, state.error]);
+  }, [report, id, state.dirty, state.pending, state.error, state.saved]);
 }
 
 export function SaveFeedback({
+  dirty,
   pending,
   error,
   saved,
@@ -55,10 +57,10 @@ export function SaveFeedback({
         <ReportIssueLink />
       </p>
     );
-  if (!pending && !saved) return null;
+  if (!dirty && !pending && !saved) return null;
   return (
     <p role="status" className="settings-inline-status">
-      {pending ? "Saving changes…" : "Saved"}
+      {pending ? "Saving changes…" : dirty ? "Unsaved changes" : "Saved"}
     </p>
   );
 }

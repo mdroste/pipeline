@@ -1,5 +1,7 @@
+import Popover from "../../ui/Popover";
+import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { flushDrafts } from "../../lib/flushDrafts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   documentType,
   documentTypeLabel,
@@ -23,20 +25,31 @@ export default function DocumentControls({
   run,
   reportError,
   onImport,
+  onAddVersion,
+  children,
 }: Pick<SurfaceApi, "data" | "workspaceId" | "run" | "reportError"> & {
   revisionId: string | null;
   onSelect: (id: string | null) => void;
   onImport: () => void;
+  onAddVersion?: () => void;
+  children?: ReactNode;
 }) {
   const onSelect = (id: string | null) => {
     try {
       flushDrafts();
+      if (selected && versions.some((version) => version.id === id))
+        setHistoricalOwner({ revisionId: id!, paperId: selected.paper.id });
       selectRevision(id);
+      setBrowse(false);
     } catch (error) {
       reportError(error);
     }
   };
   const [browse, setBrowse] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [details, setDetails] = useState(false);
+  const pickerRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [archive, setArchive] = useState(false);
@@ -120,90 +133,107 @@ export default function DocumentControls({
         operationId: op(),
       }),
     );
+  const selectedVersion = versions.find((version) => version.id === revisionId);
+  const versionLabel =
+    selected?.paper.currentRevisionId === revisionId
+      ? "Current"
+      : selectedVersion
+        ? formatDate(selectedVersion.capturedAt)
+        : "Earlier version";
   return (
-    <div className="mb-3 space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Document"
-          className={`${input} max-w-sm`}
-          value={selected?.revision?.id ?? revisionId ?? ""}
-          onChange={(event) => onSelect(event.target.value || null)}
-        >
-          <option value="">Choose a document</option>
-          {documentTypes.map((type) => {
-            const documents = ordered.filter(
-              (item) =>
-                documentType(item.paper) === type.id &&
-                (!item.paper.archived || item.paper.id === selected?.paper.id),
-            );
-            return documents.length ? (
-              <optgroup key={type.id} label={type.label}>
-                {documents.map((item) => (
-                  <option key={item.paper.id} value={item.revision!.id}>
-                    {item.paper.pinned ? "★ " : ""}
-                    {item.paper.title}
-                    {item.paper.archived ? " (archived)" : ""}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null;
-          })}
-          {!selected && revisionId && (
-            <option value={revisionId}>Earlier version</option>
-          )}
-        </select>
-        {selected && (
-          <select
-            aria-label="Document version"
-            className={`${input} max-w-xs`}
-            value={revisionId ?? ""}
-            onChange={(event) => onSelect(event.target.value)}
-          >
-            {!versions.some((version) => version.id === revisionId) &&
-              revisionId && (
-                <option value={revisionId}>
-                  {revisionId === selected.paper.currentRevisionId
-                    ? "Current version"
-                    : "Selected version"}
-                </option>
-              )}
-            {versions.map((version) => (
-              <option key={version.id} value={version.id}>
-                {formatDate(version.capturedAt)}
-                {version.id === selected.paper.currentRevisionId
-                  ? " · Current"
-                  : ""}
-              </option>
-            ))}
-          </select>
+    <div className="document-toolbar">
+      <button
+        ref={pickerRef}
+        className="ui-button document-picker-trigger"
+        aria-label="Choose document and version"
+        aria-haspopup="dialog"
+        aria-expanded={browse}
+        onClick={() => setBrowse(!browse)}
+      >
+        <span className="truncate">
+          {selected?.paper.title ?? "Choose a document"}
+        </span>
+        {revisionId && (
+          <span className="shrink-0 text-ui-meta text-ink-muted">
+            {versionLabel}
+          </span>
         )}
+      </button>
+      <div className="document-toolbar-actions">
+        {children}
         <button
-          className={button}
-          onClick={() => setBrowse(!browse)}
-          aria-expanded={browse}
+          ref={moreRef}
+          className="ui-button ui-button--quiet"
+          aria-haspopup="menu"
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
         >
-          Browse documents
-        </button>
-        <button className={button} onClick={onImport}>
-          Add document
+          More
         </button>
       </div>
-      {browse && (
-        <section
-          aria-label="Document browser"
-          className="rounded-lg border border-line bg-surface p-3"
+      <Menu
+        open={menu}
+        onClose={() => setMenu(false)}
+        anchorRef={moreRef}
+        label="Document actions"
+      >
+        <MenuItem
+          disabled={!revisionId || !onAddVersion}
+          onSelect={onAddVersion}
         >
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <input
-              aria-label="Search documents"
-              className={`${input} max-w-xs`}
-              placeholder="Find a document…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+          Add version…
+        </MenuItem>
+        <MenuItem disabled={!selected} onSelect={() => setDetails(true)}>
+          Document details…
+        </MenuItem>
+        {selected &&
+          revisionId &&
+          selected.paper.currentRevisionId !== revisionId && (
+            <MenuItem
+              onSelect={() =>
+                void update(selected.paper, { currentRevisionId: revisionId })
+              }
+            >
+              Make current version
+            </MenuItem>
+          )}
+        {selected && (
+          <>
+            <MenuSeparator />
+            <MenuItem
+              onSelect={() =>
+                void update(selected.paper, {
+                  archived: !selected.paper.archived,
+                })
+              }
+            >
+              {selected.paper.archived
+                ? "Restore document"
+                : "Archive document"}
+            </MenuItem>
+          </>
+        )}
+      </Menu>
+      <Popover
+        open={browse}
+        onClose={() => setBrowse(false)}
+        anchorRef={pickerRef}
+        label="Choose document and version"
+        width={440}
+      >
+        <section aria-label="Document browser" className="space-y-3 p-3">
+          <input
+            aria-label="Search documents"
+            type="search"
+            className={input}
+            placeholder="Find a document…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="flex gap-2">
             <select
               aria-label="Filter document type"
-              className={`${input} max-w-40`}
+              className={input}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             >
@@ -214,7 +244,7 @@ export default function DocumentControls({
                 </option>
               ))}
             </select>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-ui-label">
               <input
                 type="checkbox"
                 checked={archive}
@@ -224,55 +254,81 @@ export default function DocumentControls({
             </label>
           </div>
           <div className="max-h-60 overflow-y-auto">
-            {visible.length ? (
-              visible.map((document) => (
-                <button
-                  key={document.paper.id}
-                  className={`flex w-full items-center justify-between gap-4 rounded px-3 py-2 text-left text-sm hover:bg-raised ${selected?.paper.id === document.paper.id ? "bg-raised font-medium" : ""}`}
-                  onClick={() => {
-                    onSelect(document.revision!.id);
-                    setBrowse(false);
-                  }}
-                >
-                  <span className="truncate">
-                    {document.paper.pinned ? "★ " : ""}
-                    {document.paper.title}
-                  </span>
-                  <span className="shrink-0 text-xs text-ink-muted">
-                    {documentTypeLabel(document.paper)}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <p className="p-3 text-sm text-ink-muted">
+            {visible.map((document) => (
+              <button
+                key={document.paper.id}
+                className={`flex w-full items-center justify-between gap-3 rounded px-3 py-2 text-left text-ui-label hover:bg-raised ${selected?.paper.id === document.paper.id ? "bg-raised font-medium" : ""}`}
+                onClick={() => onSelect(document.revision!.id)}
+              >
+                <span className="truncate">{document.paper.title}</span>
+                <span className="shrink-0 text-ui-meta text-ink-muted">
+                  {documentTypeLabel(document.paper)}
+                  {document.paper.pinned ? " · Pinned" : ""}
+                </span>
+              </button>
+            ))}
+            {!visible.length && (
+              <p className="p-3 text-ui-label text-ink-muted">
                 No matching documents.
               </p>
             )}
           </div>
-        </section>
-      )}
-      {selected && (
-        <DocumentDetails
-          key={`${selected.paper.id}:${selected.paper.updatedAt}`}
-          document={selected}
-          update={update}
-        />
-      )}
-      {selected &&
-        revisionId &&
-        selected.paper.currentRevisionId !== revisionId && (
-          <div className="flex items-center gap-3 text-xs text-ink-muted">
-            <span>Viewing an earlier version.</span>
+          {selected && (
+            <label className="block space-y-1 text-ui-label">
+              Version of {selected.paper.title}
+              <select
+                aria-label="Document version"
+                className={input}
+                value={revisionId ?? ""}
+                onChange={(e) => onSelect(e.target.value)}
+              >
+                {!versions.some((v) => v.id === revisionId) && revisionId && (
+                  <option value={revisionId}>{versionLabel}</option>
+                )}
+                {versions.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {formatDate(v.capturedAt)}
+                    {v.id === selected.paper.currentRevisionId
+                      ? " · Current"
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <footer className="border-t border-line pt-3">
             <button
               className={button}
-              onClick={() =>
-                void update(selected.paper, { currentRevisionId: revisionId })
-              }
+              onClick={() => {
+                setBrowse(false);
+                onImport();
+              }}
             >
-              Make current version
+              Add document
             </button>
+          </footer>
+        </section>
+      </Popover>
+      <Popover
+        open={details && Boolean(selected)}
+        onClose={() => setDetails(false)}
+        anchorRef={moreRef}
+        label="Document details"
+        width={440}
+      >
+        {selected && (
+          <div className="p-4">
+            <h2 className="mb-3 text-ui-title font-semibold">
+              Document details
+            </h2>
+            <DocumentDetails
+              key={`${selected.paper.id}:${selected.paper.updatedAt}`}
+              document={selected}
+              update={update}
+            />
           </div>
         )}
+      </Popover>
     </div>
   );
 }
@@ -292,10 +348,7 @@ function DocumentDetails({
   const [type, setType] = useState<DocumentType>(documentType(paper));
   const [pinned, setPinned] = useState(Boolean(paper.pinned));
   return (
-    <details className="text-xs text-ink-muted">
-      <summary className="w-fit cursor-pointer">
-        {documentTypeLabel(paper)} · Document details
-      </summary>
+    <div className="text-ui-label text-ink-muted">
       <form
         className="mt-2 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
@@ -351,14 +404,7 @@ function DocumentDetails({
         >
           Save details
         </button>
-        <button
-          type="button"
-          className={button}
-          onClick={() => void update(paper, { archived: !paper.archived })}
-        >
-          {paper.archived ? "Restore document" : "Archive document"}
-        </button>
       </form>
-    </details>
+    </div>
   );
 }

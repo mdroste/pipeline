@@ -1,6 +1,5 @@
-import { Icon } from "../../ui/icons";
-import IconButton from "../../ui/IconButton";
-import { lazy, Suspense } from "react";
+import { WideInspectorContext } from "./ConversationReadingArea";
+import { lazy, Suspense, useContext } from "react";
 import type { ComponentProps } from "react";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { ConversationProvider } from "../../lib/workspaceProviders";
@@ -66,6 +65,7 @@ export default function WorkspaceInspectors({
   onRefresh,
   onBranch,
 }: Props) {
+  const wide = useContext(WideInspectorContext);
   return (
     <>
       <RetainedWorkspaceView
@@ -108,16 +108,6 @@ export default function WorkspaceInspectors({
           className="workspace-simple-inspector"
           aria-label="Assistant activity"
         >
-          <div className="workspace-inspector-heading">
-            <h2>Activity</h2>
-            <IconButton
-              type="button"
-              onClick={() => closeInspector()}
-              label="Close inspector"
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
           <p role="status">
             {running
               ? `${providerName(runtime)} is working…`
@@ -139,7 +129,7 @@ export default function WorkspaceInspectors({
             </Suspense>
           )}
           <details className="mt-5">
-            <summary className="cursor-pointer text-xs">
+            <summary className="cursor-pointer text-ui-label">
               Recent responses
             </summary>
             {snapshot?.turns
@@ -157,17 +147,19 @@ export default function WorkspaceInspectors({
       {inspector === "outline" ? (
         <WorkspaceConversationOutline
           embedded
+          hideHeader
           key={sessionId}
           entries={outlineEntries}
           selectedId={selectedMessage}
           onJump={(id) => {
-            closeInspector(false);
+            if (!wide) closeInspector(false);
             onJump(id);
           }}
           onClose={() => closeInspector()}
         />
       ) : inspector === "context" ? (
         <WorkspaceContextInspector
+          hideHeader
           sessionId={sessionId}
           workspaceName={snapshot?.workspace?.name ?? null}
           onClose={() => closeInspector()}

@@ -1,7 +1,10 @@
 import PageHeader from "../ui/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SettingsNavigation } from "./settings/SettingsNavigation";
-import { useSettingsDraft } from "./settings/useSettingsDraft";
+import {
+  useSettingsDraft,
+  type SystemChange,
+} from "./settings/useSettingsDraft";
 import {
   type Section,
   type SettingsSection,
@@ -69,7 +72,8 @@ interface Props {
   showBack?: boolean;
   theme: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
-  onSystemChange?: () => void;
+  /** `change` is absent when the caller cannot tell what changed. */
+  onSystemChange?: (change?: SystemChange) => void;
   onOpenDiagnostics?: () => void;
   initialSection?: SettingsSection;
   targetId?: string;
@@ -156,8 +160,10 @@ export default function SettingsPage({
   const operationPending = Object.values(operations).some(
     (state) => state.pending,
   );
-  const savePending =
-    dirty || saving || storageSaving || researchDataSaving || operationPending;
+  const operationDirty = Object.values(operations).some((state) => state.dirty);
+  const activeSave =
+    saving || storageSaving || researchDataSaving || operationPending;
+  const savePending = dirty || operationDirty || activeSave;
   useEffect(() => {
     onDirtyChange?.(savePending);
   }, [onDirtyChange, savePending]);
@@ -203,7 +209,7 @@ export default function SettingsPage({
     return () => cancelAnimationFrame(frame);
   }, [loading, section, destination, focusKey]);
   const sectionUnfinished =
-    storageSaving || researchDataSaving || operationPending;
+    storageSaving || researchDataSaving || operationPending || operationDirty;
   const canLeaveSection = async () =>
     !sectionUnfinished ||
     (await confirmDialog(
@@ -276,7 +282,8 @@ export default function SettingsPage({
     <SettingsOperations.Provider value={reportOperation}>
       <ReviewSaveState.Provider
         value={{
-          pending: dirty || saving,
+          dirty,
+          pending: saving,
           error: saveError ? `Could not save settings: ${saveError}` : null,
           saved,
           retry: retrySave,
@@ -297,8 +304,10 @@ export default function SettingsPage({
                   Some Review settings could not be saved.{" "}
                   <button onClick={retrySave}>Retry</button>
                 </span>
-              ) : savePending ? (
+              ) : activeSave ? (
                 "Saving…"
+              ) : savePending ? (
+                "Unsaved changes"
               ) : null
             }
           />
@@ -377,7 +386,9 @@ export default function SettingsPage({
                   ))}
                 </nav>
               )}
-              {warnings.length > 0 && (
+              {/* A key that no longer decrypts blocks reviews until it is
+                  discarded, so its button outlasts the load warnings. */}
+              {(warnings.length > 0 || undecryptableKeys.length > 0) && (
                 <div
                   role="alert"
                   className="settings-load-warning ui-notice ui-notice--warning"
@@ -385,10 +396,18 @@ export default function SettingsPage({
                   {warnings.map((warning, i) => (
                     <p key={i}>{warning}</p>
                   ))}
-                  <p>
-                    If you change a setting, these values replace your settings
-                    file.
-                  </p>
+                  {warnings.length > 0 ? (
+                    <p>
+                      If you change a setting, these values replace your
+                      settings file.
+                    </p>
+                  ) : (
+                    <p>
+                      A stored API key cannot be decrypted on this computer.
+                      Reviews that use it fail until you discard it and enter
+                      the key again.
+                    </p>
+                  )}
                   {undecryptableKeys.map((provider) => (
                     <button
                       key={provider}
@@ -530,7 +549,7 @@ export default function SettingsPage({
                 {section === "storage" && (
                   <>
                     <StorageSettings onSavingChange={setStorageSaving} />
-                    <DropboxSyncSettings onSavingChange={setStorageSaving} />
+                    <DropboxSyncSettings />
                     <SettingsCard id="workflow-history">
                       <SectionHeader
                         title="Review history"

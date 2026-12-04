@@ -123,7 +123,7 @@ export default function ProjectAssistantAccess({
         disabled={!config || saving}
         hint="Conversations in this project use this from their next message. A conversation that sets its own access in Assistant settings keeps that choice."
       />
-      <label className="mt-4 block text-xs">
+      <label className="mt-4 block text-ui-label">
         Field and conventions
         <textarea
           className={`${input} mt-1`}
@@ -156,7 +156,7 @@ export default function ProjectAssistantAccess({
       >
         Save field and conventions
       </button>
-      <label className="mt-4 flex items-start gap-2 text-xs">
+      <label className="mt-4 flex items-start gap-2 text-ui-label">
         <input
           type="checkbox"
           className="mt-0.5"

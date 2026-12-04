@@ -503,12 +503,16 @@ it("opens a linked file beside the chat in a collapsible, resizable pane", async
     },
   ];
   await mount();
-  const toggle = screen.getByRole("button", { name: "Artifacts" });
+  const toggle = screen.getByRole("button", { name: "Conversation files" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByRole("region", { name: "Artifacts" })).toBeNull();
+  expect(
+    screen.queryByRole("region", { name: "Conversation files" }),
+  ).toBeNull();
   expect(mocks.listConversationFiles).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("link", { name: "Python" }));
-  const panel = await screen.findByRole("region", { name: "Artifacts" });
+  const panel = await screen.findByRole("region", {
+    name: "Conversation files",
+  });
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
   expect(await within(panel).findByText("Ln 2, Col 1")).toBeVisible();
@@ -518,17 +522,17 @@ it("opens a linked file beside the chat in a collapsible, resizable pane", async
   ).toBeVisible();
   expect(within(panel).queryByRole("tree")).toBeNull();
   const divider = within(panel).getByRole("separator", {
-    name: "Resize artifacts",
+    name: "Resize conversation files",
   });
   fireEvent.keyDown(divider, { key: "ArrowLeft", shiftKey: true });
   expect(panel).toHaveStyle({ width: "552px" });
   fireEvent.click(
-    within(panel).getByRole("button", { name: "Collapse artifacts" }),
+    within(panel).getByRole("button", { name: "Close conversation files" }),
   );
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(panel).not.toBeInTheDocument();
   fireEvent.click(toggle);
-  const reopened = screen.getByRole("region", { name: "Artifacts" });
+  const reopened = screen.getByRole("region", { name: "Conversation files" });
   expect(reopened).toHaveStyle({ width: "552px" });
   expect(
     await within(reopened).findByRole("treeitem", { name: "analysis.py" }),
@@ -597,9 +601,9 @@ it("jumps to an older response through search while keeping at most 50 transcrip
   );
   expect(screen.getAllByRole("article").length).toBeLessThanOrEqual(50);
   expect(scrollIntoView).toHaveBeenCalled();
-  fireEvent.click(
-    outline.getByRole("button", { name: "Close conversation outline" }),
-  );
+  expect(
+    screen.queryByRole("button", { name: "Return to conversation" }),
+  ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "↓ Latest" }));
   expect(
     document.getElementById("workspace-message-message-404"),
@@ -1030,3 +1034,68 @@ it("closes the last conversation tab to an empty conversation", async () => {
     ),
   ).toEqual([]);
 });
+
+it("persists a follow-up draft during an active response and restores it on return", async () => {
+  mocks.sendTurn.mockResolvedValue({
+    epoch: 1,
+    threadId: "thread",
+    turnId: "turn",
+    draftCleared: true,
+  });
+  const page = await mount();
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "First question" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByRole("button", { name: "Stop response" });
+  const field = screen.getByLabelText("Message");
+  expect(field).not.toHaveAttribute("readonly");
+  fireEvent.change(field, { target: { value: "Follow-up while running" } });
+  await waitFor(() =>
+    expect(snapshot.session.draft).toBe("Follow-up while running"),
+  );
+  expect(localStorage.getItem("pipeline.pendingDraft.conversation")).toBe(
+    "Follow-up while running",
+  );
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(mocks.sendTurn).toHaveBeenCalledOnce();
+  page.unmount();
+  await mount();
+  expect(screen.getByLabelText("Message")).toHaveValue(
+    "Follow-up while running",
+  );
+});
+
+it.each([2, 20, 200])(
+  "keeps stable actions in the same compact menu with %i conversations",
+  async (count) => {
+    mocks.listSessions.mockResolvedValue({
+      sessions: [
+        snapshot.session,
+        ...Array.from({ length: count - 1 }, (_, i) => ({
+          ...snapshot.session,
+          id: `older-${i}`,
+          title: `Older ${i}`,
+        })),
+      ],
+    });
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual([
+      "Switch conversation…",
+      "Outline",
+      "Context",
+      "Activity & follow-ups",
+      "Export conversation",
+      "Archive conversation",
+    ]);
+    const emit = vi.spyOn(appEvents, "emit");
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Switch conversation…" }),
+    );
+    expect(emit).toHaveBeenCalledWith("open-search", { kind: "Conversations" });
+    emit.mockRestore();
+  },
+);

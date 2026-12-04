@@ -72,7 +72,7 @@ export function RepositorySetup({
             </Button>
             <details>
               <summary>Clone GitHub or Overleaf into this empty folder</summary>
-              <label className="block text-xs">
+              <label className="block text-ui-label">
                 Clone address
                 <input
                   className="vc-input"

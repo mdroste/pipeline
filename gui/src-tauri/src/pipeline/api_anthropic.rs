@@ -24,28 +24,48 @@ fn resolve_model(_settings: &Settings, override_model: Option<&str>) -> String {
 /// Map the effort setting to the Messages API's `output_config`.
 /// Connection resolution validates the selected level against model metadata
 /// before this encoder runs.
-fn effort_config(model: &str, effort: &str) -> Option<serde_json::Value> {
-    crate::connections::thinking::anthropic_config(model, effort)
+fn effort_config(effort: &str) -> Option<serde_json::Value> {
+    crate::connections::thinking::anthropic_config(effort)
 }
 
 fn output_config(
-    model: &str,
     effort: &str,
     schema: Option<&serde_json::Value>,
 ) -> Result<Option<serde_json::Value>, String> {
-    let mut config = effort_config(model, effort)
+    let mut config = effort_config(effort)
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_default();
     if let Some(schema) = schema {
-        config.insert(
-            "format".to_string(),
-            serde_json::json!({
-                "type": "json_schema",
-                "schema": crate::pipeline::structured::provider_schema(schema)?
-            }),
-        );
+        let projected = crate::pipeline::structured::provider_schema(schema)?;
+        // A schema the Messages API cannot express goes without a native
+        // constraint; the host still validates the response.
+        if let Some(schema) = crate::pipeline::structured::anthropic_schema(&projected) {
+            config.insert(
+                "format".to_string(),
+                serde_json::json!({ "type": "json_schema", "schema": schema }),
+            );
+        }
     }
     Ok((!config.is_empty()).then_some(serde_json::Value::Object(config)))
+}
+
+fn has_structured_format(config: Option<&serde_json::Value>) -> bool {
+    config.is_some_and(|config| config.get("format").is_some())
+}
+
+/// A 400 that rejects the structured-output schema itself, for example one
+/// the API finds too complex to compile.
+fn structured_format_capability_error(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    error.contains("http 400")
+        && [
+            "output_config",
+            "json_schema",
+            "schema is too complex",
+            "too complex",
+        ]
+        .iter()
+        .any(|needle| error.contains(needle))
 }
 
 fn remove_structured_format(config: &mut Option<serde_json::Value>) {
@@ -59,15 +79,16 @@ fn remove_structured_format(config: &mut Option<serde_json::Value>) {
 }
 
 /// The request that warms a shared context. It keeps the real request's
-/// `thinking` and effort: both are rendered into the prompt, so a warm-up
-/// without them would write a cache entry the real request never reads.
+/// `thinking`, effort and structured-output format: each is rendered into the
+/// prompt ahead of the cached context, so a warm-up without them would write a
+/// cache entry the real request never reads. The warm-up accepts stopping at
+/// its output cap, so a cut-off JSON reply does not matter.
 fn warm_up_request(
     request: &AnthropicRequest,
     messages: Vec<AnthropicMessage>,
 ) -> AnthropicRequest {
     let mut warm_request = request.clone();
     warm_request.max_tokens = 32;
-    remove_structured_format(&mut warm_request.output_config);
     warm_request.messages = messages;
     warm_request
 }
@@ -228,6 +249,7 @@ pub async fn call_anthropic_api(
     overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
     let start = Instant::now();
+    let clock = StepClock::new(start, timeout_secs);
     let model = resolve_model(settings, overrides.model);
     let effort = overrides
         .effort
@@ -240,11 +262,19 @@ pub async fn call_anthropic_api(
         settings,
     )
     .await?;
-    let output_config = output_config(&model, effort.trim(), overrides.output_schema)?;
+    let output_config = output_config(effort.trim(), overrides.output_schema)?;
     log(
         app,
         format!("{label} started (API: Anthropic, model: {model})"),
     );
+    if overrides.output_schema.is_some() && !has_structured_format(output_config.as_ref()) {
+        log(
+            app,
+            format!(
+                "{label}: this output contract has no Anthropic structured-output form; Pipeline checks the reply against it instead"
+            ),
+        );
+    }
 
     let client = &*super::api_common::HTTP_CLIENT;
     let access = ToolAccess::new(read_dirs, overrides.write_dir);
@@ -274,6 +304,9 @@ pub async fn call_anthropic_api(
     let mut warm_usage = Usage::default();
     if let Some(context) = shared_context {
         let tools_key = serde_json::to_string(&request.tools).unwrap_or_default();
+        // The output format is rendered into the prompt, so steps with
+        // different contracts cannot share one warmed prefix.
+        let output_key = serde_json::to_string(&request.output_config).unwrap_or_default();
         let attachment_key = overrides
             .pdf_attachment
             .map(|path| path.to_string_lossy().into_owned())
@@ -286,11 +319,17 @@ pub async fn call_anthropic_api(
                 system_prompt.unwrap_or(""),
                 tools_key.as_str(),
                 attachment_key.as_str(),
+                output_key.as_str(),
             ],
         );
         let slot = context.slot(cache_key).await;
-        let mut state = slot.lock().await;
+        let state = clock.lock_slot(&slot).await;
         if state.is_none() {
+            log_slot_wait_skipped(app, label);
+        }
+        // Only an unprepared slot needs the warm-up.
+        let unprepared = state.filter(|state| state.is_none());
+        if let Some(mut state) = unprepared {
             let warm_request = warm_up_request(
                 &request,
                 vec![AnthropicMessage {
@@ -308,7 +347,7 @@ pub async fn call_anthropic_api(
                 client,
                 crate::connections::ApiProvider::Anthropic.key(settings)?,
                 warm_request,
-                timeout_secs,
+                clock.capped(WARM_UP_MAX),
                 &warm_label,
                 true,
                 &access,
@@ -340,7 +379,7 @@ pub async fn call_anthropic_api(
         client,
         crate::connections::ApiProvider::Anthropic.key(settings)?,
         request,
-        timeout_secs,
+        clock,
         label,
         false,
         &access,
@@ -348,8 +387,7 @@ pub async fn call_anthropic_api(
     .await;
     let (text, mut usage) = match result {
         Err(error) if hosted_search_enabled && hosted_search_capability_error(&error) => {
-            let retry_timeout = timeout_secs.saturating_sub(start.elapsed().as_secs());
-            if retry_timeout == 0 {
+            if !clock.has_time_for_request() {
                 return Err(error);
             }
             log(
@@ -364,7 +402,33 @@ pub async fn call_anthropic_api(
                 client,
                 crate::connections::ApiProvider::Anthropic.key(settings)?,
                 fallback_request,
-                retry_timeout,
+                clock,
+                label,
+                false,
+                &access,
+            )
+            .await?
+        }
+        Err(error)
+            if has_structured_format(fallback_request.output_config.as_ref())
+                && structured_format_capability_error(&error) =>
+        {
+            if !clock.has_time_for_request() {
+                return Err(error);
+            }
+            log(
+                app,
+                format!(
+                    "WARNING: {label}: Anthropic rejected the structured-output schema; retrying once without it. Pipeline still checks the reply against the contract."
+                ),
+            );
+            remove_structured_format(&mut fallback_request.output_config);
+            anthropic_tool_loop(
+                app,
+                client,
+                crate::connections::ApiProvider::Anthropic.key(settings)?,
+                fallback_request,
+                clock,
                 label,
                 false,
                 &access,
@@ -375,8 +439,7 @@ pub async fn call_anthropic_api(
             if fallback_request.max_tokens > FALLBACK_MAX_OUTPUT_TOKENS
                 && max_tokens_capability_error(&error) =>
         {
-            let retry_timeout = timeout_secs.saturating_sub(start.elapsed().as_secs());
-            if retry_timeout == 0 {
+            if !clock.has_time_for_request() {
                 return Err(error);
             }
             log(
@@ -392,7 +455,7 @@ pub async fn call_anthropic_api(
                 client,
                 crate::connections::ApiProvider::Anthropic.key(settings)?,
                 fallback_request,
-                retry_timeout,
+                clock,
                 label,
                 false,
                 &access,
@@ -441,10 +504,7 @@ mod tests {
         let warm = warm_up_request(&request, Vec::new());
         assert_eq!(warm.max_tokens, 32);
         assert_eq!(warm.thinking, request.thinking);
-        assert_eq!(
-            warm.output_config,
-            Some(serde_json::json!({"effort": "high"}))
-        );
+        assert_eq!(warm.output_config, request.output_config);
     }
 
     #[test]
@@ -468,34 +528,62 @@ mod tests {
     }
 
     #[test]
-    fn effort_config_maps_known_values_and_skips_haiku() {
-        assert_eq!(
-            effort_config("claude-sonnet-4-6", "high"),
-            Some(serde_json::json!({ "effort": "high" }))
-        );
-        assert_eq!(
-            effort_config("claude-opus-4-6", "max"),
-            Some(serde_json::json!({ "effort": "max" }))
-        );
-        // Haiku models reject the effort parameter — never send it.
-        assert_eq!(effort_config("claude-haiku-4-5", "high"), None);
+    fn effort_config_sends_every_level_a_catalog_can_list() {
+        // from_settings has already checked the level against the model's
+        // metadata, which is also what the conversation path relies on.
+        for effort in ["low", "medium", "high", "xhigh", "max"] {
+            assert_eq!(
+                effort_config(effort),
+                Some(serde_json::json!({ "effort": effort }))
+            );
+        }
         // Empty or unrecognized values are dropped rather than sent.
-        assert_eq!(effort_config("claude-sonnet-4-6", ""), None);
-        assert_eq!(effort_config("claude-sonnet-4-6", "xhigh"), None);
+        assert_eq!(effort_config(""), None);
+        assert_eq!(effort_config("extreme"), None);
     }
 
     #[test]
-    fn structured_output_merges_with_effort_and_can_be_removed_for_warmup() {
-        let schema = serde_json::json!({"type": "object", "properties": {}});
-        let mut config = output_config("claude-sonnet-4-6", "high", Some(&schema)).unwrap();
+    fn structured_output_merges_with_effort_and_can_be_removed_for_a_retry() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "required": ["notes"],
+            "properties": {"notes": {"type": "array", "maxItems": 40, "items": {"type": "string"}}}
+        });
+        let mut config = output_config("high", Some(&schema)).unwrap();
+        let format = &config.as_ref().unwrap()["format"];
         assert_eq!(config.as_ref().unwrap()["effort"], "high");
-        assert_eq!(config.as_ref().unwrap()["format"]["type"], "json_schema");
+        assert_eq!(format["type"], "json_schema");
+        assert_eq!(format["schema"]["additionalProperties"], false);
+        assert!(format["schema"]["properties"]["notes"]
+            .get("maxItems")
+            .is_none());
         remove_structured_format(&mut config);
         assert_eq!(config, Some(serde_json::json!({"effort": "high"})));
 
-        let mut schema_only = output_config("claude-haiku-4-5", "high", Some(&schema)).unwrap();
+        let mut schema_only = output_config("", Some(&schema)).unwrap();
         remove_structured_format(&mut schema_only);
         assert!(schema_only.is_none());
+    }
+
+    #[test]
+    fn a_contract_the_api_cannot_express_is_sent_without_a_format() {
+        let free_form = serde_json::json!({"type": "object"});
+        let config = output_config("high", Some(&free_form)).unwrap();
+        assert_eq!(config, Some(serde_json::json!({"effort": "high"})));
+        assert!(!has_structured_format(config.as_ref()));
+    }
+
+    #[test]
+    fn schema_fallback_matches_only_structured_output_rejections() {
+        assert!(structured_format_capability_error(
+            "Anthropic API error (HTTP 400): output_config.format.schema: Schema is too complex for compilation"
+        ));
+        assert!(!structured_format_capability_error(
+            "Anthropic API error (HTTP 400): max_tokens must be positive"
+        ));
+        assert!(!structured_format_capability_error(
+            "Anthropic API error (HTTP 500): json_schema compiler unavailable"
+        ));
     }
 
     #[test]

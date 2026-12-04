@@ -56,6 +56,21 @@ fn verify_manifest(
     key: &str,
     release: Option<&str>,
 ) -> Result<RuntimeManifest, String> {
+    let manifest = verify_signed_manifest(bytes, signature, key, release)?;
+    if manifest.runtime_version != LLAMA_CPP_VERSION {
+        return Err("Graphics runtime manifest has the wrong release identity".into());
+    }
+    Ok(manifest)
+}
+
+/// Every identity check except the pinned llama.cpp version, so a signed
+/// runtime from an earlier release can be told apart from a damaged one.
+fn verify_signed_manifest(
+    bytes: &[u8],
+    signature: &str,
+    key: &str,
+    release: Option<&str>,
+) -> Result<RuntimeManifest, String> {
     if bytes.len() > METADATA_LIMIT || signature.len() > SIGNATURE_LIMIT {
         return Err("Graphics runtime metadata exceeds its limit".into());
     }
@@ -69,7 +84,7 @@ fn verify_manifest(
     let hash = |value: &str| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit());
     if manifest.schema_version != 1
         || manifest.engine != GPU_RUNTIME_DIR
-        || manifest.runtime_version != LLAMA_CPP_VERSION
+        || manifest.runtime_version.is_empty()
         || manifest.platform != "windows-x86_64"
         || stable_version.len() != 3
         || stable_version
@@ -93,6 +108,14 @@ fn verify_manifest(
 }
 
 fn read_manifest(root: &Path, key: &str) -> Result<RuntimeManifest, String> {
+    read_manifest_with(root, key, true)
+}
+
+fn read_manifest_with(
+    root: &Path,
+    key: &str,
+    pinned_runtime: bool,
+) -> Result<RuntimeManifest, String> {
     let metadata = root.join("manifest.json");
     let signature = root.join("manifest.sig");
     if !bounded_regular_file(&metadata, METADATA_LIMIT as u64)
@@ -100,12 +123,31 @@ fn read_manifest(root: &Path, key: &str) -> Result<RuntimeManifest, String> {
     {
         return Err("Graphics runtime metadata is missing or invalid".into());
     }
-    verify_manifest(
+    let verify = if pinned_runtime {
+        verify_manifest
+    } else {
+        verify_signed_manifest
+    };
+    verify(
         &std::fs::read(metadata).map_err(|e| e.to_string())?,
         &std::fs::read_to_string(signature).map_err(|e| e.to_string())?,
         key,
         None,
     )
+}
+
+/// A signed runtime installed by an earlier app release: sound, but not the
+/// llama.cpp version this release pins. Setup replaces it; until then
+/// extraction uses the processor instead of failing.
+fn runtime_outdated_with_key(root: &Path, key: &str) -> bool {
+    read_manifest_with(root, key, false)
+        .is_ok_and(|manifest| manifest.runtime_version != LLAMA_CPP_VERSION)
+}
+
+pub(super) fn gpu_runtime_outdated() -> bool {
+    runtime_root().is_ok_and(|root| {
+        path_present(&root) && public_key().is_ok_and(|key| runtime_outdated_with_key(&root, &key))
+    })
 }
 
 fn verified_runtime_at(root: &Path) -> Result<GpuServer, String> {

@@ -1,3 +1,8 @@
+import CollectionToolbar from "./CollectionToolbar";
+import {
+  readOptionalPreference,
+  writeOptionalPreference,
+} from "../../lib/optionalPreference";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useState, useEffect, useRef } from "react";
 import { type ProjectRecord, type ResearchTask } from "../../lib/projectClient";
@@ -27,7 +32,7 @@ function mergeFirstPage(history: Task[], page: Task[]): Task[] {
 }
 
 export default function ProjectActionItems(props: SurfaceApi) {
-  const { projectClient } = useProjectEnvironment();
+  const { projectClient, embeddedDialogs } = useProjectEnvironment();
   const {
     data,
     workspace,
@@ -39,6 +44,18 @@ export default function ProjectActionItems(props: SurfaceApi) {
     act,
   } = props;
   const [objective, setObjective] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState(() => {
+    const value = embeddedDialogs
+      ? null
+      : readOptionalPreference("pipeline.actionItems.filter");
+    return ["all", "completed", "rejected"].includes(value ?? "")
+      ? value!
+      : "open";
+  });
+  const [attempt, setAttempt] = useState(0);
+  const generation = useRef(0);
   const [expectedOutputs, setExpectedOutputs] = useState("");
   const [expectedChecks, setExpectedChecks] = useState("");
   const [history, setHistory] = useState(data.tasks);
@@ -60,14 +77,60 @@ export default function ProjectActionItems(props: SurfaceApi) {
     setCursor(data.tasksCursor);
     setPageError("");
   }, [workspaceId, data.tasks, data.tasksCursor]);
+  useEffect(() => {
+    const version = ++generation.current;
+    setLoading(true);
+    setPageError("");
+    const timer = setTimeout(
+      () => {
+        void projectClient
+          .taskPage(workspaceId, null, query, filter)
+          .then(
+            (page) => {
+              if (generation.current !== version) return;
+              setHistory(page.records);
+              setCursor(page.nextCursor);
+            },
+            (cause) => {
+              if (generation.current === version)
+                setPageError(workbenchErrorMessage(cause));
+            },
+          )
+          .finally(() => {
+            if (generation.current === version) setLoading(false);
+          });
+      },
+      query ? 100 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      generation.current++;
+    };
+  }, [workspaceId, query, filter, attempt, projectClient]);
+  const listed = history.filter(
+    (task) =>
+      (filter === "all" ||
+        (filter === "open"
+          ? isOpenTask(task.body.status)
+          : task.body.status === filter)) &&
+      task.body.objective
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase()),
+  );
   const earlier = async () => {
     if (!cursor || loading) return;
     const base = workspaceId;
+    const version = generation.current;
     setLoading(true);
     setPageError("");
     try {
-      const page = await projectClient.taskPage(workspaceId, cursor);
-      if (current.current !== base) return;
+      const page = await projectClient.taskPage(
+        workspaceId,
+        cursor,
+        query,
+        filter,
+      );
+      if (current.current !== base || generation.current !== version) return;
       setHistory((old) => [
         ...old,
         ...page.records.filter(
@@ -76,80 +139,112 @@ export default function ProjectActionItems(props: SurfaceApi) {
       ]);
       setCursor(page.nextCursor);
     } catch (e) {
-      if (current.current === base) setPageError(workbenchErrorMessage(e));
+      if (current.current === base && generation.current === version)
+        setPageError(workbenchErrorMessage(e));
     } finally {
-      setLoading(false);
+      if (generation.current === version) setLoading(false);
     }
   };
   const canEdit = Boolean(workspace?.root) && data.fileAcceptance;
   return (
     <section className="space-y-3">
       <h2 className="font-semibold">Action items</h2>
-      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-        <textarea
-          aria-label="New action item"
-          value={objective}
-          onChange={(e) => setObjective(e.target.value)}
-          rows={2}
-          className={input}
-          placeholder="What needs doing?"
-        />
-        <button
-          className={button}
-          disabled={!objective.trim()}
-          onClick={() =>
-            void run(async () => {
-              const task = await projectClient.mutate<ResearchTask>(
-                workspaceId,
-                {
-                  action: "createTask",
-                  objective,
-                  anchorId: null,
-                  expectedOutputs: expectedOutputs
-                    .split("\n")
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                  expectedChecks: expectedChecks
-                    .split("\n")
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                },
-              );
-              setTaskId(task.id);
-              setObjective("");
-              setExpectedOutputs("");
-              setExpectedChecks("");
-            })
-          }
-        >
-          Add action item
-        </button>
-      </div>
-      <details>
-        <summary className={`cursor-pointer ${muted}`}>
-          Intended outputs and checks (optional)
-        </summary>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+      <CollectionToolbar
+        label="Action items"
+        query={query}
+        onQuery={setQuery}
+        filter={filter}
+        onFilter={(value) => {
+          setFilter(value);
+          if (!embeddedDialogs)
+            writeOptionalPreference("pipeline.actionItems.filter", value);
+        }}
+        count={listed.length}
+        more={Boolean(cursor)}
+        onAdd={() => setCreating(!creating)}
+        filters={[
+          { value: "open", label: "Open" },
+          { value: "all", label: "All" },
+          { value: "completed", label: "Completed" },
+          { value: "rejected", label: "Rejected" },
+        ]}
+      />
+      <div hidden={!creating}>
+        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
           <textarea
-            aria-label="Intended outputs"
-            value={expectedOutputs}
-            onChange={(e) => setExpectedOutputs(e.target.value)}
+            aria-label="New action item"
+            value={objective}
+            onChange={(e) => setObjective(e.target.value)}
+            rows={2}
             className={input}
-            rows={3}
-            placeholder="Files or results this action item should produce, one per line"
+            placeholder="What needs doing?"
           />
-          <textarea
-            aria-label="Checks to run"
-            value={expectedChecks}
-            onChange={(e) => setExpectedChecks(e.target.value)}
-            className={input}
-            rows={3}
-            placeholder="How to check the result, one per line"
-          />
+          <button
+            className={button}
+            disabled={!objective.trim()}
+            onClick={() =>
+              void run(async () => {
+                const task = await projectClient.mutate<ResearchTask>(
+                  workspaceId,
+                  {
+                    action: "createTask",
+                    objective,
+                    anchorId: null,
+                    expectedOutputs: expectedOutputs
+                      .split("\n")
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                    expectedChecks: expectedChecks
+                      .split("\n")
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  },
+                );
+                setTaskId(task.id);
+                setObjective("");
+                setExpectedOutputs("");
+                setExpectedChecks("");
+                setCreating(false);
+                setAttempt((v) => v + 1);
+              })
+            }
+          >
+            Save action item
+          </button>
         </div>
-      </details>
-      {!history.length && <p className={muted}>No action items yet.</p>}
-      {history.map((t) => (
+        <details>
+          <summary className={`cursor-pointer ${muted}`}>
+            Intended outputs and checks (optional)
+          </summary>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <textarea
+              aria-label="Intended outputs"
+              value={expectedOutputs}
+              onChange={(e) => setExpectedOutputs(e.target.value)}
+              className={input}
+              rows={3}
+              placeholder="Files or results this action item should produce, one per line"
+            />
+            <textarea
+              aria-label="Checks to run"
+              value={expectedChecks}
+              onChange={(e) => setExpectedChecks(e.target.value)}
+              className={input}
+              rows={3}
+              placeholder="How to check the result, one per line"
+            />
+          </div>
+        </details>
+      </div>
+      {loading && (
+        <p className={muted} role="status">
+          Loading action items…
+        </p>
+      )}
+      {!loading && !pageError && !listed.length && (
+        <p className={muted}>No matching action items.</p>
+      )}
+      {listed.map((t) => (
         <div
           key={t.id}
           className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
@@ -185,7 +280,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
           )}
           <select
             aria-label={`Status: ${t.body.objective}`}
-            className="rounded-md border border-gray-300 bg-transparent p-1 text-xs dark:border-neutral-700"
+            className="rounded-md border border-gray-300 bg-transparent p-1 text-ui-label dark:border-neutral-700"
             value={t.body.status}
             onChange={(e) =>
               void act({
@@ -208,6 +303,9 @@ export default function ProjectActionItems(props: SurfaceApi) {
         <p role="alert">
           {pageError}
           <ReportIssueLink />
+          <button className={button} onClick={() => setAttempt((v) => v + 1)}>
+            Retry
+          </button>
         </p>
       )}
       {cursor && (

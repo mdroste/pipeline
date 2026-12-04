@@ -269,6 +269,15 @@ pub fn compare_results(request: CompareResultsRequest) -> WorkbenchResult<Result
             "Result comparison tolerance must be finite and nonnegative",
         ));
     }
+    // No transformation may be recorded as absent or as empty text; both
+    // mean the same, here and in the quantity check below.
+    fn transformation(result: &ResearchResultV1) -> &str {
+        result
+            .transformation
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+    }
     let mut incompatibilities = Vec::new();
     for (label, left, right) in [
         (
@@ -293,8 +302,8 @@ pub fn compare_results(request: CompareResultsRequest) -> WorkbenchResult<Result
         ),
         (
             "transformation",
-            request.left.transformation.as_deref().unwrap_or(""),
-            request.right.transformation.as_deref().unwrap_or(""),
+            transformation(&request.left),
+            transformation(&request.right),
         ),
     ] {
         if left != right {
@@ -307,7 +316,7 @@ pub fn compare_results(request: CompareResultsRequest) -> WorkbenchResult<Result
         .map(str::trim)
         .filter(|value| !value.is_empty());
     let quantity_compatible = request.left.units == request.right.units
-        && request.left.transformation == request.right.transformation
+        && transformation(&request.left) == transformation(&request.right)
         && request.left.estimand == request.right.estimand;
     let comparable = quantity_compatible && (incompatibilities.is_empty() || rationale.is_some());
     let difference = comparable.then_some((request.left.estimate - request.right.estimate).abs());

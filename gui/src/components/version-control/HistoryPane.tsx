@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openExternal } from "@tauri-apps/plugin-shell";
 import { Button, Spinner } from "../../ui";
 import {
@@ -30,19 +30,21 @@ function Detail({
   workspaceId,
   sha,
   remote,
-  onError,
 }: {
   workspaceId: string;
   sha: string;
   remote: RepositoryRemote | null;
-  onError: (message: string) => void;
 }) {
   const [detail, setDetail] = useState<CommitDetail | null>(null);
   const [file, setFile] = useState<CommitFile | null>(null);
+  // A failed read stays with this commit, with a way to try again.
+  const [failed, setFailed] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let stale = false;
     setDetail(null);
     setFile(null);
+    setFailed("");
     versionControlClient
       .commit(workspaceId, sha)
       .then((next) => {
@@ -51,12 +53,21 @@ function Detail({
         setFile(next.files[0] ?? null);
       })
       .catch((cause) => {
-        if (!stale) onError(workbenchErrorMessage(cause));
+        if (!stale) setFailed(workbenchErrorMessage(cause));
       });
     return () => {
       stale = true;
     };
-  }, [workspaceId, sha, onError]);
+  }, [workspaceId, sha, attempt]);
+  if (failed)
+    return (
+      <div className="vc-diff-message" role="alert">
+        <p>Couldn&rsquo;t read this commit: {failed}</p>
+        <Button onClick={() => setAttempt((count) => count + 1)}>
+          Try again
+        </Button>
+      </div>
+    );
   if (!detail)
     return (
       <div className="vc-diff-message">
@@ -132,44 +143,86 @@ export default function HistoryPane({
   workspaceId,
   remote,
   stamp,
-  onError,
 }: {
   workspaceId: string;
   remote: RepositoryRemote | null;
-  /** Changes when the repository may have new commits. */
+  /** Changes when the repository may have new commits, or what History shows
+   * about them (pushed or not, branch names) may have changed. */
   stamp: unknown;
-  onError: (message: string) => void;
 }) {
   const [commits, setCommits] = useState<HistoryCommit[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const load = useCallback(
-    async (skip: number) => {
-      try {
-        const page = await versionControlClient.history(workspaceId, skip);
-        setCommits((current) =>
-          skip ? [...(current ?? []), ...page.commits] : page.commits,
-        );
-        setHasMore(page.hasMore);
-      } catch (cause) {
-        onError(workbenchErrorMessage(cause));
-        setCommits((current) => current ?? []);
+  // A failed read shows here, so it never passes for an empty history and
+  // clears on the next good one.
+  const [loadError, setLoadError] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  // The newest first-page read, and the one whose list is on screen. An older
+  // page extends only the list it was asked for.
+  const newest = useRef(0);
+  const shown = useRef(0);
+  const olderFor = useRef<number | null>(null);
+  const loadFirst = useCallback(async () => {
+    const request = ++newest.current;
+    try {
+      const page = await versionControlClient.history(workspaceId, 0);
+      if (request !== newest.current) return;
+      shown.current = request;
+      setCommits(page.commits);
+      setHasMore(page.hasMore);
+      setLoadError("");
+    } catch (cause) {
+      if (request === newest.current)
+        setLoadError(workbenchErrorMessage(cause));
+    }
+  }, [workspaceId]);
+  const loadOlder = async (skip: number) => {
+    const list = shown.current;
+    if (olderFor.current === list) return;
+    olderFor.current = list;
+    setLoadingMore(true);
+    const current = () => newest.current === list;
+    try {
+      const page = await versionControlClient.history(workspaceId, skip);
+      if (!current()) return;
+      setCommits((listed) => {
+        const seen = new Set((listed ?? []).map((commit) => commit.sha));
+        return [
+          ...(listed ?? []),
+          ...page.commits.filter((commit) => !seen.has(commit.sha)),
+        ];
+      });
+      setHasMore(page.hasMore);
+      setLoadError("");
+    } catch (cause) {
+      if (current()) setLoadError(workbenchErrorMessage(cause));
+    } finally {
+      if (olderFor.current === list) {
+        olderFor.current = null;
+        setLoadingMore(false);
       }
-    },
-    [workspaceId, onError],
-  );
+    }
+  };
   useEffect(() => {
-    void load(0);
-  }, [load, stamp]);
+    void loadFirst();
+  }, [loadFirst, stamp]);
   const current =
     commits?.find((commit) => commit.sha === selected) ?? commits?.[0] ?? null;
   return (
     <>
       <aside className="vc-list" aria-label="Commits">
-        {commits === null ? (
-          <div className="vc-diff-message">
-            <Spinner label="Loading" />
+        {loadError && (
+          <div className="vc-list-empty" role="alert">
+            <p>Couldn&rsquo;t read the history: {loadError}</p>
+            <Button onClick={() => void loadFirst()}>Try again</Button>
           </div>
+        )}
+        {commits === null ? (
+          !loadError && (
+            <div className="vc-diff-message">
+              <Spinner label="Loading" />
+            </div>
+          )
         ) : commits.length === 0 ? (
           <p className="vc-list-empty">No commits yet.</p>
         ) : (
@@ -204,8 +257,13 @@ export default function HistoryPane({
             ))}
             {hasMore && (
               <li className="vc-list-note">
-                <Button onClick={() => void load(commits.length)}>
-                  Show older commits
+                <Button
+                  disabled={loadingMore}
+                  onClick={() => void loadOlder(commits.length)}
+                >
+                  {loadingMore
+                    ? "Loading older commits…"
+                    : "Show older commits"}
                 </Button>
               </li>
             )}
@@ -219,7 +277,6 @@ export default function HistoryPane({
             workspaceId={workspaceId}
             sha={current.sha}
             remote={remote}
-            onError={onError}
           />
         )}
       </section>

@@ -60,12 +60,13 @@ pub(crate) fn cleanup_stale_print_exports() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
     };
-    for entry in entries.flatten().take(1_000) {
+    // Filter before the cap so other programs' temp files cannot use it up.
+    let reports = entries.flatten().filter(|entry| {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with("pipeline_report_") || !name.ends_with(".html") {
-            continue;
-        }
+        name.starts_with("pipeline_report_") && name.ends_with(".html")
+    });
+    for entry in reports.take(1_000) {
         let Ok(metadata) = entry.metadata() else {
             continue;
         };
@@ -84,7 +85,16 @@ pub async fn print_report_html(
     markdown: String,
     provenance_markdown: Option<String>,
 ) -> Result<(), String> {
-    let html_doc = build_print_report_html(&markdown, provenance_markdown.as_deref())?;
+    // Rendering a long report and writing it to disk would stall an async worker.
+    tokio::task::spawn_blocking(move || {
+        open_print_report(&markdown, provenance_markdown.as_deref())
+    })
+    .await
+    .map_err(|error| format!("Print failed: {error}"))?
+}
+
+fn open_print_report(markdown: &str, provenance_markdown: Option<&str>) -> Result<(), String> {
+    let html_doc = build_print_report_html(markdown, provenance_markdown)?;
     // Clean up previous export file
     cleanup_print_export();
 

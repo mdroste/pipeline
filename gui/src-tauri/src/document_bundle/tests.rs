@@ -14,25 +14,37 @@ fn docx_entry_limit_uses_bytes_actually_read() {
 }
 
 #[test]
-fn docx_media_failure_publishes_no_partial_files() {
+fn docx_media_over_a_limit_is_left_out_with_a_note() {
     use std::io::Write as _;
     let source = tempfile::tempdir().unwrap();
     let path = source.path().join("oversized.docx");
     let file = fs::File::create(&path).unwrap();
     let mut archive = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default();
-    archive.start_file("word/media/first.png", options).unwrap();
-    archive.write_all(b"12345678").unwrap();
-    archive
-        .start_file("word/media/second.png", options)
-        .unwrap();
-    archive.write_all(b"abcdefgh").unwrap();
+    for (name, bytes) in [
+        ("word/media/huge.png", b"0123456789abcdefghij".as_slice()),
+        ("word/media/first.png", b"12345678"),
+        ("word/media/second.png", b"abcdefgh"),
+        ("word/media/third.png", b"ABCD"),
+    ] {
+        archive.start_file(name, options).unwrap();
+        archive.write_all(bytes).unwrap();
+    }
     archive.finish().unwrap();
 
     let run = tempfile::tempdir().unwrap();
-    let error = copy_docx_media_with_limits(&path, run.path(), 16, 12, 10, 100).unwrap_err();
-    assert!(error.contains("cumulative"), "{error}");
-    assert!(!run.path().join("artifacts/document/figures").exists());
+    let (added, notes) = copy_docx_media_with_limits(&path, run.path(), 16, 12, 10, 100).unwrap();
+    let names: Vec<_> = added.iter().map(|(_, name, _)| name.as_str()).collect();
+    assert_eq!(names, ["first.png", "third.png"]);
+    assert!(added
+        .iter()
+        .all(|(rel_path, _, _)| run.path().join(rel_path).is_file()));
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].contains("word/media/huge.png"), "{notes:?}");
+    assert!(
+        notes[1].contains("Left out 1 Word image(s) once"),
+        "{notes:?}"
+    );
     assert!(fs::read_dir(run.path()).unwrap().all(|entry| !entry
         .unwrap()
         .file_name()
@@ -113,6 +125,26 @@ fn builds_page_and_structural_nodes() {
         .iter()
         .any(|node| node.kind == "equation"));
     assert!(build.bundle.nodes.iter().any(|node| node.kind == "figure"));
+}
+
+#[test]
+fn an_unclosed_display_equation_does_not_swallow_the_page() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = build(
+        &extraction("<!-- PAGE 1 -->\n$$ y = x\n\n# Results\n\nFigure 2: Wages\n\n\\[\na\n\\]"),
+        temp.path(),
+    )
+    .unwrap()
+    .bundle;
+    let equations: Vec<_> = bundle
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "equation")
+        .map(|node| node.text.as_str())
+        .collect();
+    assert_eq!(equations, ["$$ y = x", "\\[\na\n\\]"]);
+    assert!(bundle.nodes.iter().any(|node| node.kind == "section"));
+    assert!(bundle.nodes.iter().any(|node| node.kind == "figure"));
 }
 
 #[test]
@@ -548,9 +580,75 @@ fn full_paddle_structure_preserves_layout_semantics_and_merges_formula_numbers()
     assert_eq!(caption.kind, "caption");
     assert_eq!(table.provenance.confidence, Some(0.91));
     assert_eq!(table.representations[0].content["bbox"][0], 50.0);
+    // Parser settings are recorded once, not on every block.
+    let parser = bundle.origins[0].parser.as_ref().unwrap();
+    assert_eq!(parser["parser_settings"]["merge_tables"], true);
+    assert_eq!(parser["parser_version"], "3.7.0");
+    assert!(table.representations[0].content.get("parser").is_none());
+    // Markdown that only repeats the node's text is not stored twice; a
+    // formula number's own Markdown is kept beside its equation.
+    assert!(equation.representations[0]
+        .content
+        .get("markdown")
+        .is_none());
+    assert_eq!(title.representations[0].content["markdown"], "# Results");
+    assert_eq!(equation.representations[1].content["markdown"], "(1)");
+}
+
+#[test]
+fn a_paddle_block_keeps_raw_fields_only_once() {
+    let mut bundle = build(
+        &extraction("<!-- PAGE 1 -->\nText."),
+        tempfile::tempdir().unwrap().path(),
+    )
+    .unwrap()
+    .bundle;
+    let markdown = "Plain *text*.";
+    let structure = crate::pipeline::extract::PaddleStructure {
+        schema_version: 2,
+        parser: "paddleocr-vl-full".to_string(),
+        parser_version: "3.7.0".to_string(),
+        settings: serde_json::json!({ "merge_tables": true }),
+        quality_notes: Vec::new(),
+        pages: vec![crate::pipeline::extract::PaddleStructuredPage {
+            number: 1,
+            markdown: markdown.to_string(),
+            blank_page: false,
+            source_text_chars: None,
+            width: None,
+            height: None,
+            blocks: vec![crate::pipeline::extract::PaddleStructuredBlock {
+                block_id: "block".to_string(),
+                role: "text".to_string(),
+                block_label: "text".to_string(),
+                markdown: markdown.to_string(),
+                text: "Plain text.".to_string(),
+                boundary: None,
+                note_marker: None,
+                order: Some(1),
+                bbox: Vec::new(),
+                polygon: Vec::new(),
+                confidence: None,
+                asset_files: Vec::new(),
+                raw: serde_json::json!({
+                    "block_content": markdown,
+                    "block_label": "text",
+                    "block_bbox": [1, 2, 3, 4],
+                }),
+            }],
+        }],
+    };
+    add_paddle_structured_nodes(&mut bundle, &structure);
+    let node = bundle
+        .nodes
+        .iter()
+        .find(|node| node.provenance.method == "paddleocr-vl-full")
+        .unwrap();
+    let content = &node.representations[0].content;
+    assert_eq!(content["markdown"], markdown);
     assert_eq!(
-        table.representations[0].content["parser_settings"]["merge_tables"],
-        true
+        content["raw"],
+        serde_json::json!({ "block_bbox": [1, 2, 3, 4] })
     );
 }
 
@@ -872,6 +970,47 @@ fn every_form_of_includegraphics_names_its_figure() {
     let run = tempfile::tempdir().unwrap();
     let copied = copy_tex_assets(&source, run.path()).unwrap();
     assert_eq!(copied.len(), 6, "{copied:?}");
+}
+
+#[test]
+fn a_latex_figure_links_exactly_the_images_it_names() {
+    let project = tempfile::tempdir().unwrap();
+    fs::create_dir(project.path().join("figures")).unwrap();
+    for name in ["figures/fig1.png", "fig1.png", "fig10.png"] {
+        fs::write(project.path().join(name), b"image").unwrap();
+    }
+    let mut source = extraction(concat!(
+        r"\begin{figure}\includegraphics{figures/fig1}\caption{Nested}\end{figure}",
+        r"\begin{figure}\includegraphics{fig1}\caption{Short}\end{figure}",
+        r"\begin{figure}\includegraphics{fig10.png}\includegraphics{fig1}\caption{Pair}\end{figure}",
+    ));
+    source.method = "latex".into();
+    source.source_path = project.path().join("main.tex").display().to_string();
+    let run = tempfile::tempdir().unwrap();
+    let bundle = build(&source, run.path()).unwrap().bundle;
+    let linked = |caption: &str| -> Vec<String> {
+        let figure = bundle
+            .nodes
+            .iter()
+            .find(|node| node.kind == "figure" && node.text == caption)
+            .unwrap();
+        let assets = bundle.asset_map();
+        figure
+            .asset_ids
+            .iter()
+            .map(|id| {
+                assets[id.as_str()]
+                    .rel_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(linked("Nested"), ["001_fig1.png"]);
+    assert_eq!(linked("Short"), ["002_fig1.png"]);
+    assert_eq!(linked("Pair"), ["003_fig10.png", "002_fig1.png"]);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { conversationClient } from "../lib/workbench/conversationClient";
+import { exportFileName } from "../lib/exportFileName";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
@@ -75,7 +76,7 @@ export function useConversationActions({
     setActionNotice(null);
     try {
       const path = await save({
-        defaultPath: `${current.session.title.replace(/[^a-z0-9_-]+/gi, "-") || "conversation"}.md`,
+        defaultPath: `${exportFileName(current.session.title, "conversation")}.md`,
         filters: [{ name: "Markdown", extensions: ["md"] }],
       });
       if (!path) return;

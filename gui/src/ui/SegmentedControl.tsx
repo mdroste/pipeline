@@ -24,7 +24,7 @@ export default function SegmentedControl<T extends string = string>({
 }) {
   const group = useRef<HTMLDivElement>(null);
   const enabled = options.filter((option) => !option.disabled);
-  const focusable = options.some((option) => option.value === value)
+  const focusable = enabled.some((option) => option.value === value)
     ? value
     : enabled[0]?.value;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

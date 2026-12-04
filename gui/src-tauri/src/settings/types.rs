@@ -272,8 +272,11 @@ pub struct Settings {
     #[serde(default)]
     pub auto_revision_reconciliation: bool,
 
-    /// Maximum number of past runs to keep on disk. The oldest are purged after
-    /// each run once the count exceeds this. 0 = keep everything (default).
+    /// Maximum number of past runs to keep on disk. After each run, older
+    /// completed runs outside the newest `max_saved_runs` move to Trash;
+    /// protected runs (pinned, annotated, in a project, or not completed)
+    /// stay and can keep the count above the limit. 0 = keep everything
+    /// (default).
     #[serde(default)]
     pub max_saved_runs: u32,
 

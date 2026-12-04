@@ -1,14 +1,18 @@
 import { listenConversationEvents } from "../lib/workbench/events";
 import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type { BatchJob, QueuedRun } from "../lib/reviewTypes";
 import {
   automationNotice,
   deliverNotice,
   workspaceNotice,
   type AppNotice,
+  type AutomationNoticePayload,
 } from "../lib/appNotifications";
 import { taskClient } from "../lib/taskClient";
+
+// Research-check notices raised as the app started wait for this signal.
+const researchNoticesReady = async () => emit("workbench-research-listening");
 
 /** Subscribe at the shell, so navigating away from a feature doesn't mute it. */
 export function useAppNotifications(runs: QueuedRun[]) {
@@ -62,12 +66,7 @@ export function useAppNotifications(runs: QueuedRun[]) {
         handle(workspaceNotice(payload)),
       ),
       ...["tasks", "missions", "discovery"].map((source) =>
-        listen<{
-          id: string;
-          state: string;
-          reason?: string | null;
-          revision?: number;
-        }>(`${source}:notice`, ({ payload }) =>
+        listen<AutomationNoticePayload>(`${source}:notice`, ({ payload }) =>
           handle(automationNotice(source, payload)),
         ),
       ),
@@ -106,7 +105,9 @@ export function useAppNotifications(runs: QueuedRun[]) {
     // Notices raised before this window could hear them wait for this call. The
     // sidebar mark's listeners register first, in useAppAttention.
     void Promise.all(pending).then(() => {
-      if (live) void taskClient.noticesReady().catch(() => {});
+      if (!live) return;
+      void taskClient.noticesReady().catch(() => {});
+      void researchNoticesReady().catch(() => {});
     });
     return () => {
       live = false;

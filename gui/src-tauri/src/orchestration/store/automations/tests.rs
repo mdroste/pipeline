@@ -181,3 +181,39 @@ fn list_pages_read_newest_first_without_sorting_all_history() {
     let signals = query_plan(&c, "DELETE FROM signals WHERE run_id='run'");
     assert!(signals.contains("INDEX signal_run"), "{signals}");
 }
+
+#[test]
+fn user_filters_find_older_rows_before_paging_and_match_project_literally() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    for n in 0..75 {
+        insert(&store, "task", &format!("newer-{n}"), "running", 100 + n);
+    }
+    insert(&store, "research", "Older match", "paused", 1);
+    store.connection().unwrap().execute("UPDATE missions SET body=json_set(body,'$.scope.projectName','Project %_A') WHERE id='Older match'", []).unwrap();
+    let filters = AutomationFilters {
+        query: "older".into(),
+        project: "%_a".into(),
+        kind: "research".into(),
+        state: "paused".into(),
+    };
+    let rows = store.filtered_automations("active", 0, &filters).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Older match");
+    assert_eq!(rows[0].project_name.as_deref(), Some("Project %_A"));
+    assert!(store
+        .filtered_automations("active", 50, &filters)
+        .unwrap()
+        .is_empty());
+    assert!(store
+        .filtered_automations(
+            "active",
+            0,
+            &AutomationFilters {
+                kind: "task".into(),
+                ..filters
+            }
+        )
+        .unwrap()
+        .is_empty());
+}

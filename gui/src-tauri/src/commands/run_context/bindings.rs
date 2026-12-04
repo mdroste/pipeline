@@ -141,6 +141,8 @@ pub(in crate::commands) fn durable_variables(
 
 /// A re-run's variables are built like a fresh run's: declared defaults, then
 /// the parent's retained values, then secrets entered again for this re-run.
+/// A retained value whose variable the workflow no longer declares is dropped,
+/// so an edited workflow can still regenerate older runs.
 pub(in crate::commands) fn rerun_variables(
     config: &PipelineConfig,
     parent_variables: &std::collections::HashMap<String, String>,
@@ -151,7 +153,12 @@ pub(in crate::commands) fn rerun_variables(
         .iter()
         .map(|spec| (spec.key.clone(), spec.default.clone()))
         .collect();
-    variables.extend(parent_variables.clone());
+    variables.extend(
+        parent_variables
+            .iter()
+            .filter(|(key, _)| config.variables.iter().any(|spec| &spec.key == *key))
+            .map(|(key, value)| (key.clone(), value.clone())),
+    );
     for (key, value) in entered_secrets {
         if !config
             .variables
@@ -165,6 +172,24 @@ pub(in crate::commands) fn rerun_variables(
         variables.insert(key, value);
     }
     Ok(variables)
+}
+
+/// The parent's named inputs whose slot the workflow still declares.
+pub(in crate::commands) fn rerun_extra_input_sources(
+    config: &PipelineConfig,
+    parent_sources: &std::collections::HashMap<String, String>,
+) -> std::collections::HashMap<String, String> {
+    parent_sources
+        .iter()
+        .filter(|(key, _)| {
+            config
+                .extraction
+                .extra_inputs
+                .iter()
+                .any(|slot| &slot.key == *key)
+        })
+        .map(|(key, path)| (key.clone(), path.clone()))
+        .collect()
 }
 
 /// Secret variables a re-run cannot fill from what the run retained.

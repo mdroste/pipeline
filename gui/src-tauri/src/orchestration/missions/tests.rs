@@ -1109,3 +1109,15 @@ fn equivalent_investigations_ignore_numbered_memos_but_keep_evidence_changes() {
     upgrade_round_fingerprints(std::slice::from_mut(&mut legacy)).unwrap();
     assert_eq!(legacy.result_fingerprint.unwrap(), fingerprint(2, "first"));
 }
+#[test]
+fn an_excerpt_cut_inside_a_character_keeps_the_text_before_it() {
+    // 600 three-byte characters: the 1,600-byte cut lands inside the 534th.
+    let text = "中".repeat(600);
+    let mut read = text.as_bytes()[..INSPECTION_EXCERPT + 1].to_vec();
+    assert_eq!(utf8_prefix(&read, INSPECTION_EXCERPT).unwrap().len(), 1599);
+    // A file that really ends inside a character is not text.
+    read.truncate(INSPECTION_EXCERPT);
+    assert_eq!(utf8_prefix(&read[..1597], INSPECTION_EXCERPT), None);
+    assert_eq!(utf8_prefix(b"\xffabc", INSPECTION_EXCERPT), None);
+    assert_eq!(utf8_prefix(b"plain", INSPECTION_EXCERPT), Some("plain"));
+}

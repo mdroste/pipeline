@@ -167,7 +167,9 @@ describe("Get started sheet", () => {
     );
 
     await user.click(
-      within(dialog).getByRole("button", { name: "Open ChatGPT in Settings" }),
+      within(dialog).getByRole("button", {
+        name: /(?:Connect|Manage) ChatGPT in Settings/,
+      }),
     );
     expect(navigate).toHaveBeenCalledWith({
       page: "settings",
@@ -229,7 +231,9 @@ describe("Get started sheet", () => {
       within(dialog).getByRole("button", { name: /^Start a project/ }),
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Open ChatGPT in Settings" }),
+      within(dialog).getByRole("button", {
+        name: /(?:Connect|Manage) ChatGPT in Settings/,
+      }),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Return to setup" }));

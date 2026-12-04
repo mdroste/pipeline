@@ -72,7 +72,10 @@ produce an AppImage.
 
 The workflow first checks that the version matches, that GitHub verifies the
 tag signature, and that the tag points at the workflow's commit. It creates a
-draft, or reuses one, and stops if that release is already published.
+draft, or reuses one, and stops if that release is already published. The
+draft's notes record the commit it was built from, and every later step stops if
+the workflow's commit differs. To rebuild a version from a different commit,
+delete the draft first.
 
 The same quality checks as every pull request run alongside the platform jobs:
 frontend tests, formatting, size and link checks, a production build,

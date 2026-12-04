@@ -1,3 +1,4 @@
+import { confirmDialog } from "./DialogService";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   deskClient,
@@ -49,6 +50,7 @@ const visibleFor = (width: number | null) =>
 
 function SourceChip({
   name,
+  capture,
   item,
   disabled,
   onOpen,
@@ -56,6 +58,7 @@ function SourceChip({
   onRemove,
 }: {
   name: string;
+  capture?: string;
   item: ContextItem;
   disabled: boolean;
   onOpen: () => void;
@@ -67,13 +70,13 @@ function SourceChip({
   const role = sourceRoleLabels[item.role] ?? item.role;
   return (
     <span className="workspace-source-chip">
-      <Tooltip label={`${name} · ${role}`}>
+      <Tooltip label={[name, role, capture].filter(Boolean).join(" · ")}>
         <button
           ref={trigger}
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={`${name}, used as ${role}. Change how it is used`}
+          aria-label={`${name}, used as ${role}. Change how it is used${capture ? `. ${capture}` : ""}`}
           disabled={disabled}
           onClick={() => setOpen((value) => !value)}
           className="workspace-source-chip-main"
@@ -103,7 +106,21 @@ function SourceChip({
         align="start"
       >
         <MenuItem onSelect={onOpen}>Open</MenuItem>
-        <MenuLabel>{`Version ${item.object.revision.slice(0, 12)}${item.object.start != null ? ` · bytes ${item.object.start}–${item.object.end ?? "…"}` : ""}`}</MenuLabel>
+        <MenuItem
+          onSelect={() =>
+            void confirmDialog(
+              `${name} · ${role}${capture ? `\n${capture}` : ""}\nVersion ${item.object.revision}${item.object.start != null ? `\nBytes ${item.object.start}–${item.object.end ?? "…"}` : ""}`,
+              {
+                title: "Source details",
+                acknowledgeOnly: true,
+                confirmLabel: "Close",
+              },
+            )
+          }
+        >
+          Details…
+        </MenuItem>
+        {capture && <MenuLabel>{capture}</MenuLabel>}
         <MenuLabel>Use as</MenuLabel>
         {roles.map((value) => (
           <MenuItem
@@ -137,6 +154,7 @@ export default function WorkspaceContextTray({
     items: [],
   });
   const [busy, setBusy] = useState(false);
+  const [captures, setCaptures] = useState<Record<string, string>>({});
   const [loadedSession, setLoadedSession] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   // Each source's title is read once: reading one loads its full text.
@@ -154,6 +172,7 @@ export default function WorkspaceContextTray({
     setSelection({ revision: 0, items: [] });
     titles.current = new Map();
     setNames({});
+    setCaptures({});
     setPending([]);
     setMoreOpen(false);
     setBusy(false);
@@ -184,8 +203,15 @@ export default function WorkspaceContextTray({
       if (!alive) return;
       // The chip says so itself; a source that stays unreadable would otherwise
       // raise an error every time the conversation opens.
+      const readCaptures: Record<string, string> = {};
       results.forEach((result, index) => {
         const { object } = unread[index];
+        if (result.status === "fulfilled" && result.value.capturedAt) {
+          const date = new Date(result.value.capturedAt);
+          if (!Number.isNaN(date.getTime()))
+            readCaptures[key(object)] =
+              `Captured ${date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+        }
         titles.current.set(
           key(object),
           result.status === "fulfilled"
@@ -194,6 +220,7 @@ export default function WorkspaceContextTray({
         );
       });
       setNames(Object.fromEntries(titles.current));
+      setCaptures((old) => ({ ...old, ...readCaptures }));
     });
     return () => {
       alive = false;
@@ -287,6 +314,7 @@ export default function WorkspaceContextTray({
     <SourceChip
       key={key(item.object)}
       name={names[key(item.object)] ?? item.object.kind}
+      capture={captures[key(item.object)]}
       item={item}
       disabled={locked}
       onOpen={() =>

@@ -231,3 +231,60 @@ fn successful_fallback_merge_is_retained_and_lineage_is_enforced() {
         assert!(merged[0].calls.iter().any(|c| c.role == "failed_merge"));
     }
 }
+
+#[test]
+fn fan_out_merges_are_checked_against_every_source_output() {
+    let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let mut step = make_step("b", Phase::Parallel);
+    step.output_schema = Some(
+        serde_json::json!({"type":"object", "required":["findings"], crate::pipeline::structured::PRESERVE_FINDINGS_KEY:"a"}),
+    );
+    step.for_each = Some(crate::pipeline_config::ForEach {
+        glob: String::new(),
+        max: 1,
+        artifact: Some(crate::pipeline_config::ForEachArtifact {
+            step: "a".into(),
+            pointer: "/findings".into(),
+        }),
+    });
+    let upstream = vec![
+        findings_output("a/x", r#"{"findings":[{"id":"x1"},{"id":"x2"}]}"#),
+        findings_output("a/y", r#"{"findings":[{"id":"y1"}]}"#),
+    ];
+    let group = |item: &str, id: &str| {
+        let unit = StepOutput {
+            step_id: format!("b/{item}/claude"),
+            merge_group: format!("b/{item}"),
+            agent: "claude".into(),
+            raw_text: format!(r#"{{"findings":[{{"id":"{id}"}}],"note":"unit"}}"#),
+            ..Default::default()
+        };
+        let mut merged = merge_output(&format!(r#"{{"findings":[{{"id":"{id}"}}]}}"#));
+        merged.step_id = format!("b/{item}");
+        (unit, merged)
+    };
+    let (first_unit, first) = group("item_001", "x1");
+    let (third_unit, third) = group("item_003", "y1");
+    let units = vec![first_unit, third_unit];
+    let mut merged = vec![first.clone(), third.clone()];
+    enforce_merge_output_schemas(&bus, &[&step], &units, &upstream, &mut merged);
+    assert_eq!(finding_ids(&merged[0].raw_text).unwrap(), ["x1"]);
+    assert_eq!(finding_ids(&merged[1].raw_text).unwrap(), ["y1"]);
+    assert!(merged
+        .iter()
+        .all(|output| output.calls.iter().all(|c| c.role != "failed_merge")));
+
+    // A merge that swaps in another source finding is still refused.
+    let (unit, mut wrong) = group("item_003", "x2");
+    wrong.raw_text = r#"{"findings":[{"id":"x2"}]}"#.into();
+    let mut merged = vec![wrong];
+    enforce_merge_output_schemas(
+        &bus,
+        &[&step],
+        std::slice::from_ref(&unit),
+        &upstream,
+        &mut merged,
+    );
+    assert_eq!(merged[0].raw_text, unit.raw_text);
+    assert!(merged[0].calls.iter().any(|c| c.role == "failed_merge"));
+}

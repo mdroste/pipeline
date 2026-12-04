@@ -114,6 +114,24 @@ fn migration_fts_two_hundred_documents_and_exact_unicode_links() {
         .text
         .contains("αβγ"));
     let paper = first.unwrap();
+    let revision = paper.revision.as_ref().unwrap();
+    let exact = search::read_object(
+        &f.store,
+        &f.ws,
+        &ResearchObjectRef {
+            kind: "paper".into(),
+            id: revision.id.clone(),
+            revision: revision.content_hash.clone(),
+            start: None,
+            end: None,
+        },
+        1000,
+    )
+    .unwrap();
+    assert_eq!(
+        exact.captured_at.as_deref(),
+        Some(revision.captured_at.as_str())
+    );
     fs::write(&path, "A revised paper without that equation").unwrap();
     research::import_paper(
         &f.store,

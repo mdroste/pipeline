@@ -42,10 +42,22 @@ const ENTRY_YEAR_WINDOW_CHARS: usize = 200;
 /// Lower-case words a name may hold before its year, as in "Bureau of Labor
 /// Statistics (2020)". A sentence reaches a year with more.
 const MAX_LOWERCASE_WORDS_BEFORE_YEAR: usize = 3;
+/// Longest line read as a letter-numbered appendix section such as "A Proofs".
+const MAX_LETTERED_HEADING_CHARS: usize = 60;
+/// How far a numbered list may skip ahead, for a number lost at a page break.
+const MAX_MARKER_GAP: u32 = 3;
+/// Running page text, which is never part of a list.
+const PAGE_FURNITURE: &[&str] = &["page_header", "page_footer"];
+/// Node kinds that end a list. A `list` node does not: a parser can label a
+/// reference list as one.
+const LIST_ENDING_KINDS: &[&str] = &["section", "caption", "table", "figure", "equation"];
 
 /// One piece of ordered document text.
 pub struct Block<'a> {
     pub node_id: &'a str,
+    /// The bundle node's kind, such as `section` or `page_header`. Empty for
+    /// plain text, which has no kinds.
+    pub kind: &'a str,
     pub text: &'a str,
 }
 
@@ -62,7 +74,8 @@ fn heading_text(text: &str) -> String {
         .trim_matches(['#', '*', '_'])
         .trim()
         .trim_end_matches(':');
-    // Drop leading numbering such as "7", "VII.", or "A.".
+    // Drop leading numbering such as "7" or "VII.". `is_stop_heading` also
+    // tries the text without a leading letter such as "A".
     let without_number = trimmed
         .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ')
         .trim();
@@ -89,16 +102,47 @@ fn is_stop_heading(text: &str) -> bool {
     if text.trim().chars().count() > MAX_STOP_HEADING_CHARS || text.trim().contains('\n') {
         return false;
     }
+    static LETTER: OnceLock<Regex> = OnceLock::new();
+    let letter = LETTER.get_or_init(|| Regex::new(r"^[a-z](?:\.\d+)*\.?\s+").expect("valid"));
     let heading = heading_text(text);
-    let named = STOP_HEADINGS.iter().any(|stop| {
-        heading.strip_prefix(stop).is_some_and(|rest| {
-            !rest
-                .chars()
-                .next()
-                .is_some_and(|next| next.is_alphanumeric())
+    // "B Online Appendix" as well as "Online Appendix B". Only text after a
+    // lone letter is affected, so "Appendix to the ..." reads as before.
+    let unlettered = letter.replace(&heading, "");
+    let named = [heading.as_str(), unlettered.as_ref()].iter().any(|form| {
+        STOP_HEADINGS.iter().any(|stop| {
+            form.strip_prefix(stop).is_some_and(|rest| {
+                !rest
+                    .chars()
+                    .next()
+                    .is_some_and(|next| next.is_alphanumeric())
+            })
         })
     });
-    (named || numbered.is_match(&heading)) && year(text).is_none()
+    (named || numbered.is_match(&heading) || is_lettered_heading(text)) && year(text).is_none()
+}
+
+/// A letter-numbered appendix section, as LaTeX prints "A Proofs" or "A.1
+/// Sample Construction" after `\appendix`. Narrow on purpose, so that a line
+/// of an entry is not read as one: a single line, short, with no comma and no
+/// closing period, and no "D. Card" form, which is an author's initial.
+fn is_lettered_heading(text: &str) -> bool {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let pattern = PATTERN
+        .get_or_init(|| Regex::new(r"^(?:[A-Z](?:\.\d+)+\.?|[A-Z])\s+[A-Z][a-z]").expect("valid"));
+    let trimmed = text.trim().trim_matches(['#', '*', '_']).trim();
+    !trimmed.contains('\n')
+        && trimmed.chars().count() <= MAX_LETTERED_HEADING_CHARS
+        && !trimmed.contains(',')
+        && !trimmed.ends_with('.')
+        && pattern.is_match(trimmed)
+        && !is_heading(text, HEADINGS)
+}
+
+/// A short fragment that opens a new section rather than continuing the entry
+/// before it, such as "A Data Construction" or "## Proofs".
+fn reads_as_heading(text: &str) -> bool {
+    let trimmed = text.trim();
+    !trimmed.ends_with('.') && (trimmed.starts_with('#') || is_lettered_heading(trimmed))
 }
 
 /// Only text that could be a reference may leave the computer in a lookup.
@@ -115,9 +159,12 @@ fn page_marker() -> &'static Regex {
     PATTERN.get_or_init(|| Regex::new(r"(?im)^\s*<!--\s*PAGE\s+\d+\s*-->\s*$").expect("valid"))
 }
 
+/// "[12]" or "12." at a line start. The dotted form takes at most three
+/// digits, so a wrapped line that starts with a year, as in "1994. Title",
+/// is not a number.
 fn numbered_marker() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"(?m)^\s*(?:\[\d{1,4}\]|\d{1,4}\.)\s+").expect("valid"))
+    PATTERN.get_or_init(|| Regex::new(r"(?m)^\s*(?:\[(\d{1,4})\]|(\d{1,3})\.)\s+").expect("valid"))
 }
 
 fn author_start() -> &'static Regex {
@@ -129,20 +176,57 @@ fn author_start() -> &'static Regex {
     })
 }
 
+/// One block cut into entries. `lead` is text before the first numbered
+/// entry, which continues the entry before the block when there is one.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Split {
+    lead: Option<String>,
+    parts: Vec<String>,
+}
+
+/// The starts of the longest run of markers whose numbers count up, with
+/// small gaps allowed for a number lost at a page break. A number that breaks
+/// the run, such as a page range's "93." on its own line, stays in its entry.
+fn numbered_run(text: &str) -> Vec<usize> {
+    let found: Vec<(usize, u32)> = numbered_marker()
+        .captures_iter(text)
+        .filter_map(|captures| {
+            let number = captures.get(1).or(captures.get(2))?.as_str().parse().ok()?;
+            Some((captures.get(0)?.start(), number))
+        })
+        .collect();
+    let mut best: Vec<usize> = Vec::new();
+    for (index, &(start, first)) in found.iter().enumerate() {
+        let mut run = vec![start];
+        let mut last = first;
+        for &(start, number) in &found[index + 1..] {
+            if number > last && number <= last + MAX_MARKER_GAP {
+                run.push(start);
+                last = number;
+            }
+        }
+        if run.len() > best.len() {
+            best = run;
+        }
+    }
+    best
+}
+
 /// Splits one block into entries at numbered markers, or at line starts
 /// that look like a new author list after a line ending in a period.
-fn split_block(text: &str) -> Vec<String> {
-    let markers: Vec<usize> = numbered_marker()
-        .find_iter(text)
-        .map(|found| found.start())
-        .collect();
+fn split_block(text: &str) -> Split {
+    let markers = numbered_run(text);
     if markers.len() >= 2 {
+        let lead = text[..markers[0]].trim();
         let mut parts = Vec::new();
         for (index, start) in markers.iter().enumerate() {
             let end = markers.get(index + 1).copied().unwrap_or(text.len());
             parts.push(text[*start..end].trim().to_string());
         }
-        return parts;
+        return Split {
+            lead: (!lead.is_empty()).then(|| lead.to_string()),
+            parts,
+        };
     }
     let mut parts: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -163,7 +247,7 @@ fn split_block(text: &str) -> Vec<String> {
     if !current.is_empty() {
         parts.push(current);
     }
-    parts
+    Split { lead: None, parts }
 }
 
 /// Every reference list a document holds, in document order.
@@ -174,6 +258,9 @@ pub struct Lists {
     pub unread: usize,
     /// Earlier lists that ended at text that does not read as a reference.
     pub cut_short: usize,
+    /// The document's list ended at a heading, table, figure, caption, or
+    /// equation that may sit inside it, so entries after it were not read.
+    pub last_cut_short: bool,
 }
 
 /// Text after an earlier list can be the next chapter with no heading this
@@ -200,6 +287,41 @@ fn opens_with_a_name_and_year(text: &str) -> bool {
     })
 }
 
+/// Whether a document bibliography entry may be sent to a Crossref search. A
+/// list can run on into text no heading marks, so only entry-shaped text goes
+/// out: a DOI or arXiv ID, a numbered entry with a year, or an author opening
+/// with a year (or "forthcoming") near the start. "However, the ..." is not
+/// an author opening.
+pub fn may_search(text: &str) -> bool {
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    static UNDATED: OnceLock<Regex> = OnceLock::new();
+    let name = NAME.get_or_init(|| {
+        // "Card, D." / "Card, David" / "Card, and" / "D. Card"
+        Regex::new(r"^(?:(?:van|von|de|der|da|del|di|le|la)\s+)*[A-Z][\w'\u{00C0}-\u{024F}\-]+,\s+(?:[A-Z]\.|[A-Z][a-z]+|and\b|&)|^[A-Z]\.\s?(?:[A-Z]\.\s?)*[A-Z][a-z]")
+            .expect("valid")
+    });
+    let undated = UNDATED
+        .get_or_init(|| Regex::new(r"(?i)\b(?:forthcoming|in press|n\.\s?d\.)").expect("valid"));
+    if doi(text).is_some() || arxiv(text).is_some() {
+        return true;
+    }
+    let text = text.trim_start();
+    let numbered = numbered_marker()
+        .find(text)
+        .is_some_and(|found| found.start() == 0);
+    if numbered && year(text).is_some() {
+        return true;
+    }
+    let unnumbered = if numbered {
+        numbered_marker().replace(text, "")
+    } else {
+        text.into()
+    };
+    let opening: String = unnumbered.chars().take(ENTRY_YEAR_WINDOW_CHARS).collect();
+    let dated = year(&opening).is_some() || undated.is_match(&opening);
+    dated && (name.is_match(&unnumbered) || opens_with_a_name_and_year(&unnumbered))
+}
+
 /// The short text after an earlier list that ends it, such as "Chapter 2". A
 /// fragment ending in a period continues the entry before it.
 fn ends_earlier_list(text: &str) -> bool {
@@ -217,15 +339,40 @@ struct Section {
 fn read_section(blocks: &[Block<'_>], earlier: bool) -> Section {
     let mut section = Section::default();
     for block in blocks {
+        if PAGE_FURNITURE.contains(&block.kind) {
+            continue;
+        }
         if is_stop_heading(block.text) || is_heading(block.text, HEADINGS) {
             break;
         }
-        if earlier && block.text.trim_start().starts_with('#') {
+        // A Markdown heading or a section, caption, table, figure, or
+        // equation node is never an entry. It can be a sub-heading inside the
+        // list, so the report says the list may go on, unless it is the
+        // heading of the chapter after an earlier list.
+        let markdown_heading = block.text.trim_start().starts_with('#');
+        if markdown_heading || LIST_ENDING_KINDS.contains(&block.kind) {
+            let next_chapter = earlier && (markdown_heading || block.kind == "section");
+            section.cut_short |= !next_chapter && !section.entries.is_empty();
             break;
         }
-        for part in split_block(block.text) {
+        let split = split_block(block.text);
+        let mut parts = split.parts;
+        if let Some(lead) = split.lead {
+            if reads_as_heading(&lead) {
+                return section;
+            }
+            match section.entries.last_mut() {
+                Some(last) => {
+                    last.text.push(' ');
+                    last.text.push_str(&lead);
+                    last.text = last.text.chars().take(MAX_ENTRY_CHARS).collect();
+                }
+                None => parts.insert(0, lead),
+            }
+        }
+        for part in parts {
             if part.chars().count() < MIN_ENTRY_CHARS {
-                if earlier && ends_earlier_list(&part) {
+                if (earlier && ends_earlier_list(&part)) || reads_as_heading(&part) {
                     return section;
                 }
                 if let Some(last) = section.entries.last_mut() {
@@ -271,18 +418,24 @@ pub fn lists(blocks: &[Block<'_>]) -> Lists {
     let starts: Vec<usize> = blocks
         .iter()
         .enumerate()
-        .filter(|(_, block)| is_heading(block.text, HEADINGS))
+        .filter(|(_, block)| {
+            !PAGE_FURNITURE.contains(&block.kind) && is_heading(block.text, HEADINGS)
+        })
         .map(|(index, _)| index)
         .collect();
-    let Some((last_list, last_entries)) =
+    let Some((last_list, last_section)) =
         starts.iter().enumerate().rev().find_map(|(at, start)| {
             let section = read_section(&blocks[start + 1..], false);
-            (section.entries.len() >= MIN_LIST_ENTRIES).then_some((at, section.entries))
+            (section.entries.len() >= MIN_LIST_ENTRIES).then_some((at, section))
         })
     else {
         return Lists::default();
     };
-    let mut found = Lists::default();
+    let last_entries = last_section.entries;
+    let mut found = Lists {
+        last_cut_short: last_section.cut_short,
+        ..Lists::default()
+    };
     let mut sections = Vec::with_capacity(last_list + 1);
     for start in &starts[..last_list] {
         let after = &blocks[start + 1..];
@@ -327,6 +480,7 @@ pub fn text_blocks(text: &str) -> Vec<Block<'_>> {
             if offset > start {
                 blocks.push(Block {
                     node_id: "",
+                    kind: "",
                     text: &page[start..offset],
                 });
             }
@@ -335,6 +489,7 @@ pub fn text_blocks(text: &str) -> Vec<Block<'_>> {
         if start < page.len() {
             blocks.push(Block {
                 node_id: "",
+                kind: "",
                 text: &page[start..],
             });
         }
@@ -346,10 +501,12 @@ pub fn text_blocks(text: &str) -> Vec<Block<'_>> {
             Some((first, rest)) if is_heading(first, HEADINGS) || is_stop_heading(first) => {
                 split.push(Block {
                     node_id: block.node_id,
+                    kind: block.kind,
                     text: first,
                 });
                 split.push(Block {
                     node_id: block.node_id,
+                    kind: block.kind,
                     text: rest,
                 });
             }

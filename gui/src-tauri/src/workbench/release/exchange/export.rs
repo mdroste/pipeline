@@ -1,7 +1,7 @@
 //! Exchange preview, manifest/README assembly, and package publication.
 use super::selection::{collect, Package};
 use super::types::{
-    BlobEntry, ExchangeManifest, ExchangePreview, ExchangeReport, ExchangeSelection,
+    BlobArtifact, BlobEntry, ExchangeManifest, ExchangePreview, ExchangeReport, ExchangeSelection,
     ExportExchangeRequest, ObjectEntry, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION,
     MAX_PACKAGE_BYTES,
 };
@@ -154,6 +154,16 @@ fn manifest_for(
             sha256: hash.clone(),
             size_bytes: *size,
             role: role.clone(),
+            artifacts: pkg
+                .blob_artifacts
+                .get(name)
+                .into_iter()
+                .flatten()
+                .map(|(id, media_kind)| BlobArtifact {
+                    id: id.clone(),
+                    media_kind: media_kind.clone(),
+                })
+                .collect(),
         })
         .collect();
     let mut limitations: Vec<String> = pkg.limitations.iter().cloned().collect();

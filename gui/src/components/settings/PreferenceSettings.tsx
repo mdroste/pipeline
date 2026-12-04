@@ -1,3 +1,9 @@
+import {
+  NAV_RAIL_MODES,
+  useNavRailMode,
+  saveNavRailMode,
+  type NavRailMode,
+} from "../../lib/navRailPreferences";
 import { useId, useState } from "react";
 import {
   useAppPreferences,
@@ -48,6 +54,8 @@ export function AppearanceSettings({
 }) {
   const { preferences: p, update, feedback } = usePreferenceEditor();
   const fieldId = useId();
+  const sidebar = useNavRailMode();
+  const [sidebarError, setSidebarError] = useState("");
   const isCustom = themeOption(theme).colorTheme !== "default";
   const [customMenuOpen, setCustomMenuOpen] = useState(isCustom);
   const showCustomMenu = customMenuOpen || isCustom;
@@ -204,6 +212,32 @@ export function AppearanceSettings({
           "Default report text size",
           [85, 100, 110, 125, 150],
         )}
+      </SettingRow>
+      <SettingRow
+        id="sidebar-mode"
+        controlId={`${fieldId}-sidebar`}
+        label="Sidebar"
+      >
+        <select
+          id={`${fieldId}-sidebar`}
+          className={selectClass}
+          value={sidebar}
+          onChange={(event) => {
+            try {
+              saveNavRailMode(event.target.value as NavRailMode);
+              setSidebarError("");
+            } catch {
+              setSidebarError("Could not save the sidebar preference.");
+            }
+          }}
+        >
+          {NAV_RAIL_MODES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {sidebarError && <SaveFeedback error={sidebarError} />}
       </SettingRow>
       <SettingRow
         id="interface-density"

@@ -35,7 +35,7 @@ export default function ReleaseTab({
   return (
     <>
       {(releaseView === "all" || releaseView === "review") && (
-        <label className="mb-4 block text-xs">
+        <label className="mb-4 block text-ui-label">
           Document to review
           <select
             aria-label="Document to review"

@@ -84,6 +84,8 @@ pub fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 file_stream::release_captures();
+                // A reload skips React cleanup, so drop the old page's guards.
+                app_close::reset_guards(webview.app_handle());
             }
         })
         .register_asynchronous_uri_scheme_protocol(
@@ -135,7 +137,7 @@ pub fn run() {
                 // it waits until the coordinator is running. So does shrinking
                 // saved reports, which also covers runs saved before it existed.
                 let _ = runs::empty_expired_trash();
-                runs::schedule_compaction();
+                runs::enable_background_compaction();
             });
             // The login shell can take seconds, so its PATH is ready before the
             // first provider check has to wait for it.
@@ -523,10 +525,20 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { api, code, .. } => {
                 app_close::on_exit_requested(app, &api, code)
             }
-            tauri::RunEvent::Exit => stop_runtimes(),
+            tauri::RunEvent::Exit => {
+                stop_runtimes();
+                // `run` never returns, so temp cleanup must happen here.
+                commands::cleanup_print_export();
+            }
+            // AppKit does not show a window hidden by background operation
+            // again when the Dock icon is clicked or the app is reopened.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => app_close::show_main_window(app),
             _ => {}
         });
-    commands::cleanup_print_export();
 }
 
 /// Stop every runtime that owns child processes. Runs on normal exit and

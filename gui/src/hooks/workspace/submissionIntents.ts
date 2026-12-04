@@ -1,7 +1,6 @@
 /** Submission transitions are owned by the conversation runtime. The transport
  * adapter receives a ticket and intents, never mutable model refs. */
 import { conversationClient } from "../../lib/workbench/conversationClient";
-import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { reportProblem } from "./reportProblem";
 import { busyMessage, terminalKey } from "./useAdoptedSubmission";
@@ -34,7 +33,7 @@ type SubmissionRuntime = Pick<
   | "sessionRef"
   | "activeRef"
   | "setActive"
-  | "setRequests"
+  | "refreshRequests"
   | "hydrate"
   | "refreshActiveTurn"
   | "missedProblemsRef"
@@ -68,7 +67,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     sessionRef,
     activeRef,
     setActive,
-    setRequests,
+    refreshRequests,
     hydrate,
     refreshActiveTurn,
   } = conversation;
@@ -152,10 +151,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
         setSubmitting(false);
       }
       submittingRef.current = false;
-      void runtimeClient
-        .pendingRequests()
-        .then((pending) => setRequests(pending))
-        .catch(() => undefined);
+      void refreshRequests().catch(() => undefined);
     },
     async fail(
       ticket: SubmissionTicket,

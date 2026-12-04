@@ -40,7 +40,13 @@ pub(crate) async fn submit_turn(
         }
     })?;
     if let Some(binding) = task_binding {
-        run_store(move |store| crate::workbench::tasks::validate_binding(&store, &binding)).await?;
+        // Nothing has been written yet, so a stale binding is a definite non-send.
+        run_store(move |store| crate::workbench::tasks::validate_binding(&store, &binding))
+            .await
+            .map_err(|mut error| {
+                error.code = TURN_NOT_SENT.into();
+                error
+            })?;
     }
     let owner_session = request.session_id.clone();
     let announcer = app.clone();
@@ -318,6 +324,12 @@ pub(crate) async fn open_thread(
 /// message was definitely not sent, so the renderer can restore it as an
 /// unsent draft instead of reporting an uncertain delivery.
 const TURN_NOT_SENT: &str = "turn_not_sent";
+
+/// Whether a refused submission certainly never reached a runtime: a
+/// pre-hand-off failure, or an automated send refused at admission.
+pub(crate) fn definitely_not_sent(error: &RuntimeCommandError) -> bool {
+    matches!(error.code.as_str(), TURN_NOT_SENT | "task_busy")
+}
 
 /// Code for a composer send refused because another turn holds the permit. A
 /// send never waits for one: the turn ahead may be waiting on an approval the

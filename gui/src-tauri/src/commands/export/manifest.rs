@@ -61,36 +61,45 @@ pub(in crate::commands) fn enumerate_export_files(
     paths.sort();
     paths
         .into_iter()
-        .map(|path| {
-            use sha2::{Digest as _, Sha256};
-            use std::io::Read as _;
-            let mut file = crate::safety::open_regular_file(&path)
-                .map_err(|error| format!("Could not checksum '{}': {error}", path.display()))?;
-            let mut digest = Sha256::new();
-            let mut buffer = [0u8; 64 * 1024];
-            let mut byte_count = 0u64;
-            loop {
-                let read = file
-                    .read(&mut buffer)
-                    .map_err(|error| format!("Could not checksum '{}': {error}", path.display()))?;
-                if read == 0 {
-                    break;
-                }
-                byte_count = byte_count.saturating_add(read as u64);
-                digest.update(&buffer[..read]);
-            }
-            let relative = path
-                .strip_prefix(root)
-                .map_err(|_| "Export path escaped its package".to_string())?
-                .to_string_lossy()
-                .replace('\\', "/");
-            Ok(ExportFileRecord {
-                path: relative,
-                bytes: byte_count,
-                sha256: format!("{:x}", digest.finalize()),
-            })
-        })
+        .map(|path| file_record(root, &path))
         .collect()
+}
+
+fn file_record(root: &std::path::Path, path: &std::path::Path) -> Result<ExportFileRecord, String> {
+    use sha2::{Digest as _, Sha256};
+    use std::io::Read as _;
+    let mut file = crate::safety::open_regular_file(path)
+        .map_err(|error| format!("Could not checksum '{}': {error}", path.display()))?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut byte_count = 0u64;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not checksum '{}': {error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        byte_count = byte_count.saturating_add(read as u64);
+        digest.update(&buffer[..read]);
+    }
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| "Export path escaped its package".to_string())?
+        .to_string_lossy()
+        .replace('\\', "/");
+    Ok(ExportFileRecord {
+        path: relative,
+        bytes: byte_count,
+        sha256: format!("{:x}", digest.finalize()),
+    })
+}
+
+/// Add one record where `enumerate_export_files` would list it.
+fn insert_record(files: &mut Vec<ExportFileRecord>, record: ExportFileRecord) {
+    let key = std::path::Path::new(&record.path);
+    let index = files.partition_point(|file| std::path::Path::new(&file.path) < key);
+    files.insert(index, record);
 }
 
 pub(in crate::commands) fn finalize_export_metadata(
@@ -144,7 +153,12 @@ pub(in crate::commands) fn finalize_export_metadata(
         files,
     };
     write_export_json(root, "export-manifest.json", &manifest)?;
-    let all_files = enumerate_export_files(root)?;
+    // The payload is hashed once; only the two files written here are new.
+    let mut all_files = manifest.files;
+    insert_record(
+        &mut all_files,
+        file_record(root, &root.join("export-manifest.json"))?,
+    );
     let checksums = format!(
         "{}\n",
         all_files
@@ -156,10 +170,13 @@ pub(in crate::commands) fn finalize_export_metadata(
     std::fs::write(root.join("checksums.sha256"), checksums.as_bytes())
         .map_err(|error| format!("Could not write checksums: {error}"))?;
     let checksum = full_sha256(checksums.as_bytes());
-    let final_files = enumerate_export_files(root)?;
-    let bytes = final_files.iter().map(|file| file.bytes).sum();
+    let bytes = all_files
+        .iter()
+        .map(|file| file.bytes)
+        .sum::<u64>()
+        .saturating_add(checksums.len() as u64);
     Ok((
-        final_files.len() as u64,
+        all_files.len() as u64 + 1,
         bytes,
         checksum,
         sensitivity.to_string(),

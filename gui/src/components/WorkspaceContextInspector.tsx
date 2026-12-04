@@ -14,11 +14,13 @@ export default function WorkspaceContextInspector({
   workspaceName,
   onClose,
   onOpenSettings,
+  hideHeader = false,
 }: {
   sessionId: string | null;
   workspaceName: string | null;
   onClose: () => void;
   onOpenSettings: () => void;
+  hideHeader?: boolean;
 }) {
   const [harness, setHarness] = useState<EffectiveHarness | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,12 +48,14 @@ export default function WorkspaceContextInspector({
       className="workspace-simple-inspector"
       aria-label="Conversation context"
     >
-      <div className="workspace-inspector-heading">
-        <h2>What the assistant sees</h2>
-        <IconButton onClick={onClose} label="Close inspector">
-          <Icon name="close" />
-        </IconButton>
-      </div>
+      {!hideHeader && (
+        <div className="workspace-inspector-heading">
+          <h2>What the assistant sees</h2>
+          <IconButton onClick={onClose} label="Close inspector">
+            <Icon name="close" />
+          </IconButton>
+        </div>
+      )}
       <p>{workspaceName ?? "Unfiled conversation"}</p>
       {!sessionId ? (
         <p className="text-ui-meta text-ink-muted">

@@ -46,7 +46,7 @@ function RoleCard({
           {shortRoleLabel(role, group)}
         </h3>
         {isFallback && (
-          <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[0.5625rem] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+          <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
             General reviewer
           </span>
         )}
@@ -86,10 +86,10 @@ function GroupedTab({
             type="button"
             onClick={() => onSelectGroup(group.id)}
             aria-current={group.id === active.id ? "true" : undefined}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs ${group.id === active.id ? "ui-selected" : "text-ink-muted hover:bg-sunken"}`}
+            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-ui-label ${group.id === active.id ? "ui-selected" : "text-ink-muted hover:bg-sunken"}`}
           >
             <span>{group.label}</span>
-            <span className="ml-2 text-[0.625rem] text-gray-400">
+            <span className="ml-2 text-ui-meta text-gray-400">
               {group.roles.length}
             </span>
           </button>
@@ -101,7 +101,7 @@ function GroupedTab({
             {active.label}
           </h3>
           {hint && (
-            <p className="mt-0.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+            <p className="mt-0.5 text-ui-meta text-gray-500 dark:text-gray-400">
               {hint}
             </p>
           )}
@@ -173,7 +173,7 @@ export default function AutoReviewCatalogDialog({
       role="tab"
       aria-selected={tab === id}
       onClick={() => setTab(id)}
-      className={`rounded-md px-3 py-1.5 text-xs font-medium ${tab === id ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500 dark:text-gray-400"}`}
+      className={`rounded-md px-3 py-1.5 text-ui-label font-medium ${tab === id ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500 dark:text-gray-400"}`}
     >
       {text}
     </button>
@@ -198,7 +198,7 @@ export default function AutoReviewCatalogDialog({
         <header className="border-b border-gray-200 bg-white px-5 py-4 dark:border-gray-800 dark:bg-gray-900 sm:px-6">
           <div className="flex items-start gap-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-blue-700 dark:text-blue-300">
+              <p className="text-ui-meta font-semibold uppercase tracking-[0.14em] text-blue-700 dark:text-blue-300">
                 Paper Review and Slide Review
               </p>
               <h2
@@ -221,7 +221,7 @@ export default function AutoReviewCatalogDialog({
             </IconButton>
           </div>
           {catalog && (
-            <div className="mt-3 flex flex-wrap gap-2 text-[0.6875rem] text-gray-600 dark:text-gray-300">
+            <div className="mt-3 flex flex-wrap gap-2 text-ui-meta text-gray-600 dark:text-gray-300">
               <span className="rounded-full bg-blue-50 px-2.5 py-1 dark:bg-blue-950/40">
                 {catalog.disciplines.length} discipline
                 {catalog.disciplines.length === 1 ? "" : "s"}
@@ -261,7 +261,7 @@ export default function AutoReviewCatalogDialog({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search roles and review focus…"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 dark:focus:ring-blue-950"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 dark:focus:ring-blue-950"
               />
             </label>
           </div>

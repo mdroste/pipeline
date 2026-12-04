@@ -50,7 +50,7 @@ function CalibrateSection({
         type="button"
         onClick={run}
         disabled={loading}
-        className="text-xs px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50"
+        className="text-ui-label px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50"
       >
         {loading ? "Drafting…" : "Draft from my rejected findings"}
       </button>
@@ -122,7 +122,7 @@ function CalibrateSection({
                 Append &amp; keep
               </button>
             </div>
-            <p className="text-[0.625rem] text-gray-600 dark:text-gray-400 mt-2">
+            <p className="text-ui-meta text-gray-600 dark:text-gray-400 mt-2">
               Save the review design to keep this change.
             </p>
           </div>
@@ -154,6 +154,62 @@ function CommaListInput({
   return <input {...inputProps} {...draft} />;
 }
 
+/** `${prefix}1`, `${prefix}2`, … : the first one no other row uses. */
+function unusedKey(prefix: string, keys: string[]) {
+  let number = 1;
+  while (keys.includes(`${prefix}${number}`)) number += 1;
+  return `${prefix}${number}`;
+}
+
+/**
+ * A key field that commits on blur or Enter, so a half-typed key never
+ * renames anything. A blank key or one another row uses is refused.
+ */
+function KeyInput({
+  value,
+  others,
+  onCommit,
+  ...inputProps
+}: {
+  value: string;
+  others: string[];
+  onCommit: (key: string) => void;
+  "aria-label": string;
+  className: string;
+}) {
+  const [error, setError] = useState("");
+  const errorId = useId();
+  const draft = useDraftText(
+    value,
+    (key) => {
+      if (!key) setError("Enter a key.");
+      else if (others.includes(key)) setError(`“${key}” is already used.`);
+      else onCommit(key);
+    },
+    { normalize: (text) => text.replace(/[^a-zA-Z0-9_]/g, "") },
+  );
+  return (
+    <>
+      <input
+        {...inputProps}
+        {...draft}
+        onChange={(event) => {
+          setError("");
+          draft.onChange(event);
+        }}
+        placeholder="key"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+      />
+      {error && (
+        <span id={errorId} role="alert" className="text-ui-meta text-danger">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
 const trimItem = (item: string) => item.trim();
 const extensionItem = (item: string) =>
   item.trim().toLowerCase().replace(/^\./, "");
@@ -178,7 +234,10 @@ function ExtraInputsEditor({
     onChange([
       ...slots,
       {
-        key: `input${slots.length + 1}`,
+        key: unusedKey(
+          "input",
+          slots.map((slot) => slot.key),
+        ),
         label: "",
         mode: "document",
         required: false,
@@ -190,10 +249,10 @@ function ExtraInputsEditor({
 
   return (
     <div>
-      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+      <label className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1">
         Extra inputs
       </label>
-      <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400 mb-2 leading-relaxed">
+      <p className="text-ui-meta text-gray-500 dark:text-gray-400 mb-2 leading-relaxed">
         Additional files/folders Start review asks for. A step can select the
         extracted text, original source, or both; selected text is available as{" "}
         <code className="font-mono">{"{input:key}"}</code>. Useful for a
@@ -205,13 +264,11 @@ function ExtraInputsEditor({
             key={i}
             className="flex flex-wrap items-center gap-1.5 p-2 border border-gray-200 dark:border-gray-700 rounded"
           >
-            <input
+            <KeyInput
               aria-label={`Extra input ${i + 1} key`}
               value={s.key}
-              onChange={(e) =>
-                update(i, { key: e.target.value.replace(/[^a-zA-Z0-9_]/g, "") })
-              }
-              placeholder="key"
+              others={slots.filter((_, j) => j !== i).map((o) => o.key)}
+              onCommit={(key) => update(i, { key })}
               className={`${inputClass} w-24 font-mono`}
             />
             <input
@@ -230,7 +287,7 @@ function ExtraInputsEditor({
               <option value="document">document</option>
               <option value="folder">folder</option>
             </select>
-            <label className="flex items-center gap-1 text-[0.625rem] text-gray-500">
+            <label className="flex items-center gap-1 text-ui-label text-gray-500">
               <input
                 type="checkbox"
                 aria-label={`Require extra input ${s.label || s.key || i + 1}`}
@@ -286,7 +343,7 @@ function ExtraInputsEditor({
       <button
         type="button"
         onClick={add}
-        className="mt-2 text-xs text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 border border-dashed border-gray-300 dark:border-gray-600 rounded px-2 py-1"
+        className="mt-2 text-ui-label text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 border border-dashed border-gray-300 dark:border-gray-600 rounded px-2 py-1"
       >
         + Add input
       </button>
@@ -313,7 +370,10 @@ function VariablesEditor({
     onChange([
       ...variables,
       {
-        key: `var${variables.length + 1}`,
+        key: unusedKey(
+          "var",
+          variables.map((variable) => variable.key),
+        ),
         label: "",
         kind: "text",
         default: "",
@@ -338,13 +398,11 @@ function VariablesEditor({
             key={i}
             className="flex flex-wrap items-center gap-1.5 p-2 border border-gray-200 dark:border-gray-700 rounded"
           >
-            <input
+            <KeyInput
               aria-label={`Variable ${i + 1} key`}
               value={v.key}
-              onChange={(e) =>
-                update(i, { key: e.target.value.replace(/[^a-zA-Z0-9_]/g, "") })
-              }
-              placeholder="key"
+              others={variables.filter((_, j) => j !== i).map((o) => o.key)}
+              onCommit={(key) => update(i, { key })}
               className={`${inputClass} w-24 font-mono`}
             />
             <input
@@ -371,7 +429,7 @@ function VariablesEditor({
               placeholder="default"
               className={`${inputClass} w-24`}
             />
-            <label className="flex items-center gap-1 text-[0.625rem] text-gray-500">
+            <label className="flex items-center gap-1 text-ui-label text-gray-500">
               <input
                 type="checkbox"
                 checked={!!v.required}
@@ -379,7 +437,7 @@ function VariablesEditor({
               />
               required
             </label>
-            <label className="flex items-center gap-1 text-[0.625rem] text-gray-500">
+            <label className="flex items-center gap-1 text-ui-label text-gray-500">
               <input
                 type="checkbox"
                 checked={!!v.secret}
@@ -462,7 +520,7 @@ function VariablesEditor({
       <button
         type="button"
         onClick={add}
-        className="mt-2 text-xs text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 border border-dashed border-gray-300 dark:border-gray-600 rounded px-2 py-1"
+        className="mt-2 text-ui-label text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 border border-dashed border-gray-300 dark:border-gray-600 rounded px-2 py-1"
       >
         + Add variable
       </button>

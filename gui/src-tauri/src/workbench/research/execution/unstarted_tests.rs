@@ -77,6 +77,7 @@ fn unstarted_executions_do_not_adopt_or_attribute_existing_outputs() {
                 stderr_truncated: false,
                 wrapper_completed_after_stop: true,
                 process_started: false,
+                refused_before_launch: false,
             }
         };
         let receipt = finalize_execution(&store, *prepared, output).unwrap();
@@ -110,4 +111,268 @@ fn unstarted_executions_do_not_adopt_or_attribute_existing_outputs() {
         .unwrap();
         assert_eq!(context.body["producingRuns"], json!([]));
     }
+}
+
+#[test]
+fn queued_run_records_the_authorized_inputs_and_refuses_later_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("data.csv"), "a,b\n1,2\n").unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Authorized inputs".into(),
+            root: Some(root.to_string_lossy().into_owned()),
+            operation_id: "create".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let profile = save_execution_profile(
+        &store,
+        SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: ws,
+            name: "Reads data".into(),
+            adapter: "command".into(),
+            argv: vec![std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()],
+            cwd: root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec!["data.csv".into()],
+            outputs: vec![],
+            timeout_seconds: 5,
+            expected_revision: None,
+            operation_id: "profile".into(),
+        },
+    )
+    .unwrap();
+    let preview = preview_host_execution(&store, &profile.id).unwrap();
+    authorize_host_execution(&store, &profile.id, &preview.fingerprint).unwrap();
+    let PreparedOrExisting::Prepared(prepared, guard) = prepare_execution(
+        &store,
+        RunExecutionRequest {
+            plan_id: None,
+            profile_id: profile.id.clone(),
+            session_id: None,
+            test_only: true,
+            operation_id: "run".into(),
+        },
+        None,
+    )
+    .unwrap() else {
+        panic!("new receipt expected")
+    };
+    drop(guard);
+    // The receipt's input identity is the one the authorization covers.
+    assert_eq!(prepared.manifest["files"], preview.inputs["files"]);
+    assert_eq!(prepared.authorization.fingerprint, preview.fingerprint);
+    std::fs::write(root.join("data.csv"), "a,b\n1,3\n").unwrap();
+    let output = wait_execution(&prepared);
+    assert!(!output.process_started);
+    assert_eq!(output.outcome, "failed");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("changed while queued"));
+}
+
+/// A stored, authorized test-only run of a profile that never launches.
+fn prepared_test_run(
+    temp: &tempfile::TempDir,
+    operation: &str,
+) -> (Store, String, Box<PreparedExecution>) {
+    let root = temp.path().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Test status".into(),
+            root: Some(root.to_string_lossy().into_owned()),
+            operation_id: "create".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let profile = save_execution_profile(
+        &store,
+        SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: ws.clone(),
+            name: "Tested".into(),
+            adapter: "command".into(),
+            argv: vec![std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()],
+            cwd: root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec![],
+            outputs: vec![],
+            timeout_seconds: 5,
+            expected_revision: None,
+            operation_id: "profile".into(),
+        },
+    )
+    .unwrap();
+    let preview = preview_host_execution(&store, &profile.id).unwrap();
+    authorize_host_execution(&store, &profile.id, &preview.fingerprint).unwrap();
+    let PreparedOrExisting::Prepared(prepared, guard) = prepare_execution(
+        &store,
+        RunExecutionRequest {
+            plan_id: None,
+            profile_id: profile.id.clone(),
+            session_id: None,
+            test_only: true,
+            operation_id: operation.into(),
+        },
+        None,
+    )
+    .unwrap() else {
+        panic!("new receipt expected")
+    };
+    drop(guard);
+    store.connection().unwrap().execute(
+        "INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at) VALUES(?1,?2,'hash','detached',?3,'now')",
+        rusqlite::params![prepared.execution_id, operation, crate::workbench::research::jobs::process_instance()],
+    ).unwrap();
+    (store, ws, prepared)
+}
+
+fn test_status(store: &Store, profile_id: &str) -> Option<String> {
+    get_execution_profile(store, profile_id)
+        .unwrap()
+        .test_status
+}
+
+#[test]
+fn a_test_stopped_before_it_launched_keeps_the_last_test_result() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, _, prepared) = prepared_test_run(&temp, "stopped");
+    let profile_id = prepared.profile.id.clone();
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE execution_profiles SET test_status='passed' WHERE id=?1",
+            [&profile_id],
+        )
+        .unwrap();
+    let id = prepared.execution_id.clone();
+    cancel_execution(
+        &store,
+        CancelExecutionRequest {
+            execution_id: id.clone(),
+        },
+    )
+    .unwrap();
+    let output = wait_execution(&prepared);
+    cancelled_executions().lock().unwrap().remove(&id);
+    assert!(output.refused_before_launch);
+    let receipt = finalize_execution(&store, *prepared, output).unwrap();
+    assert_eq!(receipt.outcome, "interrupted");
+    assert_eq!(receipt.validation["refusedBeforeLaunch"], true);
+    assert_eq!(test_status(&store, &profile_id).as_deref(), Some("passed"));
+}
+
+#[test]
+fn a_test_whose_command_could_not_start_still_fails_the_profile() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, _, prepared) = prepared_test_run(&temp, "spawn-failed");
+    let profile_id = prepared.profile.id.clone();
+    let output = ExecutionOutput {
+        outcome: "failed".into(),
+        status: None,
+        stdout: vec![],
+        stderr: b"Failed to start research execution".to_vec(),
+        stdout_truncated: false,
+        stderr_truncated: false,
+        wrapper_completed_after_stop: false,
+        process_started: false,
+        refused_before_launch: false,
+    };
+    finalize_execution(&store, *prepared, output).unwrap();
+    assert_eq!(test_status(&store, &profile_id).as_deref(), Some("failed"));
+}
+
+#[test]
+fn an_unknown_process_outcome_offers_no_reconcile_that_changes_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, ws, prepared) = prepared_test_run(&temp, "unknown");
+    let id = prepared.execution_id.clone();
+    start_execution(&store, &id).unwrap();
+    let output = ExecutionOutput {
+        outcome: "outcome_unknown".into(),
+        status: None,
+        stdout: b"partial".to_vec(),
+        stderr: vec![],
+        stdout_truncated: false,
+        stderr_truncated: false,
+        wrapper_completed_after_stop: false,
+        process_started: true,
+        refused_before_launch: false,
+    };
+    let receipt = finalize_execution(&store, *prepared, output).unwrap();
+    assert_eq!(receipt.outcome, "outcome_unknown");
+    let journal: Option<String> = store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT finalization_json FROM execution_jobs WHERE execution_id=?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(journal, None);
+    let jobs = crate::workbench::research::jobs::list_jobs(&store, &ws).unwrap();
+    let job = jobs.iter().find(|j| j.execution.id == id).unwrap();
+    assert_eq!(job.state, "unknown");
+    assert!(!job.can_reconcile);
+}
+
+#[test]
+fn stopping_a_job_of_another_open_pipeline_is_refused_and_records_nothing() {
+    use fs2::FileExt as _;
+    let temp = tempfile::tempdir().unwrap();
+    let (store, ws, prepared) = prepared_test_run(&temp, "elsewhere");
+    let id = prepared.execution_id.clone();
+    let other = "instance_stop_elsewhere";
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE execution_jobs SET process_instance=?2 WHERE execution_id=?1",
+            rusqlite::params![id, other],
+        )
+        .unwrap();
+    // The lock another open Pipeline holds on its own file.
+    let path = crate::workbench::research::jobs::instance_lock_path(&store, other).unwrap();
+    let held = std::fs::File::create(&path).unwrap();
+    held.try_lock_exclusive().unwrap();
+    let refused = cancel_execution(
+        &store,
+        CancelExecutionRequest {
+            execution_id: id.clone(),
+        },
+    )
+    .unwrap_err();
+    assert!(refused.message.contains("another Pipeline window"));
+    assert!(!cancelled_executions().lock().unwrap().contains(&id));
+    let requested: bool = store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT cancel_requested FROM execution_jobs WHERE execution_id=?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        !requested,
+        "no stop was recorded for the other window's job"
+    );
+    let jobs = crate::workbench::research::jobs::list_jobs(&store, &ws).unwrap();
+    let job = jobs.iter().find(|j| j.execution.id == id).unwrap();
+    assert_eq!(job.state, "queued");
+    drop(held);
 }

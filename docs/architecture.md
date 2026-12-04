@@ -511,6 +511,11 @@ The coordinator journals that result before developing the proposals.
   orchestration/           automations store
 ```
 
+The review Codex home keeps a call's native thread only while its receipt is
+unresolved, because checking a saved result reads that thread. Settled calls
+delete their threads, and connection startup deletes any left from earlier
+calls.
+
 `storage.json` has one field, `directory`: an absolute path, or `null` for the
 default. `storage.rs` fixes the location for the life of the process, so a new
 choice applies after restart. A missing folder is an error, never a fallback to

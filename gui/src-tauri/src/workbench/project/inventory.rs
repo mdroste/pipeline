@@ -160,7 +160,34 @@ pub(super) fn ignored(path: &str, custom: &[String]) -> bool {
         .any(|suffix| path.ends_with(suffix))
 }
 pub(super) fn inventory_at(root: &Path, custom: &[String]) -> WorkbenchResult<Inventory> {
-    scan(root, custom, false, None).map(|(inventory, _)| inventory)
+    scan(root, custom, false, None, ScanMode::Timed).map(|(inventory, _)| inventory)
+}
+/// Every file a capture may take, however long reading them takes. The file,
+/// byte and entry limits still apply.
+pub(super) fn capture_inventory_at(root: &Path, custom: &[String]) -> WorkbenchResult<Inventory> {
+    scan(root, custom, false, None, ScanMode::Complete).map(|(inventory, _)| inventory)
+}
+/// Names, sizes and kinds without reading any file, so no file has a hash.
+/// `project` leaves out nested linked Git worktrees, as the Project page does.
+pub(super) fn listing_at(
+    root: &Path,
+    custom: &[String],
+    project: bool,
+) -> WorkbenchResult<Inventory> {
+    scan(root, custom, project, None, ScanMode::List).map(|(inventory, _)| inventory)
+}
+/// Whether a scan stopped at one of its limits rather than at the last file.
+pub(super) fn scan_limited(inventory: &Inventory) -> bool {
+    inventory.warnings.iter().any(|w| w == LIMIT_WARNING)
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScanMode {
+    /// Hash files, stopping after five seconds so a background check stays short.
+    Timed,
+    /// Hash files with no time limit.
+    Complete,
+    /// Read no file.
+    List,
 }
 /// Whether this folder is a linked Git worktree: its `.git` is a file that
 /// names a folder in a repository's `worktrees` directory. A submodule's `.git`
@@ -226,6 +253,7 @@ fn scan(
     custom: &[String],
     project: bool,
     known: Option<&Inventory>,
+    mode: ScanMode,
 ) -> WorkbenchResult<(Inventory, HashSet<String>)> {
     let known_files: HashMap<&str, &FileEntry> = known
         .into_iter()
@@ -241,6 +269,7 @@ fn scan(
         modified_ms: HashMap::new(),
     };
     let started = Instant::now();
+    let out_of_time = || mode == ScanMode::Timed && started.elapsed() > Duration::from_secs(5);
     let mut pending = vec![String::new()];
     let mut worktrees = HashSet::new();
     let budget = capture_budget();
@@ -264,10 +293,7 @@ fn scan(
     let safe = files::SafeRoot::open(root)?;
     let mut limited = false;
     'walk: while let Some(relative) = pending.pop() {
-        if started.elapsed() > Duration::from_secs(5)
-            || visited >= 20000
-            || result.files.len() >= MAX_FILES
-        {
+        if out_of_time() || visited >= 20000 || result.files.len() >= MAX_FILES {
             limited = true;
             break;
         }
@@ -281,10 +307,7 @@ fn scan(
         };
         let mut entries = Vec::new();
         for entry in listing {
-            if visited >= 20000
-                || result.files.len() >= MAX_FILES
-                || started.elapsed() > Duration::from_secs(5)
-            {
+            if visited >= 20000 || result.files.len() >= MAX_FILES || out_of_time() {
                 limited = true;
                 break;
             }
@@ -302,7 +325,7 @@ fn scan(
             }
         });
         for entry in entries {
-            if result.files.len() >= MAX_FILES || started.elapsed() > Duration::from_secs(5) {
+            if result.files.len() >= MAX_FILES || out_of_time() {
                 limited = true;
                 break 'walk;
             }
@@ -340,6 +363,8 @@ fn scan(
             if !meta.is_file() || meta.file_type().is_symlink() {
                 status = "unsupported".into();
                 result.complete = false;
+            } else if mode == ScanMode::List {
+                // A listing reports what is there; it reads nothing.
             } else if meta.len() > MAX_FILE {
                 status = "unhashed_large_file".into();
                 result.complete = false;
@@ -499,7 +524,8 @@ impl InventoryScan {
             ));
         }
         let known = previous.as_ref().filter(|_| trust_times);
-        let (mut inventory, worktrees) = scan(root, &settings.ignored_paths, true, known)?;
+        let (mut inventory, worktrees) =
+            scan(root, &settings.ignored_paths, true, known, ScanMode::Timed)?;
         // An earlier build listed nested worktrees; their files are not missing.
         let left_out =
             |path: &str| ignored(path, &settings.ignored_paths) || inside_any(path, &worktrees);

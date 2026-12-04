@@ -178,6 +178,7 @@ pub async fn call_google_api(
     overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
     let start = Instant::now();
+    let clock = StepClock::new(start, timeout_secs);
     let model = resolve_model(overrides.model);
     log(
         app,
@@ -240,15 +241,32 @@ pub async fn call_google_api(
             ],
         );
         let slot = context.slot(cache_key).await;
-        let mut state = slot.lock().await;
+        let state = clock.lock_slot(&slot).await;
         if state.is_none() {
+            log_slot_wait_skipped(app, label);
+        }
+        // Only an unprepared slot needs the warm-up.
+        let unprepared = state.filter(|state| state.is_none());
+        if let Some(mut state) = unprepared {
             let mut warm_request = request.clone();
             warm_request.contents = build_contents(
                 "Acknowledge this shared context by replying only: Context prepared. Do not call tools.",
                 overrides.pdf_attachment,
                 Some(context),
             )?;
-            warm_request.generation_config = Some(serde_json::json!({ "maxOutputTokens": 32 }));
+            // Keep the response schema and MIME type, which shape the prompt
+            // the context is cached under; only the output cap and thinking
+            // change, so the warm-up stays short.
+            let mut generation = request
+                .generation_config
+                .clone()
+                .filter(serde_json::Value::is_object)
+                .unwrap_or_else(|| serde_json::json!({}));
+            if let Some(config) = generation.as_object_mut() {
+                config.insert("maxOutputTokens".to_string(), serde_json::json!(32));
+                config.remove("thinkingConfig");
+            }
+            warm_request.generation_config = Some(generation);
             let warm_label = format!("{label} · cache warm-up");
             match google_tool_loop(
                 GoogleToolLoopContext {
@@ -256,7 +274,7 @@ pub async fn call_google_api(
                     client,
                     api_key: crate::connections::ApiProvider::Google.key(settings)?,
                     model: &model,
-                    timeout_secs,
+                    clock: clock.capped(WARM_UP_MAX),
                     label: &warm_label,
                     access: &access,
                     accept_output_cap: true,
@@ -291,7 +309,7 @@ pub async fn call_google_api(
             client,
             api_key: crate::connections::ApiProvider::Google.key(settings)?,
             model: &model,
-            timeout_secs,
+            clock,
             label,
             access: &access,
             accept_output_cap: false,
@@ -301,8 +319,7 @@ pub async fn call_google_api(
     .await;
     let (text, mut usage) = match result {
         Err(error) if hosted_search_enabled && hosted_search_capability_error(&error) => {
-            let retry_timeout = timeout_secs.saturating_sub(start.elapsed().as_secs());
-            if retry_timeout == 0 {
+            if !clock.has_time_for_request() {
                 return Err(error);
             }
             log(
@@ -318,7 +335,7 @@ pub async fn call_google_api(
                     client,
                     api_key: crate::connections::ApiProvider::Google.key(settings)?,
                     model: &model,
-                    timeout_secs: retry_timeout,
+                    clock,
                     label,
                     access: &access,
                     accept_output_cap: false,

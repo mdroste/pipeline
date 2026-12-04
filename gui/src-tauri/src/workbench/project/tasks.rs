@@ -27,7 +27,37 @@ pub(super) fn create_task(
     expected_outputs: Vec<String>,
     expected_checks: Vec<String>,
 ) -> WorkbenchResult<ProjectRecord> {
-    bounded(&objective, 16000)?;
+    new_task(
+        store,
+        ws,
+        objective,
+        anchor_id,
+        expected_outputs,
+        expected_checks,
+        false,
+    )
+}
+/// The task behind an Edit conversation's automatic working copy. See
+/// `settle_automatic_task` for when it closes.
+pub(super) fn create_conversation_task(
+    store: &Store,
+    ws: &str,
+    objective: String,
+) -> WorkbenchResult<ProjectRecord> {
+    new_task(store, ws, objective, None, vec![], vec![], true)
+}
+/// The longest task objective, in bytes.
+pub(super) const OBJECTIVE_LIMIT: usize = 16000;
+fn new_task(
+    store: &Store,
+    ws: &str,
+    objective: String,
+    anchor_id: Option<String>,
+    expected_outputs: Vec<String>,
+    expected_checks: Vec<String>,
+    automatic: bool,
+) -> WorkbenchResult<ProjectRecord> {
+    bounded(&objective, OBJECTIVE_LIMIT)?;
     if expected_outputs.len() > 100 || expected_checks.len() > 100 {
         return Err(WorkbenchError::invalid(
             "At most 100 outputs/checks per task",
@@ -51,8 +81,35 @@ pub(super) fn create_task(
             expected_outputs,
             expected_checks,
             status: "open".into(),
+            automatic,
         },
     )
+}
+/// Keeps an automatic conversation task in step with its edit: completed once
+/// the edit is accepted, rejected once it is rejected or undone, and open again
+/// if Undo reopens the edit for review. Tasks the researcher created are left
+/// alone. Best effort: the edit itself has already been saved.
+pub(super) fn settle_automatic_task(store: &Store, ws: &str, checkpoint: &Checkpoint) {
+    let _ = (|| -> WorkbenchResult<()> {
+        let r = record(store, ws, &checkpoint.task_id, "task")?;
+        let mut task: ResearchTask = decode(&r)?;
+        if !task.automatic {
+            return Ok(());
+        }
+        let status = match checkpoint.state.as_str() {
+            "accepted" | "partially_accepted" => "completed",
+            "rejected" | "undone" => "rejected",
+            "isolated" | "review" if ["completed", "rejected"].contains(&task.status.as_str()) => {
+                "open"
+            }
+            _ => return Ok(()),
+        };
+        if task.status != status {
+            task.status = status.into();
+            put(store, ws, &r.id, "task", r.revision, &task)?;
+        }
+        Ok(())
+    })();
 }
 pub(super) fn update_task(
     store: &Store,

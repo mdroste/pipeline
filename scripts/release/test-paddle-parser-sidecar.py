@@ -12,6 +12,7 @@ import tempfile
 import types
 from pathlib import Path
 
+from paddle_parser_contract.crops import check_figure_crops
 from paddle_parser_contract.progress import check_page_progress
 
 
@@ -352,6 +353,7 @@ def main() -> int:
     check_page_progress(sidecar)
     check_page_quality_rules(sidecar)
     check_unverified_image_text(sidecar)
+    check_figure_crops(sidecar)
 
     code, stdout, stderr = invoke(sidecar, ["--probe"])
     assert code == 0 and not stderr

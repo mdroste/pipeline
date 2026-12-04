@@ -1,13 +1,15 @@
-use super::{
-    config, err,
-    protocol::{self, Entity, Version},
-    records, status, transport, versions, Status, Store, WorkbenchError, WorkbenchResult,
+use super::history::{
+    self, baseline_value, pending_push, set_baseline, Baseline, LAYOUT, MAX_PENDING,
 };
-use rusqlite::{params, Connection, TransactionBehavior};
+use super::protocol::{self, value_hash, Entity, Meta, Version, NULL_HASH};
+use super::{
+    blobs, config, err, records, transport, Config, Status, Store, WorkbenchError, WorkbenchResult,
+};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -18,107 +20,257 @@ pub struct ResolveRequest {
     /// None chooses the current local data; a hash chooses that reviewed version.
     pub version_id: Option<String>,
 }
-fn insert(connection: &Connection, v: &Version, published: bool) -> WorkbenchResult<()> {
-    connection.execute("INSERT OR IGNORE INTO sync_versions(id,kind,entity_id,body_json,published) VALUES(?1,?2,?3,?4,?5)",params![v.id,v.kind,v.entity_id,serde_json::to_string(v).map_err(err)?,published]).map_err(err)?;
-    Ok(())
+
+/// A device republishes a changing layout at most this often. Layouts are
+/// per-device preferences; every revision of one would otherwise be kept.
+const LAYOUT_INTERVAL_MINUTES: i64 = 5;
+
+fn layout_due(connection: &Connection, before: Option<&Baseline>) -> WorkbenchResult<bool> {
+    let Some(head) = before.and_then(|b| b.heads.first()) else {
+        return Ok(true);
+    };
+    let Some(version) = history::load(connection, std::slice::from_ref(head))?.remove(head) else {
+        return Ok(true);
+    };
+    Ok(
+        chrono::DateTime::parse_from_rfc3339(&version.created_at).map_or(true, |at| {
+            chrono::Utc::now().signed_duration_since(at)
+                >= chrono::Duration::minutes(LAYOUT_INTERVAL_MINUTES)
+        }),
+    )
 }
-fn baseline(
+
+/// Records whose current revisions differ from where this device last synced.
+struct Work {
+    key: Entity,
+    heads: Vec<Version>,
+}
+
+struct Applied {
+    received: usize,
+    pending: Vec<String>,
+    changed_papers: Vec<String>,
+}
+
+fn apply_incoming(
+    store: &Store,
     connection: &Connection,
-    kind: &str,
-    id: &str,
-    value: &Value,
-    heads: &[String],
-) -> WorkbenchResult<()> {
-    connection.execute("INSERT INTO sync_applied(kind,entity_id,value_json,heads_json) VALUES(?1,?2,?3,?4) ON CONFLICT(kind,entity_id) DO UPDATE SET value_json=excluded.value_json,heads_json=excluded.heads_json",params![kind,id,value.to_string(),serde_json::to_string(heads).map_err(err)?]).map_err(err)?;
-    Ok(())
-}
-fn baselines(connection: &Connection) -> WorkbenchResult<BTreeMap<Entity, (Value, Vec<String>)>> {
-    let mut statement = connection
-        .prepare("SELECT kind,entity_id,value_json,heads_json FROM sync_applied")
-        .map_err(err)?;
-    let rows = statement
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-            ))
-        })
-        .map_err(err)?;
-    let mut map = BTreeMap::new();
-    for row in rows {
-        let (kind, id, value, heads) = row.map_err(err)?;
-        map.insert(
-            (kind, id),
-            (
-                serde_json::from_str(&value).map_err(err)?,
-                serde_json::from_str(&heads).map_err(err)?,
-            ),
-        );
+    root: &Path,
+    work: &[Work],
+    local: &BTreeMap<Entity, String>,
+    waiting_papers: &BTreeSet<String>,
+) -> WorkbenchResult<Applied> {
+    let mut applied = Applied {
+        received: 0,
+        pending: Vec::new(),
+        changed_papers: Vec::new(),
+    };
+    for Work { key, heads } in work {
+        let (kind, id) = key;
+        if kind == "papers" && waiting_papers.contains(id) {
+            let title = records::title(kind, &heads[0].value, id);
+            pending_push(&mut applied.pending, format!("{title}: waiting for the document's complete revision and contents from Dropbox"));
+            continue;
+        }
+        let merged;
+        let head = match heads.as_slice() {
+            [head] => head,
+            [first, rest @ ..]
+                if rest
+                    .iter()
+                    .all(|v| value_hash(&v.value) == value_hash(&first.value)) =>
+            {
+                merged = Version::merge(heads)?;
+                history::insert(connection, &merged, false)?;
+                &merged
+            }
+            _ => continue, // A conflict waits for review.
+        };
+        let value = &head.value;
+        let local_hash = local.get(key).unwrap_or(&*NULL_HASH);
+        if value_hash(&records::normalize(kind, value)) == *local_hash {
+            set_baseline(connection, kind, id, value, std::slice::from_ref(&head.id))?;
+            continue;
+        }
+        if value.is_null() {
+            continue; // A remote deletion is a visible review item.
+        }
+        connection
+            .execute_batch("SAVEPOINT incoming_sync_record")
+            .map_err(err)?;
+        match records::apply(store, connection, root, kind, value) {
+            Ok(held) => {
+                // What this computer holds is the sync point, so an unchanged
+                // record is neither applied again nor sent back.
+                let held = held.as_ref().unwrap_or(value);
+                set_baseline(connection, kind, id, held, std::slice::from_ref(&head.id))?;
+                connection
+                    .execute_batch("RELEASE incoming_sync_record")
+                    .map_err(err)?;
+                if kind == "papers" {
+                    applied.changed_papers.push(id.clone());
+                }
+                applied.received += 1;
+            }
+            Err(error) => {
+                connection
+                    .execute_batch("ROLLBACK TO incoming_sync_record; RELEASE incoming_sync_record")
+                    .map_err(err)?;
+                pending_push(
+                    &mut applied.pending,
+                    format!("{}: {}", records::title(kind, value, id), error.message),
+                );
+            }
+        }
     }
-    Ok(map)
+    Ok(applied)
 }
+
+/// Uses the folder's current spelling, so a case-only rename keeps syncing.
+fn library_root(connection: &Connection, config: &mut Config) -> WorkbenchResult<PathBuf> {
+    let root = transport::available(Path::new(&config.folder))?;
+    let spelled = root.to_string_lossy().into_owned();
+    if spelled != config.folder {
+        connection
+            .execute(
+                "UPDATE sync_config SET folder=?1 WHERE singleton=1",
+                [&spelled],
+            )
+            .map_err(err)?;
+        config.folder = spelled;
+    }
+    Ok(root)
+}
+
 pub fn cycle(
     store: &Store,
     layout: Value,
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
-    records::validate_layout(&layout)?;
     let mut connection = store.connection()?;
-    let config = config(&connection)?
+    let mut config = config(&connection)?
         .ok_or_else(|| WorkbenchError::invalid("Set up Dropbox sync first."))?;
     if !config.enabled {
         return Err(WorkbenchError::invalid(
             "Dropbox sync is paused. Resume it before syncing.",
         ));
     }
-    let root = Path::new(&config.folder);
-    // Validate every new delivery before committing any incoming data.
-    let known = versions(&connection)?
-        .iter()
-        .map(|v| v.id.clone())
-        .collect::<BTreeSet<_>>();
-    let incoming = transport::read_versions(root, &known)?;
+    let root = library_root(&connection, &mut config)?;
+    let mut pending = Vec::new();
+    // Read and verify new deliveries before committing any incoming data.
+    let delivery = transport::read_versions(&root, &history::known(&connection)?)?;
+    for message in &delivery.rejected {
+        pending_push(&mut pending, message.clone());
+    }
+    if delivery.deferred > 0 {
+        pending_push(
+            &mut pending,
+            format!(
+                "{} more revisions will be read from Dropbox in the next sync.",
+                delivery.deferred
+            ),
+        );
+    }
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
-    for v in &incoming {
-        insert(&tx, v, true)?;
+    for v in &delivery.versions {
+        history::insert(&tx, v, true)?;
     }
-    let mut local = records::capture(store, &tx, root)?;
-    local.insert(("layout".into(), config.device_id.clone()), layout);
-    let previous = baselines(&tx)?;
-    let keys = local
+    let previous = history::baselines(&tx, true)?;
+    let synced = previous
+        .iter()
+        .map(|(key, b)| (key.clone(), b.hash.clone()))
+        .collect();
+    let mut captured = {
+        let mut exporter = blobs::Exporter::new(store, &tx, &root)?;
+        records::capture(&mut exporter, &tx, &synced)?
+    };
+    for ((kind, id), reason) in &captured.skipped {
+        if !reason.is_empty() {
+            let title = records::title(kind, &Value::Null, id);
+            pending_push(&mut pending, format!("{title} was not synced: {reason}"));
+        }
+    }
+    if captured.deferred > 0 {
+        pending_push(
+            &mut pending,
+            format!(
+                "{} changed records will be sent in the next sync.",
+                captured.deferred
+            ),
+        );
+    }
+    let own_layout: Entity = (LAYOUT.into(), config.device_id.clone());
+    let before = previous.get(&own_layout);
+    match records::validate_layout(&layout) {
+        Ok(()) => {
+            let hash = value_hash(&layout);
+            if before.is_some_and(|b| b.hash != hash) && !layout_due(&tx, before)? {
+                captured.skipped.insert(own_layout.clone(), String::new());
+            } else {
+                if before.is_none_or(|b| b.hash != hash) {
+                    captured.changed.insert(own_layout.clone(), layout);
+                }
+                captured.hashes.insert(own_layout.clone(), hash);
+            }
+        }
+        // Preferences never hold back research records.
+        Err(_) => {
+            pending_push(
+                &mut pending,
+                "This computer's workspace layout is too large to sync. Your research still syncs."
+                    .into(),
+            );
+            captured.skipped.insert(own_layout.clone(), String::new());
+        }
+    }
+    let keys = captured
+        .hashes
         .keys()
         .chain(previous.keys())
         .cloned()
         .collect::<BTreeSet<_>>();
     // Capture local changes before considering incoming heads. A concurrent edit
     // becomes a sibling revision, never a last-writer-wins overwrite.
-    for (kind, id) in keys {
-        if kind == "layout" && id != config.device_id {
+    for key in keys {
+        let (kind, id) = &key;
+        if (kind == LAYOUT && id != &config.device_id) || captured.skipped.contains_key(&key) {
             continue;
         }
-        let key = (kind.clone(), id.clone());
-        let value = local.get(&key).cloned().unwrap_or(Value::Null);
         let before = previous.get(&key);
-        if before.is_some_and(|(old, _)| old == &value) || (before.is_none() && value.is_null()) {
+        let hash = captured.hashes.get(&key).unwrap_or(&*NULL_HASH);
+        if before.map_or(*hash == *NULL_HASH, |b| b.hash == *hash) {
             continue;
         }
+        let value = captured.changed.remove(&key).unwrap_or(Value::Null);
+        if let Some(before) = before {
+            // A paper last synced by Pipeline 1.7.0 has no type fields yet.
+            if records::normalize(kind, &baseline_value(&tx, &key)?) == value && !value.is_null() {
+                set_baseline(&tx, kind, id, &value, &before.heads)?;
+                continue;
+            }
+        }
+        // Layouts carry no history: each is a fresh revision replacing the last.
+        let parents = match before {
+            Some(before) if kind != LAYOUT => before.heads.clone(),
+            _ => Vec::new(),
+        };
         let v = Version::new(
-            &kind,
-            &id,
-            before.map(|(_, p)| p.clone()).unwrap_or_default(),
+            kind,
+            id,
+            parents,
             value.clone(),
             &config.device_id,
             &config.device_name,
         )?;
-        insert(&tx, &v, false)?;
-        baseline(&tx, &kind, &id, &value, &[v.id])?;
+        history::insert(&tx, &v, false)?;
+        set_baseline(&tx, kind, id, &value, std::slice::from_ref(&v.id))?;
     }
-    let mut all = versions(&tx)?;
-    let mut heads = protocol::heads(&all)?;
+    history::prune_layouts(&tx, &config.device_id)?;
+    let mut metas = history::index(&tx, true)?;
+    let mut heads = protocol::heads(&metas)?;
+    let mut bodies = BTreeMap::new();
     if let Some(choice) = resolution {
         let key = (choice.kind.clone(), choice.entity_id.clone());
         let current = heads.get(&key).ok_or_else(|| {
@@ -131,14 +283,18 @@ pub fn cycle(
             return Err(WorkbenchError::conflict("This record changed since you reviewed it. Sync and review its latest versions before resolving."));
         }
         let value = if let Some(id) = choice.version_id {
-            current
-                .iter()
-                .find(|v| v.id == id)
+            history::load(&tx, &actual)?
+                .remove(&id)
                 .ok_or_else(|| WorkbenchError::conflict("Choose one of the reviewed versions."))?
                 .value
-                .clone()
+        } else if let Some(reason) = captured.skipped.get(&key) {
+            return Err(WorkbenchError::invalid(format!(
+                "This computer's copy can't be synced right now: {reason}"
+            )));
+        } else if captured.hashes.contains_key(&key) {
+            baseline_value(&tx, &key)?
         } else {
-            local.get(&key).cloned().unwrap_or(Value::Null)
+            Value::Null
         };
         if value.is_null() {
             return Err(WorkbenchError::invalid("Sync never permanently deletes local research. Keep an existing version, or archive the project/conversation and sync that change."));
@@ -151,136 +307,197 @@ pub fn cycle(
             &config.device_id,
             &config.device_name,
         )?;
-        insert(&tx, &v, false)?;
-        all.push(v);
-        heads = protocol::heads(&all)?;
+        history::insert(&tx, &v, false)?;
+        metas.push(Meta::from(&v));
+        heads.insert(key, vec![Meta::from(&v)]);
+        bodies.insert(v.id.clone(), v);
+        // Keeping a conversation another computer deleted keeps its turns and
+        // messages too: their deletions were reviewed with it, as one item.
+        if choice.kind == "sessions" {
+            for kind in super::transcripts::KINDS {
+                for id in super::transcripts::of_session(&tx, kind, &choice.entity_id)? {
+                    let child = (kind.to_string(), id);
+                    let deleted = match heads.get(&child).map(Vec::as_slice) {
+                        Some([head]) if head.deleted() => head.id.clone(),
+                        _ => continue,
+                    };
+                    if !captured.hashes.contains_key(&child) {
+                        continue;
+                    }
+                    let v = Version::new(
+                        kind,
+                        &child.1,
+                        vec![deleted],
+                        baseline_value(&tx, &child)?,
+                        &config.device_id,
+                        &config.device_name,
+                    )?;
+                    history::insert(&tx, &v, false)?;
+                    metas.push(Meta::from(&v));
+                    heads.insert(child, vec![Meta::from(&v)]);
+                    bodies.insert(v.id.clone(), v);
+                }
+            }
+        }
     }
-    let indexed = all
+    let current = history::baselines(&tx, true)?;
+    let by_id = metas
         .iter()
-        .map(|v| (v.id.clone(), v.clone()))
-        .collect::<BTreeMap<_, _>>();
-    let mut ordered = heads.into_iter().collect::<Vec<_>>();
+        .map(|m| (m.id.as_str(), m))
+        .collect::<HashMap<_, _>>();
+    let mut ordered = heads
+        .into_iter()
+        .filter(|((kind, _), _)| kind != LAYOUT)
+        .filter(|(key, heads)| {
+            current
+                .get(key)
+                .is_none_or(|b| b.heads.iter().ne(heads.iter().map(|h| &h.id)))
+        })
+        .collect::<Vec<_>>();
     ordered.sort_by_key(|((kind, id), _)| (records::rank(kind), id.clone()));
-    let mut received = 0;
-    let mut pending = Vec::new();
-    tx.execute_batch("PRAGMA defer_foreign_keys=ON")
-        .map_err(err)?;
-    let mut changed_papers = Vec::new();
-    for ((kind, id), mut heads) in ordered {
-        if heads.iter().any(|v| !protocol::complete(v, &indexed)) {
-            pending.push(format!("Waiting for Dropbox history: {kind} · {id}"));
+    let mut work = Vec::new();
+    for (key, heads) in ordered {
+        if captured.skipped.contains_key(&key) {
             continue;
         }
-        if heads.len() > 1 && heads.iter().all(|v| v.value == heads[0].value) {
-            let merged = Version::new(
-                &kind,
-                &id,
-                heads.iter().map(|v| v.id.clone()).collect(),
-                heads[0].value.clone(),
-                &config.device_id,
-                &config.device_name,
-            )?;
-            insert(&tx, &merged, false)?;
-            heads = vec![merged];
-        }
-        if heads.len() != 1 {
+        if heads.iter().any(|v| !protocol::complete(&v.id, &by_id)) {
+            pending_push(
+                &mut pending,
+                format!("Waiting for Dropbox history: {} · {}", key.0, key.1),
+            );
             continue;
         }
-        let head = &heads[0];
-        let value = &head.value;
-        let local_value = local
-            .get(&(kind.clone(), id.clone()))
-            .unwrap_or(&Value::Null);
-        if kind == "layout" {
-            if id == config.device_id {
-                baseline(&tx, &kind, &id, value, std::slice::from_ref(&head.id))?;
-            }
-            continue;
-        }
-        if value == local_value {
-            baseline(&tx, &kind, &id, value, std::slice::from_ref(&head.id))?;
-            continue;
-        }
-        if value.is_null() {
-            continue;
-        } // A remote deletion is a visible review item.
-        tx.execute_batch("SAVEPOINT incoming_sync_record")
-            .map_err(err)?;
-        match records::apply(store, &tx, root, &kind, value) {
-            Ok(()) => {
-                baseline(&tx, &kind, &id, value, std::slice::from_ref(&head.id))?;
-                tx.execute_batch("RELEASE incoming_sync_record")
-                    .map_err(err)?;
-                if kind == "papers" {
-                    changed_papers.push(id.clone());
-                }
-                received += 1;
-            }
-            Err(error) => {
-                tx.execute_batch("ROLLBACK TO incoming_sync_record; RELEASE incoming_sync_record")
-                    .map_err(err)?;
-                if pending.len() < 100 {
-                    pending.push(format!(
-                        "{}: {}",
-                        records::title(&kind, value, &id),
-                        error.message
-                    ));
-                }
-            }
-        }
+        let ids = heads.iter().map(|h| h.id.clone()).collect::<Vec<_>>();
+        let missing = ids
+            .iter()
+            .filter(|id| !bodies.contains_key(*id))
+            .cloned()
+            .collect::<Vec<_>>();
+        bodies.extend(history::load(&tx, &missing)?);
+        let heads = ids
+            .iter()
+            .filter_map(|id| bodies.get(id).cloned())
+            .collect();
+        work.push(Work { key, heads });
     }
-    for paper in changed_papers {
-        let missing:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM papers p WHERE p.id=?1 AND p.current_revision_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM paper_revisions r WHERE r.id=p.current_revision_id AND r.paper_id=p.id))",[paper],|r|r.get(0)).map_err(err)?;
-        if missing {
-            return Err(WorkbenchError::conflict("Waiting for a document's complete revision and contents from Dropbox. No incoming database changes were committed."));
+    drop(by_id);
+    // Foreign keys are checked as each record applies, so a record whose parent
+    // is missing waits on its own. A paper whose current revision didn't arrive
+    // is held back by rerunning without it, never by failing the whole cycle.
+    tx.execute_batch("SAVEPOINT incoming_apply").map_err(err)?;
+    let mut waiting_papers = BTreeSet::new();
+    let applied = loop {
+        let applied = apply_incoming(store, &tx, &root, &work, &captured.hashes, &waiting_papers)?;
+        let mut incomplete = Vec::new();
+        for paper in &applied.changed_papers {
+            let missing: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM papers p WHERE p.id=?1 AND p.current_revision_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM paper_revisions r WHERE r.id=p.current_revision_id AND r.paper_id=p.id))",[paper],|r|r.get(0)).map_err(err)?;
+            if missing {
+                incomplete.push(paper.clone());
+            }
         }
-    }
-    tx.commit().map_err(|error|WorkbenchError::conflict(format!("Sync dependencies are incomplete or inconsistent; no incoming database changes were committed. {error}")))?;
-    // Durable outbox: a crash before/after publication retries the exact same
-    // immutable bytes, including when Dropbox disappears during the operation.
-    let cached = {
-        let mut statement = connection
-            .prepare("SELECT id,body_json,published FROM sync_versions ORDER BY id")
+        if incomplete.is_empty() {
+            tx.execute_batch("RELEASE incoming_apply").map_err(err)?;
+            break applied;
+        }
+        tx.execute_batch("ROLLBACK TO incoming_apply")
             .map_err(err)?;
-        let rows = statement
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, bool>(2)?,
-                ))
-            })
-            .map_err(err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(err)?
+        waiting_papers.extend(incomplete);
     };
-    let mut published = 0;
-    for (id, body, already_published) in cached {
-        let path = root.join("revisions").join(format!("{id}.json"));
-        // Restore missing ancestors from the verified local history. A temporary
-        // Dropbox deletion must not strand another computer indefinitely.
-        if already_published && path.exists() {
-            continue;
-        }
-        transport::available(root)?;
-        transport::publish(&path, body.as_bytes())?;
-        connection
-            .execute("UPDATE sync_versions SET published=1 WHERE id=?1", [id])
-            .map_err(err)?;
-        published += 1;
+    for message in applied.pending {
+        pending_push(&mut pending, message);
     }
+    tx.commit().map_err(|error| {
+        WorkbenchError::conflict(format!(
+            "Sync could not save its changes; nothing was committed. {error}"
+        ))
+    })?;
+    let published = publish_outbox(&connection, &root, &delivery.present)?;
     connection
         .execute(
             "UPDATE sync_config SET last_sync_at=?1 WHERE singleton=1",
             [chrono::Utc::now().to_rfc3339()],
         )
         .map_err(err)?;
-    let mut status = status(store)?;
-    status.received = received;
+    let mut status = history::summarize(
+        &connection,
+        Some(config),
+        &history::index(&connection, false)?,
+        &history::baselines(&connection, false)?,
+    )?;
+    status.received = applied.received;
     status.published = published;
     for item in pending {
-        if status.pending.len() < 100 && !status.pending.contains(&item) {
+        if status.pending.len() < MAX_PENDING && !status.pending.contains(&item) {
             status.pending.push(item);
         }
     }
     Ok(status)
+}
+
+/// Durable outbox: a crash before or after publication retries the exact same
+/// immutable bytes, including when Dropbox disappears during the operation.
+fn publish_outbox(
+    connection: &Connection,
+    root: &Path,
+    present: &HashSet<String>,
+) -> WorkbenchResult<usize> {
+    let ids = |sql: &str| -> WorkbenchResult<Vec<String>> {
+        let mut statement = connection.prepare(sql).map_err(err)?;
+        let rows = statement
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err);
+        rows
+    };
+    // Also restore published revisions missing from Dropbox from the verified
+    // local history: a temporary deletion must not strand another computer.
+    let mut outbox = ids("SELECT id FROM sync_versions WHERE published=0 ORDER BY id")?;
+    outbox.extend(
+        ids("SELECT id FROM sync_versions WHERE published=1 ORDER BY id")?
+            .into_iter()
+            .filter(|id| !present.contains(id)),
+    );
+    if !outbox.is_empty() {
+        transport::available(root)?;
+    }
+    let mut published = 0;
+    for id in outbox {
+        let body: Option<String> = connection
+            .query_row(
+                "SELECT body_json FROM sync_versions WHERE id=?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        let Some(body) = body else { continue };
+        transport::publish(
+            &root.join("revisions").join(format!("{id}.json")),
+            body.as_bytes(),
+        )?;
+        let newly = connection
+            .execute(
+                "UPDATE sync_versions SET published=1 WHERE id=?1 AND published=0",
+                [&id],
+            )
+            .map_err(err)?;
+        published += newly;
+    }
+    // This device's superseded layouts, now replaced by a published newer one.
+    for id in ids("SELECT id FROM sync_pruned WHERE remove_remote=1")? {
+        let path = root.join("revisions").join(format!("{id}.json"));
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => continue,
+        }
+        connection
+            .execute(
+                "UPDATE sync_pruned SET remove_remote=0 WHERE id=?1",
+                params![id],
+            )
+            .map_err(err)?;
+    }
+    Ok(published)
 }

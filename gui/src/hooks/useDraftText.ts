@@ -17,7 +17,14 @@ type DraftElement = HTMLInputElement | HTMLTextAreaElement;
 export default function useDraftText(
   value: string,
   commit: (text: string) => void,
-  { multiline = false }: { multiline?: boolean } = {},
+  {
+    multiline = false,
+    normalize = (text: string) => text,
+  }: {
+    multiline?: boolean;
+    /** Applied to each keystroke's text, e.g. to drop disallowed characters. */
+    normalize?: (text: string) => string;
+  } = {},
 ) {
   const [draft, setDraft] = useState(value);
   const [editing, setEditing] = useState(false);
@@ -33,7 +40,7 @@ export default function useDraftText(
     onFocus: () => setEditing(true),
     onChange: (event: ChangeEvent<DraftElement>) => {
       setEditing(true);
-      setDraft(event.target.value);
+      setDraft(normalize(event.target.value));
     },
     onBlur: () => finish(draft),
     onKeyDown: (event: KeyboardEvent<DraftElement>) => {

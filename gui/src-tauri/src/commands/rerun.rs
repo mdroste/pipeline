@@ -249,13 +249,12 @@ pub(super) async fn rerun_run_inner(
     }
     pipeline_config::apply_agent_defaults(&mut config, &settings);
     let variables = rerun_variables(&config, &parent.variables, secret_variables)?;
+    // Slots the edited workflow no longer declares are left behind.
+    let extra_input_sources = rerun_extra_input_sources(&config, &parent.extra_input_sources);
     crate::safety::validate_runtime_context(&variables, "Re-run variables")?;
-    crate::safety::validate_runtime_context(
-        &parent.extra_input_sources,
-        "Re-run named input paths",
-    )?;
+    crate::safety::validate_runtime_context(&extra_input_sources, "Re-run named input paths")?;
     crate::safety::validate_runtime_context(&parent.extra_inputs, "Re-run captured input paths")?;
-    validate_runtime_bindings(&config, &variables, &parent.extra_input_sources, true)?;
+    validate_runtime_bindings(&config, &variables, &extra_input_sources, true)?;
     let durable_variables = durable_variables(&config, &variables);
     crate::safety::validate_run_budget(&config, &settings)?;
 
@@ -409,7 +408,6 @@ pub(super) async fn rerun_run_inner(
         return Err("The expanded workflow requires source files that this run did not capture. Start a new run.".into());
     }
 
-    let extra_input_sources = parent.extra_input_sources.clone();
     let (mut run_writer, artifact_write_dir) = create_run_workspace(
         app,
         &parent_report.paper_hash,

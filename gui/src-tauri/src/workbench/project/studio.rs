@@ -423,7 +423,32 @@ pub fn studio_records(store: &Store, ws: &str, kind: &str) -> WorkbenchResult<Ve
     ) {
         return Err(WorkbenchError::invalid("Unknown research surface"));
     }
+    if kind == "build" {
+        return build_records(store, ws);
+    }
     records(store, ws, kind)
+}
+/// Newest receipts the build list carries next to the saved configurations.
+const BUILD_RECEIPT_LIMIT: i64 = 500;
+/// Every saved build configuration plus the newest receipts, newest first. One
+/// receipt is written per finished build, so a page of the newest "build"
+/// records would eventually push the configurations out.
+fn build_records(store: &Store, ws: &str) -> WorkbenchResult<Vec<ProjectRecord>> {
+    let mut result = records_with_values(store, ws, "build", "$.recordType", &["configuration"])?;
+    let conn = store.connection()?;
+    let mut statement = conn.prepare("SELECT id,workspace_id,kind,revision,body_json,updated_at FROM project_records WHERE workspace_id=?1 AND kind='build' AND json_extract(body_json,'$.recordType') IS NOT 'configuration' ORDER BY updated_at DESC,id LIMIT ?2").map_err(err)?;
+    let receipts = statement
+        .query_map(params![ws, BUILD_RECEIPT_LIMIT], read_record)
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    result.extend(receipts);
+    result.sort_by(|a, b| {
+        b.updated_at
+            .cmp(&a.updated_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(result)
 }
 pub fn studio_history(store: &Store, ws: &str, object_id: &str) -> WorkbenchResult<Vec<Value>> {
     scope(store, ws)?;
@@ -443,7 +468,23 @@ pub fn studio_history(store: &Store, ws: &str, object_id: &str) -> WorkbenchResu
         .map_err(err)?;
     rows.into_iter().map(|(revision,body,at)|Ok(json!({"revision":revision,"body":serde_json::from_str::<Value>(&body).map_err(err)?,"updatedAt":at}))).collect()
 }
+/// A run in this project, without its output: logs can reach megabytes, and
+/// most callers check only its outcome and manifests.
 fn execution(store: &Store, ws: &str, id: &str) -> WorkbenchResult<research::ResearchExecution> {
+    let e = research::get_execution_summary(store, id)?;
+    if e.workspace_id != ws {
+        return Err(WorkbenchError::invalid(
+            "Execution belongs to another project",
+        ));
+    }
+    Ok(e)
+}
+/// A run in this project with its stdout and stderr.
+fn execution_with_logs(
+    store: &Store,
+    ws: &str,
+    id: &str,
+) -> WorkbenchResult<research::ResearchExecution> {
     let e = research::get_execution(store, id)?;
     if e.workspace_id != ws {
         return Err(WorkbenchError::invalid(

@@ -4,7 +4,9 @@
 //! steps, recorded in `stored::RECORD_PATH`:
 //!
 //! 1. Page images are removed when one of the run's PDFs renders every page
-//!    again byte for byte with the bundled Poppler.
+//!    again byte for byte with the bundled Poppler. A later Poppler may
+//!    render them slightly differently; readers then accept the re-render
+//!    because the PDF still matches its manifest checksum.
 //! 2. Large text and data files are kept as `<name>.gz` when that saves a
 //!    fifth or more.
 //! 3. A file identical to one in an earlier run, or earlier in the same run,
@@ -52,11 +54,24 @@ const SCRATCH_DIR: &str = ".compaction";
 
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// Requests made this close together, such as several reviews finishing or
+/// holds dropping at once, share one pass over the store.
+const COALESCE: std::time::Duration = std::time::Duration::from_secs(3);
+/// Only the app compacts. Holds live in one process, so a CLI pass could
+/// change a run that the app is re-running from; CLI runs are compacted by
+/// the app's next pass instead.
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Let this process compact runs, and start a pass.
+pub fn enable_background_compaction() {
+    ENABLED.store(true, Ordering::SeqCst);
+    schedule_compaction();
+}
 
 /// Compact finished runs in the background. A request made while a pass is
 /// running makes it go round once more.
 pub fn schedule_compaction() {
-    if cfg!(test) {
+    if cfg!(test) || !ENABLED.load(Ordering::SeqCst) {
         return;
     }
     REQUESTED.store(true, Ordering::SeqCst);
@@ -64,10 +79,12 @@ pub fn schedule_compaction() {
         return;
     }
     std::thread::spawn(|| loop {
-        while REQUESTED.swap(false, Ordering::SeqCst) {
+        std::thread::sleep(COALESCE);
+        if REQUESTED.swap(false, Ordering::SeqCst) {
             if let Err(error) = compact_finished_runs() {
                 eprintln!("WARNING: saved reports could not be compacted: {error}");
             }
+            continue;
         }
         RUNNING.store(false, Ordering::SeqCst);
         // A request that arrived after the last pass started still runs.
@@ -107,22 +124,21 @@ pub(super) fn compact_runs_in(
             continue;
         }
         let dir = entry.path();
-        let Some(manifest) = read_utf8_at_most(
-            &dir.join("manifest.json"),
-            MAX_MANIFEST_BYTES,
-            "Run manifest",
-        )
-        .ok()
-        .and_then(|json| serde_json::from_str::<RunManifest>(&json).ok()) else {
+        // Only the order is kept: each manifest is read again when its turn
+        // comes, so a large store is never held in memory at once.
+        let Some(manifest) = read_manifest(&dir) else {
             continue;
         };
-        runs.push((manifest.created.clone(), run_id, dir, manifest));
+        runs.push((manifest.created, run_id, dir));
     }
     runs.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
 
     let mut index = LinkIndex::default();
     let mut changed = 0;
-    for (_, run_id, dir, manifest) in runs {
+    for (_, run_id, dir) in runs {
+        let Some(manifest) = read_manifest(&dir) else {
+            continue;
+        };
         // Left only if the app stopped during a pass.
         if fs::symlink_metadata(dir.join(SCRATCH_DIR)).is_ok() && !is_held(&run_id) {
             let _ = fs::remove_dir_all(dir.join(SCRATCH_DIR));
@@ -132,7 +148,9 @@ pub(super) fn compact_runs_in(
             continue;
         };
         let record = record.unwrap_or_default();
-        let held = || is_held(&run_id);
+        // A run moved to Trash during the pass is held too, so compaction
+        // stops at its next step instead of writing into a missing folder.
+        let held = || is_held(&run_id) || fs::symlink_metadata(dir.join("manifest.json")).is_err();
         if record.version >= VERSION || !compactable(&dir, &manifest) || held() {
             index.add_run(&dir, &manifest, &record);
             continue;
@@ -145,6 +163,26 @@ pub(super) fn compact_runs_in(
         let _ = fs::remove_dir_all(dir.join(SCRATCH_DIR));
     }
     Ok(changed)
+}
+
+fn read_manifest(dir: &Path) -> Option<RunManifest> {
+    read_utf8_at_most(
+        &dir.join("manifest.json"),
+        MAX_MANIFEST_BYTES,
+        "Run manifest",
+    )
+    .ok()
+    .and_then(|json| serde_json::from_str::<RunManifest>(&json).ok())
+}
+
+/// Remove a file that compaction made redundant. `Ok(false)` when it was
+/// already gone.
+fn remove_redundant(path: &Path) -> std::io::Result<bool> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Finished and with a structured report. Recovery rebuilds only a missing
@@ -169,20 +207,29 @@ fn compact_run(
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir(&scratch).map_err(|error| format!("Cannot prepare compaction: {error}"))?;
     let mut changed = false;
+    // The run is marked done only when every redundant file is gone, so a
+    // removal that failed (a viewer or scanner had the file open) or was
+    // interrupted by a hold is tried again by the next pass.
+    let mut complete = true;
 
     if record.pages.is_none() && !held() {
         if let Some(pages) = rebuildable_pages(dir, manifest) {
-            record.pages = Some(pages.clone());
+            record.pages = Some(pages);
             stored::save_record(dir, &record)?;
-            for rel in &pages.paths {
-                if held() {
-                    return Ok(true);
-                }
-                let _ = fs::remove_file(dir.join(rel));
-            }
-            let _ = fs::remove_dir(dir.join("artifacts/pages"));
             changed = true;
         }
+    }
+    if let Some(pages) = &record.pages {
+        for rel in &pages.paths {
+            if held() {
+                return Ok(changed);
+            }
+            match remove_redundant(&dir.join(rel)) {
+                Ok(removed) => changed |= removed,
+                Err(_) => complete = false,
+            }
+        }
+        let _ = fs::remove_dir(dir.join("artifacts/pages"));
     }
 
     let listed: HashSet<&str> = manifest
@@ -190,18 +237,26 @@ fn compact_run(
         .iter()
         .map(|entry| entry.rel_path.as_str())
         .collect();
-    let mut compressed = Vec::new();
     for entry in &manifest.artifacts {
         if held() {
             return Ok(changed);
         }
-        if compress(dir, &scratch, &listed, &record, entry)? {
-            compressed.push(entry.rel_path.clone());
-        }
-    }
-    if !compressed.is_empty() {
-        record.compressed.extend(compressed);
+        let Some((packed, modified)) = compress(dir, &listed, &record, entry)? else {
+            continue;
+        };
+        // Write ahead: the record lists the copy before it exists, so no
+        // exit path leaves a `.gz` the record does not know. A listed copy
+        // that is missing is harmless; readers use the plain file.
+        let rel = entry.rel_path.clone();
+        let target = dir.join(format!("{rel}{GZIP_SUFFIX}"));
+        record.compressed.insert(rel.clone());
         stored::save_record(dir, &record)?;
+        // A `.gz` left by an interrupted pass is replaced.
+        if let Err(error) = publish(&scratch, &target, &packed, modified) {
+            record.compressed.remove(&rel);
+            stored::save_record(dir, &record)?;
+            return Err(error);
+        }
         changed = true;
     }
     // Retire each original whose compressed copy is recorded and still holds
@@ -222,7 +277,10 @@ fn compact_run(
         if fs::symlink_metadata(&plain).is_ok()
             && holds_original(&dir.join(format!("{rel}{GZIP_SUFFIX}")), entry)
         {
-            let _ = fs::remove_file(&plain);
+            match remove_redundant(&plain) {
+                Ok(removed) => changed |= removed,
+                Err(_) => complete = false,
+            }
         }
     }
 
@@ -231,6 +289,9 @@ fn compact_run(
             return Ok(changed);
         }
         changed |= index.link(dir, &scratch, entry, &record);
+    }
+    if !complete || held() {
+        return Ok(changed);
     }
     record.version = VERSION;
     stored::save_record(dir, &record)?;
@@ -265,6 +326,12 @@ fn page_paths(manifest: &RunManifest) -> Option<Vec<String>> {
 
 /// The pages and the PDF that renders all of them exactly, if there is one.
 fn rebuildable_pages(dir: &Path, manifest: &RunManifest) -> Option<RebuildablePages> {
+    // A system pdftoppm can change under the app at any upgrade. The bundled
+    // one changes only with a release, and readers accept its re-render of
+    // a verified PDF; see `stored::RebuiltPages::render`.
+    if !cfg!(test) && crate::env::bundled_poppler_dir().is_none() {
+        return None;
+    }
     let paths = page_paths(manifest)?;
     let count = u32::try_from(paths.len()).ok()?;
     if paths.is_empty()
@@ -346,29 +413,32 @@ fn compressible(rel: &str) -> bool {
         })
 }
 
-/// Write `<rel>.gz` beside an eligible file. The original stays until the
-/// record lists the compressed copy.
+/// A compressed copy and the original's modified time.
+type Packed = (Vec<u8>, Option<std::time::SystemTime>);
+
+/// The compressed bytes for an eligible file, and the original's modified
+/// time. The caller records the copy, then writes `<rel>.gz` beside the
+/// original, which stays until a later step checks the copy.
 fn compress(
     dir: &Path,
-    scratch: &Path,
     listed: &HashSet<&str>,
     record: &CompactionRecord,
     entry: &ArtifactEntry,
-) -> Result<bool, String> {
+) -> Result<Option<Packed>, String> {
     let rel = entry.rel_path.as_str();
     if entry.bytes < MIN_COMPRESS_BYTES || !compressible(rel) || record.compressed.contains(rel) {
-        return Ok(false);
+        return Ok(None);
     }
     // The run already keeps a file under the compressed name.
     if listed.contains(format!("{rel}{GZIP_SUFFIX}").as_str()) {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(bytes) = read_plain(&dir.join(rel)) else {
-        return Ok(false);
+        return Ok(None);
     };
     // Compress only the exact bytes the run captured.
     if bytes.len() as u64 != entry.bytes || short_sha256(&bytes) != entry.sha256 {
-        return Ok(false);
+        return Ok(None);
     }
     let mut encoder = flate2::write::GzEncoder::new(
         Vec::with_capacity(bytes.len() / 4),
@@ -381,21 +451,14 @@ fn compress(
         .finish()
         .map_err(|error| format!("Cannot compress {rel}: {error}"))?;
     if packed.len() as f64 > bytes.len() as f64 * MAX_COMPRESSED_SHARE {
-        return Ok(false);
+        return Ok(None);
     }
     // The compressed copy keeps the original's modified time, so a copy
     // expanded from it matches the file the run captured in every respect.
     let modified = fs::symlink_metadata(dir.join(rel))
         .and_then(|metadata| metadata.modified())
         .ok();
-    // A `.gz` left by an interrupted pass is replaced.
-    publish(
-        scratch,
-        &dir.join(format!("{rel}{GZIP_SUFFIX}")),
-        &packed,
-        modified,
-    )?;
-    Ok(true)
+    Ok(Some((packed, modified)))
 }
 
 fn publish(
@@ -445,7 +508,12 @@ impl LinkIndex {
         record: &CompactionRecord,
     ) -> Option<((bool, String, u64), PathBuf)> {
         // Recovery ignores a linked checkpoint, so checkpoints stay unlinked.
-        if entry.sha256.is_empty() || entry.rel_path.starts_with("artifacts/checkpoints/") {
+        // A file recorded as small is never linked: skip it before any
+        // filesystem call, since every pass visits every compacted run.
+        if entry.sha256.is_empty()
+            || entry.bytes < MIN_LINK_BYTES
+            || entry.rel_path.starts_with("artifacts/checkpoints/")
+        {
             return None;
         }
         let compressed = record.compressed.contains(&entry.rel_path);

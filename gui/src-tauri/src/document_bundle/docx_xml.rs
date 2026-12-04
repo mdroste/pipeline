@@ -13,6 +13,7 @@ use quick_xml::{
     Reader, Writer,
 };
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::docx_symbols::{symbol_char, UNREADABLE_SYMBOL};
 
@@ -297,6 +298,16 @@ impl Walk {
         let Some(open) = self.open_paragraphs.pop() else {
             return;
         };
+        // A cell's paragraphs are separate lines, not one run-on string.
+        if let Some(cell) = self
+            .open_tables
+            .last_mut()
+            .and_then(|table| table.cell.as_mut())
+        {
+            if !cell.trim().is_empty() && !cell.ends_with('\n') {
+                cell.push('\n');
+            }
+        }
         let finished = std::iter::once(open.paragraph).chain(open.nested);
         match self.open_paragraphs.last_mut() {
             Some(parent) => parent.nested.extend(finished),
@@ -429,7 +440,9 @@ pub(super) fn equations(
     count_limit: usize,
 ) -> Result<(Vec<String>, usize), String> {
     let mut reader = Reader::from_str(xml);
-    let mut namespaces: Vec<BTreeMap<String, String>> = vec![BTreeMap::new()];
+    // Elements share their parent's scope; only one that declares a
+    // namespace copies it.
+    let mut namespaces: Vec<Rc<BTreeMap<String, String>>> = vec![Rc::default()];
     let mut capture: Option<(usize, Writer<Vec<u8>>)> = None;
     let mut output = Vec::new();
     let mut omitted = 0;
@@ -439,26 +452,35 @@ pub(super) fn equations(
             .map_err(|e| format!("Invalid DOCX XML: {e}"))?;
         match &event {
             Event::Start(e) => {
-                let mut scope = namespaces.last().cloned().unwrap_or_default();
+                if namespaces.len() >= 512 {
+                    return Err(NESTING_ERROR.into());
+                }
+                let parent = namespaces.last().cloned().unwrap_or_default();
+                let mut declared = None::<BTreeMap<String, String>>;
                 for attr in e.attributes() {
                     let attr = attr.map_err(|e| format!("Invalid DOCX attribute: {e}"))?;
                     if attr.key.as_ref() == b"xmlns" || attr.key.as_ref().starts_with(b"xmlns:") {
-                        scope.insert(
+                        declared.get_or_insert_with(|| (*parent).clone()).insert(
                             String::from_utf8_lossy(attr.key.as_ref()).into_owned(),
                             String::from_utf8_lossy(&attr.value).into_owned(),
                         );
                     }
                 }
-                if namespaces.len() >= 512
-                    || scope.len() > 128
-                    || scope
-                        .iter()
-                        .map(|(key, value)| key.len() + value.len())
-                        .sum::<usize>()
-                        > 64 * 1024
-                {
-                    return Err("DOCX XML exceeds nesting or namespace limits".into());
-                }
+                let scope = match declared {
+                    None => parent,
+                    Some(scope) => {
+                        if scope.len() > 128
+                            || scope
+                                .iter()
+                                .map(|(key, value)| key.len() + value.len())
+                                .sum::<usize>()
+                                > 64 * 1024
+                        {
+                            return Err(NESTING_ERROR.into());
+                        }
+                        Rc::new(scope)
+                    }
+                };
                 namespaces.push(scope);
                 if capture.is_none() && matches!(e.name().as_ref(), b"m:oMath" | b"m:oMathPara") {
                     let mut start = e.to_owned();
@@ -467,7 +489,7 @@ pub(super) fn equations(
                         .filter_map(Result::ok)
                         .map(|a| a.key.as_ref().to_vec())
                         .collect();
-                    for (key, value) in namespaces.last().unwrap() {
+                    for (key, value) in namespaces.last().unwrap().iter() {
                         if !present.iter().any(|k| k == key.as_bytes()) {
                             start.push_attribute((key.as_str(), value.as_str()));
                         }
@@ -549,5 +571,14 @@ mod tests {
         assert!(math[0].contains("xmlns:m=\"math\""));
         assert_eq!(equations(&math[0], 1000, 10).unwrap().0.len(), 1);
         assert_eq!(equations(xml, 5, 10).unwrap(), (vec![], 1));
+    }
+    #[test]
+    fn a_namespace_declared_on_one_element_stays_in_its_scope() {
+        let xml = r#"<w:document xmlns:w="word"><w:p xmlns:m="inner"><m:oMath><m:t>x</m:t></m:oMath></w:p><w:p><m:oMath xmlns:m="outer"><m:t>y</m:t></m:oMath></w:p></w:document>"#;
+        let (math, omitted) = equations(xml, 1000, 10).unwrap();
+        assert_eq!((math.len(), omitted), (2, 0));
+        assert!(math[0].contains(r#"xmlns:m="inner""#), "{}", math[0]);
+        assert!(math[1].contains(r#"xmlns:m="outer""#), "{}", math[1]);
+        assert!(!math[1].contains("inner"), "{}", math[1]);
     }
 }

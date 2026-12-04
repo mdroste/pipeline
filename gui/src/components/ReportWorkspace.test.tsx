@@ -262,7 +262,7 @@ describe("ReportWorkspace", () => {
     );
 
     expect(
-      await screen.findByRole("region", { name: "Report notices" }),
+      await screen.findByRole("toolbar", { name: "Report reading options" }),
     ).toHaveTextContent("Raw output");
     expect(
       screen.queryByText("I will now prepare the requested report."),
@@ -849,7 +849,7 @@ describe("reports written since the quality ledger", () => {
 
     expect(await screen.findByText("Substantive content.")).toBeVisible();
     expect(
-      screen.getByRole("region", { name: "Report notices" }),
+      screen.getByRole("toolbar", { name: "Report reading options" }),
     ).toHaveTextContent("Raw output");
     expect(screen.queryByText("Tokens: 100")).not.toBeInTheDocument();
   });

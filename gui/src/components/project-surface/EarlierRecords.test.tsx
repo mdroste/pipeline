@@ -69,3 +69,37 @@ it("does nothing when the folder dialog is cancelled", async () => {
   );
   expect(client.exportEarlierRecords).not.toHaveBeenCalled();
 });
+
+it.each([
+  [1, 1],
+  [0, 0],
+])(
+  "reloads the project after export when %i notes were created",
+  async (notesCreated, reloads) => {
+    client.earlierRecords.mockResolvedValue({
+      kinds: [{ kind: "approach", label: "Abandoned approaches", count: 1 }],
+      total: 1,
+    });
+    dialog.open.mockResolvedValue("/paper");
+    client.exportEarlierRecords.mockResolvedValue({
+      directory: "/paper/Earlier research records",
+      files: ["README.md"],
+      records: 1,
+      notesCreated,
+    });
+    const onChanged = vi.fn();
+    render(
+      <EarlierRecords
+        workspaceId="ws"
+        root="/paper"
+        reportError={vi.fn()}
+        onChanged={onChanged}
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Export as Markdown…" }),
+    );
+    await screen.findByRole("status");
+    expect(onChanged).toHaveBeenCalledTimes(reloads);
+  },
+);

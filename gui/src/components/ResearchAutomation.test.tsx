@@ -687,6 +687,42 @@ it("ignores blank criteria lines and says why preview is unavailable", async () 
   );
 });
 
+it("keeps typed research text when the starting point changes", async () => {
+  render(
+    <MissionBuilder
+      initialSessionId="source"
+      onPrepared={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Research question and scope"), {
+    target: { value: "Does the result hold with fat tails?" },
+  });
+  fireEvent.change(screen.getByLabelText(/Completion criteria/), {
+    target: { value: "Find a counterexample\nOr prove it" },
+  });
+  fireEvent.change(screen.getByLabelText("Starting point"), {
+    target: { value: "empirical" },
+  });
+  const empirical = newMission("empirical");
+  expect(screen.getByLabelText("Automation name")).toHaveValue(empirical.name);
+  expect(screen.getByLabelText("Research question and scope")).toHaveValue(
+    "Does the result hold with fat tails?",
+  );
+  expect(screen.getByLabelText(/Completion criteria/)).toHaveValue(
+    "Find a counterexample\nOr prove it",
+  );
+  fireEvent.change(screen.getByLabelText("Research question and scope"), {
+    target: { value: " " },
+  });
+  fireEvent.change(screen.getByLabelText("Starting point"), {
+    target: { value: "literature" },
+  });
+  expect(screen.getByLabelText("Research question and scope")).toHaveValue(
+    newMission("literature").objective,
+  );
+});
+
 it("keeps research, limits, and review choices while navigating settings with the keyboard", async () => {
   const user = userEvent.setup();
   render(

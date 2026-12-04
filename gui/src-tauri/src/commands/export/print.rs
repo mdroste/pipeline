@@ -163,10 +163,15 @@ pub(in crate::commands) fn restore_print_math(
 /// export needs this small structural pass before it can share the viewer's
 /// visual hierarchy.
 pub(in crate::commands) fn style_print_issue_headers(html: String) -> String {
-    let issue_header = regex::Regex::new(r#"(?s)<p><strong>#([0-9]+)\.\s*(.*?)</strong></p>"#)
+    // One paragraph, wholly bold: pulldown-cmark ends every paragraph with a
+    // newline, so the title may not cross one or contain another bold span.
+    let issue_header = regex::Regex::new(r#"<p><strong>#([0-9]+)\.\s*([^\n]*?)</strong></p>"#)
         .expect("print issue-header regex is valid");
     issue_header
         .replace_all(&html, |captures: &regex::Captures<'_>| {
+            if captures[2].contains("<strong") || captures[2].contains("</strong>") {
+                return captures[0].to_string();
+            }
             format!(
                 "<div class=\"comment-header\"><span class=\"comment-num\">{}</span><span class=\"comment-title\">{}</span></div>",
                 &captures[1], &captures[2]

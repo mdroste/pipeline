@@ -11,6 +11,54 @@ pub async fn reconcile(
     prior: &PipelineReport,
     current: &PipelineReport,
 ) -> Result<String, String> {
+    reconcile_with_model(app, prior, current, None).await
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ComparisonModel {
+    pub provider: String,
+    pub model: String,
+    pub effort: String,
+    pub access_mode: String,
+}
+fn comparison_settings(
+    mut settings: crate::settings::Settings,
+    choice: Option<&ComparisonModel>,
+) -> Result<crate::settings::Settings, String> {
+    if let Some(choice) = choice {
+        if !matches!(
+            choice.provider.as_str(),
+            "claude" | "codex" | "antigravity" | "local"
+        ) || !matches!(
+            choice.access_mode.as_str(),
+            "subscription" | "code_api" | "api"
+        ) || choice.model.trim().is_empty()
+            || choice.model.len() > 500
+            || choice.model.contains(['\n', '\r'])
+        {
+            return Err("Choose a valid comparison model and connection".into());
+        }
+        settings.preferred_provider = choice.provider.clone();
+        settings.default_model = choice.model.clone();
+        settings.default_effort = choice.effort.clone();
+        match choice.provider.as_str() {
+            "claude" => settings.claude_access_mode = choice.access_mode.clone(),
+            "codex" => settings.codex_access_mode = choice.access_mode.clone(),
+            "local" => settings.local_model = choice.model.clone(),
+            _ => {}
+        }
+        settings.validate()?;
+    }
+    Ok(settings)
+}
+pub async fn reconcile_with_model(
+    app: &crate::emit::EventBus,
+    prior: &PipelineReport,
+    current: &PipelineReport,
+    choice: Option<ComparisonModel>,
+) -> Result<String, String> {
+    let settings = comparison_settings(crate::settings::load(), choice.as_ref())?;
     let prior_outputs = prior.all_outputs();
     let current_outputs = current.all_outputs();
 
@@ -91,7 +139,6 @@ What is the most important remaining issue?]"#
         "Reconciliation prompt",
     )?;
 
-    let settings = crate::settings::load();
     let timeout = settings.step_timeout_secs.max(60);
     let output_schema = text_artifact_schema();
     let mut last_error = String::new();
@@ -116,7 +163,7 @@ What is the most important remaining issue?]"#
             timeout,
         );
         request.output_schema = Some(output_schema.clone());
-        // Comparison runs on the default (review) model, at its thinking level.
+        // The request owns the displayed comparison choice; later defaults cannot change it.
         let effort = settings.model_effort(&settings.preferred_provider);
         request.effort = (!effort.trim().is_empty()).then(|| effort.to_string());
         request.settings = std::sync::Arc::new(settings.clone());
@@ -135,7 +182,23 @@ What is the most important remaining issue?]"#
             }
         };
         match extract_text_artifact(&raw) {
-            Ok(report) => return Ok(normalize_math_delimiters(&report)),
+            Ok(report) => {
+                return Ok(match &choice {
+                    Some(model) => format!(
+                        "{}\n\n---\nCompared with {} · {} · {}{}\n",
+                        normalize_math_delimiters(&report),
+                        model.provider,
+                        model.model,
+                        model.access_mode,
+                        if model.effort.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {} thinking", model.effort)
+                        }
+                    ),
+                    None => normalize_math_delimiters(&report),
+                })
+            }
             Err(error) => {
                 last_error = format!("Revision reconciliation returned an invalid report: {error}");
             }
@@ -271,5 +334,31 @@ mod tests {
         let (requests, result) = response_for(body, 200, 1, false).await;
         assert!(requests > 0);
         assert_eq!(result.unwrap(), "## Revision Diff\nConcern remains.");
+    }
+    #[test]
+    fn comparison_choice_overrides_a_copy_without_changing_global_defaults() {
+        let defaults = crate::settings::Settings {
+            preferred_provider: "codex".into(),
+            default_model: "global-model".into(),
+            ..Default::default()
+        };
+        let choice = ComparisonModel {
+            provider: "claude".into(),
+            model: "comparison-model".into(),
+            effort: "high".into(),
+            access_mode: "api".into(),
+        };
+        let captured = comparison_settings(defaults.clone(), Some(&choice)).unwrap();
+        assert_eq!(captured.preferred_provider, "claude");
+        assert_eq!(captured.default_model, "comparison-model");
+        assert_eq!(captured.claude_access_mode, "api");
+        assert_eq!(captured.model_effort("claude"), "high");
+        assert_eq!(defaults.default_model, "global-model");
+        assert_eq!(defaults.preferred_provider, "codex");
+        let invalid = ComparisonModel {
+            model: "".into(),
+            ..choice
+        };
+        assert!(comparison_settings(defaults, Some(&invalid)).is_err());
     }
 }

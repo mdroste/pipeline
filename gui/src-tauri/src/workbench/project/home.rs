@@ -277,15 +277,15 @@ fn working_copy_status(input: WorkingCopyInput) -> WorkbenchResult<(String, usiz
         } else {
             Path::new(&revision.entrypoint).join(path)
         };
-        let relative = full
-            .strip_prefix(&project_root)
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned());
+        let native = full.strip_prefix(&project_root).ok().map(Path::to_path_buf);
+        // The inventory keys paths with '/'. A revision captured on Windows
+        // stores them with '\', and the joined path uses native separators.
+        let relative = native.as_deref().and_then(inventory_key);
         let working = relative.as_ref().and_then(|p| files.get(p.as_str()));
         // The inventory lists a missing file for one refresh only. A path that
         // can't be checked, say under an unreadable folder, isn't known to be gone.
         let gone = || {
-            relative
+            native
                 .as_ref()
                 .is_some_and(|p| matches!(Path::new(&project_root).join(p).try_exists(), Ok(false)))
         };
@@ -455,7 +455,8 @@ pub(super) fn save_home(
     expected: i64,
     mut settings: ProjectHomeSettings,
 ) -> WorkbenchResult<ProjectRecord> {
-    if !["", "reading", "revision"].contains(&settings.layout.as_str())
+    if !["", "reading", "revision", "auto", "side-by-side", "stacked"]
+        .contains(&settings.layout.as_str())
         || settings.brief_note_ids.len() > 100
         || settings.excluded_note_ids.len() > 500
         || settings.ignored_paths.len() > 100
@@ -544,4 +545,71 @@ pub(super) fn save_home(
         expected,
         &settings,
     )
+}
+
+/// A project-relative path in the inventory's form: its parts joined with
+/// '/'. On Windows a stored manifest path also splits at '\'.
+fn inventory_key(path: &Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for component in path.components() {
+        let std::path::Component::Normal(part) = component else {
+            return None;
+        };
+        parts.extend(part.to_str()?.split(['/', '\\']).filter(|p| !p.is_empty()));
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+#[cfg(test)]
+mod working_copy_tests {
+    use super::*;
+
+    #[test]
+    fn an_edited_file_in_a_subfolder_counts_as_changed_whatever_the_separator() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::create_dir(root.join("sections")).unwrap();
+        std::fs::write(root.join("sections").join("intro.tex"), "edited").unwrap();
+        // Revisions captured on Windows store '\' paths; others store '/'.
+        for stored in ["sections\\intro.tex", "sections/intro.tex"] {
+            let revision = research::PaperRevision {
+                id: "revision".into(),
+                paper_id: "paper".into(),
+                input_kind: "source_tree".into(),
+                entrypoint: root.to_string_lossy().into_owned(),
+                dependency_manifest: json!({"files":[{"path":stored,"contentHash":"captured"}]}),
+                content_hash: "tree".into(),
+                text_reference: None,
+                compiled_artifact_id: None,
+                extraction: json!({}),
+                capture_complete: true,
+                captured_at: "t".into(),
+            };
+            let inventory = Inventory {
+                root_identity: String::new(),
+                files: vec![super::super::inventory::FileEntry {
+                    path: "sections/intro.tex".into(),
+                    hash: Some("edited".into()),
+                    size: 6,
+                    status: "present".into(),
+                    executable: false,
+                }],
+                warnings: Vec::new(),
+                captured_at: "t".into(),
+                complete: true,
+                modified_ms: Default::default(),
+            };
+            let (status, changed) = working_copy_status(WorkingCopyInput {
+                revision: Some(revision),
+                inventory: Some(inventory),
+                root: Some(root.to_string_lossy().into_owned()),
+            })
+            .unwrap();
+            assert_eq!(changed, 1, "{stored}: {status}");
+            assert!(
+                !status.contains("could not be checked"),
+                "{stored}: {status}"
+            );
+        }
+    }
 }

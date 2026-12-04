@@ -443,6 +443,34 @@ fn rerun_variables_overlay_new_defaults_like_a_fresh_run() {
 }
 
 #[test]
+fn rerun_drops_variables_and_named_inputs_the_edited_workflow_removed() {
+    let mut config = empty_test_config();
+    config.variables = vec![crate::pipeline_config::VarSpec {
+        key: "kept".to_string(),
+        ..Default::default()
+    }];
+    config.extraction.extra_inputs =
+        vec![serde_json::from_value(serde_json::json!({"key": "data"})).unwrap()];
+    let parent = std::collections::HashMap::from([
+        ("kept".to_string(), "chosen".to_string()),
+        ("journal".to_string(), "Econometrica".to_string()),
+    ]);
+    let sources = std::collections::HashMap::from([
+        ("data".to_string(), "/inputs/data.csv".to_string()),
+        ("appendix".to_string(), "/inputs/appendix.pdf".to_string()),
+    ]);
+
+    let variables = rerun_variables(&config, &parent, Default::default()).unwrap();
+    let sources = rerun_extra_input_sources(&config, &sources);
+
+    assert_eq!(variables.len(), 1);
+    assert_eq!(variables["kept"], "chosen");
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources["data"], "/inputs/data.csv");
+    validate_runtime_bindings(&config, &variables, &sources, true).unwrap();
+}
+
+#[test]
 fn a_run_with_a_secret_resumes_only_with_the_secret_entered_again_and_never_keeps_it() {
     let mut config = empty_test_config();
     config.variables = vec![

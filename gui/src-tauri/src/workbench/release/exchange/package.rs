@@ -1,27 +1,113 @@
-//! Bounded selective-package extraction and inspection.
+//! Bounded selective-package reading and inspection.
 use super::types::{
     ExchangeInspection, ExchangeManifest, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION, MAX_ENTRIES,
     MAX_ENTRY_BYTES, MAX_OBJECTS, MAX_PACKAGE_BYTES,
 };
 use super::{err, hash_file, instance_id, safe_archive_name, validate_path};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
-use std::collections::{BTreeMap, HashSet};
+use serde_json::Value;
+use sha2::{Digest as _, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::io::{Read as _, Write as _};
+use std::path::Path;
 
+/// Bounds the manifest and object records together, which are read into memory.
+const MAX_RECORD_BYTES: u64 = 512 * 1024 * 1024;
+
+/// A checked package. Records are held in memory and blobs only hashed, so
+/// inspecting or previewing a package writes nothing to disk.
 pub(super) struct Extracted {
-    _temp: tempfile::TempDir,
-    pub(super) root: PathBuf,
     pub(super) manifest: ExchangeManifest,
     pub(super) package_hash: String,
+    /// Object records by entry name.
+    objects: HashMap<String, Vec<u8>>,
+    /// Each checked blob by entry name, written beside the store's blobs.
+    /// Filled only by `extract_blobs_into`.
+    pub(super) staged: HashMap<String, tempfile::NamedTempFile>,
 }
+
+impl Extracted {
+    pub(super) fn object(&self, kind: &str, id: &str) -> WorkbenchResult<Value> {
+        let bytes = self
+            .objects
+            .get(&format!("objects/{kind}/{id}.json"))
+            .ok_or_else(|| {
+                WorkbenchError::invalid(format!("Package is missing object {kind}/{id}"))
+            })?;
+        serde_json::from_slice(bytes)
+            .map_err(|e| WorkbenchError::invalid(format!("Invalid object {id}: {e}")))
+    }
+}
+
+/// Reads one entry whole, holding it to the size its header declares.
+fn read_entry(entry: &mut zip::read::ZipFile<'_, File>) -> WorkbenchResult<Vec<u8>> {
+    let declared = entry.size();
+    let mut bytes = Vec::with_capacity(declared.min(1024 * 1024) as usize);
+    entry
+        .take(declared + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| WorkbenchError::storage("Failed to extract archive entry", error))?;
+    if bytes.len() as u64 != declared {
+        return Err(WorkbenchError::invalid(
+            "Archive entry size does not match its header",
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Hashes one entry as it streams, copying it to `sink` when there is one.
+fn hash_entry(
+    entry: &mut zip::read::ZipFile<'_, File>,
+    mut sink: Option<&mut File>,
+) -> WorkbenchResult<(String, u64)> {
+    let declared = entry.size();
+    let mut limited = entry.take(declared + 1);
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let read = limited
+            .read(&mut buffer)
+            .map_err(|error| WorkbenchError::storage("Failed to extract archive entry", error))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        if let Some(sink) = sink.as_mut() {
+            sink.write_all(&buffer[..read]).map_err(err)?;
+        }
+        total += read as u64;
+    }
+    if total != declared {
+        return Err(WorkbenchError::invalid(
+            "Archive entry size does not match its header",
+        ));
+    }
+    Ok((format!("{:x}", hasher.finalize()), total))
+}
+
+/// Reads and checks a package without writing any of it to disk.
 pub(super) fn extract(path: &str) -> WorkbenchResult<Extracted> {
+    read_package(path, None)
+}
+
+/// `extract`, also writing each blob to a temporary file in `blob_dir`, for an
+/// import to keep once the package passes every check.
+pub(super) fn extract_blobs_into(path: &str, blob_dir: &Path) -> WorkbenchResult<Extracted> {
+    read_package(path, Some(blob_dir))
+}
+
+fn read_package(path: &str, blob_dir: Option<&Path>) -> WorkbenchResult<Extracted> {
     let source = validate_path(path, "pwex")?;
+    // Before hashing: a file past the limit is refused without being read.
+    if fs::metadata(&source).map_err(err)?.len() > MAX_PACKAGE_BYTES {
+        return Err(WorkbenchError::invalid("Package exceeds 2 GiB"));
+    }
     let (package_hash, size) = hash_file(&source)?;
     if size > MAX_PACKAGE_BYTES {
         return Err(WorkbenchError::invalid("Package exceeds 2 GiB"));
     }
-    let temp = tempfile::tempdir().map_err(err)?;
     let mut archive = zip::ZipArchive::new(File::open(&source).map_err(err)?)
         .map_err(|e| WorkbenchError::invalid(format!("Invalid exchange package: {e}")))?;
     if archive.len() > MAX_ENTRIES {
@@ -29,7 +115,12 @@ pub(super) fn extract(path: &str) -> WorkbenchResult<Extracted> {
     }
     super::archive::validate_entry_paths(&mut archive)?;
     let mut total = 0u64;
+    let mut records = 0u64;
     let mut names = HashSet::new();
+    let mut manifest = None;
+    let mut objects = HashMap::new();
+    let mut blobs = HashMap::new();
+    let mut staged = HashMap::new();
     for index in 0..archive.len() {
         let mut entry = archive
             .by_index(index)
@@ -62,16 +153,32 @@ pub(super) fn extract(path: &str) -> WorkbenchResult<Extracted> {
         if total > MAX_PACKAGE_BYTES {
             return Err(WorkbenchError::invalid("Expanded package exceeds 2 GiB"));
         }
-        let destination = temp.path().join(&name);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(err)?;
+        let record = name == "manifest.json" || name.starts_with("objects/");
+        if record {
+            records = records.saturating_add(entry.size());
+            if records > MAX_RECORD_BYTES {
+                return Err(WorkbenchError::invalid("Package records exceed 512 MiB"));
+            }
         }
-        let mut output = File::create(&destination).map_err(err)?;
-        super::archive::copy_entry(&mut entry, &mut output)?;
+        if name == "manifest.json" {
+            manifest = Some(read_entry(&mut entry)?);
+        } else if record {
+            objects.insert(name, read_entry(&mut entry)?);
+        } else if name.starts_with("blobs/") {
+            let mut sink = match blob_dir {
+                Some(dir) => Some(tempfile::NamedTempFile::new_in(dir).map_err(err)?),
+                None => None,
+            };
+            let checked = hash_entry(&mut entry, sink.as_mut().map(|file| file.as_file_mut()))?;
+            if let Some(sink) = sink {
+                staged.insert(name.clone(), sink);
+            }
+            blobs.insert(name, checked);
+        }
+        // README.md and anything else is for people; nothing here reads it.
     }
-    let manifest: ExchangeManifest = serde_json::from_reader(
-        File::open(temp.path().join("manifest.json"))
-            .map_err(|_| WorkbenchError::invalid("Package manifest is missing"))?,
+    let manifest: ExchangeManifest = serde_json::from_slice(
+        &manifest.ok_or_else(|| WorkbenchError::invalid("Package manifest is missing"))?,
     )
     .map_err(|e| WorkbenchError::invalid(format!("Invalid package manifest: {e}")))?;
     if manifest.format != EXCHANGE_FORMAT || manifest.format_version != EXCHANGE_FORMAT_VERSION {
@@ -94,23 +201,14 @@ pub(super) fn extract(path: &str) -> WorkbenchResult<Extracted> {
                 "Package manifest lists unsafe or duplicate objects",
             ));
         }
-        let path = temp
-            .path()
-            .join(format!("objects/{}/{}.json", o.kind, o.id));
-        if !path.is_file() {
+        if !objects.contains_key(&format!("objects/{}/{}.json", o.kind, o.id)) {
             return Err(WorkbenchError::invalid(format!(
                 "Package is missing object {}/{}",
                 o.kind, o.id
             )));
         }
-        if !names.contains(&format!("objects/{}/{}.json", o.kind, o.id)) {
-            return Err(WorkbenchError::invalid(
-                "Package object list disagrees with entries",
-            ));
-        }
     }
-    let object_entries = names.iter().filter(|n| n.starts_with("objects/")).count();
-    if object_entries != manifest.objects.len() {
+    if objects.len() != manifest.objects.len() {
         return Err(WorkbenchError::invalid(
             "Package contains objects absent from its manifest",
         ));
@@ -119,32 +217,29 @@ pub(super) fn extract(path: &str) -> WorkbenchResult<Extracted> {
         if !safe_archive_name(&b.archive_path) || !b.archive_path.starts_with("blobs/") {
             return Err(WorkbenchError::invalid("Package blob path is unsafe"));
         }
-        let path = temp.path().join(&b.archive_path);
-        if !path.is_file() {
+        let Some((hash, size)) = blobs.get(&b.archive_path) else {
             return Err(WorkbenchError::invalid(format!(
                 "Package is missing blob {}",
                 b.archive_path
             )));
-        }
-        let (hash, size) = hash_file(&path)?;
-        if hash != b.sha256 || size != b.size_bytes {
+        };
+        if *hash != b.sha256 || *size != b.size_bytes {
             return Err(WorkbenchError::invalid(format!(
                 "Blob {} failed its hash check",
                 b.archive_path
             )));
         }
     }
-    let blob_entries = names.iter().filter(|n| n.starts_with("blobs/")).count();
-    if blob_entries != manifest.blobs.len() {
+    if blobs.len() != manifest.blobs.len() {
         return Err(WorkbenchError::invalid(
             "Package contains blobs absent from its manifest",
         ));
     }
     Ok(Extracted {
-        root: temp.path().to_path_buf(),
-        _temp: temp,
         manifest,
         package_hash,
+        objects,
+        staged,
     })
 }
 

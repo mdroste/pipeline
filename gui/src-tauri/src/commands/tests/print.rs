@@ -107,3 +107,19 @@ fn print_html_preserves_latex_until_katex_rendering() {
     assert!(!html.contains("gpt-5.6-sol"));
     assert!(html.contains("'\\\\bm':'\\\\boldsymbol'"));
 }
+
+#[test]
+fn issue_headers_stay_inside_one_wholly_bold_paragraph() {
+    let html = render_print_markdown(
+        "**#2. Title** — explanation that continues.\n\nLater paragraph ends in **bold**\n\n**#3. Own header**\n",
+    );
+    assert!(html.contains("<p><strong>#2. Title</strong> — explanation that continues.</p>"));
+    assert!(html.contains("<p>Later paragraph ends in <strong>bold</strong></p>"));
+    assert!(html.contains(
+        "<div class=\"comment-header\"><span class=\"comment-num\">3</span><span class=\"comment-title\">Own header</span></div>"
+    ));
+    assert_eq!(html.matches("comment-header").count(), 1);
+    // Two bold spans in one paragraph are not a header either.
+    let html = render_print_markdown("**#4. A** and **B**\n");
+    assert!(!html.contains("comment-header"));
+}

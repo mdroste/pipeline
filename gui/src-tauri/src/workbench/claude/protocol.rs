@@ -91,10 +91,18 @@ pub(super) fn arguments(
         }
         None => "Shell commands are available only through authorized research profiles.".into(),
     };
-    let project = if effective.capabilities.private_folder {
-        "Change files in the working folder with Bash."
-    } else {
-        "Project tools are exposed through the pipeline MCP server. File edits need Allow edits access and use project_edit."
+    // Bash is offered only with a shell root, so a private folder without one
+    // must not be described as editable with it.
+    let file_tools = effective.dynamic_tools.iter().any(|tool| {
+        tool["name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("project_"))
+    });
+    let project = match (effective.capabilities.private_folder, shell_root.is_some()) {
+        (true, true) => "Change files in the working folder with Bash.",
+        (true, false) if file_tools => "Bash is not available in this conversation on this computer. Use the pipeline project tools for files.",
+        (true, false) => "No command or file tool is available in this conversation on this computer. Put file contents in your reply instead.",
+        (false, _) => "Project tools are exposed through the pipeline MCP server. File edits need Allow edits access and use project_edit.",
     };
     args.extend(["--append-system-prompt".into(), format!("{}\n\n{project} {shell} Native filesystem and third-party tools are disabled; web access uses the enabled search and page-reading tools. Conversation history is supplied by Pipeline on each turn. Never claim to have run a tool that is unavailable.", effective.developer_instructions)]);
     if let Some(model) = model.filter(|s| !s.is_empty()) {
@@ -142,6 +150,40 @@ pub(super) fn control_response(id: &Value, response: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_folder_without_a_shell_is_not_told_to_use_bash() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(temp.path()).unwrap();
+        let session = store
+            .create_session(crate::workbench::store::CreateSessionRequest {
+                workspace_id: None,
+                title: "Unfiled".into(),
+                operation_id: "session".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let effective = crate::workbench::research::resolve_harness(&store, &session).unwrap();
+        assert!(effective.capabilities.private_folder);
+        let prompt = |root: Option<&std::path::Path>| {
+            let args = arguments(&effective, None, None, root, Mode::Sandbox);
+            let at = args
+                .iter()
+                .position(|a| a == "--append-system-prompt")
+                .unwrap();
+            (args[at + 1].clone(), args)
+        };
+        let (without, args) = prompt(None);
+        assert!(!without.contains("Bash"), "{without}");
+        assert!(without.contains("Put file contents in your reply"));
+        let tools = args.iter().position(|a| a == "--tools").unwrap();
+        assert!(!args[tools + 1].contains("Bash"));
+        let root = store.runtime_root(&session).unwrap();
+        let (with, _) = prompt(Some(&root));
+        assert!(with.contains("Change files in the working folder with Bash."));
+    }
+
     #[test]
     fn rejects_missing_catalog_and_unsupported_model_effort() {
         let init = json!({"models":[{"value":"sonnet","supportedEffortLevels":["low","high"]}]});

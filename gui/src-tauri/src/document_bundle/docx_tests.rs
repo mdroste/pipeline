@@ -98,6 +98,20 @@ fn a_table_ending_in_an_empty_cell_keeps_the_paragraph_after_it() {
 }
 
 #[test]
+fn a_cell_with_a_pipe_or_line_break_stays_one_table_cell() {
+    let body = table(&[
+        vec![cell(&paragraph("Model 1")), cell(&paragraph("x | y"))],
+        vec![
+            cell(r#"<w:p><w:r><w:t>first</w:t><w:br/><w:t>second</w:t></w:r></w:p>"#),
+            cell(&paragraph("1")),
+        ],
+    ]);
+    let text = extract(&body);
+    assert!(text.contains(r"| Model 1 | x \| y |"), "{text}");
+    assert!(text.contains("| first<br>second | 1 |"), "{text}");
+}
+
+#[test]
 fn an_empty_cell_inside_a_row_keeps_the_next_cell_in_the_running_text() {
     let body = table(&[vec![
         cell(&paragraph("First")),
@@ -368,7 +382,7 @@ Final paragraph with entities: <5% α α.\n\n\
 ### Table 1\n\n\
 | Variable | Estimate |\n\
 | --- | --- |\n\
-| Output(log) | -0.2 |\n\n\
+| Output<br>(log) | -0.2 |\n\n\
 ## Footnotes\n\n\
 1. A note over two paragraphs.\n\n";
 
@@ -384,7 +398,7 @@ fn an_ordinary_document_extracts_to_exactly_the_same_markdown() {
     assert_eq!(text, ORDINARY_MARKDOWN);
     let parsed = parse_docx(&path).unwrap();
     assert_eq!(parsed.tables.len(), 1);
-    assert_eq!(parsed.tables[0][1], ["Output(log)", "-0.2"]);
+    assert_eq!(parsed.tables[0][1], ["Output\n(log)", "-0.2"]);
     assert_eq!(parsed.equations.len(), 1);
 }
 

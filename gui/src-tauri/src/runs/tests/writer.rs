@@ -501,3 +501,27 @@ fn author_note_survives_interruption_and_old_manifests_default_to_none() {
         .author_note
         .is_none());
 }
+
+#[test]
+fn a_taken_run_id_is_reported_without_touching_that_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let existing = temp.path().join("taken");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("manifest.json"), "{}").unwrap();
+    let error = RunWriter::create_in(temp.path(), "taken").err().unwrap();
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(fs::read(existing.join("manifest.json")).unwrap(), b"{}");
+}
+
+/// A run whose first manifest cannot be saved leaves no folder behind and
+/// reports why, rather than reading as an id collision.
+#[test]
+#[cfg(unix)]
+fn a_failed_first_manifest_removes_the_new_run_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    crate::safety::simulate_sync_failure(Some((libc::EIO, false)));
+    let created = RunWriter::create_in(temp.path(), "unsaved");
+    crate::safety::simulate_sync_failure(None);
+    assert!(created.err().unwrap().contains("Failed to sync"));
+    assert!(!temp.path().join("unsaved").exists());
+}

@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { beforeEach, expect, it, vi } from "vitest";
 import type {
@@ -6,6 +13,7 @@ import type {
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
 import ConversationArtifacts from "./ConversationArtifacts";
+import { appEvents } from "../lib/appEvents";
 
 const mocks = vi.hoisted(() => ({
   listConversationFiles: vi.fn(),
@@ -167,10 +175,15 @@ it("finds assistant-linked files in the working copy and pages through earlier m
     scopeRoot: root,
     listing: null,
   });
-  mocks.transcriptPage.mockResolvedValue({
-    items: [message("earlier", "[Old script](older.py)")],
-    nextCursor: null,
-  });
+  mocks.transcriptPage
+    .mockResolvedValueOnce({
+      items: [message("earlier", "[Old script](older.py)")],
+      nextCursor: { id: "earlier", createdAt: "then" },
+    })
+    .mockResolvedValueOnce({
+      items: [message("oldest", "[Oldest script](oldest.py)")],
+      nextCursor: null,
+    });
   mocks.previewConversationFile.mockResolvedValue({
     path: "results.md",
     text: "# Results",
@@ -208,4 +221,134 @@ it("finds assistant-linked files in the working copy and pages through earlier m
     await within(tree).findByRole("treeitem", { name: "older.py" }),
   ).toBeVisible();
   expect(mocks.transcriptPage).toHaveBeenCalledWith("conversation", before);
+  expect(
+    await within(tree).findByRole("treeitem", { name: "oldest.py" }),
+  ).toBeVisible();
+  expect(mocks.transcriptPage).toHaveBeenCalledTimes(2);
+  expect(
+    screen.getByText("Linked in this conversation · All messages searched"),
+  ).toBeVisible();
+});
+
+it("stops an earlier-file search and ignores the in-flight page", async () => {
+  mocks.listConversationFiles.mockResolvedValue({
+    scopeRoot: "/project",
+    listing: null,
+  });
+  let resolve!: (value: unknown) => void;
+  mocks.transcriptPage.mockReturnValue(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  render(
+    <ConversationArtifacts
+      snapshot={{
+        ...snapshot,
+        olderCursor: { id: "before", createdAt: "then" },
+      }}
+      active={false}
+      initial={null}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Find files in earlier messages",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Stop searching" }));
+  await act(async () =>
+    resolve({
+      items: [message("old", "[File](ignored.py)")],
+      nextCursor: { id: "older", createdAt: "then" },
+    }),
+  );
+  expect(screen.queryByRole("treeitem", { name: "ignored.py" })).toBeNull();
+  expect(mocks.transcriptPage).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole("button", { name: "Find files in earlier messages" }),
+  ).toBeEnabled();
+});
+
+it("preserves the opened file when moving from conversation files to project files", async () => {
+  const onClose = vi.fn();
+  const emit = vi.spyOn(appEvents, "emit");
+  mocks.listConversationFiles.mockResolvedValue({
+    scopeRoot: "/project",
+    listing: null,
+  });
+  mocks.previewConversationFile.mockResolvedValue({
+    path: "results.md",
+    text: "# Results",
+    mime: "text/plain",
+    editable: false,
+  });
+  render(
+    <ConversationArtifacts
+      snapshot={{
+        ...snapshot,
+        session: { ...snapshot.session, workspaceId: "project" },
+        workspace: {
+          id: "project",
+          root: "/project",
+        } as ConversationSnapshot["workspace"],
+        items: [message("link", "[Results](results.md)")],
+      }}
+      active={false}
+      initial={null}
+      onClose={onClose}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("treeitem", { name: "results.md" }));
+  await screen.findByRole("heading", { name: "Results" });
+  fireEvent.click(screen.getByRole("button", { name: "Open project files" }));
+  await waitFor(() =>
+    expect(emit).toHaveBeenCalledWith("open-file", {
+      workspaceId: "project",
+      location: expect.objectContaining({ path: "results.md" }),
+    }),
+  );
+  expect(
+    JSON.parse(sessionStorage.getItem("pipeline.openFile.project")!),
+  ).toMatchObject({ path: "results.md" });
+  expect(onClose).toHaveBeenCalledOnce();
+  emit.mockRestore();
+});
+
+it("clears a failed file-list load once a later load succeeds", async () => {
+  mocks.listConversationFiles
+    .mockRejectedValueOnce(new Error("The working folder is unavailable."))
+    .mockResolvedValue({
+      scopeRoot: "/private/conversation",
+      listing: {
+        directory: "",
+        entries: [{ name: "estimate.do", path: "estimate.do", kind: "file" }],
+        truncated: false,
+      },
+    });
+  const view = render(
+    <ConversationArtifacts
+      snapshot={snapshot}
+      active
+      initial={null}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The working folder is unavailable.",
+  );
+  // The turn ends, and the panel reloads its files.
+  view.rerender(
+    <ConversationArtifacts
+      snapshot={snapshot}
+      active={false}
+      initial={null}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(
+    await screen.findByRole("treeitem", { name: "estimate.do" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

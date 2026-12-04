@@ -17,6 +17,7 @@ export interface AutomationSummary extends AutomationRef {
   reason: string | null;
   updatedAt: number;
   dueAt: number | null;
+  projectName?: string | null;
 }
 export type AutomationDetail =
   | { kind: "task"; run: TaskRun }
@@ -35,8 +36,16 @@ export const researchAutomationStatus = (
 ) => (kind === "research" ? missionState(state) : discoveryStatus(state));
 
 export const automationClient = {
-  list: (view: string, offset = 0) =>
-    invoke<AutomationSummary[]>("automation_list", { view, offset }),
+  list: (
+    view: string,
+    offset = 0,
+    filters?: { query: string; project: string; kind: string; state: string },
+  ) =>
+    invoke<AutomationSummary[]>("automation_list", {
+      view,
+      offset,
+      ...(filters ? { filters } : {}),
+    }),
   get: async (ref: AutomationRef): Promise<AutomationDetail> => {
     if (ref.kind === "research")
       return { kind: "research", run: await missionClient.get(ref.id) };

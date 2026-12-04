@@ -104,6 +104,7 @@ fn completed_output() -> ExecutionOutput {
         stderr_truncated: false,
         wrapper_completed_after_stop: false,
         process_started: true,
+        refused_before_launch: false,
     }
 }
 
@@ -442,7 +443,7 @@ fn finalization_journal_replay_is_idempotent_and_identity_bound() {
 }
 
 #[test]
-fn an_unknown_outcome_keeps_its_journal_so_it_can_be_reconciled() {
+fn an_unknown_process_outcome_is_not_offered_a_reconcile_that_changes_nothing() {
     let f = fixture();
     let prepared = prepare(&f, "exit 0", &[]);
     let id = prepared.execution_id.clone();
@@ -451,10 +452,15 @@ fn an_unknown_outcome_keeps_its_journal_so_it_can_be_reconciled() {
     output.outcome = "outcome_unknown".into();
     let receipt = finalize_execution(&f.store, prepared, output).unwrap();
     assert_eq!(receipt.outcome, "outcome_unknown");
-    let kept: Value = serde_json::from_str(&journal(&f.store, &id).unwrap()).unwrap();
-    assert_eq!(kept["stdout"], "completed output\n");
+    assert_eq!(receipt.stdout.as_deref(), Some("completed output\n"));
+    // The journal said no more than the receipt now does, so it is not kept,
+    // and no reconcile that would leave the job as it is is offered.
+    assert_eq!(journal(&f.store, &id), None);
     let jobs = crate::workbench::research::jobs::list_jobs(&f.store, &f.workspace_id).unwrap();
-    assert!(jobs[0].can_reconcile);
+    assert!(!jobs[0].can_reconcile);
+    assert!(
+        crate::workbench::research::jobs::reconcile_job(&f.store, &f.workspace_id, &id).is_err()
+    );
 }
 
 #[test]

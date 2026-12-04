@@ -106,3 +106,74 @@ fn file_operations_run_through_studio_and_stay_on_record() {
         0
     );
 }
+
+fn working_copy(f: &Fixture, paths: &[&str]) -> String {
+    let task = tasks::create_task(&f.store, &f.ws, "Edit".into(), None, vec![], vec![]).unwrap();
+    tasks::checkpoint(
+        &f.store,
+        &f.ws,
+        &task.id,
+        paths.iter().map(|p| p.to_string()).collect(),
+        "copy",
+    )
+    .unwrap()
+    .id
+}
+
+#[test]
+fn a_copy_with_a_job_in_it_takes_no_staged_edit() {
+    let f = fixture();
+    fs::write(f.root.join("notes.md"), "notes").unwrap();
+    let cp = working_copy(&f, &["notes.md"]);
+    let copy = session_task_root(&f.store, &f.ws, &cp).unwrap();
+    let held = research::jobs::hold_folder_for_test(&f.ws, &copy);
+    // The job declared none of this file, but capture would refuse the copy.
+    let error = stage_text(
+        &f.store,
+        &f.ws,
+        &cp,
+        "notes.md",
+        Some(&hash(b"notes")),
+        "edited",
+    )
+    .unwrap_err();
+    assert!(error.message.contains("this working copy"), "{error:?}");
+    assert_eq!(fs::read_to_string(copy.join("notes.md")).unwrap(), "notes");
+    drop(held);
+    stage_text(
+        &f.store,
+        &f.ws,
+        &cp,
+        "notes.md",
+        Some(&hash(b"notes")),
+        "edited",
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(copy.join("notes.md")).unwrap(), "edited");
+}
+
+#[test]
+fn a_build_in_a_working_copy_subfolder_can_be_saved() {
+    let f = fixture();
+    fs::create_dir(f.root.join("paper")).unwrap();
+    fs::write(f.root.join("paper/main.tex"), "\\documentclass{article}").unwrap();
+    let cp = working_copy(&f, &["paper/main.tex"]);
+    let config = BuildConfig {
+        document_id: None,
+        name: "Paper".into(),
+        checkpoint_id: Some(cp.clone()),
+        directory: "paper".into(),
+        root_document: "main.tex".into(),
+        expected_pdf: "main.pdf".into(),
+        engine: "pdflatex".into(),
+        automatic_dependencies: false,
+        executable: None,
+        timeout_seconds: 120,
+        inputs: vec!["main.tex".into()],
+        advanced_argv: None,
+    };
+    save_build(&f.store, &f.ws, None, 0, config.clone()).unwrap();
+    let mut escape = config;
+    escape.directory = "..".into();
+    assert!(save_build(&f.store, &f.ws, None, 0, escape).is_err());
+}

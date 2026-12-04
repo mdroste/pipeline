@@ -14,7 +14,9 @@ pub(super) fn apply(store: &Store, id: &str, v: &Value) -> WorkbenchResult<()> {
     let tx = c
         .transaction()
         .map_err(|e| WorkbenchError::storage("Begin execution finalization", e))?;
-    if v["testOnly"] == true {
+    // A test turned away before launch, such as one stopped while it waited,
+    // never tried the command, so it leaves the last test result as it was.
+    if v["testOnly"] == true && v["validation"]["refusedBeforeLaunch"] != true {
         let status = if v["outcome"] == "completed" {
             "passed"
         } else {
@@ -35,15 +37,14 @@ pub(super) fn apply(store: &Store, id: &str, v: &Value) -> WorkbenchResult<()> {
     }
     tx.execute("UPDATE research_executions SET outcome=?2,ended_at=?3,exit_status=?4,stdout_text=?5,stderr_text=?6,output_manifest_json=?7,validation_json=?8 WHERE id=?1",params![id,v["outcome"].as_str(),v["endedAt"].as_str(),v["exitStatus"].as_i64(),v["stdout"].as_str(),v["stderr"].as_str(),v["outputs"].to_string(),v["validation"].to_string()])
         .map_err(|e|WorkbenchError::storage("Finalize execution receipt",e))?;
-    // The receipt now holds all of it. Only an unknown outcome can still be
-    // reconciled, so only that keeps the journal.
-    if v["outcome"] != "outcome_unknown" {
-        tx.execute(
-            "UPDATE execution_jobs SET finalization_json=NULL WHERE execution_id=?1",
-            [id],
-        )
-        .map_err(|e| WorkbenchError::storage("Clear finalization journal", e))?;
-    }
+    // The receipt now holds all of it. A journal is worth keeping only while
+    // the receipt lags behind it, so even one that itself says the outcome is
+    // unknown goes: replaying it would leave the job exactly as it is.
+    tx.execute(
+        "UPDATE execution_jobs SET finalization_json=NULL WHERE execution_id=?1",
+        [id],
+    )
+    .map_err(|e| WorkbenchError::storage("Clear finalization journal", e))?;
     tx.commit()
         .map_err(|e| WorkbenchError::storage("Commit execution finalization", e))
 }

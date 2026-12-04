@@ -215,11 +215,10 @@ pub fn import_comment(
     if let Ok(old) = record(store, ws, &key, "github_comment") {
         return record(store, ws, old.body["taskId"].as_str().unwrap_or(""), "task");
     }
-    let objective = format!(
-        "{}\n\n{}\n{}",
+    let objective = comment_objective(
         comment["body"].as_str().unwrap_or(""),
         comment["url"].as_str().unwrap_or(""),
-        source
+        &source,
     );
     let task = tasks::create_task(
         store,
@@ -238,4 +237,20 @@ pub fn import_comment(
         &json!({"taskId":task.id,"snapshotId":snapshot.id,"snapshotHash":snapshot.content_hash,"comment":comment}),
     )?;
     Ok(task)
+}
+
+/// A task objective that quotes the comment and keeps its link and source. A
+/// body too long for an objective is shortened; the github_comment record keeps
+/// the whole comment.
+fn comment_objective(body: &str, url: &str, source: &str) -> String {
+    let suffix = format!("\n\n{url}\n{source}");
+    if body.len() + suffix.len() <= tasks::OBJECTIVE_LIMIT {
+        return format!("{body}{suffix}");
+    }
+    let marker = "\n… (shortened; the full comment is kept with the linked snapshot)";
+    let room = tasks::OBJECTIVE_LIMIT.saturating_sub(suffix.len() + marker.len());
+    format!(
+        "{}{marker}{suffix}",
+        crate::workbench::search::prefix(body, room)
+    )
 }

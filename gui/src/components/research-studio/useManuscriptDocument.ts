@@ -179,6 +179,16 @@ export function useManuscriptDocument({
       draftStorage.forget(next);
     }
   };
+  /** Whether edit copy `copy` holds an unsaved draft of `target`. */
+  const hasDraftIn = (copy: string, target: string) => {
+    try {
+      return (
+        readFileDraft(projectFileScope(workspaceId, copy), target) !== null
+      );
+    } catch {
+      return false;
+    }
+  };
   const forgetDraft = () => {
     cached.current = null;
     try {
@@ -344,6 +354,8 @@ export function useManuscriptDocument({
     compare,
     saveCurrent,
     save,
-    hasRetainedDraft: Boolean(cached.current),
+    /** A draft saved before shared drafts, kept with its file and copy. */
+    hasLegacyDraft: Boolean(cached.current),
+    hasDraftIn,
   };
 }

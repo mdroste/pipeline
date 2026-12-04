@@ -1,26 +1,10 @@
-import { stateLabel } from "../../lib/taskPresentation";
+import WorkStatus from "../../ui/WorkStatus";
 import { type Chain, type Step } from "../../lib/taskTypes";
 import { describeStep } from "./language";
 import Badge, { type StatusTone } from "../../ui/Badge";
 
 export function Status({ state }: { state: string }) {
-  const tones: Record<string, StatusTone> = {
-    running: "running",
-    queued: "running",
-    attention: "attention",
-    unknown: "attention",
-    finished: "ok",
-    completed: "ok",
-    failed: "error",
-  };
-  return (
-    <Badge
-      className="task-status"
-      kind={tones[state] ?? "idle"}
-      label={stateLabel(state)}
-      showLabel
-    />
-  );
+  return <WorkStatus state={state} className="task-status" />;
 }
 
 /** Research runtimes supply their own labels; the list shares only visual tone. */

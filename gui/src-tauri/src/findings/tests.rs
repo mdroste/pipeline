@@ -216,3 +216,28 @@ fn an_explicit_findings_step_never_falls_back_to_another_step() {
     assert_eq!(products.primary_step_id, "declared");
     assert!(products.findings.is_none());
 }
+
+#[test]
+fn duplicate_long_ids_get_distinct_bounded_suffixes() {
+    let finding = |id: &str| serde_json::json!({"id": id, "title": "Issue", "body": "Details"});
+    let cases: Vec<Vec<String>> = vec![
+        vec!["a".repeat(1000); 3],
+        vec![
+            format!("{}x", "b".repeat(1000)),
+            format!("{}y", "b".repeat(1000)),
+        ],
+        vec!["\u{8BBA}".repeat(400); 3],
+        vec!["c".repeat(998); 11],
+    ];
+    for ids in cases {
+        let issues: Vec<Value> = ids.iter().map(|id| finding(id)).collect();
+        let text = serde_json::json!({ "issues": issues }).to_string();
+        let parsed = parse_structured_output(&output(&text)).unwrap();
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(parsed.findings.len(), ids.len());
+        for finding in &parsed.findings {
+            assert!(finding.id.len() <= MAX_REFERENCE_BYTES);
+            assert!(seen.insert(finding.id.clone()), "duplicate id");
+        }
+    }
+}

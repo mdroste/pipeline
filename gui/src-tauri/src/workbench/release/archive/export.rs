@@ -18,7 +18,6 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use zip::write::SimpleFileOptions;
 
 pub(super) fn collect_files(root: &Path) -> WorkbenchResult<Vec<PathBuf>> {
@@ -75,11 +74,9 @@ fn snapshot_database(source: &Connection, target: &Path) -> WorkbenchResult<()> 
     let backup = Backup::new(source, &mut destination).map_err(|error| {
         WorkbenchError::storage("Failed to start consistent archive snapshot", error)
     })?;
-    backup
-        .run_to_completion(100, Duration::from_millis(5), None)
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to finish consistent archive snapshot", error)
-        })?;
+    super::restore::copy_database(&backup).map_err(|error| {
+        WorkbenchError::storage("Failed to finish consistent archive snapshot", error)
+    })?;
     Ok(())
 }
 
@@ -196,7 +193,7 @@ pub fn export_archive_without(
     // installation. A restored archive must opt in as a new sync device.
     snapshot
         .execute_batch(
-            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied;",
+            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports;",
         )
         .map_err(|error| {
             WorkbenchError::storage("Failed to remove local sync settings from archive", error)

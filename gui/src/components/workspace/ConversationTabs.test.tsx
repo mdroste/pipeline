@@ -73,6 +73,31 @@ it("reorders, closes and forgets tabs, including another project's", () => {
   expect(loadConversationTabs("other")).toEqual([]);
 });
 
+it("moves an open conversation's tab with it to another project", () => {
+  localStorage.setItem(
+    "pipeline.workspace.openConversations.other",
+    JSON.stringify([{ id: "x", title: "Elsewhere" }]),
+  );
+  const view = render(<Harness sessionId="a" />);
+  view.rerender(<Harness sessionId="c" />);
+  // The move began in "project"; the page follows the conversation before
+  // that move forgets its old tab.
+  const started = api;
+  view.rerender(<Harness workspaceId="other" sessionId="c" />);
+  act(() => started.forget("c", "project"));
+  expect(screen.getByText("Elsewhere, Gamma")).toBeInTheDocument();
+  expect(loadConversationTabs("other")).toEqual([
+    { id: "x", title: "Elsewhere" },
+    { id: "c", title: "Gamma" },
+  ]);
+  expect(loadConversationTabs("project")).toEqual([
+    { id: "a", title: "Alpha" },
+  ]);
+  // A close from the earlier project no longer reaches this one's tabs.
+  act(() => started.close("x"));
+  expect(screen.getByText("Elsewhere, Gamma")).toBeInTheDocument();
+});
+
 it("ignores damaged saved tabs", () => {
   localStorage.setItem(
     "pipeline.workspace.openConversations.project",

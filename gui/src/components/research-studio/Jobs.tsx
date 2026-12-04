@@ -176,10 +176,17 @@ export default function Jobs({
     !active.length &&
     jobs[0]?.execution.outcome === "completed" &&
     !jobs.some((j) => j.canReconcile);
-  if ((settled || !jobs.length) && !error) return null;
+  const hidden = (settled || !jobs.length) && !error;
+  // A panel that disappears while expanded must not keep polling or reading
+  // a log as if it were open, and it comes back collapsed.
+  useEffect(() => {
+    if (hidden) setOpen(false);
+  }, [hidden]);
+  if (hidden) return null;
   return (
     <details
       className="project-jobs"
+      open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="cursor-pointer text-ink-muted">

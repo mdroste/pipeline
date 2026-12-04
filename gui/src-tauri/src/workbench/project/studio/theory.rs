@@ -488,6 +488,12 @@ pub(super) fn convert_direction(
 
 fn comment(path: &str, text: &str) -> String {
     if path.ends_with(".md") {
+        // "--" may not appear inside an HTML comment, and "-->" would end it
+        // early and show the rest as manuscript text.
+        let mut text = text.to_owned();
+        while text.contains("--") {
+            text = text.replace("--", "- -");
+        }
         format!("<!-- {text} -->\n")
     } else {
         format!("% {text}\n")
@@ -728,4 +734,27 @@ pub fn theory_overview(store: &Store, ws: &str) -> WorkbenchResult<TheoryOvervie
         directions,
         evidence,
     })
+}
+
+#[cfg(test)]
+mod marker_tests {
+    use super::comment;
+
+    #[test]
+    fn markdown_markers_stay_comments_whatever_the_title_holds() {
+        for title in [
+            "Convergence: x_n --> x",
+            "a --- b",
+            "<!-- nested -->",
+            "x -",
+        ] {
+            let marker = comment("notes.md", title);
+            let inner = marker
+                .strip_prefix("<!-- ")
+                .and_then(|m| m.strip_suffix(" -->\n"))
+                .unwrap();
+            assert!(!inner.contains("--"), "{marker}");
+        }
+        assert_eq!(comment("main.tex", "x --> y"), "% x --> y\n");
+    }
 }

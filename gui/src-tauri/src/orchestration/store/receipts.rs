@@ -75,9 +75,11 @@ impl Store {
 
     /// Retry moves an old receipt into the append-only event in the same transaction
     /// that frees its address. It still counts against its enclosing group instances.
+    /// An attempt bounced at admission is journaled while still "running"; it never
+    /// ran, so it does not count.
     pub fn retried_addresses(&self, run: &str) -> Result<Vec<String>> {
         let c = self.connection()?;
-        let mut q=c.prepare("SELECT json_extract(j.value,'$.address') FROM events e, json_each(CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END,'$.attempts') j WHERE e.run_id=?1 AND e.kind='retry'").map_err(err)?;
+        let mut q=c.prepare("SELECT json_extract(j.value,'$.address') FROM events e, json_each(CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END,'$.attempts') j WHERE e.run_id=?1 AND e.kind='retry' AND json_extract(j.value,'$.state') IN ('failed','unknown')").map_err(err)?;
         let rows = q.query_map([run], |r| r.get(0)).map_err(err)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(err)
@@ -164,13 +166,16 @@ impl Store {
         result
             .into_iter()
             .map(|mut event| {
-                // Legacy retry events contain plain text and remain readable.
+                // Legacy retry events contain plain text and remain readable. A
+                // detail that doesn't parse is shown as written rather than
+                // hiding the run's whole activity log.
                 if event.kind == "retry" && event.detail.starts_with('{') {
-                    let retry: RetryEvent = serde_json::from_str(&event.detail).map_err(err)?;
-                    event.detail = retry.detail;
-                    event.attempts = retry.attempts;
+                    if let Ok(retry) = serde_json::from_str::<RetryEvent>(&event.detail) {
+                        event.detail = retry.detail;
+                        event.attempts = retry.attempts;
+                    }
                 }
-                Ok(event)
+                Ok::<_, String>(event)
             })
             .collect()
     }
@@ -213,6 +218,8 @@ impl TaskRun {
 
 #[derive(Serialize, Deserialize)]
 struct RetryEvent {
+    /// 1.7.0 wrote busy bounces with "reason" in place of "detail".
+    #[serde(default, alias = "reason")]
     detail: String,
     attempts: Vec<Receipt>,
 }

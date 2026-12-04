@@ -34,10 +34,10 @@ pub use import_apply::import_exchange;
 pub use import_plan::preview_import;
 pub use package::inspect_exchange;
 pub use types::{
-    BlobEntry, ExchangeConflict, ExchangeInspection, ExchangeManifest, ExchangePreview,
-    ExchangeReport, ExchangeSelection, ExchangeTarget, ExportExchangeRequest, ExternalReference,
-    ImportExchangeRequest, ImportPreview, ImportReport, ObjectDecision, ObjectEntry,
-    EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION, RECORD_KINDS,
+    BlobArtifact, BlobEntry, ExchangeConflict, ExchangeInspection, ExchangeManifest,
+    ExchangePreview, ExchangeReport, ExchangeSelection, ExchangeTarget, ExportExchangeRequest,
+    ExternalReference, ImportExchangeRequest, ImportPreview, ImportReport, ObjectDecision,
+    ObjectEntry, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION, RECORD_KINDS,
 };
 
 fn err(e: impl std::fmt::Display) -> WorkbenchError {

@@ -1,3 +1,4 @@
+import ModelPicker from "../ModelPicker";
 import { useState } from "react";
 
 import { open as openUrl } from "@tauri-apps/plugin-shell";
@@ -28,7 +29,6 @@ export function LocalProviderSection({
   catalogs,
   catalogBlocked,
   catalogLoading,
-  discoveryInputChanged,
   loadCatalog,
 }: {
   settings: Settings;
@@ -94,31 +94,14 @@ export function LocalProviderSection({
         onSave={(value) => setSettings({ ...settings, local_api_key: value })}
       />
       <Field label="Model">
-        <select
-          aria-label="Local Model"
+        <ModelPicker
+          label="Local Model"
           value={settings.local_model}
+          catalog={localCatalog}
           disabled={catalogBlocked.local}
-          onChange={(e) =>
-            setSettings({ ...settings, local_model: e.target.value })
-          }
-          className={`${selectClass} font-mono disabled:cursor-not-allowed disabled:opacity-50`}
-        >
-          <option value="">Select a model…</option>
-          {localCatalog?.models.map((model) => (
-            <option key={model.id} value={model.id}>
-              {model.display_name || model.id}
-            </option>
-          ))}
-          {settings.local_model &&
-            !discoveryInputChanged.local &&
-            !localCatalog?.models.some(
-              (model) => model.id === settings.local_model,
-            ) && (
-              <option value={settings.local_model}>
-                {settings.local_model} (saved, not available)
-              </option>
-            )}
-        </select>
+          automaticLabel="Select a model…"
+          onChange={(local_model) => setSettings({ ...settings, local_model })}
+        />
         <CatalogStatus
           blocked={catalogBlocked.local}
           catalog={localCatalog}

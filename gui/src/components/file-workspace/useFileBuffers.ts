@@ -23,6 +23,11 @@ export interface Buffer {
   status: string;
   /** The last check found no file here. It stays watched until it returns. */
   missing?: boolean;
+  /**
+   * `file` keeps the text a draft started from, but the file on disk has
+   * changed since. Discarding the draft must read the file again.
+   */
+  stale?: boolean;
 }
 /** Clean files kept in memory beyond the ones on screen. */
 const RETAINED_CLEAN = 12;
@@ -61,25 +66,37 @@ export function useFileBuffers({
   const latest = useRef(buffers);
   latest.current = buffers;
   const owner = useRef({});
+  /**
+   * Every change builds on `latest.current` and stores the result there at
+   * once. A functional update would not reach `latest.current` until render,
+   * so a later change in the same task would overwrite it.
+   */
+  const commit = useCallback(
+    (change: (old: Record<string, Buffer>) => Record<string, Buffer>) => {
+      const next = change(latest.current);
+      if (next === latest.current) return;
+      latest.current = next;
+      setBuffers(next);
+    },
+    [],
+  );
   useEffect(
     () =>
       subscribeFileDrafts(adapter.id, (value, source) => {
         if (source === owner.current) return;
         const old = latest.current[value.file.path];
         if (!old || !old.file.editable) return;
-        const next = {
-          ...latest.current,
+        commit((buffers) => ({
+          ...buffers,
           [value.file.path]: {
             ...old,
             file: { ...old.file, ...value.file },
             draft: value.draft,
             status: "",
           },
-        };
-        latest.current = next;
-        setBuffers(next);
+        }));
       }),
-    [adapter.id],
+    [adapter.id, commit],
   );
   const [saving, setSaving] = useState<string | null>(null);
   const pending = useRef(new Map<string, Promise<void>>());
@@ -102,6 +119,38 @@ export function useFileBuffers({
     (path: string) => fileDraftKey(adapter.id, path),
     [adapter.id],
   );
+  /** The retained draft of a file that is gone, as a buffer, or null. */
+  const missingFileDraft = useCallback(
+    (path: string, cause: unknown): Buffer | null => {
+      if ((cause as { code?: unknown } | null)?.code !== "file_missing")
+        return null;
+      let retained: ReturnType<typeof readFileDraft> = null;
+      try {
+        retained = readFileDraft(adapter.id, path);
+      } catch {
+        return null;
+      }
+      if (!retained) return null;
+      return {
+        file: {
+          path,
+          hash: retained.file.hash,
+          text: retained.file.text,
+          bytes: new TextEncoder().encode(retained.file.text).length,
+          base64: null,
+          mime: "text/plain",
+          editable: true,
+          truncated: false,
+          externalPath: null,
+          stamp: null,
+        },
+        draft: retained.draft,
+        missing: true,
+        status: "This file was moved or deleted. Your draft is still open.",
+      };
+    },
+    [adapter.id],
+  );
   const load = useCallback(
     async (
       path: string,
@@ -116,7 +165,17 @@ export function useFileBuffers({
       }
       const before = latest.current[path];
       const operation = (async () => {
-        const file = preview ?? (await adapter.read(path));
+        let file: FilePreview;
+        try {
+          file = preview ?? (await adapter.read(path));
+        } catch (cause) {
+          // A file deleted while its tab held only a retained draft (never
+          // read since a restart) opens the draft rather than losing its tab.
+          const retained = reload ? null : missingFileDraft(path, cause);
+          if (!retained || !alive.current) throw cause;
+          commit((old) => (old[path] ? old : { ...old, [path]: retained }));
+          return;
+        }
         let draft = file.text ?? "";
         let base = file;
         let status = "";
@@ -159,7 +218,7 @@ export function useFileBuffers({
           if (!edited) release(file);
           return;
         }
-        setBuffers((old) => ({
+        commit((old) => ({
           ...old,
           [path]: kept(old[path])
             ? {
@@ -167,7 +226,7 @@ export function useFileBuffers({
                 status:
                   "The file was not reloaded because you made more edits. Your draft is still open.",
               }
-            : { file: base, draft, status },
+            : { file: base, draft, status, stale: file.hash !== base.hash },
         }));
       })();
       pending.current.set(path, operation);
@@ -177,7 +236,7 @@ export function useFileBuffers({
         pending.current.delete(path);
       }
     },
-    [adapter, draftKey, release],
+    [adapter, commit, draftKey, missingFileDraft, release],
   );
   const persisted = useRef(new WeakMap<Buffer, string>());
   const retain = useCallback(
@@ -235,22 +294,20 @@ export function useFileBuffers({
       if (!excess.length) return;
       recent.current = recent.current.filter((p) => !excess.includes(p));
       for (const path of excess) release(latest.current[path]?.file);
-      setBuffers((old) => {
+      commit((old) => {
         const next = { ...old };
         for (const path of excess) delete next[path];
         return next;
       });
     },
-    [release],
+    [commit, release],
   );
   const update = useCallback(
     (path: string, change: (buffer: Buffer) => Buffer) => {
       const current = latest.current[path];
       if (!current) return;
-      const next = { ...latest.current, [path]: change(current) };
-      latest.current = next;
-      setBuffers(next);
-      const buffer = next[path];
+      const buffer = change(current);
+      commit((old) => ({ ...old, [path]: buffer }));
       if (buffer.file.editable)
         publishFileDraft(
           adapter.id,
@@ -265,7 +322,7 @@ export function useFileBuffers({
           owner.current,
         );
     },
-    [adapter.id],
+    [adapter.id, commit],
   );
   const save = async (path: string, replacement?: string) => {
     const buffer = latest.current[path];
@@ -291,6 +348,7 @@ export function useFileBuffers({
           text,
           bytes: new TextEncoder().encode(text).length,
         },
+        stale: false,
         draft:
           replacement !== undefined && old.draft === buffer.draft
             ? text
@@ -319,6 +377,7 @@ export function useFileBuffers({
       if (!alive.current) return;
       update(path, (old) => ({
         ...old,
+        stale: old.stale || changed,
         status: changed
           ? "The file changed elsewhere after you opened it. Compare with the current file to keep your draft, or reload to discard it."
           : workbenchErrorMessage({
@@ -340,6 +399,7 @@ export function useFileBuffers({
       update(path, (old) => ({
         ...old,
         file: current,
+        stale: false,
         status:
           "Changes now compares your draft with the current file. Saving replaces the current file with your draft.",
       }));
@@ -379,7 +439,7 @@ export function useFileBuffers({
           /* The next retain rewrites the draft under its new path. */
         }
       }
-      setBuffers((old) => {
+      commit((old) => {
         const next = { ...old };
         for (const [path, target] of moved) {
           if (!old[path]) continue;
@@ -393,7 +453,7 @@ export function useFileBuffers({
       });
       return moved.map(([, target]) => target);
     },
-    [draftKey, moveRetainedDrafts],
+    [commit, draftKey, moveRetainedDrafts],
   );
   /** Drop a file that left the project, unless it holds unsaved text. */
   const forget = useCallback(
@@ -402,14 +462,14 @@ export function useFileBuffers({
       if (!buffer || isDirty(buffer)) return false;
       release(buffer.file);
       recent.current = recent.current.filter((p) => p !== path);
-      setBuffers((old) => {
+      commit((old) => {
         const next = { ...old };
         delete next[path];
         return next;
       });
       return true;
     },
-    [release],
+    [commit, release],
   );
   return {
     buffers,

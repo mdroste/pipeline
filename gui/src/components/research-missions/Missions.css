@@ -160,7 +160,7 @@
   margin-top: 1.25rem;
 }
 .mission-evidence-link {
-  font-size: 0.6875rem !important;
+  font-size: var(--ui-text-meta) !important;
   margin: 0.125rem 0.25rem 0.125rem 0;
 }
 .mission-child {

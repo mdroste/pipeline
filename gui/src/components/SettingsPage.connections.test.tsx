@@ -119,14 +119,19 @@ it.each([
     );
     mount();
     const model = await screen.findByLabelText("Default model");
+    await user.click(model);
     await waitFor(() =>
       expect(
-        within(model).getByRole("option", { name: "subscription model" }),
+        within(screen.getByRole("listbox", { name: "Model" })).getByRole(
+          "option",
+          { name: "subscription model" },
+        ),
       ).toBeInTheDocument(),
     );
+    await user.keyboard("{Escape}");
     await user.selectOptions(screen.getByLabelText("Default connection"), id);
     expect(
-      within(model).queryByRole("option", { name: "subscription model" }),
+      screen.queryByRole("option", { name: "subscription model" }),
     ).not.toBeInTheDocument();
     const updated = expect.objectContaining({
       provider: "claude",
@@ -146,9 +151,13 @@ it.each([
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("get_model_catalog", updated),
     );
+    await user.click(model);
     await waitFor(() =>
       expect(
-        within(model).getByRole("option", { name: `${mode} model` }),
+        within(screen.getByRole("listbox", { name: "Model" })).getByRole(
+          "option",
+          { name: `${mode} model` },
+        ),
       ).toBeInTheDocument(),
     );
   },

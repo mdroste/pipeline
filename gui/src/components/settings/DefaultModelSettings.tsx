@@ -1,3 +1,4 @@
+import ModelPicker from "../ModelPicker";
 import { providerFamilies } from "../../lib/connections";
 import {
   effortOptions,
@@ -12,7 +13,6 @@ import {
   unsetEffortLabel,
   unsetEffortOption,
   unsetModelOption,
-  unsetModelSummary,
   withoutDefaultModel,
 } from "../../lib/modelChoice";
 import { SectionHeader, selectClass } from "./controls";
@@ -30,12 +30,14 @@ const labelClass =
  * it never moves one that has already started.
  */
 export default function DefaultModelSettings({
+  comparison = false,
   settings,
   setSettings,
   catalogs,
   catalogBlocked,
   dependencies,
 }: {
+  comparison?: boolean;
   settings: Settings;
   setSettings: (s: Settings) => void;
   catalogs: Record<string, ModelCatalog>;
@@ -65,8 +67,10 @@ export default function DefaultModelSettings({
   return (
     <>
       <SectionHeader
-        title="Default model"
-        description="Used for reviews and new conversations."
+        title={comparison ? "Comparison model" : "Default model"}
+        description={
+          comparison ? undefined : "Used for reviews and new conversations."
+        }
       />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
         <label className={labelClass}>
@@ -107,32 +111,18 @@ export default function DefaultModelSettings({
       <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
         <label className={labelClass}>
           Model
-          <select
-            aria-label="Default model"
-            title={
-              model || unsetModelSummary(providerDefaults, provider, catalog)
-            }
-            className={selectClass}
+          <ModelPicker
+            label="Default model"
             value={model}
+            catalog={catalog}
             disabled={!chosen}
-            onChange={(event) => chooseModel(event.target.value)}
-          >
-            <option value="">
-              {local
+            onChange={chooseModel}
+            automaticLabel={
+              local
                 ? "Automatic"
-                : unsetModelOption(providerDefaults, provider, catalog)}
-            </option>
-            {catalog?.models.map((item) => (
-              <option key={item.id} value={item.id} disabled={item.deprecated}>
-                {item.display_name || item.id}
-              </option>
-            ))}
-            {model && !catalog?.models.some((item) => item.id === model) && (
-              <option value={model}>
-                {catalog ? `${model} (saved, not available)` : model}
-              </option>
-            )}
-          </select>
+                : unsetModelOption(providerDefaults, provider, catalog)
+            }
+          />
         </label>
         <label className={labelClass}>
           Thinking

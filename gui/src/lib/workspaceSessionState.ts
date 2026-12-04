@@ -28,6 +28,8 @@ export function mergeSessionSnapshot(
  * a transcript, so a read's items and turns are always the newest there are. A
  * session save that lands during the read raises the revision and sequence on
  * screen, which says only that the session fields are newer: those stay.
+ * A read carries only the newest page, so earlier pages already loaded stay in
+ * front of it when the two overlap.
  */
 export function keepNewerSession(
   current: ConversationSnapshot | null,
@@ -35,14 +37,26 @@ export function keepNewerSession(
 ): ConversationSnapshot {
   if (current?.session.id !== next.session.id) return next;
   const sequence = Math.max(current.sequence, next.sequence);
-  return current.session.revision > next.session.revision
+  const merged =
+    current.session.revision > next.session.revision
+      ? {
+          ...next,
+          session: current.session,
+          workspace: current.workspace,
+          sequence,
+        }
+      : { ...next, sequence };
+  const first = next.items[0];
+  const overlap = first
+    ? current.items.findIndex((item) => item.id === first.id)
+    : -1;
+  return overlap > 0
     ? {
-        ...next,
-        session: current.session,
-        workspace: current.workspace,
-        sequence,
+        ...merged,
+        items: [...current.items.slice(0, overlap), ...next.items],
+        olderCursor: current.olderCursor,
       }
-    : { ...next, sequence };
+    : merged;
 }
 
 // The caller serializes this write with other session mutations.
@@ -54,6 +68,7 @@ export async function saveWorkspaceDraft(
   selectedSession: string,
   text: string,
   expectedSent?: string,
+  retainLocal = false,
 ): Promise<SessionSnapshot> {
   const latest = await conversationClient.sessionSnapshot(selectedSession);
   if (
@@ -73,6 +88,7 @@ export async function saveWorkspaceDraft(
   }
   try {
     if (
+      !retainLocal &&
       localStorage.getItem(`pipeline.pendingDraft.${selectedSession}`) === text
     )
       localStorage.removeItem(`pipeline.pendingDraft.${selectedSession}`);

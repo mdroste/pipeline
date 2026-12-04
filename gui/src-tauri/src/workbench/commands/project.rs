@@ -68,9 +68,17 @@ pub async fn workbench_repository_fetch(
 pub async fn workbench_project_tasks(
     workspace_id: String,
     before: Option<crate::workbench::project::TaskCursor>,
+    query: Option<String>,
+    status: Option<String>,
 ) -> WorkbenchResult<crate::workbench::project::TaskPage> {
     run_store(move |store| {
-        crate::workbench::project::task_page(&store, &workspace_id, before.as_ref())
+        crate::workbench::project::search_task_page(
+            &store,
+            &workspace_id,
+            before.as_ref(),
+            query.as_deref().unwrap_or(""),
+            status.as_deref().unwrap_or("all"),
+        )
     })
     .await
 }
@@ -443,11 +451,18 @@ pub async fn workbench_conversation_file_run(
     .await
 }
 
+/// The output panel polls this every 750 ms while a run is open. It waits on the
+/// output pump's locks and may read a Stata log from disk, so it runs on a
+/// blocking worker rather than the main thread.
 #[tauri::command]
-pub fn workbench_conversation_file_run_status(
+pub async fn workbench_conversation_file_run_status(
     target: crate::workbench::research::artifact_runs::ArtifactTarget,
-) -> Option<crate::workbench::research::artifact_runs::ArtifactRun> {
-    crate::workbench::research::artifact_runs::status(&target)
+) -> WorkbenchResult<Option<crate::workbench::research::artifact_runs::ArtifactRun>> {
+    tokio::task::spawn_blocking(move || crate::workbench::research::artifact_runs::status(&target))
+        .await
+        .map_err(|error| {
+            WorkbenchError::worker(format!("Run status worker stopped: {error}"), true)
+        })
 }
 
 #[tauri::command]

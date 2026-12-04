@@ -16,12 +16,109 @@ use crate::workbench::store::{
     is_left_out_reference, record_location, resolve_reference, Store, WorkbenchError,
     WorkbenchResult, CURRENT_SCHEMA_VERSION,
 };
-use rusqlite::{backup::Backup, params, Connection};
+use rusqlite::backup::{Backup, StepResult};
+use rusqlite::{params, Connection};
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
+use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
+
+/// Blob files a restore wrote. Unless the restore finishes, they are removed:
+/// the store it restores into was empty, so nothing else can use them.
+#[derive(Default)]
+struct InstalledBlobs(Vec<PathBuf>);
+
+impl InstalledBlobs {
+    /// Flushes the folders that gained files, so a power loss after the
+    /// database commit can't lose the names its references point at.
+    fn sync(&self, blob_root: &Path) {
+        #[cfg(unix)]
+        {
+            let mut folders = std::collections::BTreeSet::new();
+            for path in &self.0 {
+                let mut folder = path.parent();
+                while let Some(current) = folder {
+                    if !current.starts_with(blob_root) || !folders.insert(current.to_path_buf()) {
+                        break;
+                    }
+                    folder = current.parent();
+                }
+            }
+            for folder in folders {
+                if let Ok(folder) = File::open(&folder) {
+                    crate::safety::sync_landed(&folder);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = blob_root;
+    }
+}
+
+impl Drop for InstalledBlobs {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Whether a stored file is named for this hash, as `<sha>` or `<sha>.<ext>`.
+fn named_for_hash(path: &Path, sha256: &str) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(sha256))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// Writes one blob through a synced temporary file beside its destination, so
+/// a crash or a full disk never leaves a partial file under its real name.
+fn install_blob(
+    staged: &Path,
+    destination: &Path,
+    blob: &super::format::BlobManifest,
+) -> WorkbenchResult<()> {
+    let failed = |error| WorkbenchError::storage("Failed to restore immutable blob", error);
+    let folder = destination
+        .parent()
+        .ok_or_else(|| WorkbenchError::invalid("Archive blob path is outside blobs"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(folder).map_err(failed)?;
+    let mut source = File::open(staged).map_err(failed)?;
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = source.read(&mut buffer).map_err(failed)?;
+        if read == 0 {
+            break;
+        }
+        digest.update(&buffer[..read]);
+        temporary.write_all(&buffer[..read]).map_err(failed)?;
+    }
+    if format!("{:x}", digest.finalize()) != blob.sha256 {
+        return Err(WorkbenchError::invalid(format!(
+            "Backup file {} does not match its recorded hash",
+            blob.archive_path
+        )));
+    }
+    crate::safety::sync_file(temporary.as_file()).map_err(failed)?;
+    crate::safety::persist_file(temporary, destination).map_err(|error| failed(error.error))?;
+    Ok(())
+}
+
+/// Copies a whole database in one step. Callers hold the exclusive store gate,
+/// so pausing between pages would only keep everyone else waiting longer.
+pub(super) fn copy_database(backup: &Backup<'_, '_>) -> rusqlite::Result<()> {
+    loop {
+        match backup.step(-1)? {
+            StepResult::Done => return Ok(()),
+            StepResult::Busy | StepResult::Locked => std::thread::sleep(Duration::from_millis(5)),
+            _ => {}
+        }
+    }
+}
 
 /// Points retention rows at the restored blobs. Older archives kept the source
 /// computer's paths here, and a row with no restored file retains nothing.
@@ -196,8 +293,8 @@ pub fn import_archive(
             .map_err(|error| WorkbenchError::storage("Failed to create import file", error))?;
         copy_entry(&mut entry, &mut output)?;
     }
-    let manifest: ArchiveManifest = serde_json::from_reader(
-        File::open(temporary.path().join("manifest.json"))
+    let manifest: ArchiveManifest = serde_json::from_slice(
+        &fs::read(temporary.path().join("manifest.json"))
             .map_err(|error| WorkbenchError::storage("Archive manifest is missing", error))?,
     )
     .map_err(|error| WorkbenchError::invalid(format!("Invalid archive manifest: {error}")))?;
@@ -436,6 +533,8 @@ pub fn import_archive(
     fs::create_dir_all(&blob_root)
         .map_err(|error| WorkbenchError::storage("Failed to create imported blob store", error))?;
     let mut reference_map = HashMap::new();
+    // Every blob this restore writes goes again if a later step fails.
+    let mut installed_blobs = InstalledBlobs::default();
     for blob in &manifest.blobs {
         let relative = Path::new(&blob.archive_path)
             .strip_prefix("blobs")
@@ -446,39 +545,65 @@ pub fn import_archive(
                 WorkbenchError::storage("Failed to create imported blob directory", error)
             })?;
         }
+        let staged = temporary.path().join(&blob.archive_path);
         if destination.exists() {
             let existing = hash_reader(File::open(&destination).map_err(|error| {
                 WorkbenchError::storage("Failed to inspect colliding blob", error)
             })?)?;
             if existing != blob.sha256 {
-                return Err(WorkbenchError::invalid(
-                    "Imported blob collides with different local content",
-                ));
+                // The store was checked to be empty, so nothing uses this file.
+                // One that contradicts its own hash name is a partial copy,
+                // such as an interrupted restore leaves.
+                if !named_for_hash(&destination, &blob.sha256) {
+                    return Err(WorkbenchError::invalid(
+                        "A file in private storage has the same name as one in this backup. Run Disk use cleanup, then restore again.",
+                    ));
+                }
+                install_blob(&staged, &destination, blob)?;
+                installed_blobs.0.push(destination.clone());
             }
         } else {
-            fs::copy(temporary.path().join(&blob.archive_path), &destination).map_err(|error| {
-                WorkbenchError::storage("Failed to restore immutable blob", error)
-            })?;
+            install_blob(&staged, &destination, blob)?;
+            installed_blobs.0.push(destination.clone());
         }
         reference_map.insert(
             blob.original_reference.clone(),
             destination.to_string_lossy().into_owned(),
         );
     }
-    for (old, new) in &reference_map {
-        for (table, column) in super::omissions::FILE_COLUMNS {
-            imported
-                .execute(
-                    &format!("UPDATE {table} SET {column}=?2 WHERE {column}=?1"),
-                    params![old, new],
-                )
-                .map_err(|error| {
-                    WorkbenchError::storage("Failed to rebase imported blob reference", error)
-                })?;
+    installed_blobs.sync(&blob_root);
+    // One transaction and one statement per column: per-blob updates scanned
+    // every table once for each blob.
+    let rebase = imported.unchecked_transaction().map_err(|error| {
+        WorkbenchError::storage("Failed to start imported blob rebasing", error)
+    })?;
+    rebase
+        .execute_batch(
+            "DROP TABLE IF EXISTS temp.blob_map; CREATE TEMP TABLE blob_map(old TEXT PRIMARY KEY, new TEXT NOT NULL);",
+        )
+        .map_err(|error| WorkbenchError::storage("Failed to map imported blobs", error))?;
+    {
+        let mut insert = rebase
+            .prepare("INSERT OR REPLACE INTO temp.blob_map(old,new) VALUES(?1,?2)")
+            .map_err(|error| WorkbenchError::storage("Failed to map imported blobs", error))?;
+        for (old, new) in &reference_map {
+            insert
+                .execute(params![old, new])
+                .map_err(|error| WorkbenchError::storage("Failed to map imported blobs", error))?;
         }
     }
     for (table, column) in super::omissions::FILE_COLUMNS {
-        let mut statement = imported
+        rebase
+            .execute(
+                &format!("UPDATE {table} SET {column}=(SELECT m.new FROM temp.blob_map m WHERE m.old={table}.{column}) WHERE {column} IN (SELECT old FROM temp.blob_map)"),
+                [],
+            )
+            .map_err(|error| {
+                WorkbenchError::storage("Failed to rebase imported blob reference", error)
+            })?;
+    }
+    for (table, column) in super::omissions::FILE_COLUMNS {
+        let mut statement = rebase
             .prepare(&format!(
                 "SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL"
             ))
@@ -526,21 +651,27 @@ pub fn import_archive(
                 }
                 rebased.push(component);
             }
-            imported
-                .execute(
-                    &format!("UPDATE {table} SET {column}=?2 WHERE {column}=?1"),
-                    params![reference, rebased.to_string_lossy()],
-                )
+            rebase
+                .prepare_cached(&format!("UPDATE {table} SET {column}=?2 WHERE {column}=?1"))
+                .and_then(|mut update| {
+                    update.execute(params![reference, rebased.to_string_lossy()])
+                })
                 .map_err(|error| {
                     WorkbenchError::storage("Failed to rebase imported blob directory", error)
                 })?;
         }
     }
+    rebase
+        .execute_batch("DROP TABLE temp.blob_map;")
+        .map_err(|error| WorkbenchError::storage("Failed to map imported blobs", error))?;
+    rebase.commit().map_err(|error| {
+        WorkbenchError::storage("Failed to commit imported blob rebasing", error)
+    })?;
     // A restored archive must never resume another machine's sync connection,
     // even if an externally produced archive retained these tables.
     imported
         .execute_batch(
-            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied;",
+            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports;",
         )
         .map_err(|error| {
             WorkbenchError::storage("Failed to clear imported sync connection", error)
@@ -601,10 +732,10 @@ pub fn import_archive(
     let mut destination = store.connection()?;
     let backup = Backup::new(&imported, &mut destination)
         .map_err(|error| WorkbenchError::storage("Failed to start archive restore", error))?;
-    backup
-        .run_to_completion(100, Duration::from_millis(5), None)
+    copy_database(&backup)
         .map_err(|error| WorkbenchError::storage("Failed to restore archive database", error))?;
     drop(backup);
+    installed_blobs.0.clear();
     installed.commit();
     installed_copies.commit();
     installed_about_you.commit();

@@ -48,6 +48,43 @@ pub fn slugify(name: &str) -> String {
         .join("-")
 }
 
+/// Longest slug kept from a profile name, so a `-N` collision suffix always
+/// fits within the 64-character id limit.
+const PROFILE_ID_BASE_MAX: usize = 56;
+
+/// A free profile id for a display name in `dir`. Names that slugify to
+/// nothing (for example names written only in non-Latin scripts) use
+/// `fallback`; long names are cut at a word boundary; an id that is taken
+/// gets the first free `-N` suffix.
+pub(super) fn profile_id_for(name: &str, fallback: &str, dir: &Path) -> Result<String, String> {
+    let mut base = slugify(name);
+    if base.len() > PROFILE_ID_BASE_MAX {
+        // The slug is ASCII, so byte offsets are character boundaries.
+        let cut = if base.as_bytes()[PROFILE_ID_BASE_MAX] == b'-' {
+            PROFILE_ID_BASE_MAX
+        } else {
+            base[..PROFILE_ID_BASE_MAX]
+                .rfind('-')
+                .unwrap_or(PROFILE_ID_BASE_MAX)
+        };
+        base.truncate(cut);
+    }
+    if base.is_empty() {
+        base = fallback.to_string();
+    }
+    validate_profile_id(&base)?;
+    let mut id = base.clone();
+    for counter in 1..=10_000u32 {
+        if !dir.join(format!("{id}.json")).exists() {
+            return Ok(id);
+        }
+        id = format!("{base}-{counter}");
+    }
+    Err(format!(
+        "Could not find a free profile ID for '{name}'; rename or delete some saved profiles"
+    ))
+}
+
 /// Sanitize a step ID by replacing characters reserved for internal use.
 /// `/` is the step_id/agent delimiter in multi-agent composite keys;
 /// allowing it in step IDs would corrupt merge grouping and multi-agent detection.

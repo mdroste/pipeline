@@ -13,7 +13,7 @@ mod journal;
 pub mod probe;
 mod tools;
 
-pub use connection::{shutdown, workflow_codex_status};
+pub use connection::{shutdown, workflow_codex_connection_status, workflow_codex_status};
 pub use invocation::call_codex;
 
 #[cfg(test)]

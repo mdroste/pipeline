@@ -88,9 +88,12 @@ describe("DefaultModelSettings", () => {
       />,
     );
     const modelSelect = screen.getByLabelText("Default model");
+    await user.click(modelSelect);
     expect(
-      within(modelSelect).getByRole("option", { name: "MODEL-A (auto)" }),
-    ).toHaveValue("");
+      screen.getByRole("option", { name: "MODEL-A (auto)" }),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(modelSelect).toHaveFocus();
     const thinking = screen.getByLabelText("Default thinking");
     expect(
       within(thinking).getByRole("option", { name: "Low (default)" }),
@@ -179,7 +182,8 @@ describe("DefaultModelSettings", () => {
     expect(connection).toHaveAccessibleDescription(
       /Uses your Console sign-in in Claude Code/,
     );
-    await user.selectOptions(screen.getByLabelText("Default model"), "opus");
+    await user.click(screen.getByLabelText("Default model"));
+    await user.click(screen.getByRole("option", { name: "OPUS" }));
     await user.selectOptions(screen.getByLabelText("Default thinking"), "high");
     await user.selectOptions(connection, "anthropic-api");
     expect(latest).toMatchObject({
@@ -224,7 +228,7 @@ describe("DefaultModelSettings", () => {
       );
       expect(screen.getByLabelText("Default provider")).toHaveValue("claude");
       expect(screen.getByLabelText("Default connection")).toHaveValue(id);
-      expect(screen.getByLabelText("Default model")).toHaveValue("opus");
+      expect(screen.getByLabelText("Default model")).toHaveTextContent("OPUS");
       expect(screen.getByLabelText("Default thinking")).toHaveValue("high");
       expect(setSettings).not.toHaveBeenCalled();
     },
@@ -272,7 +276,8 @@ describe("DefaultModelSettings", () => {
     render(<Harness initial={{ default_model_chosen: true }} />);
 
     expect(screen.getByLabelText("Default thinking")).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText("Default model"), "opus");
+    await user.click(screen.getByLabelText("Default model"));
+    await user.click(screen.getByRole("option", { name: "OPUS" }));
     await user.selectOptions(screen.getByLabelText("Default thinking"), "high");
     expect(latest).toMatchObject({
       default_model: "opus",
@@ -280,7 +285,8 @@ describe("DefaultModelSettings", () => {
     });
 
     // Haiku has no High, so the level clears rather than silently failing.
-    await user.selectOptions(screen.getByLabelText("Default model"), "haiku");
+    await user.click(screen.getByLabelText("Default model"));
+    await user.click(screen.getByRole("option", { name: "HAIKU" }));
     expect(latest).toMatchObject({
       default_model: "haiku",
       default_effort: "",
@@ -330,16 +336,20 @@ describe("DefaultModelSettings", () => {
     ).toBeVisible();
   });
 
-  it("keeps a saved model visible when it is no longer offered", () => {
+  it("keeps a saved model visible when it is no longer offered", async () => {
+    const user = userEvent.setup();
     render(
       <Harness
         initial={{ default_model_chosen: true, default_model: "retired" }}
       />,
     );
-    expect(screen.getByLabelText("Default model")).toHaveValue("retired");
+    expect(screen.getByLabelText("Default model")).toHaveTextContent(
+      "retired · Unavailable",
+    );
+    await user.click(screen.getByLabelText("Default model"));
     expect(
-      screen.getByRole("option", { name: "retired (saved, not available)" }),
-    ).toBeInTheDocument();
+      screen.getByRole("option", { name: "retired · Unavailable" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("uses the local server's own model setting", async () => {
@@ -350,7 +360,8 @@ describe("DefaultModelSettings", () => {
       />,
     );
 
-    await user.selectOptions(screen.getByLabelText("Default model"), "llama");
+    await user.click(screen.getByLabelText("Default model"));
+    await user.click(screen.getByRole("option", { name: "LLAMA" }));
     expect(latest.local_model).toBe("llama");
     expect(latest.default_model).toBeFalsy();
   });
@@ -392,7 +403,7 @@ describe("the shared default", () => {
       makeSettings(),
       DEFAULT_PREFERENCES,
       "light",
-    ).find(({ description }) => description.includes("Preferred provider"));
+    ).find(({ keywords }) => keywords?.includes("Preferred provider"));
     expect(entry).toMatchObject({
       section: "providers",
       target: "default-model",

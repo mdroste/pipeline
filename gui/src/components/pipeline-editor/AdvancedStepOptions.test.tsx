@@ -229,3 +229,53 @@ describe("AdvancedStepOptions typed values", () => {
     expect(field).toHaveValue(20);
   });
 });
+
+describe("AdvancedStepOptions for a pipeline check", () => {
+  const check = (patch: Partial<StepConfig> = {}): StepConfig => ({
+    ...artifactFanOutStep(),
+    kind: "analyzer",
+    analyzer: { id: "reference_audit", version: 1 },
+    prompt: "",
+    for_each: null,
+    ...patch,
+  });
+  const renderCheck = (step: StepConfig) =>
+    render(
+      <AdvancedStepOptions
+        step={step}
+        otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
+        defaultReportStepIds={[]}
+        namedInputs={[]}
+        inputMode="document"
+        surveyEnabled
+        conditionStepIds={[]}
+        section="execution"
+        modelFields={false}
+        onChange={vi.fn()}
+      />,
+    );
+
+  it("offers only ordering and run conditions", () => {
+    renderCheck(check());
+    expect(
+      screen.queryByLabelText("Reviewer instructions"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Run once for each item" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Wait for (order only)")).toBeVisible();
+    expect(screen.getByLabelText("Run condition")).toBeVisible();
+  });
+
+  it("keeps a stray value visible so it can be cleared", () => {
+    renderCheck(
+      check({ system_prompt: "Be strict", for_each: { glob: "*", max: 2 } }),
+    );
+    expect(screen.getByLabelText("Reviewer instructions")).toHaveValue(
+      "Be strict",
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "Run once for each item" }),
+    ).toBeChecked();
+  });
+});

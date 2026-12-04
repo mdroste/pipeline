@@ -15,7 +15,7 @@ function AgentChips({
 }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+      <label className="block text-ui-label font-medium text-gray-500 dark:text-gray-400 mb-1.5">
         LLM Agents
         <span className="font-normal text-gray-600 dark:text-gray-400 ml-1">
           (empty = {inherited ?? "Settings"}
@@ -45,7 +45,7 @@ function AgentChips({
                   onChange(active ? [] : [provider]);
                 }
               }}
-              className={`px-3 py-1 text-xs rounded-full border transition-colors ${
+              className={`px-3 py-1 text-ui-label rounded-full border transition-colors ${
                 active
                   ? "ui-selected"
                   : "bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500"

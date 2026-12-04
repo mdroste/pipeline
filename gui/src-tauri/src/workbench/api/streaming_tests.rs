@@ -181,3 +181,47 @@ fn streamed_refusal_is_a_visible_terminal_response() {
     assert_eq!(reply.text, text);
     assert_eq!(text, "Cannot help with that request.");
 }
+
+#[test]
+fn a_long_stream_of_small_deltas_is_limited_by_its_reply_not_its_framing() {
+    // Each event's envelope is far larger than its one-character delta, so the
+    // wire passes 8 MiB while the reply stays a few KB.
+    let pad = "x".repeat(1_000);
+    let event = format!(
+        "data: {}\n\n",
+        json!({"id":pad,"choices":[{"index":0,"delta":{"content":"a"}}]})
+    );
+    let mut stream = streaming::Stream::new(Provider::OpenAi);
+    let mut wire = 0;
+    let mut text = String::new();
+    while wire <= 9 * 1024 * 1024 {
+        stream
+            .push(event.as_bytes(), &mut |delta| text.push_str(delta))
+            .unwrap();
+        wire += event.len();
+    }
+    let stop = json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]});
+    let end = format!("data: {stop}\n\ndata: [DONE]\n\n");
+    stream.push(end.as_bytes(), &mut |_| {}).unwrap();
+    let reply = wire::parse(Provider::OpenAi, stream.finish().unwrap()).unwrap();
+    assert_eq!(reply.text.len(), text.len());
+    assert!(text.len() > 8_000);
+}
+
+#[test]
+fn a_streamed_reply_or_event_past_its_cap_is_refused() {
+    let chunk = "a".repeat(1024 * 1024);
+    let event = format!(
+        "data: {}\n\n",
+        json!({"choices":[{"index":0,"delta":{"content":chunk}}]})
+    );
+    let mut stream = streaming::Stream::new(Provider::Local);
+    let failed = (0..5).find_map(|_| stream.push(event.as_bytes(), &mut |_| {}).err());
+    assert_eq!(failed.as_deref(), Some("The model reply exceeded 4 MB"));
+    let mut stream = streaming::Stream::new(Provider::Local);
+    let line = format!("data: {}", "a".repeat(9 * 1024 * 1024));
+    assert_eq!(
+        stream.push(line.as_bytes(), &mut |_| {}).unwrap_err(),
+        "A model stream event exceeded 8 MB"
+    );
+}

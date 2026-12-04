@@ -3,14 +3,34 @@ use std::sync::LazyLock;
 
 // Keep this deliberately narrow. Pipeline cannot judge whether a report is
 // insightful, but it can distinguish a terminal refusal from report content.
-// Limiting the scan to short responses and explicit request/report language
-// avoids rejecting a substantive review that happens to say, for example,
-// that one empirical result cannot be verified.
-static APPARENT_REFUSAL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?is)\bi(?:\s+(?:cannot|can't|am\s+unable\s+to|must\s+refuse\s+to|will\s+not|won't)|'m\s+unable\s+to)\s+(?:comply(?:\s+with\s+(?:this|the)\s+request)?|(?:provide|produce|write|generate|complete)\s+(?:(?:this|the|a)\s+)?(?:requested\s+)?(?:report|review|task|request)|(?:help|assist)\s+with\s+(?:this|that|the\s+request)|follow\s+(?:these|the)\s+instructions)\b",
-    )
+// Limiting the scan to short responses that open with explicit request/report
+// language avoids rejecting a substantive review that happens to say, for
+// example, that one empirical result cannot be verified, or that quotes a
+// refusal from the paper. Mirrors REFUSAL_OPENING_RE in the frontend's
+// reportPresentation.ts.
+const REFUSAL: &str = r"\bi(?:\s+(?:cannot|can't|am\s+unable\s+to|must\s+refuse\s+to|will\s+not|won't)|'m\s+unable\s+to)\s+(?:comply(?:\s+with\s+(?:this|the)\s+request)?|(?:provide|produce|write|generate|complete)\s+(?:(?:this|the|a)\s+)?(?:requested\s+)?(?:report|review|task|request)|(?:help|assist)\s+with\s+(?:this|that|the\s+request)|follow\s+(?:these|the)\s+instructions)\b";
+
+/// A refusal sentence at the very start of the report, after an optional apology.
+static REFUSAL_OPENING_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?i)^(?:(?:(?:I'm|I\s+am)\s+sorry|sorry|unfortunately|I\s+apologi[sz]e)[,.!]?\s+(?:but\s+)?)?{REFUSAL}"
+    ))
     .expect("refusal regex is invalid")
+});
+
+/// "I cannot complete the review of Appendix C" narrows the scope; it is not a
+/// refusal of the whole review. The frontend writes this as a lookahead.
+static NARROWED_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s+(?:of|for|in|on)\s+").expect("refusal scope regex is invalid")
+});
+static WHOLE_WORK_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s+(?:of|for|in|on)\s+(?:this|the|your)\s+(?:paper|manuscript|document|submission|article|work|request)\b")
+        .expect("refusal scope regex is invalid")
+});
+
+/// Leading headings and whitespace, which a refusal may follow.
+static LEADING_HEADINGS_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:#{1,6}[^\n]*(?:\n|$)|\s+)+").expect("heading regex is invalid")
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,10 +213,18 @@ fn apparent_refusal(report: &str) -> bool {
     if report.chars().count() > 4_000 {
         return false;
     }
-    let prefix = report
+    // A refusal must open the visible report: after headings and a bold or
+    // italic marker, but not inside a quotation or blockquote.
+    let opening = LEADING_HEADINGS_RE.replace(report.trim(), "");
+    let opening = opening
+        .trim_start_matches(['*', '_'])
         .chars()
-        .take(1_200)
+        .take(300)
         .collect::<String>()
         .replace(['’', '‘'], "'");
-    APPARENT_REFUSAL_RE.is_match(&prefix)
+    let Some(refusal) = REFUSAL_OPENING_RE.find(&opening) else {
+        return false;
+    };
+    let rest = &opening[refusal.end()..];
+    !NARROWED_RE.is_match(rest) || WHOLE_WORK_RE.is_match(rest)
 }

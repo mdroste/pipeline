@@ -9,7 +9,7 @@
 //! startup keeps only the newest of them; an unfinished receipt is never pruned.
 
 use crate::agent_runtime::codex::session::private_write;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -30,7 +30,7 @@ pub struct UnresolvedAttempt {
     pub state: String,
 }
 
-pub(super) fn read(path: &Path) -> Result<Value, String> {
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let mut file = crate::safety::open_regular_file(path)?;
     let mut bytes = Vec::new();
@@ -41,12 +41,38 @@ pub(super) fn read(path: &Path) -> Result<Value, String> {
     if bytes.len() as u64 > MAX_RECORD_BYTES {
         return Err("Workflow attempt record exceeds its size limit".into());
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("Invalid Workflow attempt record: {e}"))
+    Ok(bytes)
 }
 
-fn settled(record: &Value) -> bool {
+pub(super) fn read(path: &Path) -> Result<Value, String> {
+    serde_json::from_slice(&read_bytes(path)?)
+        .map_err(|e| format!("Invalid Workflow attempt record: {e}"))
+}
+
+/// The receipt fields a startup scan needs. The prompt, instructions and
+/// output are skipped rather than copied for every receipt.
+#[derive(Deserialize)]
+struct Head {
+    id: Option<Value>,
+    label: Option<Value>,
+    state: Option<Value>,
+    cleanup: Option<Value>,
+    thread_id: Option<Value>,
+    native_thread_deleted: Option<Value>,
+}
+
+fn text(value: &Option<Value>) -> Option<&str> {
+    value.as_ref().and_then(Value::as_str)
+}
+
+fn read_head(path: &Path) -> Result<Head, String> {
+    serde_json::from_slice(&read_bytes(path)?)
+        .map_err(|e| format!("Invalid Workflow attempt record: {e}"))
+}
+
+fn settled(record: &Head) -> bool {
     matches!(
-        record["state"].as_str().unwrap_or("unknown"),
+        text(&record.state).unwrap_or("unknown"),
         "completed"
             | "completed_reconciled"
             | "failed"
@@ -55,8 +81,10 @@ fn settled(record: &Value) -> bool {
             | "abandoned"
             | "prepared"
             | "not_submitted"
-    ) || record["cleanup"] == "interrupted_terminal_observed"
-        || record["cleanup"] == "terminal_reconciled"
+    ) || matches!(
+        text(&record.cleanup),
+        Some("interrupted_terminal_observed" | "terminal_reconciled")
+    )
 }
 
 /// Remove settled receipts beyond the newest kept ones. A file that cannot be
@@ -72,11 +100,47 @@ fn prune_settled(mut records: Vec<(std::time::SystemTime, std::path::PathBuf, u6
     }
 }
 
+/// A settled receipt whose native thread may still be on disk.
+pub(super) struct StaleThread {
+    /// The receipt, which may already be pruned.
+    pub receipt: std::path::PathBuf,
+    pub thread_id: String,
+}
+
+pub(super) struct Startup {
+    pub unresolved: Vec<UnresolvedAttempt>,
+    /// Native threads to delete, collected before pruning so a pruned receipt
+    /// doesn't leave its thread behind for good.
+    pub stale_threads: Vec<StaleThread>,
+}
+
+#[cfg(test)]
+pub(super) fn unresolved(directory: &Path) -> Result<Vec<UnresolvedAttempt>, String> {
+    startup(directory).map(|startup| startup.unresolved)
+}
+
 /// Only run at connection startup, under the connection's exclusive lock.
 /// Current-process attempts are separately owned by their live invocation
 /// guards and must not block sibling calls.
-pub(super) fn unresolved(directory: &Path) -> Result<Vec<UnresolvedAttempt>, String> {
+pub(super) fn startup(directory: &Path) -> Result<Startup, String> {
+    scan(directory, true)
+}
+
+/// The unfinished receipts on disk, for a status read with no live
+/// connection. Prunes nothing and treats a missing directory as empty, so it
+/// is safe without the connection's lock and before the first connection.
+pub(super) fn list_unresolved(directory: &Path) -> Result<Vec<UnresolvedAttempt>, String> {
+    match std::fs::symlink_metadata(directory) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+        Ok(_) => {}
+    }
+    scan(directory, false).map(|scan| scan.unresolved)
+}
+
+fn scan(directory: &Path, prune: bool) -> Result<Startup, String> {
     let mut result = Vec::new();
+    let mut stale_threads = Vec::new();
     let mut settled_records = Vec::new();
     let mut total = 0u64;
     for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
@@ -89,8 +153,16 @@ pub(super) fn unresolved(directory: &Path) -> Result<Vec<UnresolvedAttempt>, Str
             continue;
         }
         let metadata = entry.metadata().map_err(|e| e.to_string())?;
-        let record = read(&entry.path())?;
+        let record = read_head(&entry.path())?;
         if settled(&record) {
+            if let Some(thread) = text(&record.thread_id) {
+                if record.native_thread_deleted != Some(Value::Bool(true)) {
+                    stale_threads.push(StaleThread {
+                        receipt: entry.path(),
+                        thread_id: thread.to_string(),
+                    });
+                }
+            }
             settled_records.push((
                 metadata.modified().map_err(|e| e.to_string())?,
                 entry.path(),
@@ -105,21 +177,36 @@ pub(super) fn unresolved(directory: &Path) -> Result<Vec<UnresolvedAttempt>, Str
                     .into(),
             );
         }
-        let id = record["id"]
-            .as_str()
-            .ok_or("Attempt record has no identity")?;
+        let id = text(&record.id).ok_or("Attempt record has no identity")?;
         validate_id(id)?;
         if entry.file_name().to_str() != Some(&format!("{id}.json")) {
             return Err("Attempt record identity does not match its filename".into());
         }
         result.push(UnresolvedAttempt {
             id: id.into(),
-            label: record["label"].as_str().unwrap_or("Workflow call").into(),
-            state: record["state"].as_str().unwrap_or("unknown").into(),
+            label: text(&record.label).unwrap_or("Workflow call").into(),
+            state: text(&record.state).unwrap_or("unknown").into(),
         });
     }
-    prune_settled(settled_records);
-    Ok(result)
+    if prune {
+        prune_settled(settled_records);
+    }
+    Ok(Startup {
+        unresolved: result,
+        stale_threads,
+    })
+}
+
+/// Note in a retained receipt that its native thread is gone. A pruned
+/// receipt needs no note.
+pub(super) fn mark_thread_deleted(path: &Path) {
+    let Ok(mut record) = read(path) else {
+        return;
+    };
+    record["native_thread_deleted"] = json!(true);
+    if let Ok(bytes) = serde_json::to_vec_pretty(&record) {
+        let _ = private_write(path, &bytes);
+    }
 }
 
 pub(super) fn validate_id(id: &str) -> Result<(), String> {
@@ -209,6 +296,88 @@ mod tests {
             std::fs::read_dir(directory.path()).unwrap().count(),
             remaining
         );
+    }
+
+    #[test]
+    fn startup_lists_settled_threads_that_were_not_deleted() {
+        let directory = tempfile::tempdir().unwrap();
+        let write = |id: &str, record: Value| {
+            std::fs::write(
+                directory.path().join(format!("{id}.json")),
+                record.to_string(),
+            )
+            .unwrap()
+        };
+        let settled = format!("{:032x}", 1);
+        let deleted = format!("{:032x}", 2);
+        let waiting = format!("{:032x}", 3);
+        let no_thread = format!("{:032x}", 4);
+        write(
+            &settled,
+            json!({"id":settled,"state":"completed","thread_id":"t-settled"}),
+        );
+        write(
+            &deleted,
+            json!({"id":deleted,"state":"failed","thread_id":"t-deleted","native_thread_deleted":true}),
+        );
+        write(
+            &waiting,
+            json!({"id":waiting,"state":"accepted","thread_id":"t-waiting"}),
+        );
+        write(&no_thread, json!({"id":no_thread,"state":"not_submitted"}));
+
+        let startup = startup(directory.path()).unwrap();
+
+        let threads: Vec<_> = startup
+            .stale_threads
+            .iter()
+            .map(|stale| stale.thread_id.as_str())
+            .collect();
+        assert_eq!(
+            threads,
+            ["t-settled"],
+            "an unresolved receipt keeps its thread"
+        );
+        assert_eq!(startup.unresolved.len(), 1);
+        mark_thread_deleted(&startup.stale_threads[0].receipt);
+        assert!(super::startup(directory.path())
+            .unwrap()
+            .stale_threads
+            .is_empty());
+    }
+
+    #[test]
+    fn listing_without_a_connection_prunes_nothing_and_accepts_a_missing_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        assert!(list_unresolved(&directory.path().join("attempts"))
+            .unwrap()
+            .is_empty());
+        for index in 0..=MAX_SETTLED_RECORDS {
+            write_record(directory.path(), &format!("{index:032x}"), "completed");
+        }
+        let waiting = "f0000000000000000000000000000000";
+        write_record(directory.path(), waiting, "outcome_unknown");
+        let pending = list_unresolved(directory.path()).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, waiting);
+        assert_eq!(
+            std::fs::read_dir(directory.path()).unwrap().count(),
+            MAX_SETTLED_RECORDS + 2,
+            "a status read never prunes"
+        );
+    }
+
+    #[test]
+    fn a_receipt_settled_by_a_saved_result_check_no_longer_blocks() {
+        let directory = tempfile::tempdir().unwrap();
+        let id = format!("{:032x}", 7);
+        std::fs::write(
+            directory.path().join(format!("{id}.json")),
+            json!({"id":id,"state":"outcome_unknown","label":"Review","cleanup":"terminal_reconciled","prompt":"x".repeat(4096)})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(list_unresolved(directory.path()).unwrap().is_empty());
     }
 
     #[test]

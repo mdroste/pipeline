@@ -93,7 +93,9 @@ and it won't start new ChatGPT reviews until you resolve it under **Settings →
 Models → OpenAI → Reviews**:
 
 - **Check saved result** looks up what ChatGPT recorded for that call, shows
-  it, and saves a copy. The text isn't added to the interrupted review.
+  it, and saves a copy. The text isn't added to the interrupted review. If
+  ChatGPT finished the call, this also closes the record. If the call is still
+  running, check again later.
 - **Continue without it** closes the record so you can run reviews again.
 
 The interrupted call still counts against your plan.

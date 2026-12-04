@@ -23,6 +23,21 @@ describe("syncWithQueue", () => {
     });
   });
 
+  it("marks a stop as cancelled and a failure as not", () => {
+    const stopped = syncWithQueue(
+      undefined,
+      queuedRun("draft", "cancelled", { stage: "synthesizing", startedAt: 1 }),
+    );
+    expect(stopped.state).toMatchObject({ kind: "error", cancelled: true });
+    const failed = syncWithQueue(
+      undefined,
+      queuedRun("draft", "failed", {
+        error: "Provider task was cancelled unexpectedly: join error",
+      }),
+    );
+    expect(failed.state).not.toHaveProperty("cancelled");
+  });
+
   it("starts the clock from the queue when a run begins without events", () => {
     const view = syncWithQueue(
       emptyRunView(),

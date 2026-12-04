@@ -1,3 +1,4 @@
+import ViewMenu from "./ViewMenu";
 // Project and conversation panes for one project. The conversation docks to
 // the left, right or bottom and may take any room the project can spare. When
 // the desk is too small for both, one pane shows at a time and both stay
@@ -22,7 +23,6 @@ import useContainerWidth from "../hooks/useContainerWidth";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 import ResizeHandle from "./ResizeHandle";
 import WorkspaceArtifactsPane from "./WorkspaceArtifactsPane";
-import WorkspaceMenu from "./WorkspaceMenu";
 import WorkspaceIcon from "./WorkspaceIcon";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import {
@@ -398,42 +398,44 @@ export default function WorkspaceDesk({
                   ? " · Working"
                   : ""}
             </button>
-            <WorkspaceMenu label="Project layout">
-              <MenuItem
-                checked={effective === "project"}
-                onSelect={() => choose("project")}
-              >
-                Project only
-              </MenuItem>
-              <MenuItem
-                checked={effective === "assistant"}
-                onSelect={() => choose("assistant")}
-              >
-                Conversation only
-              </MenuItem>
-              {fits && (
-                <MenuItem checked={effective === "split"} onSelect={split}>
-                  Project + conversation
+            <ViewMenu label="View" scope="This project" onReset={reset}>
+              <div role="group" aria-label="Visible panes">
+                <MenuItem
+                  checked={effective === "project"}
+                  onSelect={() => choose("project")}
+                >
+                  Project only
                 </MenuItem>
-              )}
+                <MenuItem
+                  checked={effective === "assistant"}
+                  onSelect={() => choose("assistant")}
+                >
+                  Conversation only
+                </MenuItem>
+                {fits && (
+                  <MenuItem checked={effective === "split"} onSelect={split}>
+                    Project + conversation
+                  </MenuItem>
+                )}
+              </div>
               <MenuSeparator />
               <MenuLabel>Conversation position</MenuLabel>
-              {(["left", "right", "bottom"] as const).map((side) => (
-                <MenuItem
-                  key={side}
-                  checked={dock === side}
-                  onSelect={() => dockTo(side)}
-                >
-                  {side === "left"
-                    ? "Left"
-                    : side === "right"
-                      ? "Right"
-                      : "Bottom"}
-                </MenuItem>
-              ))}
-              <MenuSeparator />
-              <MenuItem onSelect={reset}>Reset layout</MenuItem>
-            </WorkspaceMenu>
+              <div role="group" aria-label="Conversation position">
+                {(["left", "right", "bottom"] as const).map((side) => (
+                  <MenuItem
+                    key={side}
+                    checked={dock === side}
+                    onSelect={() => dockTo(side)}
+                  >
+                    {side === "left"
+                      ? "Left"
+                      : side === "right"
+                        ? "Right"
+                        : "Bottom"}
+                  </MenuItem>
+                ))}
+              </div>
+            </ViewMenu>
             {active && onStop && effective === "project" && (
               <button
                 type="button"

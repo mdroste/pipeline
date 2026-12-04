@@ -92,6 +92,7 @@ export default function WindowControls() {
     <div
       role="group"
       aria-label="Window controls"
+      data-window-chrome
       className="fixed right-0 top-0 z-[130] flex"
     >
       <CaptionButton

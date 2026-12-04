@@ -17,6 +17,7 @@ import { contextForParallel } from "./parallelContext";
 
 import { ISSUES_SCHEMA } from "./stepTemplates";
 import { analyzerStep } from "../../lib/analyzers";
+import { STAGE_SELECTIONS, stepSelection } from "../../lib/workflowOverview";
 
 import type { WorkflowEditor } from "./useWorkflowEditor";
 import {
@@ -24,6 +25,7 @@ import {
   namedOutputs,
   prepareExtractionChange,
   referencingSteps,
+  reservedStepIds,
   uniqueStepId,
   withoutStepOutputs,
   withoutStepReferences,
@@ -273,7 +275,10 @@ export function useStepActions(
       if (!draft.analyzer) throw new Error("Select a Pipeline check.");
       let checkId = draft.analyzer.info.id;
       let checkSuffix = 2;
-      while (config.steps.some((step) => step.id === checkId)) {
+      while (
+        STAGE_SELECTIONS.has(checkId) ||
+        config.steps.some((step) => step.id === checkId)
+      ) {
         checkId = `${draft.analyzer.info.id}_${checkSuffix++}`;
       }
       const check = analyzerStep(
@@ -292,7 +297,7 @@ export function useStepActions(
       );
       setConfig({ ...config, steps });
       onStepAdded();
-      setEditing(checkId);
+      setEditing(stepSelection(checkId));
       setDirty(true);
       return;
     }
@@ -312,7 +317,11 @@ export function useStepActions(
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "_")
           .replace(/^_+|_+$/g, "") || "custom_step";
-    const id = uniqueStepId(baseId, config.steps);
+    const id = uniqueStepId(
+      baseId,
+      config.steps,
+      await reservedStepIds(config),
+    );
 
     const priorReports: ArtifactSelector[] = config.steps
       .filter((step) => step.enabled)
@@ -413,7 +422,7 @@ export function useStepActions(
         : config.outputs,
     });
     onStepAdded();
-    setEditing(id);
+    setEditing(stepSelection(id));
     setDirty(true);
   };
 
@@ -454,7 +463,7 @@ export function useStepActions(
         .map((step) => withoutStepReferences(step, id)),
     };
     setConfig(nextConfig);
-    if (editing === id) setEditing(null);
+    if (editing === stepSelection(id)) setEditing(null);
     setDirty(true);
   };
 

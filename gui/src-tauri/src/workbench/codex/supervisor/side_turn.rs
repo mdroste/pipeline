@@ -1,6 +1,45 @@
 //! Short, isolated native turns. Titles and idea teams each get their own process and temporary home.
 use super::*;
 
+/// Temporary side homes carry this prefix, so leftovers from an app exit
+/// before the guard's cleanup ran can be recognized and removed later.
+const SIDE_HOME_PREFIX: &str = "pipeline-codex-side-";
+
+fn validate_side_text(text: &str) -> Result<(), RequestError> {
+    if text.is_empty() || text.len() > MAX_SIDE_TURN_TEXT_BYTES {
+        return Err(RequestError::invalid(format!(
+            "Side turn text must contain 1 to {MAX_SIDE_TURN_TEXT_BYTES} bytes"
+        )));
+    }
+    Ok(())
+}
+
+/// Removes side homes a previous run left behind. Only homes untouched for a
+/// day are removed, so another open Pipeline window keeps the ones it uses.
+fn remove_stale_side_homes(root: &Path, older_than: Duration) {
+    let cutoff = std::time::SystemTime::now()
+        .checked_sub(older_than)
+        .unwrap_or(std::time::UNIX_EPOCH);
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten().take(1_000) {
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(SIDE_HOME_PREFIX)
+        {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.is_dir() && metadata.modified().is_ok_and(|time| time < cutoff) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 impl AppServerSupervisor {
     /// Runs one bounded, tool-free turn in an ephemeral thread and returns the
     /// final assistant text. Server requests are declined and the turn is
@@ -8,42 +47,59 @@ impl AppServerSupervisor {
     pub async fn run_side_turn(&self, request: SideTurnRequest) -> Result<String, RequestError> {
         // Side calls own a separate process. Their teardown must never interrupt
         // the foreground conversation, even on an ambiguous acknowledgement.
-        let (side, home) = self.isolated_process().await?;
-        side.run_owned_side_turn(request, Some(home)).await
+        validate_side_text(&request.text)?;
+        let (side, guard) = self.isolated_process().await?;
+        side.run_owned_side_turn(request, Some(guard)).await
     }
 
-    pub(super) async fn isolated_process(&self) -> Result<(Self, tempfile::TempDir), RequestError> {
+    /// Launches a side App Server in a temporary home. The returned guard owns
+    /// the home from the moment the process exists, so every early return
+    /// terminates the process before the directory is removed.
+    pub(super) async fn isolated_process(&self) -> Result<(Self, SideAccountUse), RequestError> {
+        static SWEEP: std::sync::Once = std::sync::Once::new();
+        SWEEP.call_once(|| {
+            std::thread::spawn(|| {
+                remove_stale_side_homes(&std::env::temp_dir(), Duration::from_secs(24 * 60 * 60))
+            });
+        });
         let account = self.account.as_ref().ok_or_else(|| {
             RequestError::unavailable("A managed account is required for a side turn")
         })?;
-        let home = tempfile::tempdir().map_err(|e| RequestError::unavailable(e.to_string()))?;
+        let home = tempfile::Builder::new()
+            .prefix(SIDE_HOME_PREFIX)
+            .tempdir()
+            .map_err(|e| RequestError::unavailable(e.to_string()))?;
         let mut side = Self::launch_with_codex_home(self.epoch, home.path().join("codex")).await?;
+        let guard = SideAccountUse {
+            permit: None,
+            native: side.native.clone(),
+            completed: false,
+            submitted: false,
+            home: Some(home),
+        };
         account
             .attach(&side.native.client)
             .await
             .map_err(RequestError::unavailable)?;
         side.account = Some(account.clone());
         side.projection_enabled = false;
-        Ok((side, home))
+        Ok((side, guard))
     }
 
     pub(super) async fn run_owned_side_turn(
         &self,
         request: SideTurnRequest,
-        home: Option<tempfile::TempDir>,
+        guard: Option<SideAccountUse>,
     ) -> Result<String, RequestError> {
-        if request.text.is_empty() || request.text.len() > MAX_SIDE_TURN_TEXT_BYTES {
-            return Err(RequestError::invalid(format!(
-                "Side turn text must contain 1 to {MAX_SIDE_TURN_TEXT_BYTES} bytes"
-            )));
-        }
-        let mut account_use = SideAccountUse {
-            permit: self.account_lease().await?,
+        let mut account_use = guard.unwrap_or_else(|| SideAccountUse {
+            permit: None,
             native: self.native.clone(),
             completed: false,
             submitted: false,
-            home,
-        };
+            home: None,
+        });
+        validate_side_text(&request.text)?;
+        account_use.permit = self.account_lease().await?;
         let mut events = self.native.client.subscribe();
         let connection = self
             .start_thread_unbound(
@@ -192,5 +248,25 @@ impl AppServerSupervisor {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_old_side_homes_are_swept() {
+        let root = tempfile::tempdir().unwrap();
+        let stale = root.path().join(format!("{SIDE_HOME_PREFIX}stale"));
+        let other = root.path().join("pipeline-workbench-probe-stale");
+        std::fs::create_dir_all(stale.join("codex")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        remove_stale_side_homes(root.path(), Duration::from_secs(3600));
+        assert!(stale.exists(), "a recent home may belong to an open window");
+        std::thread::sleep(Duration::from_millis(20));
+        remove_stale_side_homes(root.path(), Duration::from_millis(1));
+        assert!(!stale.exists());
+        assert!(other.exists());
     }
 }

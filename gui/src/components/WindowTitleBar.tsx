@@ -1,3 +1,5 @@
+import { NotificationHistoryButton } from "./notifications/NotificationCenter";
+import ViewMenu from "./ViewMenu";
 import type { Ref } from "react";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
@@ -33,6 +35,12 @@ export default function WindowTitleBar({
       >
         <Icon name="sidebar" />
       </IconButton>
+      <div
+        className={`absolute top-0 flex ${isMac ? "left-[108px]" : "left-11"}`}
+      >
+        <ViewMenu className="!min-h-7 !py-0" />
+        <NotificationHistoryButton />
+      </div>
     </div>
   );
 }

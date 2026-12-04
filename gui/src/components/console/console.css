@@ -29,65 +29,9 @@
 .console-panel[data-position="right"] {
   border-top: 0;
 }
-.console-resizer {
-  position: absolute;
-  z-index: 20;
-  outline: none;
-}
-.console-resizer::after {
-  content: "";
-  position: absolute;
-  background: transparent;
-}
-.console-resizer:hover::after,
-.console-resizer:focus::after {
-  background: #60a5fa;
-}
-.console-resizer[data-position="bottom"] {
-  top: -4px;
-  left: 0;
-  height: 8px;
-  width: 100%;
-  cursor: row-resize;
-}
-.console-resizer[data-position="bottom"]::after {
-  top: 3px;
-  height: 2px;
-  width: 100%;
-}
-.console-resizer[data-position="left"],
-.console-resizer[data-position="right"] {
-  top: 0;
-  height: 100%;
-  width: 8px;
-  cursor: col-resize;
-}
-.console-resizer[data-position="left"] {
-  right: -4px;
-}
-.console-resizer[data-position="right"] {
-  left: -4px;
-}
-.console-resizer[data-position="left"]::after,
-.console-resizer[data-position="right"]::after {
-  left: 3px;
-  height: 100%;
-  width: 2px;
-}
 .console-drag-handle {
   touch-action: none;
   cursor: grab;
-  font-size: 20px;
-  line-height: 20px;
-  padding: 0 3px;
-  border-radius: 4px;
-}
-.console-position {
-  max-width: 80px;
-  border-radius: 4px;
-  padding: 2px;
-  background: transparent;
-  font-size: 11px;
 }
 .console-drop-preview {
   position: absolute;

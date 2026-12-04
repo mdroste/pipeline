@@ -120,17 +120,20 @@ export default function WorkspaceAttachmentsPanel({
       if (failures.length) setError(failures.join("\n"));
       onPendingFilesConsumed?.();
     });
+  // `act` skips work while another import runs, so wait until the panel is
+  // idle before claiming the dropped files.
   useEffect(() => {
     if (
       !harness ||
       !workspaceId ||
       !pendingFiles?.length ||
-      pendingStarted.current
+      pendingStarted.current ||
+      busy
     )
       return;
     pendingStarted.current = true;
     void importPending(pendingFiles);
-  }, [harness, workspaceId, pendingFiles]);
+  }, [harness, workspaceId, pendingFiles, busy]);
   const importFiles = (directory: boolean) =>
     act(async () => {
       if (!workspaceId) return;

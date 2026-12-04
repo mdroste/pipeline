@@ -1,4 +1,5 @@
 import type { AppPage, RecentProject } from "./NavRail";
+import PageHeader from "../ui/PageHeader";
 import { Icon } from "../ui/icons";
 
 function projectLocation(project: RecentProject) {
@@ -82,6 +83,7 @@ export default function HomePage({
   return (
     <div className="min-h-full bg-surface text-ink [container-type:inline-size]">
       <div className="ui-page ui-page--index">
+        <PageHeader id="start-heading" title="What would you like to do?" />
         {hasCurrentReview && (
           <button
             type="button"
@@ -117,9 +119,6 @@ export default function HomePage({
           aria-labelledby="start-heading"
           className={hasCurrentReview ? "mt-10" : undefined}
         >
-          <h1 id="start-heading" className="text-base font-semibold">
-            What would you like to do?
-          </h1>
           <div className="mt-4 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
             {actions.map((action) => (
               <button
@@ -199,7 +198,7 @@ export default function HomePage({
               <button
                 type="button"
                 onClick={() => onNavigate("project-index")}
-                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                className="rounded-lg px-2.5 py-1.5 text-ui-label font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
               >
                 View all
               </button>
@@ -255,7 +254,7 @@ export default function HomePage({
               type="button"
               onClick={onNewProject}
               data-project-tour="new-project"
-              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition hover:border-gray-300 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800"
+              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-ui-label font-semibold text-gray-700 transition hover:border-gray-300 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800"
             >
               <span aria-hidden="true" className="text-base leading-none">
                 +

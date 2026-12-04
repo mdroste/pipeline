@@ -101,7 +101,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
     <div className="ui-page ui-page--index">
       <PageHeader
         title="Review design gallery"
-        description="Add a review design, then check its prompts, models, steps, and file access."
+        description="Adding a design makes it the active design for new reviews."
       />
 
       {error && (
@@ -121,7 +121,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
           <button
             type="button"
             onClick={() => void router.navigate({ page: "pipeline" })}
-            className="shrink-0 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium hover:bg-sunken dark:bg-transparent text-success border-success hover:bg-success-soft"
+            className="shrink-0 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-ui-label font-medium hover:bg-sunken dark:bg-transparent text-success border-success hover:bg-success-soft"
           >
             Open in the designer
           </button>
@@ -161,7 +161,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
             >
               <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
-                  <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+                  <span className="text-ui-meta font-semibold uppercase tracking-[0.1em] text-ink-muted">
                     {item.category}
                   </span>
                   <h2
@@ -171,7 +171,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
                     {item.name}
                   </h2>
                 </div>
-                <span className="rounded-full bg-gray-100 px-2 py-1 text-[0.625rem] font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                <span className="rounded-full bg-gray-100 px-2 py-1 text-ui-meta font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400">
                   {item.config.steps.length} steps
                 </span>
               </div>
@@ -194,7 +194,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
               </dl>
               <div className="mt-auto flex items-center gap-3 pt-6">
                 {previouslyInstalled && (
-                  <span className="text-[0.6875rem] text-ink-muted">
+                  <span className="text-ui-meta text-ink-muted">
                     Installed locally
                   </span>
                 )}
@@ -205,10 +205,10 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
                   className="ui-page-button primary ml-auto"
                 >
                   {installing === item.id
-                    ? "Installing…"
+                    ? "Adding…"
                     : previouslyInstalled
-                      ? "Install another copy"
-                      : "Install design"}
+                      ? "Add and use another copy"
+                      : "Add and use design"}
                 </button>
               </div>
             </article>

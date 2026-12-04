@@ -1,3 +1,4 @@
+import "./ProjectDocuments.css";
 import { addContextObject } from "../WorkspaceContextTray";
 import ResearchReaderBoundary from "../ResearchReaderBoundary";
 import { lazy, Suspense, useState } from "react";
@@ -79,8 +80,13 @@ export default function ProjectDocuments(props: Props) {
   const annotations = data.anchors.filter(
     (a) => a.body.selection.revisionId === revisionId,
   );
+  const savedLayout = data.settings.body.layout;
   const layout =
-    data.settings.body.layout === "revision" ? "revision" : "reading";
+    savedLayout === "stacked"
+      ? "stacked"
+      : ["side-by-side", "revision"].includes(savedLayout)
+        ? "side-by-side"
+        : "auto";
   const checkMapping = (annotation: ProjectRecord<Annotation>) => {
     if (!revisionId) return;
     void projectClient
@@ -89,7 +95,7 @@ export default function ProjectDocuments(props: Props) {
       .catch((e) => reportError(workbenchErrorMessage(e)));
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col p-4">
+    <div className="project-document-reader flex min-h-0 flex-1 flex-col p-4">
       <DocumentControls
         data={data}
         workspaceId={workspaceId}
@@ -97,12 +103,12 @@ export default function ProjectDocuments(props: Props) {
         run={props.run}
         reportError={reportError}
         onImport={onImport}
+        onAddVersion={onAddVersion}
         onSelect={(id) => {
           setRevisionId(id);
           setInitialSelection(undefined);
         }}
-      />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      >
         <button
           className={button}
           disabled={!revisionId}
@@ -120,35 +126,29 @@ export default function ProjectDocuments(props: Props) {
                 .catch((e) => reportError(workbenchErrorMessage(e)));
           }}
         >
-          Add document to conversation
+          Add to conversation
         </button>
-        <button
-          className={button}
-          disabled={!revisionId}
-          onClick={onAddVersion}
-        >
-          Add new version
-        </button>
+
         <button
           className={button}
           disabled={!revisionId && !pinnedRevision}
           onClick={() => setPinnedRevision(pinnedRevision ? null : revisionId)}
         >
-          {pinnedRevision ? "Close comparison" : "Compare with another"}
+          {pinnedRevision ? "Close comparison" : "Compare"}
         </button>
-        <button
-          className={button}
-          onClick={() =>
-            void saveSettings({
-              layout: layout === "reading" ? "revision" : "reading",
-            })
-          }
-        >
-          {layout === "reading"
-            ? "Stack when comparing"
-            : "Side by side when comparing"}
-        </button>
-      </div>
+        {pinnedRevision && (
+          <select
+            aria-label="Comparison layout"
+            value={layout}
+            onChange={(e) => void saveSettings({ layout: e.target.value })}
+            className="ui-input document-layout-choice"
+          >
+            <option value="auto">Layout: Auto</option>
+            <option value="side-by-side">Layout: Side by side</option>
+            <option value="stacked">Layout: Stacked</option>
+          </select>
+        )}
+      </DocumentControls>
       {pinnedRevision && (
         <p className={`mb-2 ${muted}`}>
           The pinned document stays open while you choose another one above.
@@ -157,7 +157,8 @@ export default function ProjectDocuments(props: Props) {
       {/* Both readers can show the same revision, so each slot keeps its own
           key namespace; a shared key would orphan the old primary reader. */}
       <div
-        className={`flex min-h-0 flex-1 gap-3 ${layout === "revision" ? "flex-col xl:flex-row" : "flex-col 2xl:flex-row"}`}
+        className="project-document-panes"
+        data-layout={pinnedRevision ? layout : "single"}
       >
         <Suspense fallback={<p className="p-6 text-sm">Loading reader…</p>}>
           {revisionId ? (
@@ -203,7 +204,7 @@ export default function ProjectDocuments(props: Props) {
             onSubmitSelection();
           }}
         >
-          <label className="block text-xs">
+          <label className="block text-ui-label">
             {ACTION_TITLES[selectionAction.action]}
             <textarea
               aria-label="Selection action text"

@@ -37,7 +37,11 @@ export function readLicenseTexts(directory, { explicit, subfolders = [] } = {}) 
     for (const file of licenseFiles(path.join(directory, folder))) files.add(file);
   }
   if (explicit && fs.existsSync(explicit)) files.add(path.resolve(explicit));
+  // readdir order is the file system's (hash order on ext4), so sort by the
+  // path inside the package, written the same way on every platform.
+  const key = (file) => path.relative(directory, file).split(path.sep).join("/");
   return [...files]
+    .sort((left, right) => compare(key(left), key(right)))
     .filter((file) => fs.statSync(file).size <= MAX_LICENSE_BYTES)
     .map((file) => normalize(fs.readFileSync(file, "utf8")))
     .filter(Boolean);
@@ -171,7 +175,11 @@ export function renderLibraryNotice(version, packages) {
     );
   }
   lines.push("", "License texts", "-------------");
-  const ordered = [...groups.entries()].sort(([, left], [, right]) => compare(left[0], right[0]));
+  // Texts first used by the same package (a dual-licensed crate) tie on the
+  // first user, so the text itself breaks the tie.
+  const ordered = [...groups.entries()].sort(
+    ([leftText, left], [rightText, right]) => compare(left[0], right[0]) || compare(leftText, rightText),
+  );
   for (const [text, users] of ordered) {
     lines.push("", "=".repeat(78), `Used by: ${users.join(", ")}`, "=".repeat(78), "", text);
   }

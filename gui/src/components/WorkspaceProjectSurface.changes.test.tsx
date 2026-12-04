@@ -119,7 +119,12 @@ it("reloads the project after Project settings imports a paper, without a folder
   await waitFor(() => expect(mocks.home).toHaveBeenCalledTimes(3));
 
   page.rerender(view("documents"));
-  const picker = await screen.findByRole("combobox", { name: "Document" });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Choose document and version" }),
+  );
+  const picker = await screen.findByRole("region", {
+    name: "Document browser",
+  });
   expect(picker).toHaveTextContent("New paper");
 });
 

@@ -204,7 +204,7 @@ export default function WorkspaceReleasePanel({
               type="button"
               disabled={busy}
               onClick={() => onAction(exportArchive)}
-              className="rounded border px-3 py-2 text-xs"
+              className="rounded border px-3 py-2 text-ui-label"
             >
               Export research backup
             </button>
@@ -212,7 +212,7 @@ export default function WorkspaceReleasePanel({
               type="button"
               disabled={busy}
               onClick={() => onAction(restoreArchive)}
-              className="rounded border px-3 py-2 text-xs"
+              className="rounded border px-3 py-2 text-ui-label"
             >
               Restore research backup
             </button>
@@ -259,7 +259,7 @@ export default function WorkspaceReleasePanel({
           >
             Review this revision…
           </button>
-          <p className="mt-2 text-[0.625rem] text-gray-500">
+          <p className="mt-2 text-ui-meta text-gray-500">
             Send the paper and selected document details using your Reviews
             settings and account. Project notes stay out of the review.
           </p>
@@ -268,14 +268,14 @@ export default function WorkspaceReleasePanel({
 
       {(view === "all" || view === "diagnostics") && (
         <details>
-          <summary className="cursor-pointer text-xs font-semibold">
+          <summary className="cursor-pointer text-ui-label font-semibold">
             Performance targets
           </summary>
           <div className="mt-2 space-y-2">
             {budgets.map((budget) => (
               <div
                 key={budget.metric}
-                className="rounded border bg-white p-2 text-[0.6875rem] dark:bg-neutral-950"
+                className="rounded border bg-white p-2 text-ui-meta dark:bg-neutral-950"
               >
                 <span className="font-medium">
                   {budget.metric.replaceAll("_", " ")}: {budget.budgetValue}{" "}

@@ -44,6 +44,7 @@ beforeEach(() => {
     ],
     searchedFiles: 9,
     skippedFiles: 0,
+    onlineOnlyFiles: 0,
     truncated: false,
   });
 });
@@ -106,7 +107,8 @@ it("discloses missing capture, failed sources, and skipped or truncated file sea
   mocks.files.mockResolvedValue({
     matches: [],
     searchedFiles: 3,
-    skippedFiles: 2,
+    skippedFiles: 5,
+    onlineOnlyFiles: 3,
     truncated: true,
   });
   const { result } = renderHook(() =>
@@ -118,6 +120,9 @@ it("discloses missing capture, failed sources, and skipped or truncated file sea
     /document text search unavailable/,
   );
   expect(result.current.notices.join(" ")).toMatch(/2 file entries/);
+  expect(result.current.notices.join(" ")).toMatch(
+    /3 online-only files were not searched; make them available offline/,
+  );
   expect(result.current.notices.join(" ")).toMatch(/time or result limit/);
   mocks.paper.mockResolvedValue([hit]);
   act(() => result.current.retry());

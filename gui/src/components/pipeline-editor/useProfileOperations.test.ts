@@ -8,12 +8,13 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   confirm: vi.fn().mockResolvedValue(true),
   open: vi.fn().mockResolvedValue("/tmp/bundle.json"),
+  notify: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.open }));
 vi.mock("../DialogService", () => ({
   confirmDialog: mocks.confirm,
-  notify: vi.fn(),
+  notify: mocks.notify,
 }));
 it("resets per-profile history and invalidates launch setup after bundle changes the active profile", async () => {
   localStorage.clear();
@@ -191,6 +192,127 @@ it("gives an imported step a unique id the backend accepts", async () => {
     ...taken,
     id,
   ]);
+});
+
+it("numbers an imported step that has an Auto Review specialist's id", async () => {
+  localStorage.clear();
+  const step = {
+    id: "instrumental_variables",
+    label: "Instrumental Variables",
+    prompt: "Check",
+    enabled: true,
+    phase: "parallel",
+    tools: [],
+    agents: [],
+    context: { include: [] },
+  };
+  const role = { level: "method", description: "", exclusions: "" };
+  mocks.invoke.mockImplementation(async (cmd: string) => {
+    if (cmd === "get_pipeline_config")
+      return {
+        steps: [{ ...step, id: "technical", label: "Technical" }],
+        merge: { enabled: false, prompt: "", agents: [] },
+        extraction: { method: "" },
+        orientation_prompt: "",
+        orientation_schema: { "x-pipeline-contract": "auto-review-v2" },
+        parallel_context_template: "",
+      };
+    if (cmd === "get_active_profile") return "A";
+    if (cmd === "list_profiles") return [];
+    if (cmd === "import_item") return { type: "step", data: step };
+    if (cmd === "get_auto_review_catalog")
+      return {
+        disciplines: [],
+        methodFamilies: [
+          {
+            id: "causal",
+            label: "Causal",
+            roles: [{ ...role, id: "instrumental_variables", label: "IV" }],
+          },
+        ],
+      };
+    throw new Error(cmd);
+  });
+  const { result } = renderHook(() => {
+    const editor = useWorkflowEditor();
+    return { editor, ops: useProfileOperations(editor, null) };
+  });
+  await waitFor(() => expect(result.current.ops.loading).toBe(false));
+  await act(async () => await result.current.ops.handleImport());
+  expect(result.current.editor.config?.steps.map((item) => item.id)).toEqual([
+    "technical",
+    "instrumental_variables_2",
+  ]);
+});
+
+describe("saving while the design changes", () => {
+  const config = (prompt: string) => ({
+    steps: [],
+    merge: { enabled: false, prompt, agents: [] },
+    extraction: { method: "" },
+    orientation_prompt: "",
+    parallel_context_template: "",
+  });
+  const setup = (save: () => Promise<unknown>) => {
+    localStorage.clear();
+    mocks.notify.mockReset();
+    mocks.confirm.mockReset().mockResolvedValue(true);
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_pipeline_config") return config("A");
+      if (cmd === "get_active_profile") return "P";
+      if (cmd === "list_profiles") return [];
+      if (cmd === "save_pipeline_config") return save();
+      if (cmd === "export_profile") return;
+      throw new Error(cmd);
+    });
+    return renderHook(() => {
+      const editor = useWorkflowEditor();
+      return { editor, ops: useProfileOperations(editor, null) };
+    });
+  };
+  const edit = (result: ReturnType<typeof setup>["result"], prompt: string) =>
+    act(() => {
+      result.current.editor.setConfig(config(prompt) as never);
+      result.current.editor.setDirty(true);
+    });
+
+  it("measures undo against the version the save wrote", async () => {
+    let finish: () => void = () => undefined;
+    const { result } = setup(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await waitFor(() => expect(result.current.ops.loading).toBe(false));
+    edit(result, "B");
+    let saving: Promise<void> = Promise.resolve();
+    act(() => {
+      saving = result.current.ops.handleSave();
+    });
+    edit(result, "C");
+    await act(async () => {
+      finish();
+      await saving;
+    });
+    expect(result.current.editor.dirty).toBe(true);
+    act(() => result.current.editor.history.undo());
+    expect(result.current.editor.config?.merge.prompt).toBe("B");
+    expect(result.current.editor.dirty).toBe(false);
+    act(() => result.current.editor.history.undo());
+    expect(result.current.editor.config?.merge.prompt).toBe("A");
+    expect(result.current.editor.dirty).toBe(true);
+  });
+
+  it("reports only the save failure when saving before export fails", async () => {
+    const { result } = setup(() => Promise.reject(new Error("invalid design")));
+    await waitFor(() => expect(result.current.ops.loading).toBe(false));
+    edit(result, "B");
+    await act(async () => await result.current.ops.handleExportProfile());
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(mocks.notify).toHaveBeenCalledWith("Failed to save: invalid design");
+    expect(mocks.invoke).not.toHaveBeenCalledWith(
+      "export_profile",
+      expect.anything(),
+    );
+  });
 });
 
 describe("workflow draft recovery", () => {

@@ -18,6 +18,7 @@ import {
 } from "../../lib/workspaceSessionState";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { createStreamStore } from "./streamStore";
+import { readPendingRequests } from "./pendingRequests";
 import {
   transcriptHasPrompt,
   unsavedTurnText,
@@ -99,6 +100,14 @@ function useConversationState(
   // A conversation whose saved draft must reach the composer on the next load
   // that lands, whichever caller's it is.
   const draftOwedRef = useRef<string | null>(null);
+  // Counts request events, so a pending-request read that one lands during is
+  // read again instead of erasing it.
+  const requestEventsRef = useRef(0);
+  const refreshRequests = useCallback(
+    (live?: () => boolean) =>
+      readPendingRequests(requestEventsRef, setRequests, live),
+    [],
+  );
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const clearStream = useCallback(() => {
@@ -211,7 +220,8 @@ function useConversationState(
       ) {
         draftOwedRef.current = null;
         setDraft(
-          pendingHere || sentHere ? "" : (recoveredDraft ?? next.session.draft),
+          // Local text written after dispatch is a follow-up, not the sent prompt.
+          recoveredDraft ?? (pendingHere || sentHere ? "" : next.session.draft),
         );
       }
       const overrides = next.session.overrides;
@@ -340,6 +350,8 @@ function useConversationState(
     setSubmitting,
     requests,
     setRequests,
+    requestEventsRef,
+    refreshRequests,
     error,
     setError,
     notice,

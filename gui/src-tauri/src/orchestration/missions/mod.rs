@@ -54,10 +54,25 @@ pub(crate) fn notify(m: &Coordinator, mission: &Mission, previous: &str) {
         // Notification delivery belongs to the shell's device preferences.
         m.announce(
             "missions:notice",
-            json!({"id":mission.id,"name":mission.definition.name,"state":mission.state,"reason":mission.reason}),
+            json!({"id":mission.id,"name":mission.definition.name,"state":mission.state,"reason":mission.reason,"waitingFor":planning::waiting_for(mission)}),
         );
     }
 }
+
+/// At most `limit` bytes as text. A cut inside a character drops that partial
+/// character; bytes that are not UTF-8 otherwise give none.
+pub(super) fn utf8_prefix(bytes: &[u8], limit: usize) -> Option<&str> {
+    let cut = bytes.len() > limit;
+    let shown = &bytes[..bytes.len().min(limit)];
+    match std::str::from_utf8(shown) {
+        Ok(text) => Some(text),
+        Err(error) if cut && error.error_len().is_none() => {
+            std::str::from_utf8(&shown[..error.valid_up_to()]).ok()
+        }
+        Err(_) => None,
+    }
+}
+const INSPECTION_EXCERPT: usize = 1600;
 async fn save(m: &Coordinator, mission: &mut Mission, kind: &str) -> Result<()> {
     let mut copy = mission.clone();
     let event = kind.to_string();
@@ -376,13 +391,13 @@ async fn consume(coordinator: &Coordinator, m: &mut Mission, child: &TaskRun) ->
                         let path = adapters::artifact_path(&s, &snapshot)?;
                         let mut excerpt = Vec::new();
                         crate::safety::open_regular_file(std::path::Path::new(&path))?
-                            .take(1600)
+                            .take(INSPECTION_EXCERPT as u64 + 1)
                             .read_to_end(&mut excerpt)
                             .map_err(store::err)?;
-                        if let Ok(text) = std::str::from_utf8(&excerpt) {
-                            if !text.contains('\0') {
-                                snapshot["inspectionExcerpt"] = json!(text);
-                            }
+                        if let Some(text) = utf8_prefix(&excerpt, INSPECTION_EXCERPT)
+                            .filter(|text| !text.contains('\0'))
+                        {
+                            snapshot["inspectionExcerpt"] = json!(text);
                         }
                         snapshots.push(snapshot);
                     }

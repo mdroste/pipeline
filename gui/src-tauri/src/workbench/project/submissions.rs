@@ -88,7 +88,7 @@ pub fn capture(store: &Store, ws: &str, request: SubmissionRequest) -> Workbench
             let reference: Option<String> = store.connection()?.query_row("SELECT storage_reference FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 ORDER BY created_at LIMIT 1", params![ws,revision.content_hash], |row| row.get(0)).optional().map_err(err)?;
             if let Some(reference) = reference {
                 let path = Path::new(&reference);
-                if path.parent() != Some(store.root_path().join("blobs").as_path()) {
+                if !crate::workbench::store::is_immutable_blob(store.root_path(), path) {
                     return Err(WorkbenchError::invalid(
                         "Document artifact is outside private storage",
                     ));

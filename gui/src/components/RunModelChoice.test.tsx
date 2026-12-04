@@ -180,6 +180,88 @@ function Harness({
   );
 }
 
+/** Keeps the value and its seed outside the component, as App does. */
+function SeededHarness({
+  refreshKey,
+  onValue,
+}: {
+  refreshKey: number;
+  onValue: (value: RunModelOverrides | null) => void;
+}) {
+  const [value, setValue] = useState<RunModelOverrides | null>(null);
+  const [seed, setSeed] = useState<string | null>(null);
+  onValue(value);
+  return (
+    <RunModelChoice
+      value={value}
+      onChange={setValue}
+      seed={seed}
+      onSeed={setSeed}
+      refreshKey={refreshKey}
+    />
+  );
+}
+
+describe("following the Settings default model", () => {
+  const claudeDefault = {
+    ...settings,
+    preferred_provider: "claude",
+    default_model: "claude-opus-5-5",
+  } as Settings;
+
+  it("picks up a new default saved in Settings while the choice is untouched", async () => {
+    let value = null as RunModelOverrides | null;
+    const onValue = (next: RunModelOverrides | null) => (value = next);
+    mockWorkflow({ steps: [step("review")] });
+    const view = render(<SeededHarness refreshKey={0} onValue={onValue} />);
+    await waitFor(() =>
+      expect(value?.review).toEqual({
+        provider: "codex",
+        model: "",
+        effort: "",
+      }),
+    );
+
+    mockWorkflow({ steps: [step("review")] }, roster, claudeDefault);
+    view.rerender(<SeededHarness refreshKey={1} onValue={onValue} />);
+    await waitFor(() =>
+      expect(value?.review).toEqual({
+        provider: "claude",
+        model: "claude-opus-5-5",
+        effort: "",
+      }),
+    );
+    expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+      "claude",
+    );
+  });
+
+  it("keeps a model the user picked when the default changes", async () => {
+    const user = userEvent.setup();
+    let value = null as RunModelOverrides | null;
+    const onValue = (next: RunModelOverrides | null) => (value = next);
+    mockWorkflow({ steps: [step("review")] });
+    const view = render(<SeededHarness refreshKey={0} onValue={onValue} />);
+    await user.selectOptions(
+      await screen.findByLabelText("Review models ChatGPT model"),
+      "pinned:gpt-5.6-sol",
+    );
+    await waitFor(() => expect(value?.review?.model).toBe("gpt-5.6-sol"));
+
+    mockWorkflow({ steps: [step("review")] }, roster, claudeDefault);
+    view.rerender(<SeededHarness refreshKey={1} onValue={onValue} />);
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    expect(value?.review).toEqual({
+      provider: "codex",
+      model: "gpt-5.6-sol",
+      effort: "",
+    });
+    expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+      "codex",
+    );
+  });
+});
+
 describe("Review models", () => {
   it("starts with one model for every stage and keeps backup details in Advanced", async () => {
     mockWorkflow({ steps: [step("review")] });

@@ -432,3 +432,115 @@ fn partial_setup_recovers_and_expired_grants_cannot_be_reused() {
     )
     .is_err());
 }
+
+/// A writer role in a discovery with one paper file, and its folder.
+fn writer_with_paper(store: &Store) -> (String, PathBuf) {
+    let session = legacy_source(store, "start-op", "Historical sources", false).unwrap();
+    let binding = tasks::binding(store, &session).unwrap();
+    let scope = Scope {
+        session_id: Some(session.clone()),
+        workspace_id: binding.workspace_id.clone(),
+        ..Scope::default()
+    };
+    let deadline = chrono::Utc::now().timestamp() + 3600;
+    let (author, _) = role(store, &scope, "portfolio", "paper-1", true, deadline).unwrap();
+    let author = author.session_id.unwrap();
+    super::super::project::assistant_files::call(
+        store,
+        &author,
+        "project_create",
+        &json!({"path":"paper.tex","content":"draft"}),
+        "create",
+    )
+    .unwrap();
+    let root = runtime_root(store, &author).unwrap().unwrap();
+    (author, root)
+}
+
+fn stored_outcome(store: &Store, operation: &str) -> Option<Value> {
+    store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT response_json FROM project_operations WHERE operation_id=?1",
+            [operation],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .unwrap()
+        .map(|text| serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone())
+}
+
+#[test]
+fn an_interrupted_discovery_edit_puts_the_paper_back() {
+    let temporary = tempfile::tempdir().unwrap();
+    let store = Store::open_at(&temporary.path().join("store")).unwrap();
+    let (author, root) = writer_with_paper(&store);
+    // The app stopped after moving the paper aside, before writing the edit.
+    let claim = "discovery-edit_interrupted";
+    std::fs::rename(
+        root.join("paper.tex"),
+        root.join(format!(".pipeline-apply-{claim}")),
+    )
+    .unwrap();
+    let response =
+        json!({"outcome":"unknown","sessionId":author,"path":"paper.tex","hash":"0","claim":claim});
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO project_operations VALUES('interrupted','digest',?1,'now')",
+            [response.to_string()],
+        )
+        .unwrap();
+    super::super::project::assistant_files::call(
+        &store,
+        &author,
+        "project_create",
+        &json!({"path":"notes.md","content":"notes"}),
+        "next",
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("paper.tex")).unwrap(),
+        "draft"
+    );
+    assert!(!root.join(format!(".pipeline-apply-{claim}")).exists());
+    assert_eq!(stored_outcome(&store, "interrupted"), Some(json!("failed")));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_discovery_edit_that_fails_keeps_the_paper_and_can_be_retried() {
+    let temporary = tempfile::tempdir().unwrap();
+    let store = Store::open_at(&temporary.path().join("store")).unwrap();
+    let (author, root) = writer_with_paper(&store);
+    let call = |args: Value| {
+        super::super::project::assistant_files::call(&store, &author, "project_edit", &args, "edit")
+    };
+    let read = super::super::project::assistant_files::call(
+        &store,
+        &author,
+        "project_read",
+        &json!({"path":"paper.tex"}),
+        "read",
+    )
+    .unwrap();
+    let edit = json!({"path":"paper.tex","expectedHash":read["hash"],"content":"revised"});
+    let writer = std::fs::OpenOptions::new()
+        .write(true)
+        .open(root.join("paper.tex"))
+        .unwrap();
+    assert!(call(edit.clone()).is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.join("paper.tex")).unwrap(),
+        "draft"
+    );
+    assert_eq!(stored_outcome(&store, "edit"), None);
+    drop(writer);
+    assert_eq!(call(edit).unwrap()["outcome"], "completed");
+    assert_eq!(
+        std::fs::read_to_string(root.join("paper.tex")).unwrap(),
+        "revised"
+    );
+}

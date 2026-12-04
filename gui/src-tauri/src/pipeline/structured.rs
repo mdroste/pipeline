@@ -375,6 +375,101 @@ pub fn codex_schema(schema: &serde_json::Value) -> Result<Option<serde_json::Val
     Ok(strictify(&provider_schema(schema)?))
 }
 
+/// Anthropic compiles at most this many optional properties per schema.
+const MAX_ANTHROPIC_OPTIONAL_PROPERTIES: usize = 24;
+
+/// Compile the projected schema into the Messages API's structured-output
+/// dialect (`output_config.format`). Every object must set
+/// `additionalProperties: false`, and array bounds other than `minItems` 0 or 1
+/// are rejected, so those bounds move into the description the model reads.
+/// The host still validates the original schema, so no contract is lost.
+///
+/// Returns None for valid portable schemas the dialect cannot express (an
+/// object with no declared properties, or more optional properties than the
+/// API compiles). Those calls proceed without a native constraint and rely on
+/// the response-contract prompt plus host validation.
+pub fn anthropic_schema(projected: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut optional = 0usize;
+    let schema = anthropic_subschema(projected, &mut optional)?;
+    (optional <= MAX_ANTHROPIC_OPTIONAL_PROPERTIES).then_some(schema)
+}
+
+fn declares_type(object: &serde_json::Map<String, serde_json::Value>, name: &str) -> bool {
+    match object.get("type") {
+        Some(serde_json::Value::String(declared)) => declared == name,
+        Some(serde_json::Value::Array(declared)) => declared.iter().any(|value| value == name),
+        _ => false,
+    }
+}
+
+fn anthropic_subschema(
+    value: &serde_json::Value,
+    optional: &mut usize,
+) -> Option<serde_json::Value> {
+    let object = value.as_object()?;
+    let mut result = object.clone();
+    if declares_type(object, "object") {
+        let properties = object.get("properties")?.as_object()?;
+        if properties.is_empty() {
+            return None;
+        }
+        let required: std::collections::HashSet<&str> = object
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .map(|keys| keys.iter().filter_map(serde_json::Value::as_str).collect())
+            .unwrap_or_default();
+        *optional += properties
+            .keys()
+            .filter(|key| !required.contains(key.as_str()))
+            .count();
+        let mut children = serde_json::Map::new();
+        for (key, child) in properties {
+            children.insert(key.clone(), anthropic_subschema(child, optional)?);
+        }
+        result.insert(
+            "properties".to_string(),
+            serde_json::Value::Object(children),
+        );
+        result.insert(
+            "additionalProperties".to_string(),
+            serde_json::Value::Bool(false),
+        );
+    }
+    if declares_type(object, "array") {
+        let min = result.remove("minItems").and_then(|value| value.as_u64());
+        let max = result.remove("maxItems").and_then(|value| value.as_u64());
+        if let Some(min) = min {
+            result.insert("minItems".to_string(), serde_json::json!(min.min(1)));
+        }
+        let note = match (min.filter(|min| *min > 1), max) {
+            (Some(min), Some(max)) if min == max => format!("Exactly {min} items."),
+            (Some(min), Some(max)) => format!("Between {min} and {max} items."),
+            (Some(min), None) => format!("At least {min} items."),
+            (None, Some(max)) => format!("At most {max} items."),
+            (None, None) => String::new(),
+        };
+        if !note.is_empty() {
+            let description = match result
+                .get("description")
+                .and_then(serde_json::Value::as_str)
+            {
+                Some(existing) if !existing.trim().is_empty() => {
+                    format!("{} {note}", existing.trim_end())
+                }
+                _ => note,
+            };
+            result.insert(
+                "description".to_string(),
+                serde_json::Value::String(description),
+            );
+        }
+        if let Some(items) = object.get("items") {
+            result.insert("items".to_string(), anthropic_subschema(items, optional)?);
+        }
+    }
+    Some(serde_json::Value::Object(result))
+}
+
 pub fn prepare_codex_schema_file(
     schema: &serde_json::Value,
 ) -> Result<Option<PreparedSchemaFile>, String> {

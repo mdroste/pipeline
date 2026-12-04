@@ -75,7 +75,7 @@ export function PdfView({
           <p className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
             {entry?.label ?? "PDF artifact"}
           </p>
-          <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
+          <p className="text-ui-meta text-gray-500 dark:text-gray-400">
             {formatBytes(content.bytes)} · rendered in Pipeline
           </p>
         </div>
@@ -85,7 +85,7 @@ export function PdfView({
             onClick={() => setPage((value) => Math.max(1, value - 1))}
             disabled={!preview?.has_previous}
             aria-label="Previous PDF page"
-            className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50
+            className="rounded border border-gray-300 px-2 py-1 text-ui-label text-gray-600 hover:bg-gray-50
                        disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:text-gray-300
                        dark:hover:bg-gray-800"
           >
@@ -99,7 +99,7 @@ export function PdfView({
             onClick={() => setPage((value) => value + 1)}
             disabled={!preview?.has_next}
             aria-label="Next PDF page"
-            className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50
+            className="rounded border border-gray-300 px-2 py-1 text-ui-label text-gray-600 hover:bg-gray-50
                        disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:text-gray-300
                        dark:hover:bg-gray-800"
           >
@@ -124,7 +124,7 @@ export function PdfView({
                 previewCache.current.delete(page);
                 setAttempt((value) => value + 1);
               }}
-              className="mt-3 rounded border border-danger px-2 py-1 text-xs hover:bg-danger-soft
+              className="mt-3 rounded border border-danger px-2 py-1 text-ui-label hover:bg-danger-soft
                           "
             >
               Retry

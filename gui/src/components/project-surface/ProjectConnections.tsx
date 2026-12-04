@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-shell";
 import {
   studioClient,
@@ -16,7 +16,15 @@ export default function ProjectConnections({
   run,
   setTab,
   repository,
-}: SurfaceApi & { repository: RepositoryStatus | null }) {
+  reopened = 0,
+  onRepositoryStale,
+}: SurfaceApi & {
+  repository: RepositoryStatus | null;
+  /** Changes each time the retained settings view is shown again. */
+  reopened?: number;
+  /** Asks for fresh Git status after the backend rejected a connection. */
+  onRepositoryStale?: () => void;
+}) {
   const [connection, setConnection] =
     useState<ProjectRecord<ProjectConnection> | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -24,15 +32,31 @@ export default function ProjectConnections({
     useState<ConnectionSettings["provider"]>("git");
   const [webUrl, setWebUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recordsReload, setRecordsReload] = useState(0);
+  // Another settings view may have connected or disconnected meanwhile, so
+  // the record reloads on every return. The form keeps what the user typed
+  // unless the saved record changed.
+  const loadedFor = useRef<{
+    workspaceId: string;
+    revision: number;
+  } | null>(null);
   useEffect(() => {
     let live = true;
-    setLoaded(false);
+    if (loadedFor.current?.workspaceId !== workspaceId) setLoaded(false);
     void studioClient
       .records(workspaceId, "connection")
       .then((records) => {
         if (!live) return;
         const saved = records[0] ?? null;
+        const revision = saved?.revision ?? 0;
+        const previous = loadedFor.current;
+        loadedFor.current = { workspaceId, revision };
         setConnection(saved);
+        if (
+          previous?.workspaceId === workspaceId &&
+          previous.revision === revision
+        )
+          return;
         setProvider(saved?.body.provider ?? "git");
         setWebUrl(saved?.body.webUrl ?? "");
         setLoaded(true);
@@ -41,7 +65,7 @@ export default function ProjectConnections({
     return () => {
       live = false;
     };
-  }, [workspaceId]);
+  }, [workspaceId, reopened, recordsReload]);
   const save = (active: boolean) =>
     run(async () => {
       setBusy(true);
@@ -66,7 +90,14 @@ export default function ProjectConnections({
                 active: false,
               },
         });
+        loadedFor.current = { workspaceId, revision: saved.revision };
         setConnection(saved);
+      } catch (cause) {
+        // Show the remote and connection as they are now, then report the
+        // rejection. The user decides whether to try again.
+        onRepositoryStale?.();
+        setRecordsReload((n) => n + 1);
+        throw cause;
       } finally {
         setBusy(false);
       }
@@ -114,7 +145,7 @@ export default function ProjectConnections({
         </>
       ) : (
         <>
-          <label className="block text-xs">
+          <label className="block text-ui-label">
             Connect this folder through
             <select
               className={input}
@@ -132,7 +163,7 @@ export default function ProjectConnections({
             </select>
           </label>
           {provider !== "git" && (
-            <label className="block text-xs">
+            <label className="block text-ui-label">
               Project link (optional)
               <input
                 type="url"

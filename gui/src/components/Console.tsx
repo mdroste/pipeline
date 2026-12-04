@@ -1,3 +1,6 @@
+import IconButton from "../ui/IconButton";
+import ResizeHandle from "./ResizeHandle";
+import SegmentedControl from "../ui/SegmentedControl";
 import { Icon } from "../ui/icons";
 import {
   fmtTokens,
@@ -50,16 +53,8 @@ export default function Console({
 }: Props) {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState(initialView);
-  const {
-    panelRef,
-    position,
-    min,
-    max,
-    size,
-    side,
-    startResizing,
-    resizeWithKeyboard,
-  } = useConsoleSize(open);
+  const { panelRef, position, min, max, size, side, resize } =
+    useConsoleSize(open);
   const [selectedSession, setSelectedSession] = useState<number | "master">(
     "master",
   );
@@ -171,20 +166,32 @@ export default function Console({
   }, [resumeFollowing]);
 
   const jumpToFirstError = useCallback(() => {
-    const firstError = visibleLogs.findIndex(isError);
+    // The count covers the whole log. When the session, level or search hides
+    // every error, clear them so the button still leads somewhere.
+    const filtered = visibleLogs.some(isError);
+    const lines = filtered ? visibleLogs : logs;
+    const firstError = lines.findIndex(isError);
     if (firstError < 0) return;
+    if (!filtered) {
+      setSelectedSession("master");
+      setLevel("all");
+      setSearch("");
+    }
     // Start the window at the error, or at the final full window when the
     // error is among the newest lines.
     const start = Math.max(
       0,
-      Math.min(firstError, visibleLogs.length - MAX_RENDERED_LOG_LINES),
+      Math.min(firstError, lines.length - MAX_RENDERED_LOG_LINES),
     );
     setOpen(true);
     setView("activity");
     setFollow(false);
-    setAnchor({ entry: visibleLogs[start], filter: filterKey });
+    setAnchor({
+      entry: lines[start],
+      filter: filtered ? filterKey : JSON.stringify(["master", "all", ""]),
+    });
     setErrorJump((count) => count + 1);
-  }, [visibleLogs, filterKey]);
+  }, [visibleLogs, logs, filterKey]);
 
   const visibleText = useCallback(
     () =>
@@ -241,19 +248,21 @@ export default function Console({
       style={open ? (side ? { width: size } : { height: size }) : undefined}
     >
       {open && (
-        <div
-          role="separator"
-          aria-label="Resize console"
-          aria-orientation={side ? "vertical" : "horizontal"}
-          aria-valuemin={min}
-          aria-valuemax={max}
-          aria-valuenow={Math.round(size)}
-          tabIndex={0}
-          title="Drag to resize the console"
-          onMouseDown={startResizing}
-          onKeyDown={resizeWithKeyboard}
-          className="console-resizer"
-          data-position={position}
+        <ResizeHandle
+          label="Resize console"
+          currentWidth={size}
+          defaultWidth={side ? 440 : 240}
+          min={min}
+          max={max}
+          edge={
+            position === "left"
+              ? "right"
+              : position === "right"
+                ? "left"
+                : "top"
+          }
+          minRemaining={side ? 360 : 96}
+          onResize={resize}
         />
       )}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-1.5 text-ui-meta text-ink-muted">
@@ -272,22 +281,18 @@ export default function Console({
               {active ? "Active run console" : "Completed run console"}
             </span>
           </button>
-          <div className="flex items-center gap-1" aria-label="Console view">
-            {(["output", "activity"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={view === item}
-                onClick={() => {
-                  setView(item);
-                  setOpen(true);
-                }}
-                className="console-view-button"
-              >
-                {item === "output" ? "Output" : "Activity"}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Console view"
+            value={view}
+            options={[
+              { value: "output", label: "Output" },
+              { value: "activity", label: "Activity" },
+            ]}
+            onChange={(next) => {
+              setView(next);
+              setOpen(true);
+            }}
+          />
           {view === "activity" && sessions.length > 0 && (
             <select
               aria-label="Console session"
@@ -305,7 +310,7 @@ export default function Console({
                   scrollRef.current?.scrollTo?.({ top: 0 });
                 }
               }}
-              className="w-48 max-w-full cursor-pointer truncate rounded-md border border-gray-300 bg-white py-0.5 pl-1.5 pr-6 text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-gray-400 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-300"
+              className="w-48 max-w-full cursor-pointer truncate rounded-md border border-gray-300 bg-white py-0.5 pl-1.5 pr-6 text-ui-label text-gray-700 focus:outline-none focus:ring-1 focus:ring-gray-400 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-300"
               title={
                 activeSession === "master"
                   ? "Show a single model call's log, or all of them"
@@ -337,30 +342,16 @@ export default function Console({
                 placeholder="Search…"
                 className="ui-input w-28 max-w-full placeholder:text-ink-muted"
               />
-              {/* Level filter chips */}
-              <div className="flex shrink-0 items-center gap-0.5">
-                {(["all", "warn", "error"] as LevelFilter[]).map((lv) => (
-                  <button
-                    key={lv}
-                    onClick={() => setLevel(lv)}
-                    aria-pressed={level === lv}
-                    className={`rounded px-1.5 py-0.5 text-xs transition-colors ${
-                      level === lv
-                        ? "ui-selected"
-                        : "text-gray-500 hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
-                    }`}
-                    title={
-                      lv === "all"
-                        ? "All lines"
-                        : lv === "warn"
-                          ? "Warnings + errors"
-                          : "Errors only"
-                    }
-                  >
-                    {lv === "all" ? "All" : lv === "warn" ? "Warn" : "Err"}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                label="Console level"
+                value={level}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "warn", label: "Warnings" },
+                  { value: "error", label: "Errors" },
+                ]}
+                onChange={setLevel}
+              />
             </>
           )}
         </div>
@@ -387,31 +378,27 @@ export default function Console({
             )}
             <span>{visibleLogs.length} lines</span>
             {open && (
-              <button
-                onClick={() => setShowTimestamps((v) => !v)}
-                aria-label="Show console timestamps"
+              <IconButton
+                label="Show console timestamps"
                 aria-pressed={showTimestamps}
-                className={`cursor-pointer rounded-md border border-gray-300 px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 dark:border-gray-700 ${
-                  showTimestamps
-                    ? "ui-selected"
-                    : "bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-                }`}
-                title="Toggle timestamps"
+                size="sm"
+                onClick={() => setShowTimestamps((v) => !v)}
+                className={showTimestamps ? "ui-selected" : ""}
               >
-                🕑
-              </button>
+                <Icon name="clock" />
+              </IconButton>
             )}
             <button
               onClick={copyAll}
               disabled={visibleLogs.length === 0}
-              className="cursor-pointer rounded-md border border-gray-300 bg-white px-1.5 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+              className="ui-button ui-button--sm"
               title={
                 activeSession === "master"
                   ? "Copy all shown lines"
                   : "Copy this session's lines"
               }
             >
-              {copied ? "Copied ✓" : "Copy"}
+              {copied ? "Copied" : "Copy"}
             </button>
           </div>
         )}
@@ -485,13 +472,14 @@ export default function Console({
                   </span>
                 )}
                 <span className="flex-1 min-w-0">{entry.line}</span>
-                <button
+                <IconButton
+                  label="Copy this line"
+                  size="sm"
                   onClick={() => void copyText(entry.line)}
-                  className="shrink-0 select-none text-gray-400 opacity-0 transition-opacity hover:text-gray-900 focus:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400 group-hover:opacity-100 dark:text-gray-500 dark:hover:text-gray-200"
-                  title="Copy this line"
+                  className="opacity-0 focus:opacity-100 group-hover:opacity-100"
                 >
-                  ⧉
-                </button>
+                  <Icon name="copy" className="h-3.5 w-3.5" />
+                </IconButton>
               </span>
             ))}
             <span ref={endRef} className="block" />
@@ -499,7 +487,7 @@ export default function Console({
           {!follow && (
             <button
               onClick={resumeFollowing}
-              className="sticky bottom-2 left-1/2 float-right mr-2 -translate-x-1/2 rounded-full border border-gray-300 bg-white px-3 py-1 text-xs text-gray-700 shadow-lg transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
+              className="sticky bottom-2 left-1/2 float-right mr-2 -translate-x-1/2 rounded-full border border-gray-300 bg-white px-3 py-1 text-ui-label text-gray-700 shadow-lg transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
               title="Follow new log messages"
             >
               ↓ Follow

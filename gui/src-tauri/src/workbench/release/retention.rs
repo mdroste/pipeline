@@ -15,11 +15,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const MAX_WALK_ENTRIES: usize = 200_000;
-pub const DISPOSABLE: [&str; 4] = [
+pub const DISPOSABLE: [&str; 5] = [
     "blobs_unreferenced",
     "job_scratch",
     "context_unreferenced",
     "migration_backups",
+    "handoffs_unrecorded",
 ];
 
 pub(super) fn err(e: impl std::fmt::Display) -> WorkbenchError {
@@ -55,23 +56,43 @@ impl Walk {
         true
     }
 }
-/// Size of a file or directory tree, without following symlinks.
-fn tree_size(path: &Path, walk: &mut Walk) -> WorkbenchResult<u64> {
-    let meta = fs::symlink_metadata(path).map_err(err)?;
+/// A file removed while the walk ran: commands and conversations create and
+/// delete temporary files all the time.
+fn vanished(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+}
+/// Size of a file or directory tree, without following symlinks. `None` when
+/// the path itself is gone; whatever vanishes inside it counts as nothing.
+fn tree_size(path: &Path, walk: &mut Walk) -> WorkbenchResult<Option<u64>> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if vanished(&e) => return Ok(None),
+        Err(e) => return Err(err(e)),
+    };
     if meta.file_type().is_symlink() {
-        return Ok(0);
+        return Ok(Some(0));
     }
     if meta.is_file() {
-        return Ok(meta.len());
+        return Ok(Some(meta.len()));
     }
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(e) if vanished(&e) => return Ok(Some(0)),
+        Err(e) => return Err(err(e)),
+    };
     let mut total = 0;
-    for entry in fs::read_dir(path).map_err(err)? {
+    for entry in entries {
         if !walk.step() {
             break;
         }
-        total += tree_size(&entry.map_err(err)?.path(), walk)?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) if vanished(&e) => continue,
+            Err(e) => return Err(err(e)),
+        };
+        total += tree_size(&entry.path(), walk)?.unwrap_or(0);
     }
-    Ok(total)
+    Ok(Some(total))
 }
 /// Immediate children of a store directory as (path, bytes). `conversations`
 /// is measured against its own walk, so a model's working folders can neither
@@ -84,9 +105,18 @@ fn children(
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if vanished(&e) => return Ok(Vec::new()),
+        Err(e) => return Err(err(e)),
+    };
     let mut out = Vec::new();
-    for entry in fs::read_dir(dir).map_err(err)? {
-        let path = entry.map_err(err)?.path();
+    for entry in entries {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(e) if vanished(&e) => continue,
+            Err(e) => return Err(err(e)),
+        };
         let own = conversations
             .as_mut()
             .filter(|(owned, _)| *owned == path.as_path());
@@ -99,7 +129,9 @@ fn children(
                 tree_size(&path, walk)?
             }
         };
-        out.push((path, size));
+        if let Some(size) = size {
+            out.push((path, size));
+        }
     }
     out.sort();
     Ok(out)
@@ -266,6 +298,21 @@ fn scan(store: &Store) -> WorkbenchResult<Scan> {
                 .push((path, size));
         }
     }
+    // A copy with its record may be a review run's input, so only one a failed
+    // send left behind, with no record, can go.
+    let recorded = handoff_ids(store)?;
+    for (path, size) in children(&root.join("handoffs"), &mut budget, None)? {
+        let known = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| recorded.contains(name));
+        let category = if known {
+            "handoffs_recorded"
+        } else {
+            "handoffs_unrecorded"
+        };
+        items.entry(category.into()).or_default().push((path, size));
+    }
     for (path, size) in children(&root.join("backups"), &mut budget, None)? {
         items
             .entry("migration_backups".into())
@@ -282,6 +329,18 @@ fn scan(store: &Store) -> WorkbenchResult<Scan> {
         conversations_partial: conversation_walk.partial,
         copies_partial: copy_walk.partial,
     })
+}
+fn handoff_ids(store: &Store) -> WorkbenchResult<HashSet<String>> {
+    let conn = store.connection()?;
+    let mut stmt = conn
+        .prepare("SELECT id FROM review_handoffs")
+        .map_err(err)?;
+    let ids = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    Ok(ids)
 }
 fn active_jobs(store: &Store) -> WorkbenchResult<usize> {
     store
@@ -384,6 +443,16 @@ pub fn storage_report(store: &Store) -> WorkbenchResult<StorageReport> {
                 false,
                 "Private edit copies, including unreviewed and generated files. Review these in the owning project's Review edits. External project folders are not counted. Always kept by cleanup.",
             ),
+            "handoffs_recorded" => (
+                "Review input copies",
+                false,
+                "Copies of papers sent to Review. A review may read them, so they are always kept.",
+            ),
+            "handoffs_unrecorded" => (
+                "Unfinished Review input copies",
+                true,
+                "Left by a send to Review that did not finish. Nothing uses them.",
+            ),
             "context_referenced" => (
                 "Conversation context",
                 false,
@@ -417,6 +486,8 @@ pub fn storage_report(store: &Store) -> WorkbenchResult<StorageReport> {
         "job_scratch",
         "conversation_files",
         "project_copies",
+        "handoffs_recorded",
+        "handoffs_unrecorded",
         "context_referenced",
         "context_unreferenced",
         "context_unchecked",
@@ -424,7 +495,7 @@ pub fn storage_report(store: &Store) -> WorkbenchResult<StorageReport> {
         "trash",
     ] {
         let items = scan.items.get(key).cloned().unwrap_or_default();
-        if key.ends_with("_unchecked") && items.is_empty() {
+        if (key.ends_with("_unchecked") || key == "handoffs_unrecorded") && items.is_empty() {
             continue;
         }
         let (label, disposable, note) = describe(key);
@@ -499,7 +570,18 @@ fn fingerprint_tree(path: &Path, digest: &mut Sha256, budget: &mut usize) -> Wor
     *budget = budget
         .checked_sub(1)
         .ok_or_else(|| WorkbenchError::invalid("Storage preview exceeded 200,000 entries"))?;
-    let metadata = fs::symlink_metadata(path).map_err(err)?;
+    // A path removed since the listing still changes the token, so applying
+    // an older preview asks for a new one instead of failing.
+    let missing = |digest: &mut Sha256| -> WorkbenchResult<()> {
+        digest.update(b"missing\0");
+        digest.update(path.to_string_lossy().as_bytes());
+        Ok(())
+    };
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(e) if vanished(&e) => return missing(digest),
+        Err(e) => return Err(err(e)),
+    };
     let identity = serde_json::to_vec(&(
         path.to_string_lossy(),
         metadata.len(),
@@ -528,11 +610,19 @@ fn fingerprint_tree(path: &Path, digest: &mut Sha256, budget: &mut usize) -> Wor
         }
     }
     if metadata.is_dir() && !metadata.file_type().is_symlink() {
-        let mut children = fs::read_dir(path)
-            .map_err(err)?
-            .map(|e| e.map(|e| e.path()))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(err)?;
+        let entries = match fs::read_dir(path) {
+            Ok(entries) => entries,
+            Err(e) if vanished(&e) => return missing(digest),
+            Err(e) => return Err(err(e)),
+        };
+        let mut children = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(entry) => children.push(entry.path()),
+                Err(e) if vanished(&e) => {}
+                Err(e) => return Err(err(e)),
+            }
+        }
         children.sort();
         for child in children {
             fingerprint_tree(&child, digest, budget)?;

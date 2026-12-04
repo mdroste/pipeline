@@ -65,7 +65,7 @@ fn capture_dossier(
     Ok(out)
 }
 
-fn capture_manuscript(
+pub(super) fn capture_manuscript(
     s: &store::Store,
     scope: &store::Scope,
     v: Manuscript,
@@ -78,27 +78,53 @@ fn capture_manuscript(
     ] {
         out.insert(name.into(), capture_text(s, scope, text, name)?);
     }
-    let supplied_root_tex = v.files.iter().any(|path| path == "paper.tex");
+    let sources = compiled_sources(&v.files)?;
     for (i, path) in v.files.into_iter().enumerate() {
         let name = std::path::Path::new(&path)
             .file_name()
             .and_then(|p| p.to_str())
             .ok_or("Artifact name missing")?;
         let artifact = adapters::capture(s, scope, json!({"path":path}), name)?;
-        if let Some(canonical) = out.get(&path) {
+        if let Some(canonical) = sources.get(&path).and_then(|name| out.get(*name)) {
             if canonical["hash"] != artifact["hash"] {
                 return Err(Rejection::Response(format!(
-                    "Listed {name} differs from the returned manuscript source"
+                    "Listed {path} differs from the returned manuscript source"
                 )));
             }
         }
         out.insert(format!("attachment-{i}-{name}"), artifact);
     }
-    if out.keys().any(|k| k.ends_with(".pdf")) && !supplied_root_tex {
-        return Err("A PDF attachment must include its matching paper.tex source".into());
-    }
     check_artifacts(&out)?;
     Ok(out)
+}
+
+/// The listed files that must equal a returned source, by the source they
+/// must equal: the top-level canonical names, and the paper.tex and
+/// references.bib beside each compiled PDF, which may sit in a version folder.
+/// A PDF without paper.tex in its own folder is refused.
+pub(super) fn compiled_sources(files: &[String]) -> Result<BTreeMap<String, &'static str>> {
+    let mut sources: BTreeMap<String, &'static str> = ["paper.md", "paper.tex", "references.bib"]
+        .into_iter()
+        .map(|name| (name.to_string(), name))
+        .collect();
+    for pdf in files
+        .iter()
+        .filter(|path| path.to_ascii_lowercase().ends_with(".pdf"))
+    {
+        let beside = |name: &str| match pdf.rsplit_once('/') {
+            Some((folder, _)) => format!("{folder}/{name}"),
+            None => name.to_string(),
+        };
+        let tex = beside("paper.tex");
+        if !files.contains(&tex) {
+            return Err(format!(
+                "A PDF attachment needs paper.tex in the same folder ({tex}), identical to the returned latex"
+            ));
+        }
+        sources.insert(tex, "paper.tex");
+        sources.insert(beside("references.bib"), "references.bib");
+    }
+    Ok(sources)
 }
 
 pub(super) async fn consume(

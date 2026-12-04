@@ -6,7 +6,7 @@ use super::probe::{
     stata_install_version,
 };
 use super::project::pyvenv_version;
-use super::{detect_with, environment_identity, DetectedToolchain, ToolchainReport};
+use super::{detect_with, environment_identity, program_with, DetectedToolchain, ToolchainReport};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -485,4 +485,42 @@ fn tex_discovery_finds_native_distributions_without_path() {
             .iter()
             .all(|t| t.adapter.as_deref() == Some("latex")));
     }
+}
+
+#[test]
+fn artifact_programs_prefer_the_newest_install() {
+    let temp = tempfile::tempdir().unwrap();
+    let program_files = temp.path().join("Program Files");
+    for folder in ["Python310", "Python312", "Python39"] {
+        file(&nested(&program_files, &[folder, "python.exe"]), "");
+    }
+    for folder in ["Stata17", "Stata18"] {
+        file(&nested(&program_files, &[folder, "StataMP-64.exe"]), "");
+        file(&nested(&program_files, &[folder, "StataSE-64.exe"]), "");
+    }
+    let mut windows = host(Platform::Windows);
+    windows.program_files = vec![program_files.clone()];
+    assert_eq!(
+        program_with(&windows, "python"),
+        Some(nested(&program_files, &["Python312", "python.exe"]))
+    );
+    // Editions of one release keep their discovery order.
+    assert_eq!(
+        program_with(&windows, "stata"),
+        Some(nested(&program_files, &["Stata18", "StataMP-64.exe"]))
+    );
+    assert_eq!(program_with(&windows, "julia"), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn artifact_programs_skip_the_store_placeholder_for_python() {
+    let temp = tempfile::tempdir().unwrap();
+    let apps = nested(temp.path(), &["Microsoft", "WindowsApps"]);
+    file(&apps.join("python.exe"), "");
+    file(&apps.join("python3.exe"), "");
+    let mut windows = host(Platform::Windows);
+    windows.path = apps.into_os_string();
+    windows.pathext = Some(".EXE".into());
+    assert_eq!(program_with(&windows, "python"), None);
 }

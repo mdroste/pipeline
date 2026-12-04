@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ExecutionArguments from "./ExecutionArguments";
 import ExecutionEvidence from "./ExecutionEvidence";
 import { scriptSetup } from "../../lib/analysisSetup";
@@ -52,6 +52,8 @@ type Props = Pick<
   resultsView: "all" | "runs" | "profiles";
   initialScript?: { path: string; request: number };
   executionTargetId?: string;
+  /** Changes with each request to open the target, even for the same run. */
+  executionTargetRequest?: number;
   onExecutionStarted?: (run: ResearchExecution) => void;
   onError: (message: string) => void;
 };
@@ -94,6 +96,7 @@ export default function ResultsTab({
   onError,
   initialScript,
   executionTargetId,
+  executionTargetRequest,
   onExecutionStarted,
 }: Props) {
   const [timeout, setTimeoutText] = useState(String(TIMEOUT_DEFAULT));
@@ -129,6 +132,16 @@ export default function ResultsTab({
     ? profiles.find((p) => p.id === hostPreview.preview.profileId)
     : undefined;
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
+  // The `open` prop opens the target when it first renders. A repeat request
+  // for the same run leaves that prop unchanged, so it opens the row here.
+  const runRows = useRef(new Map<string, HTMLDetailsElement>());
+  useEffect(() => {
+    if (!executionTargetId) return;
+    const row = runRows.current.get(executionTargetId);
+    if (!row) return;
+    row.open = true;
+    row.scrollIntoView?.({ block: "nearest" });
+  }, [executionTargetId, executionTargetRequest]);
   const toggleRun = (id: string, open: boolean) =>
     setOpenRuns((old) => {
       const next = new Set(old);
@@ -146,7 +159,7 @@ export default function ResultsTab({
           aria-label="Profile name"
           value={profileName}
           onChange={(event) => setProfileName(event.target.value)}
-          className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
         <select
           value={adapter}
@@ -164,7 +177,7 @@ export default function ResultsTab({
               setOutputs(template.outputs.join("\n"));
             setAdapter(next);
           }}
-          className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         >
           {ADAPTER_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -172,9 +185,7 @@ export default function ResultsTab({
             </option>
           ))}
         </select>
-        <p className="text-[0.6875rem] text-gray-500">
-          {ADAPTER_HELP[adapter]}
-        </p>
+        <p className="text-ui-meta text-gray-500">{ADAPTER_HELP[adapter]}</p>
         <ExecutionArguments value={argv} onChange={setArgv} />
         <ToolchainPicker
           workspaceId={workspaceId}
@@ -190,7 +201,7 @@ export default function ResultsTab({
           onChange={(event) => setInputs(event.target.value)}
           rows={2}
           placeholder="Input paths, one relative path per line"
-          className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
         <textarea
           aria-label="Expected output paths"
@@ -198,9 +209,9 @@ export default function ResultsTab({
           onChange={(event) => setOutputs(event.target.value)}
           rows={2}
           placeholder="Expected output paths, one per line"
-          className="w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
-        <label className="block text-xs">
+        <label className="block text-ui-label">
           Time limit (seconds)
           <input
             type="number"
@@ -209,10 +220,10 @@ export default function ResultsTab({
             step={1}
             value={timeout}
             onChange={(event) => setTimeoutText(event.target.value)}
-            className="mt-1 block w-full rounded border bg-white p-2 text-xs dark:bg-neutral-950"
+            className="mt-1 block w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
           />
         </label>
-        <p className="text-[0.6875rem] text-gray-500">
+        <p className="text-ui-meta text-gray-500">
           Pipeline stops the command when this runs out. The default is{" "}
           {TIMEOUT_DEFAULT} seconds; the longest allowed is{" "}
           {TIMEOUT_MAX.toLocaleString()} seconds, or two hours.
@@ -250,14 +261,14 @@ export default function ResultsTab({
               setEditing(null);
             })
           }
-          className="rounded border px-3 py-2 text-xs"
+          className="rounded border px-3 py-2 text-ui-label"
         >
           {editing ? "Save changes" : "Save profile"}
         </button>
         {editing && (
           <button
             type="button"
-            className="ml-2 rounded border px-3 py-2 text-xs"
+            className="ml-2 rounded border px-3 py-2 text-ui-label"
             onClick={() => setEditing(null)}
           >
             Stop editing
@@ -280,15 +291,15 @@ export default function ResultsTab({
               className="rounded border bg-white p-3 dark:bg-neutral-950"
             >
               <div className="font-medium">{profile.name}</div>
-              <pre className="mt-1 overflow-auto whitespace-pre-wrap text-[0.625rem] text-gray-500">
+              <pre className="mt-1 overflow-auto whitespace-pre-wrap text-ui-meta text-gray-500">
                 {JSON.stringify(profile.argv)}
               </pre>
-              <p className="mt-1 text-[0.6875rem] text-gray-500">
+              <p className="mt-1 text-ui-meta text-gray-500">
                 Time limit: {profile.timeoutSeconds} seconds
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <span
-                  className={`text-[0.6875rem] ${profile.testStatus === "passed" ? "text-success" : "text-gray-500"}`}
+                  className={`text-ui-meta ${profile.testStatus === "passed" ? "text-success" : "text-gray-500"}`}
                 >
                   {plainLabel(profile.testStatus ?? "untested")}
                 </span>
@@ -305,7 +316,7 @@ export default function ResultsTab({
                       });
                     })
                   }
-                  className="rounded border px-2 py-1 text-[0.6875rem]"
+                  className="rounded border px-2 py-1 text-ui-label"
                 >
                   Test
                 </button>
@@ -322,7 +333,7 @@ export default function ResultsTab({
                       });
                     })
                   }
-                  className="rounded border px-2 py-1 text-[0.6875rem]"
+                  className="rounded border px-2 py-1 text-ui-label"
                 >
                   Run
                 </button>
@@ -330,7 +341,7 @@ export default function ResultsTab({
                   type="button"
                   disabled={busy}
                   onClick={() => editProfile(profile)}
-                  className="rounded border px-2 py-1 text-[0.6875rem]"
+                  className="rounded border px-2 py-1 text-ui-label"
                 >
                   Edit
                 </button>
@@ -351,7 +362,7 @@ export default function ResultsTab({
               seconds.
             </p>
           )}
-          <pre className="overflow-auto whitespace-pre-wrap text-[0.6875rem]">
+          <pre className="overflow-auto whitespace-pre-wrap text-ui-meta">
             {JSON.stringify(
               {
                 command: hostPreview.preview.command,
@@ -365,7 +376,7 @@ export default function ResultsTab({
             )}
           </pre>
           <button
-            className="rounded border px-3 py-2 text-xs"
+            className="rounded border px-3 py-2 text-ui-label"
             disabled={busy}
             onClick={() =>
               void act(async () => {
@@ -388,7 +399,7 @@ export default function ResultsTab({
             Authorize this command and {hostPreview.testOnly ? "test" : "run"}
           </button>
           <button
-            className="ml-2 rounded border px-3 py-2 text-xs"
+            className="ml-2 rounded border px-3 py-2 text-ui-label"
             onClick={() => setHostPreview(null)}
           >
             Cancel
@@ -403,11 +414,15 @@ export default function ResultsTab({
           {executions.map((run) => (
             <details
               key={run.id}
+              ref={(row) => {
+                if (row) runRows.current.set(run.id, row);
+                else runRows.current.delete(run.id);
+              }}
               open={executionTargetId === run.id || undefined}
               className="rounded border bg-white p-3 dark:bg-neutral-950"
               onToggle={(event) => toggleRun(run.id, event.currentTarget.open)}
             >
-              <summary className="cursor-pointer text-xs">
+              <summary className="cursor-pointer text-ui-label">
                 <span
                   className={
                     run.outcome === "completed"
@@ -424,7 +439,7 @@ export default function ResultsTab({
                 · {adapterLabel(run.adapter)} ·{" "}
                 {compactHash(run.dependencyHash)}
               </summary>
-              <div className="mt-2 space-y-2 text-[0.6875rem]">
+              <div className="mt-2 space-y-2 text-ui-meta">
                 <pre className="overflow-auto whitespace-pre-wrap">
                   {JSON.stringify(run.command)}
                 </pre>
@@ -471,7 +486,7 @@ export default function ResultsTab({
             </details>
           ))}
         </div>
-        <p className="mt-2 text-[0.625rem] text-gray-500">
+        <p className="mt-2 text-ui-meta text-gray-500">
           These checks compare exported numbers. Assess identification, causal
           interpretation, and model validity separately.
         </p>

@@ -129,7 +129,13 @@ export interface FileSearchMatch {
 export interface FileSearchResult {
   matches: FileSearchMatch[];
   searchedFiles: number;
+  /** Files left unsearched, for size, encoding, access, or being online-only. */
   skippedFiles: number;
+  /**
+   * Online-only cloud files (Dropbox, OneDrive), left unread rather than
+   * downloaded. They are also counted in `skippedFiles`.
+   */
+  onlineOnlyFiles: number;
   truncated: boolean;
 }
 export class ExpiredStream extends Error {
@@ -161,6 +167,15 @@ export async function fetchRange(
       signal,
     });
     if (response.status === 410) throw new ExpiredStream();
+    // The stream server answers a range that starts at or past the end of the
+    // file with 416 and `Content-Range: bytes */size`: the file has ended.
+    if (response.status === 416) {
+      const size = Number(
+        response.headers.get("content-range")?.match(/^bytes \*\/(\d+)$/)?.[1],
+      );
+      if (filled > 0 || (Number.isFinite(size) && size <= start + filled))
+        break;
+    }
     if (response.status !== 206 && response.status !== 200)
       throw new Error(
         response.status === 409 || response.status === 404

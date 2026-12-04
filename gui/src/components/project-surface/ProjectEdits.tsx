@@ -1,3 +1,5 @@
+import WorkspaceMenu from "../WorkspaceMenu";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { displayPath } from "../../lib/displayPath";
 import SourceDiff from "../file-workspace/SourceDiff";
 import HighlightedCode from "../file-workspace/HighlightedCode";
@@ -30,6 +32,8 @@ import {
 
 interface Props extends SurfaceApi {
   selectedCheckpointId?: string;
+  /** Bumped on every request to open an edit, so asking for the same edit again re-selects it. */
+  selectedCheckpointRequest?: number;
   onConversation: (text: string, checkpoint?: string) => Promise<void>;
 }
 
@@ -157,7 +161,9 @@ function ChangePreview({
 function AcceptanceHistory({
   applications,
   act,
+  recovery = false,
 }: {
+  recovery?: boolean;
   applications: ProjectRecord<Application>[];
   act: SurfaceApi["act"];
 }) {
@@ -175,7 +181,9 @@ function AcceptanceHistory({
   if (!applications.length) return null;
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold">Accepted edits</h3>
+      <h3 className="text-sm font-semibold">
+        {recovery ? "Recover interrupted changes" : "Accepted edits"}
+      </h3>
       {applications.map((a) => (
         <div
           key={a.id}
@@ -230,6 +238,7 @@ function StartEdit({ api }: { api: SurfaceApi }) {
     data.inventory?.body.files.filter(
       (f) => f.hash && f.path.toLowerCase().includes(fileQuery.toLowerCase()),
     ) ?? [];
+  const shownFiles = files.slice(0, 200);
   const openTasks = data.tasks.filter((t) => isOpenTask(t.body.status));
   const ready =
     data.fileAcceptance &&
@@ -261,7 +270,7 @@ function StartEdit({ api }: { api: SurfaceApi }) {
       )}
       {workspace?.root && (
         <>
-          <label className="block text-xs">
+          <label className="block text-ui-label">
             Action item this edit is for
             <select
               aria-label="Action item for this edit"
@@ -291,10 +300,21 @@ function StartEdit({ api }: { api: SurfaceApi }) {
             />
             <button
               className={button}
-              onClick={() => setPaths(files.map((f) => f.path))}
+              onClick={() => setPaths(shownFiles.map((f) => f.path))}
             >
               Select shown files
             </button>
+            {files.length > shownFiles.length && (
+              <button
+                className={button}
+                onClick={() => setPaths(files.map((f) => f.path))}
+              >
+                Select all {files.length} matches
+              </button>
+            )}
+            <span className={muted} role="status">
+              {paths.length} selected
+            </span>
             <button className={button} onClick={() => setPaths([])}>
               Clear
             </button>
@@ -307,8 +327,11 @@ function StartEdit({ api }: { api: SurfaceApi }) {
                   : "Refresh the file list in Project settings to see the folder’s files."}
               </p>
             )}
-            {files.slice(0, 200).map((f) => (
-              <label key={f.path} className="flex gap-2 px-3 py-1.5 text-xs">
+            {shownFiles.map((f) => (
+              <label
+                key={f.path}
+                className="flex gap-2 px-3 py-1.5 text-ui-label"
+              >
                 <input
                   type="checkbox"
                   checked={paths.includes(f.path)}
@@ -347,8 +370,8 @@ function StartEdit({ api }: { api: SurfaceApi }) {
             ))}
             {files.length > 200 && (
               <p className={`p-3 ${muted}`}>
-                Showing 200 of {files.length} files; narrow the filter to see
-                more. “Select shown files” selects all {files.length}.
+                Showing {shownFiles.length} of {files.length} matches. Filter to
+                see other files.
               </p>
             )}
           </div>
@@ -390,11 +413,11 @@ function StartEdit({ api }: { api: SurfaceApi }) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <label className="text-xs">
+            <label className="text-ui-label">
               Working copy
               <select
                 aria-label="Working copy method"
-                className="ml-2 rounded-md border border-gray-300 bg-transparent p-1.5 text-xs dark:border-neutral-700"
+                className="ml-2 rounded-md border border-gray-300 bg-transparent p-1.5 text-ui-label dark:border-neutral-700"
                 value={backend}
                 onChange={(e) => setBackend(e.target.value)}
               >
@@ -439,7 +462,8 @@ export default function ProjectEdits(props: Props) {
   );
   useEffect(() => {
     if (props.selectedCheckpointId) setSelectedId(props.selectedCheckpointId);
-  }, [props.selectedCheckpointId]);
+  }, [props.selectedCheckpointId, props.selectedCheckpointRequest]);
+  const [creating, setCreating] = useState(false);
   const selected =
     data.changes.find((c) => c.id === selectedId) ?? data.changes[0];
   const paths = useMemo(
@@ -470,7 +494,28 @@ export default function ProjectEdits(props: Props) {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <StartEdit api={props} />
+      {selected && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">Review edits</h2>
+          <button
+            className={button}
+            aria-expanded={creating}
+            onClick={() => setCreating(!creating)}
+          >
+            {creating ? "Close new edit" : "Start an edit"}
+          </button>
+        </div>
+      )}
+      <AcceptanceHistory
+        applications={data.applications.filter((a) =>
+          ["applying", "recovery_required"].includes(a.body.state),
+        )}
+        act={act}
+        recovery
+      />
+      <div hidden={Boolean(selected) && !creating}>
+        <StartEdit api={props} />
+      </div>
       <Card title="Edits">
         {!selected && (
           <p className={muted}>
@@ -497,14 +542,22 @@ export default function ProjectEdits(props: Props) {
               <p className="text-sm">
                 {selected.body.instruction.split("\n")[0]}
               </p>
-              <p className={`mt-2 break-all font-mono ${muted}`}>
-                {displayPath(selected.body.taskRoot)}
+              <p className="mt-1 text-ui-meta text-ink-muted">
+                {editState(selected.body.state)} · {paths.length} changed files
               </p>
-              <p className={`mt-2 ${muted}`}>
-                {selected.body.backend === "git"
-                  ? "Separate Git working copy"
-                  : "A separate copy of the files you selected."}
-              </p>
+              <details className={`mt-2 ${muted}`}>
+                <summary className="cursor-pointer">
+                  Working copy details
+                </summary>
+                <p className="mt-2 break-all font-mono">
+                  {displayPath(selected.body.taskRoot)}
+                </p>
+                <p className={`mt-2 ${muted}`}>
+                  {selected.body.backend === "git"
+                    ? "Separate Git working copy"
+                    : "A separate copy of the files you selected."}
+                </p>
+              </details>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   className={primaryButton}
@@ -529,79 +582,81 @@ export default function ProjectEdits(props: Props) {
                 >
                   Check for changes
                 </button>
-                <button
-                  className={button}
-                  disabled={!active}
-                  onClick={() =>
-                    void confirmDialog(
-                      "The assistant's proposed changes won't reach your folder, and this edit can't be reopened. Its separate copy of the files stays on your computer.",
-                      {
-                        title: "Discard this edit?",
-                        confirmLabel: "Discard edit",
-                        cancelLabel: "Keep edit",
-                        destructive: true,
-                      },
-                    ).then((confirmed) => {
-                      if (confirmed)
-                        void act({
-                          action: "reject",
-                          checkpointId: selected.id,
-                        });
-                    })
-                  }
-                >
-                  Discard this edit
-                </button>
-                {!selected.body.copyDiscarded && (
-                  <button
-                    className={button}
-                    onClick={() =>
-                      void confirmDialog(
-                        "Use the files for this edit in the currently selected research data folder? Choose this only after moving or copying that folder. Inspect the recovered files before accepting changes; Git working copies become ordinary edit copies and checks must be rerun.",
-                        {
-                          title: "Recover a moved edit copy?",
-                          confirmLabel: "Recover copy",
-                        },
-                      ).then((confirmed) => {
-                        if (confirmed)
-                          void act({
-                            action: "recoverCopy",
-                            checkpointId: selected.id,
-                            expectedRevision: selected.revision,
-                          });
-                      })
-                    }
-                  >
-                    Recover moved copy
-                  </button>
-                )}
-                {!selected.body.copyDiscarded &&
-                  ["accepted", "rejected", "undone"].includes(
-                    selected.body.state,
-                  ) && (
-                    <button
-                      className={button}
-                      onClick={() =>
+                <WorkspaceMenu label="Edit actions">
+                  {!selected.body.copyDiscarded && (
+                    <MenuItem
+                      onSelect={() =>
                         void confirmDialog(
-                          "Permanently remove this edit's separate copy, including files not captured in its history? Saved snapshots and Undo remain available. Your project folder is unchanged. This can unblock backups when the copy contains unsupported or oversized files.",
+                          "Use the files for this edit in the currently selected research data folder? Choose this only after moving or copying that folder. Inspect the recovered files before accepting changes; Git working copies become ordinary edit copies and checks must be rerun.",
                           {
-                            title: "Remove retained edit copy?",
-                            confirmLabel: "Remove copy",
-                            destructive: true,
+                            title: "Recover a moved edit copy?",
+                            confirmLabel: "Recover copy",
                           },
                         ).then((confirmed) => {
                           if (confirmed)
                             void act({
-                              action: "discardCopy",
+                              action: "recoverCopy",
                               checkpointId: selected.id,
                               expectedRevision: selected.revision,
                             });
                         })
                       }
                     >
-                      Remove retained copy
-                    </button>
+                      Recover moved copy
+                    </MenuItem>
                   )}
+                  {!selected.body.copyDiscarded && <MenuSeparator />}
+                  <MenuItem
+                    danger
+                    disabled={!active}
+                    onSelect={() =>
+                      void confirmDialog(
+                        "The assistant's proposed changes won't reach your folder, and this edit can't be reopened. Its separate copy of the files stays on your computer.",
+                        {
+                          title: "Discard this edit?",
+                          confirmLabel: "Discard edit",
+                          cancelLabel: "Keep edit",
+                          destructive: true,
+                        },
+                      ).then((confirmed) => {
+                        if (confirmed)
+                          void act({
+                            action: "reject",
+                            checkpointId: selected.id,
+                          });
+                      })
+                    }
+                  >
+                    Discard this edit
+                  </MenuItem>
+                  {!selected.body.copyDiscarded &&
+                    ["accepted", "rejected", "undone"].includes(
+                      selected.body.state,
+                    ) && (
+                      <MenuItem
+                        danger
+                        onSelect={() =>
+                          void confirmDialog(
+                            "Permanently remove this edit's separate copy, including files not captured in its history? Saved snapshots and Undo remain available. Your project folder is unchanged. This can unblock backups when the copy contains unsupported or oversized files.",
+                            {
+                              title: "Remove retained edit copy?",
+                              confirmLabel: "Remove copy",
+                              destructive: true,
+                            },
+                          ).then((confirmed) => {
+                            if (confirmed)
+                              void act({
+                                action: "discardCopy",
+                                checkpointId: selected.id,
+                                expectedRevision: selected.revision,
+                              });
+                          })
+                        }
+                      >
+                        Remove retained copy
+                      </MenuItem>
+                    )}
+                </WorkspaceMenu>
                 {selected.body.copyDiscarded && (
                   <p className={muted}>
                     The retained copy was removed. Saved snapshots remain
@@ -662,7 +717,12 @@ export default function ProjectEdits(props: Props) {
                         data.fileAcceptance && selected.body.state === "review"
                       }
                       onError={reportError}
-                      onAccepted={() => props.act({ action: "refresh" })}
+                      // The quick check re-reads only files whose size or
+                      // time changed, such as the one just written; a full
+                      // Refresh would re-hash the whole project folder.
+                      onAccepted={() =>
+                        props.act({ action: "checkForChanges" })
+                      }
                     />
                   ) : (
                     <p
@@ -713,7 +773,12 @@ export default function ProjectEdits(props: Props) {
           </>
         )}
       </Card>
-      <AcceptanceHistory applications={data.applications} act={act} />
+      <AcceptanceHistory
+        applications={data.applications.filter(
+          (a) => !["applying", "recovery_required"].includes(a.body.state),
+        )}
+        act={act}
+      />
     </div>
   );
 }

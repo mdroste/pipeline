@@ -331,6 +331,11 @@ impl StepConfig {
     }
 }
 
+/// The provider part of a `provider` or `provider:transport` override key.
+fn override_provider(key: &str) -> &str {
+    key.split(':').next().unwrap_or(key)
+}
+
 /// Materialize role-level Settings defaults into only those workflow steps
 /// that deliberately leave their agent list empty. Explicit workflow agents
 /// and their per-step model policies always win.
@@ -361,8 +366,14 @@ pub fn apply_agent_defaults(config: &mut PipelineConfig, settings: &crate::setti
         // Role defaults fill gaps; a step's own override for the same key wins.
         // Overrides take precedence over the step's single `model`/`effort`
         // fields, so a step that sets one of them takes no role default.
+        // A step's provider-wide override (`claude`) also wins over a role
+        // default for one of that provider's transports (`claude:cli`),
+        // because lookups try the transport key first.
         if step.model.trim().is_empty() {
             for (key, selection) in models {
+                if step.model_overrides.contains_key(override_provider(key)) {
+                    continue;
+                }
                 step.model_overrides
                     .entry(key.clone())
                     .or_insert_with(|| selection.clone());
@@ -370,6 +381,9 @@ pub fn apply_agent_defaults(config: &mut PipelineConfig, settings: &crate::setti
         }
         if step.effort.trim().is_empty() {
             for (key, effort) in efforts {
+                if step.effort_overrides.contains_key(override_provider(key)) {
+                    continue;
+                }
                 step.effort_overrides
                     .entry(key.clone())
                     .or_insert_with(|| effort.clone());

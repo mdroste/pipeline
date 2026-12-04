@@ -158,6 +158,14 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/029_dropbox_sync.sql"),
         "Failed to add Dropbox synchronization bookkeeping",
     ),
+    (
+        include_str!("../migrations/030_sync_reliability.sql"),
+        "Failed to update Dropbox synchronization bookkeeping",
+    ),
+    (
+        include_str!("../migrations/031_search_history_index.sql"),
+        "Failed to index project record history for search",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {
@@ -230,6 +238,20 @@ pub(in crate::workbench) fn migrate(connection: &mut Connection, from: u32) -> W
             .map_err(|error| {
                 WorkbenchError::storage("Failed to record Workbench schema version", error)
             })?;
+        // Check references before the commit, so a migration that would leave
+        // a dangling one rolls back and is checked again on the next open.
+        let violation: Option<String> = transaction
+            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+            .optional()
+            .map_err(|error| {
+                WorkbenchError::storage("Failed to validate migrated references", error)
+            })?;
+        if let Some(table) = violation {
+            return Err(WorkbenchError::storage(
+                "Migrated store contains an invalid reference",
+                table,
+            ));
+        }
         transaction
             .commit()
             .map_err(|error| WorkbenchError::storage("Failed to commit Workbench migration", error))
@@ -238,18 +260,5 @@ pub(in crate::workbench) fn migrate(connection: &mut Connection, from: u32) -> W
         .pragma_update(None, "foreign_keys", true)
         .map_err(|error| WorkbenchError::storage("Failed to restore migration constraints", error));
     migration?;
-    constraints?;
-    let violation: Option<String> = connection
-        .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
-        .optional()
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to validate migrated references", error)
-        })?;
-    if let Some(table) = violation {
-        return Err(WorkbenchError::storage(
-            "Migrated store contains an invalid reference",
-            table,
-        ));
-    }
-    Ok(())
+    constraints
 }

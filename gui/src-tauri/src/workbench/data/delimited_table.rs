@@ -91,7 +91,15 @@ impl Scanner {
     }
     fn end_cell(&mut self) {
         if self.row.width < MAX_COLUMNS {
-            let text = String::from_utf8_lossy(&self.cell);
+            // A byte cap can land inside a character: drop that partial
+            // character rather than call a valid file "not UTF-8".
+            let bytes = match std::str::from_utf8(&self.cell) {
+                Err(e) if self.cell_clipped && e.error_len().is_none() => {
+                    &self.cell[..e.valid_up_to()]
+                }
+                _ => &self.cell[..],
+            };
+            let text = String::from_utf8_lossy(bytes);
             self.row.approximate |= matches!(text, Cow::Owned(_));
             let cut = text.char_indices().nth(MAX_CELL_CHARS).map(|(at, _)| at);
             if self.cell_clipped || cut.is_some() {
@@ -535,6 +543,25 @@ mod tests {
             MAX_CELL_CHARS
         );
         assert_eq!(preview(&table).clipped, [(None, 0), (Some(0), 1)]);
+        assert!(!preview(&table).approximate);
+    }
+
+    #[test]
+    fn a_byte_cap_inside_a_character_keeps_the_file_utf8() {
+        // 8,000 bytes of three-byte characters end two bytes into one.
+        let cjk = "中".repeat(MAX_CELL_CHARS * 2);
+        let table = read(format!("a,b\n{cjk},x\n").as_bytes(), "csv");
+        let kept = table.rows[0][0].as_deref().unwrap();
+        assert_eq!(kept.chars().count(), MAX_CELL_CHARS);
+        assert!(!kept.contains('\u{fffd}'));
+        assert!(!preview(&table).approximate);
+        // A row cap inside a character: eleven cells of 6,000 bytes pass 64 KiB.
+        let cell = "中".repeat(MAX_CELL_CHARS);
+        let row = [cell.as_str(); 12].join(",");
+        let table = read(format!("a\n{row}\n").as_bytes(), "csv");
+        assert!(table.rows[0]
+            .iter()
+            .all(|cell| !cell.as_deref().unwrap().contains('\u{fffd}')));
         assert!(!preview(&table).approximate);
     }
 

@@ -180,6 +180,31 @@ describe("WorkflowPanel", () => {
     expect(select).toHaveValue("quick");
   });
 
+  it("keeps the picker and the current design when a switch fails", async () => {
+    mockLoad(makeConfig());
+    const load = invoke.getMockImplementation()!;
+    invoke.mockImplementation((cmd: string, args: unknown) =>
+      cmd === "switch_profile"
+        ? Promise.reject(new Error("profile is locked"))
+        : load(cmd, args),
+    );
+    const onProfileChange = vi.fn();
+    renderPanel({ onProfileChange });
+
+    const select = await screen.findByRole("combobox");
+    await userEvent.setup().selectOptions(select, "quick");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t switch the review design: profile is locked",
+    );
+    expect(screen.getByRole("combobox")).toHaveValue("deep");
+    expect(screen.getByRole("combobox")).toBeEnabled();
+    expect(
+      screen.queryByText(/Review design unavailable/),
+    ).not.toBeInTheDocument();
+    expect(onProfileChange).not.toHaveBeenCalled();
+  });
+
   it("compares every workflow in a dialog, restores focus, and switches from a later page", async () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());

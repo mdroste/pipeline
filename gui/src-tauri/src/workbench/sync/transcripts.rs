@@ -1,7 +1,43 @@
 //! Reconnecting a native provider can replay the same history into another
 //! binding incarnation. Keep one portable identity and its original timestamps.
 use super::{err, WorkbenchResult};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
+
+/// The sync kinds whose records belong to one conversation.
+pub const KINDS: [&str; 2] = ["turns", "transcript_items"];
+
+/// The conversation a local turn or message belongs to.
+pub fn session_of(
+    connection: &Connection,
+    kind: &str,
+    id: &str,
+) -> WorkbenchResult<Option<String>> {
+    connection
+        .query_row(
+            &format!("SELECT b.session_id FROM {kind} r JOIN session_bindings b ON b.id=r.binding_id WHERE r.id=?1"),
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)
+}
+
+/// The local turns or messages of one conversation.
+pub fn of_session(
+    connection: &Connection,
+    kind: &str,
+    session: &str,
+) -> WorkbenchResult<Vec<String>> {
+    let mut statement = connection
+        .prepare(&format!("SELECT r.id FROM {kind} r JOIN session_bindings b ON b.id=r.binding_id WHERE b.session_id=?1"))
+        .map_err(err)?;
+    let ids = statement
+        .query_map([session], |r| r.get(0))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err);
+    ids
+}
 
 const TURNS: &str = r#"
 WITH portable_turns AS (

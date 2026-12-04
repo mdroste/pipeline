@@ -210,12 +210,13 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
             Err(error) => return Err(error),
         }
     } else {
-        if captured_visual_pdf.is_none() {
-            if let Some(companion) = crate::document_bundle::companion_pdf(paper_path) {
-                let destination = run_input_dir.path().join("visual-companion.pdf");
-                super::reuse_artifacts::copy_tree(&companion, &destination)?;
-                captured_visual_pdf = Some(destination);
-            }
+        // Only document runs render page images from the companion PDF.
+        if captured_visual_pdf.is_none() && input_mode == "document" {
+            captured_visual_pdf = visuals::capture_companion_pdf(
+                paper_path,
+                &run_input_dir.path().join("visual-companion.pdf"),
+                &mut extraction.quality_notes,
+            );
         }
         None
     };
@@ -266,11 +267,6 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         },
         preprocessing_log.as_deref(),
     )?;
-    if run_writer.is_some() {
-        if let Some(path) = preprocessing_log.as_ref() {
-            let _ = std::fs::remove_file(path);
-        }
-    }
     if let Some(w) = run_writer.as_mut() {
         if let Some(rendered) = &slide_render {
             visuals::retain_slide_render(w, rendered)?;

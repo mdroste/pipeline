@@ -9,12 +9,14 @@ use super::{
     desk::{err, ResearchObjectRef},
     store::{Store, WorkbenchError, WorkbenchResult},
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
+    time::Instant,
 };
 const BATCH: usize = 12;
 const CHUNK: usize = 8192;
@@ -29,6 +31,8 @@ pub struct ResearchObject {
     pub access: String,
     pub completeness: String,
     pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<String>,
 }
 struct Source {
     key: String,
@@ -95,6 +99,9 @@ fn source_text(
         file.take(limit as u64 + 4)
             .read_to_end(&mut bytes)
             .map_err(err)?;
+        // The text ends where the file does, or before a partial character
+        // that the file ends inside: no later read could complete it.
+        let mut end = total;
         let valid = match std::str::from_utf8(&bytes) {
             Ok(s) => s,
             Err(e) => {
@@ -103,11 +110,14 @@ fn source_text(
                         "Source is not valid UTF-8 at this locator",
                     ));
                 }
+                if start + bytes.len() >= total {
+                    end = start + e.valid_up_to();
+                }
                 std::str::from_utf8(&bytes[..e.valid_up_to()]).map_err(err)?
             }
         };
         let text = prefix(valid, limit).to_string();
-        let more = start + text.len() < total;
+        let more = start + text.len() < end;
         return Ok((text, more));
     }
     if !source.body.is_char_boundary(start.min(source.body.len())) {
@@ -170,7 +180,19 @@ pub fn read_object(
     let mut object = object.clone();
     object.start = Some(start);
     object.end = Some(start + text.len());
+    let captured_at = if object.kind == "paper" {
+        c.query_row(
+            "SELECT captured_at FROM paper_revisions WHERE id=?1",
+            [&object.id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(err)?
+    } else {
+        None
+    };
     Ok(ResearchObject {
+        captured_at,
         object,
         title: source.title,
         text,
@@ -195,7 +217,9 @@ pub fn rebuild(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
 }
 pub fn status(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
     store.workspace(ws)?;
-    let c = store.connection()?;
+    status_on(&store.connection()?, ws)
+}
+fn status_on(c: &Connection, ws: &str) -> WorkbenchResult<IndexStatus> {
     c.execute(
         "INSERT OR IGNORE INTO research_index_state(workspace_id) VALUES(?1)",
         [ws],
@@ -208,127 +232,128 @@ pub fn status(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
 /// project's research material first. The cursor saves this key.
 const INDEX_ORDER: &str = "SELECT (CASE WHEN kind IN ('paper','source','note') THEN '0' ELSE '1' END)||object_key AS sort_key,kind,id,revision,title,body,text_reference,provenance,access,completeness FROM research_search_sources WHERE workspace_id=?1";
 
-/// Each call advances at most twelve sources / 256 KiB per source. Mutations
-/// invalidate the generation atomically; mixed-generation results are never shown.
-pub fn advance(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
-    let mut state = status(store, ws)?;
-    if state.complete {
-        return Ok(state);
+/// What a project allows into search, read once per indexing call. Any change
+/// to it bumps the generation, which the write check below then sees.
+struct IndexRules {
+    excluded_notes: HashSet<String>,
+    excluded_sources: HashSet<String>,
+    policy: super::data::DataPolicy,
+}
+impl IndexRules {
+    fn load(store: &Store, c: &Connection, ws: &str) -> WorkbenchResult<Self> {
+        let mut q = c.prepare("SELECT json_extract(body_json,'$.sourceVersionId') FROM desk_records a WHERE workspace_id=?1 AND kind='acquisition' AND json_extract(body_json,'$.state')='excluded' AND NOT EXISTS(SELECT 1 FROM desk_records n WHERE n.supersedes=a.id)").map_err(err)?;
+        let excluded_sources = q
+            .query_map([ws], |r| r.get::<_, Option<String>>(0))
+            .map_err(err)?
+            .filter_map(|r| r.transpose())
+            .collect::<Result<HashSet<_>, _>>()
+            .map_err(err)?;
+        Ok(Self {
+            excluded_notes: super::project::excluded_notes(store, ws)?
+                .into_iter()
+                .collect(),
+            excluded_sources,
+            policy: super::data::policy(store, ws)?,
+        })
     }
-    // Earlier builds saved a bare object key, which never compares with the
-    // ranked order. Restart such an index once instead of skipping sources.
-    if !state.cursor.is_empty() && !state.cursor.starts_with(&['0', '1'][..]) {
-        state = rebuild(store, ws)?;
+    fn permits(&self, source: &Source) -> bool {
+        match source.object.kind.as_str() {
+            "note" => !self.excluded_notes.contains(&source.object.id),
+            "source" => !self.excluded_sources.contains(&source.object.id),
+            "dataset" => self.policy.dictionary,
+            _ => true,
+        }
     }
-    let c = store.connection()?;
-    let mut q=c.prepare(&format!("SELECT * FROM ({INDEX_ORDER}) WHERE sort_key>?2 OR (sort_key=?2 AND ?3>0) ORDER BY sort_key LIMIT ?4")).map_err(err)?;
-    let sources = q
-        .query_map(
-            params![ws, state.cursor, state.byte_offset as i64, BATCH as i64],
-            row,
-        )
-        .map_err(err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(err)?;
-    let mut cursor = state.cursor.clone();
-    let mut offset = 0;
-    let mut entries = Vec::new();
-    let count = sources.len();
-    for mut source in sources {
-        let start = if source.key == state.cursor {
-            state.byte_offset
-        } else {
-            0
+}
+type Entry = (
+    ResearchObjectRef,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
+/// Adds a source's searchable chunks from `start`, at most 256 KiB of text.
+/// Returns the offset to resume from when the source has more text.
+fn index_source(
+    store: &Store,
+    rules: &IndexRules,
+    source: &Source,
+    start: usize,
+    entries: &mut Vec<Entry>,
+) -> WorkbenchResult<Option<usize>> {
+    if !rules.permits(source) {
+        return Ok(None);
+    }
+    let dictionary;
+    let source = if source.object.kind == "dataset" {
+        dictionary = Source {
+            body: super::data::dictionary_text(&source.body, &rules.policy)?,
+            key: source.key.clone(),
+            object: source.object.clone(),
+            title: source.title.clone(),
+            path: source.path.clone(),
+            provenance: source.provenance.clone(),
+            access: source.access.clone(),
+            completeness: source.completeness.clone(),
         };
-        cursor = source.key.clone();
-        if !permitted(store, ws, &source)? {
-            continue;
-        }
-        if source.object.kind == "dataset" {
-            source.body =
-                super::data::dictionary_text(&source.body, &super::data::policy(store, ws)?)?;
-        }
-        let (text, more) = match source_text(store, &source, start, SOURCE_BATCH) {
-            Ok(v) => v,
-            Err(_) => {
-                entries.push((
-                    source.object.clone(),
-                    source.title.clone(),
-                    String::from("Captured text unavailable; inspect original source"),
-                    source.provenance.clone(),
-                    source.access.clone(),
-                    String::from("unavailable"),
-                    source.body.clone(),
-                ));
-                continue;
-            }
-        };
-        let mut position = 0;
-        // Metadata-only works still receive a searchable title.
-        loop {
-            let chunk = prefix(&text[position..], CHUNK);
-            let mut object = source.object.clone();
-            object.start = Some(start + position);
-            object.end = Some(start + position + chunk.len());
+        &dictionary
+    } else {
+        source
+    };
+    let read = match source_text(store, source, start, SOURCE_BATCH) {
+        // More text that yields nothing would save the same offset forever.
+        Ok((text, true)) if text.is_empty() => None,
+        read => read.ok(),
+    };
+    let (text, more) = match read {
+        Some(v) => v,
+        None => {
             entries.push((
-                object,
+                source.object.clone(),
                 source.title.clone(),
-                chunk.to_string(),
+                String::from("Captured text unavailable; inspect original source"),
                 source.provenance.clone(),
                 source.access.clone(),
-                source.completeness.clone(),
-                if source.object.kind == "source" {
-                    source.body.clone()
-                } else {
-                    String::new()
-                },
+                String::from("unavailable"),
+                source.body.clone(),
             ));
-            position += chunk.len();
-            if position >= text.len() {
-                break;
-            }
+            return Ok(None);
         }
-        if more {
-            offset = start + text.len();
+    };
+    let mut position = 0;
+    // Metadata-only works still receive a searchable title.
+    loop {
+        let chunk = prefix(&text[position..], CHUNK);
+        let mut object = source.object.clone();
+        object.start = Some(start + position);
+        object.end = Some(start + position + chunk.len());
+        entries.push((
+            object,
+            source.title.clone(),
+            chunk.to_string(),
+            source.provenance.clone(),
+            source.access.clone(),
+            source.completeness.clone(),
+            if source.object.kind == "source" {
+                source.body.clone()
+            } else {
+                String::new()
+            },
+        ));
+        position += chunk.len();
+        if position >= text.len() {
             break;
         }
     }
-    drop(q);
-    drop(c);
-    let mut c = store.connection()?;
-    let tx = c
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(err)?;
-    let current: (i64, String, i64) = tx
-        .query_row(
-            "SELECT generation,cursor,byte_offset FROM research_index_state WHERE workspace_id=?1",
-            [ws],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .map_err(err)?;
-    if current
-        != (
-            state.generation,
-            state.cursor.clone(),
-            state.byte_offset as i64,
-        )
-    {
-        drop(tx);
-        return status(store, ws);
-    }
-    if state.cursor.is_empty() && state.byte_offset == 0 {
-        tx.execute(
-            "DELETE FROM research_fts WHERE workspace_id=?1 AND generation<>?2",
-            params![ws, state.generation],
-        )
-        .map_err(err)?;
-    }
-    for (object, title, text, provenance, access, completeness, metadata) in entries {
-        tx.execute("INSERT INTO research_fts(title,body,workspace_id,generation,object_json,provenance,access,completeness,metadata) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![title,text,ws,state.generation,serde_json::to_string(&object).map_err(err)?,provenance,access,completeness,metadata]).map_err(err)?;
-    }
-    tx.execute("UPDATE research_index_state SET cursor=?2,byte_offset=?3,complete=?4 WHERE workspace_id=?1",params![ws,cursor,offset as i64,count<BATCH && offset==0]).map_err(err)?;
-    tx.commit().map_err(err)?;
-    status(store, ws)
+    Ok(more.then_some(start + text.len()))
+}
+
+/// Each call advances at most twelve sources / 256 KiB per source. Mutations
+/// invalidate the generation atomically; mixed-generation results are never shown.
+pub fn advance(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
+    index(store, ws, None)
 }
 
 /// Advance until the index is complete or `budget` has passed. Any message or
@@ -339,11 +364,102 @@ pub fn advance_within(
     ws: &str,
     budget: std::time::Duration,
 ) -> WorkbenchResult<IndexStatus> {
-    let started = std::time::Instant::now();
+    index(store, ws, Some(Instant::now() + budget))
+}
+
+/// Walks the ranked sources once, committing a batch at a time. The ordered
+/// view has no index, so re-running it per batch would cost a full scan and
+/// sort for every twelve sources. Without a deadline, one batch is written.
+fn index(store: &Store, ws: &str, deadline: Option<Instant>) -> WorkbenchResult<IndexStatus> {
+    let mut state = status(store, ws)?;
+    if state.complete {
+        return Ok(state);
+    }
+    // Earlier builds saved a bare object key, which never compares with the
+    // ranked order. Restart such an index once instead of skipping sources.
+    if !state.cursor.is_empty() && !state.cursor.starts_with(&['0', '1'][..]) {
+        state = rebuild(store, ws)?;
+    }
+    let mut writer = store.connection()?;
+    let reader = store.connection()?;
+    let rules = IndexRules::load(store, &reader, ws)?;
+    let mut q = reader
+        .prepare(&format!(
+            "SELECT * FROM ({INDEX_ORDER}) WHERE sort_key>?2 OR (sort_key=?2 AND ?3>0) ORDER BY sort_key"
+        ))
+        .map_err(err)?;
+    let mut rows = q
+        .query(params![ws, state.cursor, state.byte_offset as i64])
+        .map_err(err)?;
+    // A source with more text than one batch takes resumes the next batch.
+    let mut carried: Option<(Source, usize)> = None;
     loop {
-        let state = advance(store, ws)?;
-        if state.complete || started.elapsed() >= budget {
-            return Ok(state);
+        let mut cursor = state.cursor.clone();
+        let mut offset = 0;
+        let mut entries = Vec::new();
+        let mut count = 0;
+        while count < BATCH {
+            let (source, start) = match carried.take() {
+                Some(carried) => carried,
+                None => match rows.next().map_err(err)? {
+                    Some(r) => {
+                        let source = row(r).map_err(err)?;
+                        let start = if source.key == state.cursor {
+                            state.byte_offset
+                        } else {
+                            0
+                        };
+                        (source, start)
+                    }
+                    None => break,
+                },
+            };
+            count += 1;
+            cursor = source.key.clone();
+            if let Some(next) = index_source(store, &rules, &source, start, &mut entries)? {
+                offset = next;
+                carried = Some((source, next));
+                break;
+            }
+        }
+        let tx = writer
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err)?;
+        let current: (i64, String, i64) = tx
+            .query_row(
+                "SELECT generation,cursor,byte_offset FROM research_index_state WHERE workspace_id=?1",
+                [ws],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(err)?;
+        if current
+            != (
+                state.generation,
+                state.cursor.clone(),
+                state.byte_offset as i64,
+            )
+        {
+            drop(tx);
+            return status_on(&writer, ws);
+        }
+        if state.cursor.is_empty() && state.byte_offset == 0 {
+            tx.execute(
+                "DELETE FROM research_fts WHERE workspace_id=?1 AND generation<>?2",
+                params![ws, state.generation],
+            )
+            .map_err(err)?;
+        }
+        for (object, title, text, provenance, access, completeness, metadata) in entries {
+            tx.execute("INSERT INTO research_fts(title,body,workspace_id,generation,object_json,provenance,access,completeness,metadata) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![title,text,ws,state.generation,serde_json::to_string(&object).map_err(err)?,provenance,access,completeness,metadata]).map_err(err)?;
+        }
+        let complete = count < BATCH && offset == 0;
+        tx.execute("UPDATE research_index_state SET cursor=?2,byte_offset=?3,complete=?4 WHERE workspace_id=?1",params![ws,cursor,offset as i64,complete]).map_err(err)?;
+        tx.commit().map_err(err)?;
+        state.cursor = cursor;
+        state.byte_offset = offset;
+        state.complete = complete;
+        if complete || deadline.is_none_or(|deadline| Instant::now() >= deadline) {
+            return status_on(&writer, ws);
         }
     }
 }
@@ -432,6 +548,7 @@ pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
                         access: row.get(5)?,
                         completeness: row.get(6)?,
                         truncated: true,
+                        captured_at: None,
                     },
                 ))
             },
@@ -456,3 +573,5 @@ pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
         version: 1,
     })
 }
+#[cfg(test)]
+mod tests;

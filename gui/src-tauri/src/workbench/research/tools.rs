@@ -290,7 +290,12 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                     &workspace_id,
                     required_argument(&arguments, "revisionId")?,
                     required_argument(&arguments, "query")?,
-                    arguments.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
+                    // The tool schema allows at most 20 hits.
+                    arguments
+                        .get("limit")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(10)
+                        .min(20) as usize,
                 )?;
                 Ok(serde_json::to_value(value).map_err(|error| {
                     WorkbenchError::storage("Failed to encode paper search result", error)
@@ -428,6 +433,13 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                 {
                     return Err(WorkbenchError::invalid(
                         "The execution profile is not tested and enabled in this workspace",
+                    ));
+                }
+                // The queue checks again once the job's receipt exists; this
+                // only skips hashing inputs for a turn that already stopped.
+                if execution::turn_stopped(thread_id, turn_id) {
+                    return Err(WorkbenchError::conflict(
+                        "This turn was stopped, so no new job was queued",
                     ));
                 }
                 let execution = jobs::queue(

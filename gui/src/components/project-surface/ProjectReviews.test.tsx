@@ -230,6 +230,37 @@ it("shows why tracking failed", async () => {
   );
 });
 
+it("reuses the collection it made when adding a review failed", async () => {
+  reviewsWith([]);
+  const list = mocks.invoke.getMockImplementation()!;
+  let locked = true;
+  mocks.invoke.mockImplementation(async (command: string, args?: never) => {
+    if (command === "set_project_run" && locked)
+      throw { code: "conflict", message: "The run folder is locked" };
+    return list(command, args);
+  });
+  render(<ProjectReviews workspaceRoot="/papers/minwage" workspaceName="M" />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Track findings" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The run folder is locked",
+  );
+  locked = false;
+  fireEvent.click(screen.getByRole("button", { name: "Track findings" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Track findings" })).toBeNull(),
+  );
+  expect(
+    mocks.invoke.mock.calls.filter(([command]) => command === "create_project"),
+  ).toHaveLength(1);
+  expect(mocks.invoke).toHaveBeenCalledWith("set_project_run", {
+    projectId: "new",
+    runId: "in-project",
+    included: true,
+  });
+});
+
 it("asks for a folder when the project has none", async () => {
   render(<ProjectReviews workspaceRoot={null} />);
   expect(

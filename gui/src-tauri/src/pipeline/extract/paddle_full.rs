@@ -56,29 +56,12 @@ pub(crate) async fn extract_paddle_full(
     path: &Path,
     hash: &str,
     settings: &crate::settings::Settings,
+    automatic: bool,
 ) -> Result<ExtractionResult, String> {
-    // The first resolution each session content-hashes the multi-gigabyte
-    // managed runtime: announce it, keep it off the async workers, and let
-    // cancellation return immediately (the detached hash finishes in the
-    // background and populates the session verification cache harmlessly).
-    extraction_log(
-        app,
-        "Verifying the PaddleOCR-VL runtime (the first use each session may take a while)…",
-    );
-    let use_gpu = settings.paddle_use_gpu;
-    let (paths, engine_lease) = crate::cancellation::await_or_cancel(
-        crate::engines::acquire_waiting_on_engine_gate(
-            move || crate::engines::paddle_full_parser_lease(use_gpu),
-            |message| extraction_log(app, message),
-        ),
-        None,
-    )
-    .await??;
-    // A wait for the parser spends none of this document's extraction budget.
-    let started = std::time::Instant::now();
     // Stage the PDF first: the pdftotext baseline and the parser sidecar read
     // the private copy, never the original path — a child reading the
-    // original can be silently denied on macOS (TCC).
+    // original can be silently denied on macOS (TCC). Counting pages before
+    // waiting for the parser lets an over-length PDF fail in seconds.
     let staging_input = tempfile::Builder::new()
         .prefix("pipeline_pdf_parser_input_")
         .tempdir()
@@ -104,11 +87,38 @@ pub(crate) async fn extract_paddle_full(
              parsing, but it could not be built: {error}"
         )
     })?;
-    if baseline.len() > MAX_RENDERED_PDF_PAGES as usize {
-        return Err(format!(
-            "PaddleOCR-VL Full Parser is limited to {MAX_RENDERED_PDF_PAGES} pages per PDF"
-        ));
+    full_parser_page_limit(baseline.len(), automatic)?;
+    // The first resolution each session content-hashes the multi-gigabyte
+    // managed runtime: announce it, keep it off the async workers, and let
+    // cancellation return immediately (the detached hash finishes in the
+    // background and populates the session verification cache harmlessly).
+    extraction_log(
+        app,
+        "Verifying the PaddleOCR-VL runtime (the first use each session may take a while)…",
+    );
+    let use_gpu = settings.paddle_use_gpu;
+    let (paths, engine_lease) = crate::cancellation::await_or_cancel(
+        crate::engines::acquire_waiting_on_engine_gate(
+            move || crate::engines::paddle_full_parser_lease(use_gpu),
+            |message| extraction_log(app, message),
+        ),
+        None,
+    )
+    .await??;
+    if use_gpu
+        && !matches!(
+            &paths.recognition,
+            crate::engines::PaddleRecognition::Llama(engine) if engine.gpu
+        )
+        && crate::engines::gpu_update_pending()
+    {
+        extraction_log(
+            app,
+            "Graphics card support is updating after an app update, so this document uses the processor.",
+        );
     }
+    // A wait for the parser spends none of this document's extraction budget.
+    let started = std::time::Instant::now();
     let budget_secs = extraction_budget_secs(
         &paths.recognition,
         baseline.len(),
@@ -129,12 +139,19 @@ pub(crate) async fn extract_paddle_full(
             if let Ok(extraction) =
                 full_parser_extraction_from_structure(&structure, path, hash, baseline.as_deref())
             {
-                // Cache bookkeeping must never fail a successful extraction.
+                // Cache bookkeeping must never fail a successful extraction,
+                // nor leave another parse's figures recorded as this one's.
                 if let Err(error) = activate_paddle_full_cache(&root, &fingerprint) {
                     extraction_log(
                         app,
                         format!("WARNING: could not record the active parser cache: {error}"),
                     );
+                    let _ = fs::remove_file(root.join(PADDLE_FULL_ACTIVE_FILE));
+                    let mut extraction = extraction;
+                    extraction.quality_notes.push(format!(
+                        "Full Parser figures are unavailable for this review: the parser cache could not be recorded ({error})."
+                    ));
+                    return Ok(extraction);
                 }
                 extraction_log(
                     app,
@@ -280,35 +297,28 @@ pub(crate) async fn extract_paddle_full(
         read_utf8_capped(&staged_structure, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
     let structure: PaddleStructure = serde_json::from_str(&structure_text)
         .map_err(|error| format!("Failed to parse managed full-parser output: {error}"))?;
-    let extraction =
+    let mut extraction =
         full_parser_extraction_from_structure(&structure, path, hash, baseline.as_deref())?;
 
-    let backup = root.join(format!(".{fingerprint}-backup"));
-    if backup.exists() {
-        fs::remove_dir_all(&backup)
-            .map_err(|error| format!("Failed to clean old parser cache backup: {error}"))?;
-    }
-    if target.exists() {
-        crate::engines::rename_when_free(&target, &backup)
-            .await
-            .map_err(|error| format!("Failed to stage prior parser cache: {error}"))?;
-    }
+    // The parse is finished and verified; saving it for reuse and figures is
+    // best effort and never costs the review its text.
     let staged_path = staging.keep();
-    if let Err(error) = crate::engines::rename_when_free(&staged_path, &target).await {
-        if backup.exists() {
-            let _ = crate::engines::rename_when_free(&backup, &target).await;
+    let published = match publish_parser_cache(&root, &fingerprint, &staged_path, &target).await {
+        Ok(()) => activate_paddle_full_cache(&root, &fingerprint)
+            .map_err(|error| format!("could not record the active parser cache: {error}")),
+        Err(error) => {
+            let _ = fs::remove_dir_all(&staged_path);
+            Err(error)
         }
-        return Err(format!("Failed to activate full-parser cache: {error}"));
-    }
-    // Cache bookkeeping must never fail a successful extraction.
-    if let Err(error) = activate_paddle_full_cache(&root, &fingerprint) {
-        extraction_log(
-            app,
-            format!("WARNING: could not record the active parser cache: {error}"),
-        );
-    }
-    if backup.exists() {
-        let _ = fs::remove_dir_all(&backup);
+    };
+    if let Err(error) = published {
+        extraction_log(app, format!("WARNING: {error}"));
+        // The active record may still name another parse of this PDF, whose
+        // figures must not stand in for this one's.
+        let _ = fs::remove_file(root.join(PADDLE_FULL_ACTIVE_FILE));
+        extraction.quality_notes.push(format!(
+            "Full Parser figures are unavailable for this review: the parser cache could not be saved ({error})."
+        ));
     }
     extraction_log(
         app,
@@ -319,6 +329,46 @@ pub(crate) async fn extract_paddle_full(
         ),
     );
     Ok(extraction)
+}
+
+/// Move a finished parse into the cache. The prior parse for this fingerprint
+/// is moved aside under the staging prefix, so one that cannot be removed now
+/// (a file still held on Windows) is swept by the next staging cleanup rather
+/// than blocking this or any later run. The caller holds the engine lease.
+async fn publish_parser_cache(
+    root: &Path,
+    fingerprint: &str,
+    staged: &Path,
+    target: &Path,
+) -> Result<(), String> {
+    // Earlier versions used one fixed backup name per fingerprint.
+    let legacy_backup = root.join(format!(".{fingerprint}-backup"));
+    if legacy_backup.exists() {
+        let _ = fs::remove_dir_all(&legacy_backup);
+    }
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).map_err(|error| error.to_string())?;
+    let suffix: String = suffix.iter().map(|byte| format!("{byte:02x}")).collect();
+    let backup = root.join(format!(
+        "{}backup-{fingerprint}-{suffix}",
+        crate::engines::PADDLE_FULL_STAGING_PREFIX
+    ));
+    let replacing = target.exists();
+    if replacing {
+        crate::engines::rename_when_free(target, &backup)
+            .await
+            .map_err(|error| format!("could not move the prior parser cache aside: {error}"))?;
+    }
+    if let Err(error) = crate::engines::rename_when_free(staged, target).await {
+        if replacing {
+            let _ = crate::engines::rename_when_free(&backup, target).await;
+        }
+        return Err(format!("could not save the full-parser cache: {error}"));
+    }
+    if replacing {
+        let _ = fs::remove_dir_all(&backup);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -391,6 +441,62 @@ mod tests {
             "Pipeline cancelled".into(),
         );
         assert_eq!(message, "Pipeline cancelled");
+    }
+
+    #[test]
+    fn an_over_length_pdf_names_the_remedy_and_who_chose_the_parser() {
+        assert!(full_parser_page_limit(300, true).is_ok());
+        let chosen = full_parser_page_limit(350, true).unwrap_err();
+        assert!(chosen.contains("This PDF has 350 pages"), "{chosen}");
+        assert!(
+            chosen.contains("Automatic chose the Full Parser"),
+            "{chosen}"
+        );
+        assert!(
+            chosen.contains("Settings → Reviews → PDF extraction"),
+            "{chosen}"
+        );
+        let explicit = full_parser_page_limit(350, false).unwrap_err();
+        assert!(!explicit.contains("Automatic"), "{explicit}");
+    }
+
+    const FINGERPRINT: &str = "0123456789abcdef";
+
+    fn parse_folder(root: &Path, name: &str, file: &str) -> PathBuf {
+        let folder = root.join(name);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join(file), file).unwrap();
+        folder
+    }
+
+    #[tokio::test]
+    async fn a_finished_parse_replaces_the_prior_cache_past_a_stale_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let target = parse_folder(root.path(), FINGERPRINT, "old");
+        parse_folder(root.path(), &format!(".{FINGERPRINT}-backup"), "stale");
+        let staged = parse_folder(root.path(), ".full-parser-staging-run", "new");
+        publish_parser_cache(root.path(), FINGERPRINT, &staged, &target)
+            .await
+            .unwrap();
+        assert!(target.join("new").is_file());
+        let left: Vec<_> = fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [std::ffi::OsString::from(FINGERPRINT)]);
+    }
+
+    #[tokio::test]
+    async fn a_parse_that_cannot_be_saved_keeps_the_prior_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let target = parse_folder(root.path(), FINGERPRINT, "old");
+        let missing = root.path().join(".full-parser-staging-gone");
+        let error = publish_parser_cache(root.path(), FINGERPRINT, &missing, &target)
+            .await
+            .unwrap_err();
+        assert!(error.contains("could not save"), "{error}");
+        assert!(target.join("old").is_file());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]

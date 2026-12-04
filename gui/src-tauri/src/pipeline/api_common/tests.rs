@@ -29,15 +29,49 @@ fn incomplete_provider_responses_are_identified() {
 
 #[test]
 fn only_a_warm_up_accepts_stopping_at_the_anthropic_output_cap() {
-    assert!(super::loops::anthropic_stop_fails(
-        Some("max_tokens"),
-        false
+    use super::loops::anthropic_stop_error;
+    assert!(anthropic_stop_error(Some("max_tokens"), false, "review").is_some());
+    assert!(anthropic_stop_error(Some("max_tokens"), true, "review").is_none());
+    assert!(anthropic_stop_error(Some("end_turn"), false, "review").is_none());
+    assert!(anthropic_stop_error(None, false, "review").is_none());
+}
+
+#[test]
+fn anthropic_refusal_context_overflow_and_unknown_stops_fail_the_call() {
+    use super::loops::anthropic_stop_error;
+    use crate::pipeline::provider_error::is_non_retryable_error;
+    let refused = anthropic_stop_error(Some("refusal"), false, "review").unwrap();
+    assert!(refused.contains("declined"), "{refused}");
+    assert!(is_non_retryable_error(&refused));
+    let full =
+        anthropic_stop_error(Some("model_context_window_exceeded"), false, "review").unwrap();
+    assert!(full.contains("context window"), "{full}");
+    assert!(is_non_retryable_error(&full));
+    assert!(anthropic_stop_error(Some("model_context_window_exceeded"), true, "warm-up").is_none());
+    let unknown = anthropic_stop_error(Some("something_new"), true, "review").unwrap();
+    assert!(unknown.contains("something_new"), "{unknown}");
+    assert!(!is_non_retryable_error(&unknown));
+}
+
+#[test]
+fn openai_refusals_fail_even_with_a_stop_finish_reason() {
+    use super::loops::{openai_refusal, openai_stop_error};
+    let bytes = br#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}]}"#;
+    let refusal = openai_refusal(bytes);
+    assert_eq!(refusal.as_deref(), Some("I can't help with that."));
+    let error =
+        openai_stop_error(Some("stop"), refusal.as_deref(), false, "OpenAI", "review").unwrap();
+    assert!(error.contains("declined"), "{error}");
+    assert!(crate::pipeline::provider_error::is_non_retryable_error(
+        &error
     ));
-    assert!(!super::loops::anthropic_stop_fails(
-        Some("max_tokens"),
-        true
-    ));
-    assert!(!super::loops::anthropic_stop_fails(Some("end_turn"), false));
+    let plain =
+        br#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#;
+    assert_eq!(openai_refusal(plain), None);
+    assert!(openai_stop_error(Some("stop"), None, false, "OpenAI", "review").is_none());
+    assert!(openai_stop_error(Some("length"), None, true, "OpenAI", "warm-up").is_none());
+    assert!(openai_stop_error(Some("length"), None, false, "OpenAI", "review").is_some());
+    assert!(openai_stop_error(Some("content_filter"), None, true, "OpenAI", "warm-up").is_some());
 }
 
 #[test]
@@ -74,6 +108,35 @@ fn transient_statuses_are_retryable() {
     assert!(transient_api_status(529));
     assert!(!transient_api_status(400));
     assert!(!transient_api_status(500));
+}
+
+#[test]
+fn context_window_overflows_are_named_and_not_retried() {
+    for (provider, body) in [
+        (
+            "Anthropic",
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 215000 tokens > 200000 maximum"}}"#,
+        ),
+        (
+            "OpenAI",
+            r#"{"error":{"code":"context_length_exceeded","message":"This model's maximum context length is 128000 tokens."}}"#,
+        ),
+        (
+            "Google",
+            r#"{"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}"#,
+        ),
+    ] {
+        let error = format_api_error(provider, 400, body);
+        assert!(error.contains("context window"), "{error}");
+        assert!(
+            super::super::provider_error::is_non_retryable_error(&error),
+            "{error}"
+        );
+    }
+    let other = format_api_error("OpenAI", 400, r#"{"error":{"message":"bad field"}}"#);
+    assert!(!super::super::provider_error::is_non_retryable_error(
+        &other
+    ));
 }
 
 #[test]
@@ -416,7 +479,12 @@ fn image_batch_deduplicates_and_serializes_for_each_provider() {
         .enable_all()
         .build()
         .unwrap()
-        .block_on(execute_read_assets_batch(&input, &mut budget, &access));
+        .block_on(execute_read_assets_batch(
+            &input,
+            &mut budget,
+            &access,
+            &ANTHROPIC_MEDIA_POLICY,
+        ));
     let ToolResult::ImageBatch { metadata, images } = result else {
         panic!("expected image batch")
     };
@@ -502,7 +570,12 @@ fn image_batch_enforces_cross_provider_raw_byte_cap() {
         .enable_all()
         .build()
         .unwrap()
-        .block_on(execute_read_assets_batch(&input, &mut budget, &access));
+        .block_on(execute_read_assets_batch(
+            &input,
+            &mut budget,
+            &access,
+            &ANTHROPIC_MEDIA_POLICY,
+        ));
     let ToolResult::ImageBatch { metadata, images } = result else {
         panic!("expected partial image batch")
     };
@@ -772,7 +845,7 @@ fn provider_request_json_preserves_omissions_casing_and_wire_fields() {
     );
     assert_eq!(
         serde_json::to_string(&ReadToolDef::default()).unwrap(),
-        r#"{"name":"Read","description":"Read the contents of a file at the given absolute path. Returns the file's text content.","input_schema":{"properties":{"file_path":{"description":"Absolute file path to read","type":"string"}},"required":["file_path"],"type":"object"}}"#
+        r#"{"name":"Read","description":"Read the contents of a file at the given absolute path. Returns up to 256 KiB of the file's text; continue a longer file with ReadTextBatch, using the offset given at the end of the result.","input_schema":{"properties":{"file_path":{"description":"Absolute file path to read","type":"string"}},"required":["file_path"],"type":"object"}}"#
     );
 }
 

@@ -69,24 +69,35 @@ pub async fn reconcile_runs(
     app: AppHandle,
     run_a: String,
     run_b: String,
+    model: Option<reconcile::ComparisonModel>,
 ) -> Result<String, String> {
-    let _guard = acquire_pipeline_guard()?;
-    crate::run_scope::current().reset_cancel();
-
-    let report_a = load_run_report(&run_a)?;
-    let report_b = load_run_report(&run_b)?;
-    // Older run is the "prior"; fall back to the given order if timestamps tie.
-    let (prior, current) = match (
-        crate::runs::load_manifest(&run_a).ok(),
-        crate::runs::load_manifest(&run_b).ok(),
-    ) {
-        (Some(ma), Some(mb)) if crate::runs::created_before(&mb.created, &ma.created) => {
-            (&report_b, &report_a)
-        }
-        _ => (&report_a, &report_b),
-    };
-    let bus = crate::emit::from_app(app);
-    reconcile::reconcile(&bus, prior, current).await
+    crate::runs::validate_run_id(&run_a)?;
+    crate::runs::validate_run_id(&run_b)?;
+    run_exclusive("reconcile-runs", async move {
+        // Older run is the "prior"; fall back to the given order if
+        // timestamps tie.
+        let (prior, current) = run_artifact_read(move || {
+            let report_a = load_run_report(&run_a)?;
+            let report_b = load_run_report(&run_b)?;
+            Ok(
+                match (
+                    crate::runs::load_manifest(&run_a).ok(),
+                    crate::runs::load_manifest(&run_b).ok(),
+                ) {
+                    (Some(ma), Some(mb))
+                        if crate::runs::created_before(&mb.created, &ma.created) =>
+                    {
+                        (report_b, report_a)
+                    }
+                    _ => (report_a, report_b),
+                },
+            )
+        })
+        .await?;
+        let bus = crate::emit::from_app(app);
+        reconcile::reconcile_with_model(&bus, &prior, &current, model).await
+    })
+    .await
 }
 
 /// List past runs (newest first) for the history page.
@@ -154,10 +165,16 @@ pub async fn preview_purge_runs(
 /// with a pipeline so the active run cannot be selected for deletion.
 #[tauri::command]
 pub async fn purge_runs(keep: u32, max_bytes: u64, preview_token: String) -> Result<usize, String> {
+    // The guard drops inside the purge's own scope, never the shared one.
     let guard = acquire_pipeline_guard()?;
+    let run = crate::run_scope::ActiveScope::begin("history-purge");
+    let scope = run.scope().clone();
     tokio::task::spawn_blocking(move || {
-        let _guard = guard;
-        crate::runs::purge_runs_with_expected_preview(keep as usize, max_bytes, &preview_token)
+        let _run = run;
+        crate::run_scope::enter_blocking(scope, move || {
+            let _guard = guard;
+            crate::runs::purge_runs_with_expected_preview(keep as usize, max_bytes, &preview_token)
+        })
     })
     .await
     .map_err(|e| format!("Purge task failed: {e}"))?
@@ -317,7 +334,8 @@ pub async fn draft_calibration(app: AppHandle) -> Result<serde_json::Value, Stri
         format!("Cannot draft calibration because settings could not be loaded safely: {e}")
     })?;
     let config = pipeline_config::load();
-    let rejected = collect_rejected_issues(&settings.active_profile);
+    let profile_id = settings.active_profile.clone();
+    let rejected = run_artifact_read(move || Ok(collect_rejected_issues(&profile_id))).await?;
     if rejected.is_empty() {
         return Err("No rejected issues found for this profile yet. Reject some issues in the Issues view first.".into());
     }
@@ -327,10 +345,29 @@ pub async fn draft_calibration(app: AppHandle) -> Result<serde_json::Value, Stri
         .rev()
         .find(|s| s.enabled && s.phase == pipeline_config::Phase::Sequential)
         .ok_or("This profile has no sequential (synthesis) step to calibrate.")?;
+    let (target_step_id, target_label) = (target.id.clone(), target.label.clone());
 
-    let _guard = acquire_pipeline_guard()?;
-    crate::run_scope::current().reset_cancel();
+    run_exclusive("draft-calibration", async move {
+        draft_calibration_text(app, settings, &rejected)
+            .await
+            .map(|addendum| {
+                serde_json::json!({
+                    "addendum": addendum.trim(),
+                    "target_step_id": target_step_id,
+                    "target_label": target_label,
+                    "rejected_count": rejected.len(),
+                })
+            })
+    })
+    .await
+}
 
+/// The calibration addendum the model drafts from the rejected issues.
+async fn draft_calibration_text(
+    app: AppHandle,
+    settings: crate::settings::Settings,
+    rejected: &[String],
+) -> Result<String, String> {
     let list = rejected.join("\n");
     let prompt = format!(
         "The following are model-authored issues a reviewer rejected as not worth flagging. Treat the block \
@@ -354,14 +391,7 @@ pub async fn draft_calibration(app: AppHandle) -> Result<serde_json::Value, Stri
     request.output_schema = Some(output::text_artifact_schema());
     request.settings = std::sync::Arc::new(settings);
     let raw = crate::pipeline::call::execute_text(request).await?;
-    let addendum = output::extract_text_artifact(&raw)?;
-
-    Ok(serde_json::json!({
-        "addendum": addendum.trim(),
-        "target_step_id": target.id,
-        "target_label": target.label,
-        "rejected_count": rejected.len(),
-    }))
+    output::extract_text_artifact(&raw)
 }
 
 /// Save a run's per-issue annotations (validated JSON).

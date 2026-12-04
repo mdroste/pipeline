@@ -1,100 +1,101 @@
 //! Import identity mapping, content comparison, and decision previews.
 use super::authority::as_sent;
 use super::package::{extract, Extracted};
-use super::selection::{index, load_object, Package};
-use super::types::{ExchangeTarget, ImportPreview, ObjectDecision};
+use super::selection::{index, load_object, Index, Package};
+use super::types::{BlobEntry, ExchangeTarget, ImportPreview, ObjectDecision};
 use super::{err, fingerprint, hex};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
-use rusqlite::{params, OptionalExtension as _};
+use rusqlite::{params, Connection, OptionalExtension as _};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::File;
 
-pub(super) struct LocalObject {
-    workspace_id: String,
-    pub(super) value: Value,
+/// The project that holds `id` as a `kind`, if any row does.
+fn owner(conn: &Connection, kind: &str, id: &str) -> WorkbenchResult<Option<String>> {
+    let (sql, kind_param) = match kind {
+        "note" => ("SELECT workspace_id FROM research_notes WHERE id=?1", false),
+        "paper" => ("SELECT workspace_id FROM papers WHERE id=?1", false),
+        "execution" => (
+            "SELECT workspace_id FROM research_executions WHERE id=?1",
+            false,
+        ),
+        "source" => ("SELECT workspace_id FROM sources WHERE id=?1", false),
+        "claim" => ("SELECT workspace_id FROM claims WHERE id=?1", false),
+        "evidence" => ("SELECT workspace_id FROM evidence_links WHERE id=?1", false),
+        _ => (
+            "SELECT workspace_id FROM project_records WHERE id=?1 AND kind=?2",
+            true,
+        ),
+    };
+    let found = if kind_param {
+        conn.query_row(sql, params![id, kind], |r| r.get(0))
+    } else {
+        conn.query_row(sql, [id], |r| r.get(0))
+    };
+    found.optional().map_err(err)
 }
-pub(super) fn local_object(
-    store: &Store,
-    kind: &str,
-    id: &str,
-) -> WorkbenchResult<Option<LocalObject>> {
-    let conn = store.connection()?;
-    let ws: Option<String> = match kind {
-        "note" => conn
-            .query_row(
-                "SELECT workspace_id FROM research_notes WHERE id=?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err)?,
-        "paper" => conn
-            .query_row("SELECT workspace_id FROM papers WHERE id=?1", [id], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(err)?,
-        "execution" => conn
-            .query_row(
-                "SELECT workspace_id FROM research_executions WHERE id=?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err)?,
-        "source" => conn
-            .query_row("SELECT workspace_id FROM sources WHERE id=?1", [id], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(err)?,
-        "claim" => conn
-            .query_row("SELECT workspace_id FROM claims WHERE id=?1", [id], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(err)?,
-        "evidence" => conn
-            .query_row(
-                "SELECT workspace_id FROM evidence_links WHERE id=?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err)?,
-        _ => conn
-            .query_row(
-                "SELECT workspace_id FROM project_records WHERE id=?1 AND kind=?2",
-                params![id, kind],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err)?,
-    };
-    drop(conn);
-    let Some(ws) = ws else {
-        return Ok(None);
-    };
-    let ix = index(store, &ws)?;
-    let mut scratch = Package {
-        objects: BTreeMap::new(),
-        titles: BTreeMap::new(),
-        blobs: BTreeMap::new(),
-        external: Vec::new(),
-        limitations: BTreeSet::new(),
-        unpackaged: Vec::new(),
-    };
-    // The row exists: it is never "new". A value that cannot be loaded (a
-    // retired object, a kind beyond its list view) compares as a conflict
-    // rather than letting the import INSERT onto its primary key.
-    let value = load_object(store, &ws, &ix, kind, id, &mut scratch)?
+
+/// Local objects read while planning one import. Ownership lookups share one
+/// connection, and each project's index is built once, so planning reads a
+/// project once rather than once per package object.
+struct Locals<'a> {
+    store: &'a Store,
+    conn: Connection,
+    indexes: HashMap<String, Index>,
+}
+
+impl Locals<'_> {
+    /// The local value of `kind` `id` in `ws`. `full` loads it as a conflict
+    /// records it; a comparison skips hashing its text files.
+    fn value(&mut self, ws: &str, kind: &str, id: &str, full: bool) -> WorkbenchResult<Value> {
+        if !self.indexes.contains_key(ws) {
+            let ix = index(self.store, ws)?;
+            self.indexes.insert(ws.to_string(), ix);
+        }
+        let mut scratch = Package {
+            objects: BTreeMap::new(),
+            titles: BTreeMap::new(),
+            blobs: BTreeMap::new(),
+            blob_artifacts: BTreeMap::new(),
+            external: Vec::new(),
+            limitations: BTreeSet::new(),
+            unpackaged: Vec::new(),
+        };
+        // The row exists: it is never "new". A value that cannot be loaded (a
+        // retired object, a kind beyond its list view) compares as a conflict
+        // rather than letting the import INSERT onto its primary key.
+        Ok(load_object(
+            self.store,
+            ws,
+            &self.indexes[ws],
+            kind,
+            id,
+            &mut scratch,
+            full,
+        )?
         .map(|(value, _)| value)
-        .unwrap_or(Value::Null);
-    Ok(Some(LocalObject {
-        workspace_id: ws,
-        value,
-    }))
+        .unwrap_or(Value::Null))
+    }
+}
+
+/// The local value of one object, loaded as a conflict records it.
+pub(super) fn local_value(store: &Store, ws: &str, kind: &str, id: &str) -> WorkbenchResult<Value> {
+    Locals {
+        store,
+        conn: store.connection()?,
+        indexes: HashMap::new(),
+    }
+    .value(ws, kind, id, true)
+}
+
+/// What an import would do with each package object.
+pub(super) struct Plan {
+    pub(super) decisions: Vec<ObjectDecision>,
+    /// Sender IDs to this project's IDs.
+    pub(super) map: HashMap<String, String>,
+    /// The local value of each conflict by kind and local ID, unnormalized, as
+    /// it was when compared. The import records it without reading it again
+    /// while it holds the write lock.
+    pub(super) conflict_locals: HashMap<(String, String), Value>,
 }
 fn derived_id(namespace: &str, id: &str) -> String {
     let prefix = id.split('_').next().unwrap_or("obj");
@@ -105,14 +106,25 @@ fn derived_id(namespace: &str, id: &str) -> String {
 }
 /// Resolve artifact references that travel by content hash rather than ID so
 /// identical content compares equal across stores.
-fn resolve_hash_refs(store: &Store, ws: &str, value: &mut Value) -> WorkbenchResult<()> {
+fn resolve_hash_refs(
+    conn: &rusqlite::Connection,
+    ws: &str,
+    value: &mut Value,
+) -> WorkbenchResult<()> {
+    remap_artifacts_by_hash(conn, ws, value)?;
+    let registered = |sha: &str| {
+        value
+            .get("targetId")
+            .and_then(Value::as_str)
+            .is_some_and(|id| local_artifact(conn, ws, id, sha).is_some())
+    };
     if let Some(sha) = value
         .get("targetSha256")
         .and_then(Value::as_str)
         .map(str::to_string)
+        .filter(|sha| !registered(sha))
     {
-        let local: Option<String> = store
-            .connection()?
+        let local: Option<String> = conn
             .query_row(
                 "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 ORDER BY created_at LIMIT 1",
                 params![ws, sha],
@@ -126,26 +138,123 @@ fn resolve_hash_refs(store: &Store, ws: &str, value: &mut Value) -> WorkbenchRes
     }
     Ok(())
 }
-pub(super) fn plan(
-    store: &Store,
-    x: &Extracted,
-    target_ws: Option<&str>,
-) -> WorkbenchResult<(Vec<ObjectDecision>, HashMap<String, String>)> {
+/// A media kind from the package, if it looks like one; otherwise None.
+pub(super) fn media_kind(value: &str) -> Option<&str> {
+    (!value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    .then_some(value)
+}
+
+/// The local artifact `id` in this project, if it holds `hash`.
+pub(super) fn local_artifact(
+    tx: &rusqlite::Connection,
+    workspace_id: &str,
+    id: &str,
+    hash: &str,
+) -> Option<String> {
+    tx.query_row(
+        "SELECT id FROM artifacts WHERE id=?1 AND workspace_id=?2 AND content_hash=?3",
+        params![id, workspace_id, hash],
+        |row| row.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// Point each `artifactId` that is not a row of this project at the local
+/// artifact with the hash beside it (`artifactHash` or `contentHash`). This
+/// repairs references from packages that predate artifact IDs.
+pub(super) fn remap_artifacts_by_hash(
+    tx: &rusqlite::Connection,
+    workspace_id: &str,
+    value: &mut Value,
+) -> WorkbenchResult<()> {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                remap_artifacts_by_hash(tx, workspace_id, item)?;
+            }
+        }
+        Value::Object(object) => {
+            let hash = ["artifactHash", "contentHash"]
+                .iter()
+                .find_map(|key| object.get(*key).and_then(Value::as_str))
+                .map(str::to_string);
+            if let (Some(Value::String(id)), Some(hash)) = (object.get("artifactId"), hash) {
+                if local_artifact(tx, workspace_id, id, &hash).is_none() {
+                    let local: Option<String> = tx
+                        .query_row(
+                            "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 ORDER BY created_at, id LIMIT 1",
+                            params![workspace_id, hash],
+                            |row| row.get(0),
+                        )
+                        .optional()
+                        .map_err(err)?;
+                    if let Some(local) = local {
+                        object.insert("artifactId".into(), Value::String(local));
+                    }
+                }
+            }
+            for item in object.values_mut() {
+                remap_artifacts_by_hash(tx, workspace_id, item)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The local rows that already hold the package's artifacts in `ws`, by
+/// sender ID. Planning reads them; the import registers any that are
+/// missing (see `import_apply::register_artifacts`).
+fn existing_artifacts(
+    conn: &rusqlite::Connection,
+    ws: &str,
+    blobs: &[BlobEntry],
+) -> WorkbenchResult<HashMap<String, String>> {
+    let mut found = HashMap::new();
+    for blob in blobs {
+        let suffix = std::path::Path::new(&blob.archive_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .and_then(media_kind)
+            .unwrap_or("bin");
+        for artifact in &blob.artifacts {
+            let media = media_kind(&artifact.media_kind).unwrap_or(suffix);
+            let local: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 AND media_kind=?3",
+                    params![ws, blob.sha256, media],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(err)?;
+            if let Some(local) = local {
+                found.insert(artifact.id.clone(), local);
+            }
+        }
+    }
+    Ok(found)
+}
+pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> WorkbenchResult<Plan> {
     let namespace = &x.manifest.source_namespace;
+    let mut locals = Locals {
+        store,
+        conn: store.connection()?,
+        indexes: HashMap::new(),
+    };
     let mut map: HashMap<String, String> = HashMap::new();
     let mut values: Vec<Value> = Vec::with_capacity(x.manifest.objects.len());
     // Pass 1: decide identities and build the complete ID map.
     let mut states: Vec<(String, Option<String>, bool)> = Vec::new();
     for o in &x.manifest.objects {
-        let value: Value = serde_json::from_reader(
-            File::open(x.root.join(format!("objects/{}/{}.json", o.kind, o.id))).map_err(err)?,
-        )
-        .map_err(|e| WorkbenchError::invalid(format!("Invalid object {}: {e}", o.id)))?;
-        let in_target = |l: &Option<LocalObject>| {
-            l.as_ref()
-                .is_some_and(|l| Some(l.workspace_id.as_str()) == target_ws)
-        };
-        let local = local_object(store, &o.kind, &o.id)?;
+        let value = x.object(&o.kind, &o.id)?;
+        let in_target = |owner: &Option<String>| owner.is_some() && owner.as_deref() == target_ws;
+        let local = owner(&locals.conn, &o.kind, &o.id)?;
         let (outcome, new_id, level_ns): (String, Option<String>, Option<String>) = if local
             .is_none()
         {
@@ -154,7 +263,7 @@ pub(super) fn plan(
             ("existing".into(), None, None)
         } else {
             let c1 = derived_id(namespace, &o.id);
-            let l1 = local_object(store, &o.kind, &c1)?;
+            let l1 = owner(&locals.conn, &o.kind, &c1)?;
             if l1.is_none() {
                 ("remapped".into(), Some(c1), Some(namespace.clone()))
             } else if in_target(&l1) {
@@ -165,7 +274,7 @@ pub(super) fn plan(
                     Some(t) => {
                         let ns2 = format!("{namespace}|{t}");
                         let c2 = derived_id(&ns2, &o.id);
-                        let l2 = local_object(store, &o.kind, &c2)?;
+                        let l2 = owner(&locals.conn, &o.kind, &c2)?;
                         if l2.is_none() {
                             ("remapped".into(), Some(c2), Some(ns2))
                         } else if in_target(&l2) {
@@ -189,28 +298,35 @@ pub(super) fn plan(
         states.push((outcome, new_id, in_target(&local) || level_ns.is_some()));
         values.push(value);
     }
-    // Pass 2: compare content only after every reference is remapped.
+    // Pass 2: compare content only after every reference is remapped,
+    // including the package's artifacts to this project's rows.
+    let artifacts = match target_ws {
+        Some(ws) => existing_artifacts(&locals.conn, ws, &x.manifest.blobs)?,
+        None => HashMap::new(),
+    };
     let mut decisions = Vec::with_capacity(values.len());
+    let mut conflict_locals = HashMap::new();
     for ((o, mut value), (outcome, new_id, _)) in x.manifest.objects.iter().zip(values).zip(states)
     {
-        let outcome = if outcome == "existing" {
-            rewrite_ids(&mut value, &map);
-            if let Some(ws) = target_ws {
-                resolve_hash_refs(store, ws, &mut value)?;
+        // Only an object in the target project is "existing".
+        let outcome = match (outcome.as_str(), target_ws) {
+            ("existing", Some(ws)) => {
+                rewrite_ids(&mut value, &map);
+                rewrite_ids(&mut value, &artifacts);
+                resolve_hash_refs(&locals.conn, ws, &mut value)?;
+                let id = new_id.clone().unwrap_or_else(|| o.id.clone());
+                let mut local = locals.value(ws, &o.kind, &id, false)?;
+                as_sent(&o.kind, &mut local);
+                as_sent(&o.kind, &mut value);
+                if fingerprint(&local) == fingerprint(&value) {
+                    "identical".to_string()
+                } else {
+                    let local = locals.value(ws, &o.kind, &id, true)?;
+                    conflict_locals.insert((o.kind.clone(), id), local);
+                    "conflict".to_string()
+                }
             }
-            let id = new_id.clone().unwrap_or_else(|| o.id.clone());
-            let mut local = local_object(store, &o.kind, &id)?
-                .map(|l| l.value)
-                .unwrap_or(Value::Null);
-            as_sent(&o.kind, &mut local);
-            as_sent(&o.kind, &mut value);
-            if fingerprint(&local) == fingerprint(&value) {
-                "identical".to_string()
-            } else {
-                "conflict".to_string()
-            }
-        } else {
-            outcome
+            _ => outcome,
         };
         decisions.push(ObjectDecision {
             kind: o.kind.clone(),
@@ -220,7 +336,11 @@ pub(super) fn plan(
             title: o.title.clone(),
         });
     }
-    Ok((decisions, map))
+    Ok(Plan {
+        decisions,
+        map,
+        conflict_locals,
+    })
 }
 fn child_ids(kind: &str, value: &Value) -> Vec<String> {
     let key = match kind {
@@ -269,7 +389,7 @@ pub fn preview_import(
             None
         }
     };
-    let (decisions, _) = plan(store, &x, target_ws.as_deref())?;
+    let decisions = plan(store, &x, target_ws.as_deref())?.decisions;
     let count = |o: &str| decisions.iter().filter(|d| d.outcome == o).count();
     Ok(ImportPreview {
         target_workspace_id: target_ws,

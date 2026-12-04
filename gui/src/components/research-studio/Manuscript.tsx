@@ -97,6 +97,7 @@ export default function Manuscript({
     onRefresh,
     setError,
     reopened,
+    active,
   });
   const {
     path,
@@ -121,7 +122,8 @@ export default function Manuscript({
     compare,
     saveCurrent,
     save,
-    hasRetainedDraft,
+    hasLegacyDraft,
+    hasDraftIn,
   } = useManuscriptDocument({
     workspaceId,
     documentId,
@@ -231,15 +233,34 @@ export default function Manuscript({
           "main.tex"
         : "");
     if (!target) return;
+    // A draft reopens in the edit copy it was written in, which need not be
+    // the one the build uses; Build explains that difference.
+    const buildCopy = saved?.checkpointId ?? "";
+    const draftCopy =
+      path &&
+      target === path &&
+      (hasLegacyDraft || hasDraftIn(checkpoint, path));
+    const copy = draftCopy ? checkpoint : buildCopy;
     void run(async () => {
       try {
-        await openFile(
-          target,
-          hasRetainedDraft ? checkpoint : (saved?.checkpointId ?? ""),
-        );
+        await openFile(target, copy);
+        return;
       } catch {
-        setPath(fileOptions.includes(target) ? target : "");
+        /* Try the build's copy. */
       }
+      if (copy !== buildCopy) {
+        try {
+          await openFile(target, buildCopy);
+          setNotice(
+            `An unsaved draft of ${target} belongs to an edit copy that is no longer available.`,
+          );
+          return;
+        } catch {
+          /* Start on the file menu. */
+        }
+      }
+      setCheckpoint(buildCopy);
+      setPath(fileOptions.includes(target) ? target : "");
     });
   }, [buildsLoaded, documentPath, data.inventory]);
   // A new result opens the PDF, or the errors when there is no PDF. Choosing
@@ -264,25 +285,55 @@ export default function Manuscript({
       "Opened the source location saved with this build. The file may have changed since then.",
     );
   };
-  useEffect(() => {
-    let live = true;
-    const candidates = (data.inventory?.body.files ?? [])
-      .filter((f) => /\.(bib|tex)$/i.test(f.path))
-      .slice(0, 40);
-    void Promise.all(
-      candidates.map((f) =>
-        studioClient
-          .editor(workspaceId, f.path, checkpoint || null)
-          .then((v) => v.content)
-          .catch(() => ""),
+  // Citation and label completion reads the project's TeX and BibTeX files.
+  // A project refresh gives a new inventory object even when no file changed,
+  // so key on the files' hashes, and read again only files that changed.
+  const texFiles = useMemo(
+    () =>
+      JSON.stringify(
+        (data.inventory?.body.files ?? [])
+          .filter((f) => /\.(bib|tex)$/i.test(f.path))
+          .slice(0, 40)
+          .map((f) => [f.path, f.hash]),
       ),
+    [data.inventory],
+  );
+  const texCache = useRef(new Map<string, string>());
+  const shown = useRef(active);
+  shown.current = active;
+  useEffect(() => {
+    // A hidden Write view reads again when it returns (`reopened`).
+    if (shown.current === false) return;
+    let live = true;
+    const candidates = JSON.parse(texFiles) as [string, string | null][];
+    // An edit copy can change without the project's inventory noticing.
+    const cached = (path: string, hash: string | null) =>
+      !checkpoint && hash ? `${workspaceId}\0${path}\0${hash}` : null;
+    void Promise.all(
+      candidates.map(([path, hash]) => {
+        const key = cached(path, hash);
+        const known = key ? texCache.current.get(key) : undefined;
+        if (known !== undefined) return known;
+        return studioClient
+          .editor(workspaceId, path, checkpoint || null)
+          .then((v) => {
+            if (key) texCache.current.set(key, v.content);
+            return v.content;
+          })
+          .catch(() => "");
+      }),
     ).then((texts) => {
-      if (live) setCompletionTexts(texts);
+      if (!live) return;
+      setCompletionTexts(texts);
+      // Keep only the versions still listed.
+      const listed = new Set(candidates.map(([p, h]) => cached(p, h)));
+      for (const key of texCache.current.keys())
+        if (!listed.has(key)) texCache.current.delete(key);
     });
     return () => {
       live = false;
     };
-  }, [workspaceId, checkpoint, data.inventory]);
+  }, [workspaceId, checkpoint, texFiles, reopened]);
 
   const openBuild = () =>
     run(async () => {

@@ -5,9 +5,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 
+mod blobs;
 mod engine;
+mod history;
 mod protocol;
 mod records;
+#[cfg(test)]
+mod reliability_tests;
 #[cfg(test)]
 mod tests;
 mod transcripts;
@@ -115,19 +119,29 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
         .as_ref()
         .map(|c| c.device_id.clone())
         .unwrap_or(crate::workbench::store::operation_suffix()?);
-    if previous.as_ref().is_some_and(|c| c.folder != folder)
-        && connection
-            .query_row("SELECT COUNT(*) FROM sync_versions", [], |r| {
-                r.get::<_, i64>(0)
-            })
+    if previous.as_ref().is_some_and(|c| c.folder != folder) {
+        // Reconnecting a moved or renamed Dropbox folder is allowed when it
+        // holds this library's revisions; switching to another library is not.
+        let mut statement = connection
+            .prepare("SELECT id FROM sync_versions WHERE published=1")
+            .map_err(err)?;
+        let published = statement
+            .query_map([], |r| r.get::<_, String>(0))
             .map_err(err)?
-            > 0
-    {
-        return Err(WorkbenchError::invalid("This library already has sync history. Reconnect its original Dropbox folder; changing sync libraries is not supported."));
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err)?;
+        let history: i64 = connection
+            .query_row("SELECT COUNT(*) FROM sync_versions", [], |r| r.get(0))
+            .map_err(err)?;
+        if history > 0 && !transport::same_library(Path::new(&folder), &published) {
+            return Err(WorkbenchError::invalid("This folder doesn't hold this computer's sync library. Choose the Dropbox folder you synced with before, or the folder it was moved to; changing sync libraries is not supported."));
+        }
     }
     connection.execute("INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled) VALUES(1,?1,?2,?3,?4) ON CONFLICT(singleton) DO UPDATE SET folder=excluded.folder,device_name=excluded.device_name,enabled=excluded.enabled",params![folder,device,name,request.enabled]).map_err(err)?;
     status(store)
 }
+/// Every stored revision with its value. Tests only: cycles use the index.
+#[cfg(test)]
 pub(super) fn versions(connection: &Connection) -> WorkbenchResult<Vec<protocol::Version>> {
     let mut statement = connection
         .prepare("SELECT body_json FROM sync_versions ORDER BY id")
@@ -135,24 +149,8 @@ pub(super) fn versions(connection: &Connection) -> WorkbenchResult<Vec<protocol:
     let rows = statement
         .query_map([], |r| r.get::<_, String>(0))
         .map_err(err)?;
-    let mut result = Vec::new();
-    let mut bytes = 0;
-    for row in rows {
-        let text = row.map_err(err)?;
-        bytes += text.len();
-        if bytes > 256 * 1024 * 1024 {
-            return Err(WorkbenchError::invalid(
-                "Sync history exceeds its 256 MiB processing limit.",
-            ));
-        }
-        result.push(serde_json::from_str(&text).map_err(err)?);
-        if result.len() > protocol::MAX_VERSIONS {
-            return Err(WorkbenchError::invalid(
-                "Sync history exceeds its supported limit.",
-            ));
-        }
-    }
-    Ok(result)
+    rows.map(|row| serde_json::from_str(&row.map_err(err)?).map_err(err))
+        .collect()
 }
 pub fn read_version(store: &Store, id: &str) -> WorkbenchResult<Value> {
     if !protocol::hash_id(id) {
@@ -172,85 +170,10 @@ pub fn read_version(store: &Store, id: &str) -> WorkbenchResult<Value> {
 pub fn status(store: &Store) -> WorkbenchResult<Status> {
     let connection = store.connection()?;
     let config = config(&connection)?;
-    let versions = versions(&connection)?;
-    let all = versions.iter().map(|v| (v.id.clone(), v.clone())).collect();
-    let mut conflicts = Vec::new();
-    let mut devices = Vec::new();
-    let mut pending = Vec::new();
-    let mut conflict_count = 0;
-    for ((kind, id), heads) in protocol::heads(&versions)? {
-        if heads.iter().any(|v| !protocol::complete(v, &all)) {
-            if pending.len() < 100 {
-                pending.push(format!("Waiting for Dropbox history: {kind} · {id}"));
-            }
-            continue;
-        }
-        if kind == "layout" {
-            for head in &heads {
-                devices.push(DeviceLayout {
-                    device_id: head.device_id.clone(),
-                    device_name: head.device_name.clone(),
-                    created_at: head.created_at.clone(),
-                    version_id: head.id.clone(),
-                });
-            }
-            continue;
-        }
-        let baseline: Option<String> = connection
-            .query_row(
-                "SELECT value_json FROM sync_applied WHERE kind=?1 AND entity_id=?2",
-                params![kind, id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err)?;
-        let local = baseline
-            .map(|text| serde_json::from_str::<Value>(&text))
-            .transpose()
-            .map_err(err)?
-            .unwrap_or(Value::Null);
-        let deletion = heads.len() == 1 && heads[0].value.is_null() && !local.is_null();
-        if heads.len() > 1 || deletion {
-            conflict_count += 1;
-            if conflicts.len() < 100 {
-                conflicts.push(Conflict {
-                    title: records::title(
-                        &kind,
-                        if local.is_null() {
-                            &heads[0].value
-                        } else {
-                            &local
-                        },
-                        &id,
-                    ),
-                    kind,
-                    entity_id: id,
-                    heads: heads.iter().map(|v| v.id.clone()).collect(),
-                    versions: heads.iter().map(VersionSummary::from).collect(),
-                });
-            }
-        } else if !heads[0].value.is_null() && heads[0].value != local && pending.len() < 100 {
-            pending.push(format!(
-                "Waiting for document contents or linked records: {}",
-                records::title(&kind, &heads[0].value, &id)
-            ));
-        }
-    }
-    let unpublished = connection
-        .query_row(
-            "SELECT COUNT(*) FROM sync_versions WHERE published=0",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-        .map_err(err)? as usize;
-    Ok(Status {
+    history::summarize(
+        &connection,
         config,
-        conflicts,
-        conflict_count,
-        devices,
-        pending,
-        unpublished,
-        received: 0,
-        published: 0,
-    })
+        &history::index(&connection, false)?,
+        &history::baselines(&connection, false)?,
+    )
 }

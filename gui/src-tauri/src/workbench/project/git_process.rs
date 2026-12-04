@@ -98,8 +98,11 @@ pub(super) fn capture_git(
             Err(e) => break Err(err(e)),
         }
     };
-    // Reap descendants even after leader exit.
+    // Reap descendants even after leader exit. Kill the leader directly too,
+    // so a job that could not be terminated never turns a timeout into an
+    // unbounded wait.
     crate::process_tree::kill_independent_process(pid);
+    let _ = child.kill();
     let _ = child.wait();
     crate::process_tree::unregister_independent_child_pid(pid);
     use std::io::{Seek, SeekFrom};

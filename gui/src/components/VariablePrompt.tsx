@@ -192,7 +192,7 @@ export default function VariablePrompt({
               <div key={v.key}>
                 <label
                   htmlFor={`${idPrefix}-variable-${v.key}`}
-                  className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1"
+                  className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1"
                 >
                   {v.label || v.key}
                   {v.required && <span className="text-danger"> *</span>}
@@ -258,7 +258,7 @@ export default function VariablePrompt({
             <div key={s.key}>
               <label
                 htmlFor={`${idPrefix}-input-${s.key}`}
-                className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1"
+                className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1"
               >
                 {s.label || s.key}
                 {s.required && <span className="text-danger"> *</span>}

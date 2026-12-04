@@ -4,9 +4,14 @@ import { useState, useEffect, useRef } from "react";
 import type { Settings } from "../../lib/settingsTypes";
 
 import { useProviderCatalogs } from "./useProviderCatalogs";
+import { readinessKey } from "./readiness";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 const AUTOSAVE_DELAY_MS = 400;
-export function useSettingsDraft(onSystemChange?: () => void) {
+/** `readiness` is false when the save cannot change what the dependency check finds. */
+export type SystemChange = { readiness: boolean };
+export function useSettingsDraft(
+  onSystemChange?: (change?: SystemChange) => void,
+) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [savedSettingsSnapshot, setSavedSettingsSnapshot] = useState<
     string | null
@@ -14,7 +19,14 @@ export function useSettingsDraft(onSystemChange?: () => void) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // `draft` marks a failed autosave: it stops applying once the draft is back
+  // to what is on disk. Other failures, such as discarding a key, stay shown.
+  const [saveFailure, setSaveFailure] = useState<{
+    message: string;
+    draft: boolean;
+  } | null>(null);
+  const setSaveError = (message: string | null, draft = false) =>
+    setSaveFailure(message === null ? null : { message, draft });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [undecryptableKeys, setUndecryptableKeys] = useState<string[]>([]);
@@ -22,11 +34,16 @@ export function useSettingsDraft(onSystemChange?: () => void) {
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const latestQueuedSnapshotRef = useRef<string | null>(null);
   const latestSaveSequenceRef = useRef(0);
+  const savedReadinessRef = useRef<string | null>(null);
+  const diagnosticsRef = useRef(false);
   settingsRef.current = settings;
+  diagnosticsRef.current = warnings.length > 0 || undecryptableKeys.length > 0;
   const dirty =
     settings !== null &&
     savedSettingsSnapshot !== null &&
     JSON.stringify(settings) !== savedSettingsSnapshot;
+  const saveError =
+    saveFailure && (!saveFailure.draft || dirty) ? saveFailure.message : null;
   const providerCatalogs = useProviderCatalogs(settings);
   // Clear the "saved" indicator after 2 seconds, with proper cleanup
   useEffect(() => {
@@ -48,6 +65,7 @@ export function useSettingsDraft(onSystemChange?: () => void) {
         setSettings(resp.settings);
         const snapshot = JSON.stringify(resp.settings);
         latestQueuedSnapshotRef.current = snapshot;
+        savedReadinessRef.current = readinessKey(resp.settings);
         setSavedSettingsSnapshot(snapshot);
         setWarnings(resp.warnings);
         setUndecryptableKeys(resp.undecryptable_keys ?? []);
@@ -68,6 +86,24 @@ export function useSettingsDraft(onSystemChange?: () => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Saving rewrites the settings file, which settles the warnings from loading
+  // it, but a stored key that no longer decrypts stays on disk until it is
+  // discarded. Read the diagnostics again instead of clearing them; the draft
+  // is left alone so edits made meanwhile survive.
+  const diagnosticsGeneration = useRef(0);
+  const refreshDiagnostics = async () => {
+    const generation = ++diagnosticsGeneration.current;
+    try {
+      const response = await settingsClient.load();
+      if (generation !== diagnosticsGeneration.current) return;
+      setWarnings(response.warnings);
+      setUndecryptableKeys(response.undecryptable_keys ?? []);
+    } catch {
+      // Keep the stored-key diagnostics: they still block reviews.
+      if (generation === diagnosticsGeneration.current) setWarnings([]);
+    }
+  };
+
   // A stored key that no longer decrypts blocks every run and cannot be
   // cleared by saving an empty field; discarding it is an explicit action.
   const discardStoredKey = async (provider: string) => {
@@ -78,6 +114,8 @@ export function useSettingsDraft(onSystemChange?: () => void) {
         .catch(() => undefined)
         .then(async () => {
           await settingsClient.discardSecret({ provider });
+          // An older post-save read must not bring the discarded key back.
+          diagnosticsGeneration.current += 1;
           const response = await settingsClient.load();
           setWarnings(response.warnings);
           setUndecryptableKeys(response.undecryptable_keys ?? []);
@@ -107,17 +145,21 @@ export function useSettingsDraft(onSystemChange?: () => void) {
         try {
           await settingsClient.save({ settings: settingsToSave });
           setSavedSettingsSnapshot(savedSnapshot);
-          setWarnings([]);
           setSaved(JSON.stringify(settingsRef.current) === savedSnapshot);
           providerCatalogs.didSave(settingsToSave);
-          onSystemChange?.();
+          const readiness = readinessKey(settingsToSave);
+          onSystemChange?.({
+            readiness: readiness !== savedReadinessRef.current,
+          });
+          savedReadinessRef.current = readiness;
+          if (diagnosticsRef.current) void refreshDiagnostics();
         } catch (e) {
           console.error("Failed to save settings:", e);
           if (latestSaveSequenceRef.current === saveSequence) {
             // This value never reached disk, so it no longer counts as queued:
             // reverting and making the same edit again must save it.
             latestQueuedSnapshotRef.current = null;
-            setSaveError(workbenchErrorMessage(e));
+            setSaveError(workbenchErrorMessage(e), true);
           }
         } finally {
           if (latestSaveSequenceRef.current === saveSequence) {

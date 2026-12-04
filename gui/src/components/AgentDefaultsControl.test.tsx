@@ -26,7 +26,8 @@ const catalog: ModelCatalog = {
   roles: [],
 };
 
-it("keeps a saved role's name without offering roles as new choices", () => {
+it("keeps a saved role's name without offering roles as new choices", async () => {
+  const user = userEvent.setup();
   const props = {
     agents: ["claude"],
     settings: { claude_access_mode: "subscription" } as Settings,
@@ -45,15 +46,15 @@ it("keeps a saved role's name without offering roles as new choices", () => {
       catalogs={{ claude: { ...catalog, roles } }}
     />,
   );
-  expect(screen.getByLabelText("Test agents Claude model")).toHaveValue(
-    "role:quality",
+  expect(screen.getByLabelText("Test agents Claude model")).toHaveTextContent(
+    "Quality · opus",
   );
+  await user.click(screen.getByLabelText("Test agents Claude model"));
   expect(
-    screen.getByRole("option", { name: "Quality · opus" }),
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("option", { name: /Fast/ }),
-  ).not.toBeInTheDocument();
+    screen.getByRole("option", { name: /Quality · opus/ }),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("option", { name: /Fast/ })).toBeNull();
+  await user.keyboard("{Escape}");
 
   rerender(
     <AgentDefaultsControl
@@ -62,9 +63,9 @@ it("keeps a saved role's name without offering roles as new choices", () => {
       catalogs={{ claude: catalog }}
     />,
   );
-  expect(
-    screen.getByRole("option", { name: "retired (saved, not available)" }),
-  ).toBeInTheDocument();
+  expect(screen.getByLabelText("Test agents Claude model")).toHaveTextContent(
+    "role:retired · Unavailable",
+  );
 });
 
 it("marks a provider that isn't connected without locking it", async () => {
@@ -176,9 +177,9 @@ it("clears legacy provider overrides when inheriting transport defaults", async 
     />,
   );
 
-  await user.selectOptions(
-    screen.getByLabelText("Test agents Claude model"),
-    "inherit",
+  await user.click(screen.getByLabelText("Test agents Claude model"));
+  await user.click(
+    screen.getByRole("option", { name: "Claude Code's choice" }),
   );
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({

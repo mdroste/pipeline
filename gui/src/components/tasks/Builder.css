@@ -109,8 +109,10 @@
 .tasks-page .task-builder input:not([type="checkbox"]):not([type="file"]),
 .tasks-page .task-builder select,
 .tasks-page .task-builder textarea {
-  padding: 0.5rem 0.625rem;
-  line-height: 1.55;
+  min-height: var(--ui-control-height);
+  padding: max(0.125rem, calc((var(--ui-control-height) - 1.25rem - 2px) / 2))
+    var(--ui-space-3);
+  line-height: 1.4;
 }
 .tasks-page .task-builder select {
   text-overflow: ellipsis;

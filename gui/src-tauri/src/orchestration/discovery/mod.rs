@@ -10,6 +10,7 @@ pub(crate) mod activity;
 mod artifacts;
 mod assessment;
 pub mod budget;
+mod bundle;
 use artifacts::{check_artifacts, consume, materialize, Rejection};
 pub mod commands;
 mod engine;
@@ -34,22 +35,6 @@ use model::*;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
 use tauri::Emitter;
-
-fn reviewer_evidence(
-    inputs: &BTreeMap<String, Value>,
-    evidence: &BTreeMap<String, Value>,
-) -> BTreeMap<String, Value> {
-    let mut files = inputs.clone();
-    for (id, a) in evidence {
-        if a["kind"] == "artifact" && inputs.get(id) != Some(a) {
-            files.insert(
-                format!("{id}-{}", a["filename"].as_str().unwrap_or("evidence")),
-                a.clone(),
-            );
-        }
-    }
-    files
-}
 
 /// How long an interrupted turn gets to stop, and how often it is checked.
 const SETTLE_SECS: i64 = 300;
@@ -121,20 +106,23 @@ pub(crate) async fn tick(c: &Arc<Coordinator>) -> Result<()> {
     outcome
 }
 async fn tick_run(c: &Arc<Coordinator>, id: &str) -> Result<()> {
-    let id = id.to_string();
-    let mut p = c.db(move |s| storage::load(&s, &id)).await?;
+    let run_id = id.to_string();
     // Polling a live child is bookkeeping, not a rejected research action.
     // Keep failures here outside advance's semantic-failure recovery: tick
     // reschedules them without cancelling the child or revoking its grants.
-    if !p.run.terminal() && !(p.run.deadline_passed() && p.run.state != "stopping") {
-        if let Some(id) = p.run.active_child.clone() {
-            let child = c.db(move |s| s.get(&id)).await?;
+    // It reads only the run row; the portfolio is loaded only to advance.
+    let run = c.db(move |s| storage::get(&s, &run_id)).await?;
+    if !run.terminal() && !(run.deadline_passed() && run.state != "stopping") {
+        if let Some(child) = run.active_child.clone() {
+            let child = c.db(move |s| s.get(&child)).await?;
             if !["finished", "attention", "failed", "cancelled"].contains(&child.state.as_str()) {
-                p.run.due_at = Some(now() + 60);
-                return touch(c, &p).await;
+                let (id, due) = (run.id.clone(), Some(now() + 60));
+                return c.db(move |s| storage::touch_due(&s, &id, due)).await;
             }
         }
     }
+    let id = id.to_string();
+    let mut p = c.db(move |s| storage::load(&s, &id)).await?;
     if let Err(e) = advance(c, &mut p).await {
         // A rejected capture or database transaction must not become the
         // basis for recovery. Retain the last committed portfolio.
@@ -236,6 +224,26 @@ async fn child_turn_running(child: &TaskRun) -> bool {
     .unwrap_or(false)
 }
 
+/// Reclaims the folder of a finished child's single-use role. The source
+/// conversation and every paper's role, read-only ones included, keep serving
+/// later steps. A folder left behind here is still removed when the run ends.
+async fn release_action_role(p: &Portfolio, child: &TaskRun) {
+    let Some(session) = child.scope.session_id.clone() else {
+        return;
+    };
+    let shared = p.run.source_scope.session_id.as_ref() == Some(&session)
+        || p.papers.iter().any(|paper| {
+            paper
+                .scope
+                .as_ref()
+                .and_then(|scope| scope.session_id.as_ref())
+                == Some(&session)
+        });
+    if !shared {
+        let _ = run_store(move |s| workspace::release_role(&s, &session)).await;
+    }
+}
+
 fn account(p: &mut Portfolio, child: &TaskRun) {
     // A turn lost in a restart only ends when the app reopens. No action can
     // outlast its timeout, so the time the app was closed is not charged.
@@ -327,6 +335,10 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
             if child.state != "finished" {
                 // A lost acknowledgement can contain completed work. Reconcile, never resubmit.
                 let mut recovered = c.recover_child(&child).await?;
+                // Saving a recovered child wakes this run, which bumps its
+                // revision. Nothing in `p` has changed yet, so re-read the row.
+                let id = p.run.id.clone();
+                p.run = c.db(move |s| storage::get(&s, &id)).await?;
                 if recovered
                     .progress
                     .receipts
@@ -398,7 +410,8 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
                 p.run.state = "paused".into();
                 p.run.due_at = None;
             }
-            save(c, p, "adopted", Some(child.id)).await?;
+            save(c, p, "adopted", Some(child.id.clone())).await?;
+            release_action_role(p, &child).await;
         } else {
             p.run.due_at = Some(now() + 60);
             return touch(c, p).await;
@@ -485,11 +498,9 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
     }
     if phase.reviewer() {
         if let Some(index) = phase.paper() {
-            let mut files = reviewer_evidence(&p.run.input_artifacts, &p.papers[index].evidence);
-            if let Some(v) = p.papers[index].versions.last() {
-                files.extend(v.artifacts.clone());
-            }
-            materialize(c, &scope, &files).await?;
+            // Fits the per-action limit by construction; the prompt names
+            // whatever was left out.
+            materialize(c, &scope, &bundle::for_paper(p, index).files).await?;
         }
     }
     let action = match phase {

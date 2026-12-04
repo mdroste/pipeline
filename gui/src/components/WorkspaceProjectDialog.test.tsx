@@ -211,6 +211,39 @@ it("does not create a second project when a later step fails and is retried", as
   expect(mocks.saveWorkspaceConfig).toHaveBeenCalledTimes(1);
   expect(mocks.importPaper).toHaveBeenCalledTimes(2);
 });
+it("reports a failure to open a partly set-up project and allows another try", async () => {
+  const onCreated = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Draft could not be saved"))
+    .mockResolvedValue(undefined);
+  mocks.importPaper.mockRejectedValueOnce(new Error("No readable text"));
+  render(
+    <WorkspaceProjectDialog
+      initialFolder="/papers/trade"
+      onClose={vi.fn()}
+      onCreated={onCreated}
+    />,
+  );
+  mocks.open.mockResolvedValueOnce("/papers/scan.pdf");
+  fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
+  await screen.findByText("scan.pdf");
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  const anyway = await screen.findByRole("button", {
+    name: "Open project anyway",
+  });
+  fireEvent.click(anyway);
+  expect(anyway).toBeDisabled();
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The project was created, but it could not be opened. Draft could not be saved",
+    ),
+  );
+  expect(anyway).toBeEnabled();
+  fireEvent.click(anyway);
+  await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(2));
+  expect(onCreated).toHaveBeenLastCalledWith(record);
+  expect(mocks.createWorkspace).toHaveBeenCalledTimes(1);
+});
 it("requires a name and closes on Escape", () => {
   const onClose = vi.fn();
   render(<WorkspaceProjectDialog onClose={onClose} onCreated={vi.fn()} />);

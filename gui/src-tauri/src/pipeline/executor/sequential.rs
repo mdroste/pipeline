@@ -1,5 +1,8 @@
 //! Sequential dispatch with selected prior outputs.
-use super::artifact_context::{normalized_path, ResolvedArtifactContext};
+use super::artifact_context::{
+    normalized_path, prepare_selected_shared_context, resolve_artifact_context, ArtifactRuntime,
+    ResolvedArtifactContext,
+};
 use super::findings::preserved_finding_ids;
 use super::outputs::{effective_output_schema, step_output};
 use super::paths::step_write_dir;
@@ -198,4 +201,70 @@ pub(super) async fn run_sequential_step(
         &effort,
         step.output_schema.is_some(),
     ))
+}
+
+/// Owned inputs for resolving and staging a sequential step's selected
+/// artifacts on a blocking worker, as parallel units do.
+pub(super) struct SequentialArtifacts {
+    pub orientation_path: String,
+    pub orientation_value: serde_json::Value,
+    pub paper_text_path: String,
+    pub document_bundle_path: String,
+    pub source_path: String,
+    pub extra_inputs: std::collections::HashMap<String, String>,
+    pub extra_input_sources: std::collections::HashMap<String, String>,
+    pub outputs: Vec<StepOutput>,
+    pub write_dir: Option<String>,
+    pub context_cache_enabled: bool,
+    pub context_pool: crate::pipeline::context_cache::PreparedContextPool,
+}
+
+type PreparedArtifacts = (
+    ResolvedArtifactContext,
+    Option<Arc<crate::pipeline::context_cache::PreparedContext>>,
+);
+
+impl SequentialArtifacts {
+    /// Cancelling the run or this step ends the wait with a cancellation
+    /// error; the worker stops at its next cancellation check.
+    pub(super) async fn prepare(
+        self,
+        app: &crate::emit::EventBus,
+        step: &StepConfig,
+    ) -> Result<PreparedArtifacts, String> {
+        let bus = app.clone();
+        let owned_step = step.clone();
+        let joined = crate::cancellation::await_or_cancel(
+            crate::run_scope::spawn_blocking(move || {
+                let resolved = resolve_artifact_context(
+                    &owned_step,
+                    ArtifactRuntime {
+                        orientation_path: &self.orientation_path,
+                        paper_text_path: &self.paper_text_path,
+                        document_bundle_path: &self.document_bundle_path,
+                        source_path: &self.source_path,
+                        extra_inputs: &self.extra_inputs,
+                        extra_input_sources: &self.extra_input_sources,
+                        outputs: &self.outputs,
+                        run_artifact_dir: self.write_dir.as_deref(),
+                        context_pool: &self.context_pool,
+                    },
+                )?;
+                resolved.log_warnings(&bus);
+                let shared_context = prepare_selected_shared_context(
+                    &bus,
+                    self.context_cache_enabled,
+                    &resolved,
+                    &self.orientation_value,
+                    &self.context_pool,
+                );
+                Ok((resolved, shared_context))
+            }),
+            Some(&step.id),
+        )
+        .await?;
+        joined
+            .map_err(|error| format!("Artifact preparation task failed: {error}"))
+            .and_then(|prepared| prepared)
+    }
 }

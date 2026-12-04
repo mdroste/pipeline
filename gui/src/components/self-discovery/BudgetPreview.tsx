@@ -12,25 +12,35 @@ export default function BudgetPreview({
 }) {
   const [preview, setPreview] = useState<DiscoveryBudgetPreview | null>(null),
     [error, setError] = useState("");
+  // The estimate ignores the brief, ranking priorities and input files, so
+  // typing in those boxes must not refetch or blank the preview.
+  const budgetKey = JSON.stringify({
+    ...d,
+    prompt: "",
+    rankingPriorities: "",
+    inputPaths: [],
+  });
   useEffect(() => {
     let live = true;
-    setPreview(null);
-    setError("");
     const timer = setTimeout(() => {
       void discoveryClient
-        .budgetPreview(d)
+        .budgetPreview(JSON.parse(budgetKey) as DiscoveryDefinition)
         .then((r) => {
-          if (live) setPreview(r);
+          if (!live) return;
+          setPreview(r);
+          setError("");
         })
         .catch((e) => {
-          if (live) setError(String(e));
+          if (!live) return;
+          setPreview(null);
+          setError(String(e));
         });
-    }, 100);
+    }, 300);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [d]);
+  }, [budgetKey]);
   return (
     <section aria-label="Budget preview">
       <h4>Budget preview</h4>

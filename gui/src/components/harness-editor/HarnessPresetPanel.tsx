@@ -131,22 +131,22 @@ function HarnessPresetPanel({
             />
           )}
           <span
-            className={`rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${readOnly ? "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" : "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"}`}
+            className={`rounded-full px-2 py-0.5 text-ui-meta font-medium ${readOnly ? "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" : "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"}`}
           >
             {readOnly ? "Built-in" : "Custom"}
           </span>
           {!readOnly && sourcePreset && (
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[0.625rem] text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta text-gray-600 dark:bg-gray-800 dark:text-gray-300">
               based on {sourcePreset.name}
             </span>
           )}
           {inUse && (
-            <span className="rounded-full bg-success-soft px-2 py-0.5 text-[0.625rem] font-medium text-success">
+            <span className="rounded-full bg-success-soft px-2 py-0.5 text-ui-meta font-medium text-success">
               In use by this conversation
             </span>
           )}
           {dirty && (
-            <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.625rem] font-medium text-warning">
+            <span className="rounded-full bg-warning-soft px-2 py-0.5 text-ui-meta font-medium text-warning">
               Unsaved
             </span>
           )}
@@ -158,7 +158,7 @@ function HarnessPresetPanel({
           {summary}
         </p>
         {!readOnly && (
-          <p className="text-[0.6875rem] text-gray-500">
+          <p className="text-ui-meta text-gray-500">
             {preset.workspaceId
               ? "Available in this project."
               : "Available in all conversations."}{" "}
@@ -177,7 +177,7 @@ function HarnessPresetPanel({
             disabled={busy}
             placeholder="One line shown in the profile list"
             onChange={(event) => onDraft({ description: event.target.value })}
-            className={`${inputClass} text-xs`}
+            className={`${inputClass} text-ui-label`}
           />
         )}
         <p
@@ -240,7 +240,7 @@ function HarnessPresetPanel({
           )}
         </div>
         {readOnly && (
-          <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
+          <p className="text-ui-meta text-gray-500 dark:text-gray-400">
             Duplicate a built-in profile to customize it.
           </p>
         )}
@@ -262,7 +262,7 @@ function HarnessPresetPanel({
             tabIndex={tab === id ? 0 : -1}
             onClick={() => setTab(id)}
             onKeyDown={(event) => handleTabKeyDown(event, id)}
-            className={`shrink-0 rounded-t-lg border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+            className={`shrink-0 rounded-t-lg border-b-2 px-3 py-2 text-ui-label font-medium transition-colors ${
               tab === id
                 ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100"
                 : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"

@@ -11,6 +11,12 @@ export interface CoachPosition {
   top: number;
 }
 
+/** The window's own caption buttons; a tutorial never disables them. */
+const WINDOW_CONTROLS = "[data-window-chrome]";
+/** Title bars that move the window. Their own controls stay inert, so a press
+ * on one falls through to the bar and still moves the window. */
+const DRAG_REGIONS = "[data-tauri-drag-region]";
+
 const intersects = (a: SpotlightRect, b: SpotlightRect) =>
   Math.max(
     0,
@@ -103,11 +109,19 @@ export function useTutorialSpotlight(
       for (const item of inertElements) item.removeAttribute("inert");
       inertElements = [];
     };
-    const isolate = (branch: HTMLElement, allowed: HTMLElement[]) => {
+    const isolate = (
+      branch: HTMLElement,
+      allowed: HTMLElement[],
+      dragRegions: HTMLElement[],
+    ) => {
       if (allowed.includes(branch)) return;
-      if (allowed.some((element) => branch.contains(element))) {
+      if (
+        allowed.some((element) => branch.contains(element)) ||
+        dragRegions.some((element) => branch.contains(element))
+      ) {
         for (const child of branch.children)
-          if (child instanceof HTMLElement) isolate(child, allowed);
+          if (child instanceof HTMLElement)
+            isolate(child, allowed, dragRegions);
       } else if (!branch.hasAttribute("inert")) {
         branch.setAttribute("inert", "");
         inertElements.push(branch);
@@ -118,12 +132,14 @@ export function useTutorialSpotlight(
       restore();
       // Include the actual sidebar control in the tutorial's interaction area.
       // Free exploration unlocks the report, while the live app stays isolated.
-      const allowed = selector
-        ? [coach.current, interactive ? target : null].filter(
-            (element): element is HTMLElement => element !== null,
-          )
-        : [scope];
-      isolate(document.body, allowed);
+      // The window can still be moved, minimized, maximized and closed.
+      const allowed = [
+        ...(selector ? [coach.current, interactive ? target : null] : [scope]),
+        ...document.querySelectorAll<HTMLElement>(WINDOW_CONTROLS),
+      ].filter((element): element is HTMLElement => element !== null);
+      isolate(document.body, allowed, [
+        ...document.querySelectorAll<HTMLElement>(DRAG_REGIONS),
+      ]);
       if (target && target !== firstTarget) {
         if (firstTarget) resize?.unobserve(firstTarget);
         firstTarget = target;
@@ -200,7 +216,11 @@ export function useTutorialSpotlight(
     const block = (event: MouseEvent) => {
       if (
         !(event.target instanceof Node) ||
-        coach.current?.contains(event.target)
+        coach.current?.contains(event.target) ||
+        (event.target instanceof Element
+          ? event.target
+          : event.target.parentElement
+        )?.closest(WINDOW_CONTROLS)
       )
         return;
       const target = selector ? findTarget() : scope;

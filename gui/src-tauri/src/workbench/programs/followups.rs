@@ -24,6 +24,11 @@ pub struct ContextReview {
     pub workspace_name: Option<String>,
     pub conversation_changed: bool,
     pub settings_changed: bool,
+    /// The conversation moved to another provider, so the model and effort
+    /// saved for the old one were cleared and the conversation's own apply.
+    pub model_reset: bool,
+    /// The model that was cleared, when `model_reset`.
+    pub previous_model: Option<String>,
     pub settings: Value,
     pub fingerprint: String,
 }
@@ -45,6 +50,16 @@ pub fn review_context(
     request.binding = tasks::binding(store, session)?;
     request.context = desk::context(store, session)?;
     tasks::validate_binding(store, &request.binding)?;
+    // A model id belongs to the provider it was chosen for. The cleared
+    // request is what the fingerprint covers, so the change is reviewed.
+    let model_reset = previous_binding.connection_id != request.binding.connection_id
+        && (request.model.is_some() || request.effort.is_some());
+    let previous_model = if model_reset {
+        request.effort = None;
+        request.model.take()
+    } else {
+        None
+    };
     let snapshot = store.session_snapshot(session)?;
     let effective = research::resolve_harness(store, session)?;
     if effective.fingerprint != request.binding.harness_fingerprint {
@@ -65,6 +80,8 @@ pub fn review_context(
         conversation_changed: previous_binding.cursor != request.binding.cursor,
         settings_changed: previous_binding.harness_fingerprint
             != request.binding.harness_fingerprint,
+        model_reset,
+        previous_model,
         previous_root: previous_binding.runtime_root,
         previous_context,
         conversation_title: snapshot.session.title,
@@ -142,7 +159,10 @@ pub fn enqueue(
         }
         return list(store, session);
     }
-    let count:i64=c.query_row("SELECT COUNT(*) FROM research_followups WHERE session_id=?1 AND state IN ('queued','dispatching','running','attention')",[session],|r|r.get(0)).map_err(err)?;
+    settle_terminal(store, session)?;
+    // A sent message is no longer waiting in the queue, so only unsent and
+    // uncertain rows count toward the limit.
+    let count:i64=c.query_row("SELECT COUNT(*) FROM research_followups WHERE session_id=?1 AND state IN ('queued','dispatching','attention')",[session],|r|r.get(0)).map_err(err)?;
     if count >= 20 {
         return Err(WorkbenchError::invalid(
             "At most 20 pending follow-ups per conversation",
@@ -156,6 +176,7 @@ pub fn list(store: &Store, session: &str) -> WorkbenchResult<Value> {
 }
 pub fn list_history(store: &Store, session: &str, history_offset: u32) -> WorkbenchResult<Value> {
     store.session_snapshot(session)?;
+    settle_terminal(store, session)?;
     let c = store.connection()?;
     let mut q=c.prepare("SELECT id,position,revision,request_json,state,scope_hash,result_json FROM research_followups
         WHERE session_id=?1 AND (state IN ('queued','dispatching','running','attention') OR id IN (
@@ -276,11 +297,11 @@ pub fn reconcile(
     transport: Option<Value>,
 ) -> WorkbenchResult<Value> {
     let c = store.connection()?;
-    let (operation, state): (String, String) = c
+    let (operation, state, previous): (String, String, Option<String>) = c
         .query_row(
-            "SELECT operation_id,state FROM research_followups WHERE session_id=?1 AND id=?2",
+            "SELECT operation_id,state,result_json FROM research_followups WHERE session_id=?1 AND id=?2",
             params![session, id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(err)?;
     if ["dispatching", "running", "attention"].contains(&state.as_str()) {
@@ -291,9 +312,86 @@ pub fn reconcile(
             Some("running") => "running",
             _ => "attention",
         };
+        // A status check carries no transport result; keep the one saved at
+        // dispatch, which may be the only trace of what happened.
+        let transport = transport.unwrap_or_else(|| result_object(previous)["transport"].take());
         c.execute("UPDATE research_followups SET state=?2,result_json=?3,revision=revision+1,updated_at=?4 WHERE id=?1",params![id,next,json!({"receipt":outcome,"transport":transport,"notice":"An uncertain submission is never automatically retried. Inspect the owning conversation before creating any replacement request."}).to_string(),desk::now()]).map_err(err)?;
     }
     list(store, session)
+}
+/// Puts a follow-up back in the queue after a submission that certainly never
+/// left Pipeline, keeping the refusal so the reason survives. Returns false,
+/// changing nothing, once a turn exists for its operation: retrying would reuse
+/// the same submission id, so that row is left to `reconcile`.
+pub fn requeue_unsent(
+    store: &Store,
+    session: &str,
+    id: &str,
+    error: &Value,
+) -> WorkbenchResult<bool> {
+    let c = store.connection()?;
+    let (operation, previous): (String, Option<String>) = c
+        .query_row(
+            "SELECT operation_id,result_json FROM research_followups WHERE session_id=?1 AND id=?2",
+            params![session, id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(err)?;
+    if tasks::outcome(store, session, &operation)?.is_some() {
+        return Ok(false);
+    }
+    let mut result = result_object(previous);
+    result["lastAttempt"] = json!({"notSent": true, "error": error});
+    let changed = c
+        .execute(
+            "UPDATE research_followups SET state='queued',result_json=?3,updated_at=?4 WHERE session_id=?1 AND id=?2 AND state='dispatching'",
+            params![session, id, result.to_string(), desk::now()],
+        )
+        .map_err(err)?;
+    Ok(changed == 1)
+}
+/// Moves sent follow-ups whose turn has ended to their final state. It only
+/// reads the turn, so it sends nothing, and a row without a finished turn is
+/// left exactly as it was: never marked uncertain, never given a new revision.
+fn settle_terminal(store: &Store, session: &str) -> WorkbenchResult<()> {
+    let c = store.connection()?;
+    let rows = c
+        .prepare("SELECT id,operation_id,result_json FROM research_followups WHERE session_id=?1 AND state IN ('dispatching','running')")
+        .map_err(err)?
+        .query_map([session], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    for (id, operation, previous) in rows {
+        let Some(outcome) = tasks::outcome(store, session, &operation)? else {
+            continue;
+        };
+        let next = match outcome["state"].as_str() {
+            Some("completed") => "completed",
+            Some("failed" | "interrupted" | "cancelled") => "failed",
+            _ => continue,
+        };
+        let mut result = result_object(previous);
+        result["receipt"] = outcome;
+        c.execute(
+            "UPDATE research_followups SET state=?2,result_json=?3,revision=revision+1,updated_at=?4 WHERE id=?1 AND state IN ('dispatching','running')",
+            params![id, next, result.to_string(), desk::now()],
+        )
+        .map_err(err)?;
+    }
+    Ok(())
+}
+fn result_object(stored: Option<String>) -> Value {
+    stored
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
 }
 pub fn branch(
     store: &Store,

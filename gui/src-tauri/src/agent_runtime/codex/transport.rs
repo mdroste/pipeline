@@ -18,6 +18,13 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 const FRAME_LIMIT: usize = 8 * 1024 * 1024;
+/// Inbound frames may be larger than what Pipeline sends: one turn read back
+/// with its items carries every page image a tool returned in that turn.
+/// Memory stays bounded because a longer line is cut off at this size.
+const INBOUND_FRAME_LIMIT: usize = 64 * 1024 * 1024;
+/// The code of a request whose response exceeded the inbound frame limit.
+/// Only that request fails; the connection stays open.
+pub const FRAME_TOO_LARGE: &str = "app_server_frame_too_large";
 const OUTBOUND_QUEUE_CAPACITY: usize = 64;
 // Workspace coalesces streams, and a Review call may be inside a host tool
 // while sibling threads stream deltas; keep enough headroom that an
@@ -254,10 +261,15 @@ impl AppServerClient {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        Self::from_io_with_limit(epoch, reader, writer, FRAME_LIMIT)
+        Self::from_io_with_limit(epoch, reader, writer, INBOUND_FRAME_LIMIT)
     }
 
-    fn from_io_with_limit<R, W>(epoch: u64, reader: R, writer: W, frame_limit: usize) -> Self
+    pub(crate) fn from_io_with_limit<R, W>(
+        epoch: u64,
+        reader: R,
+        writer: W,
+        frame_limit: usize,
+    ) -> Self
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
@@ -697,6 +709,33 @@ async fn reader_loop<R>(
                 }
             };
         if record.truncated {
+            if let Some(id) = truncated_response_id(&record.text) {
+                let sender = shared
+                    .pending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id);
+                match sender {
+                    Some(sender) => {
+                        let _ = sender.send(Err(RequestError {
+                            code: FRAME_TOO_LARGE.to_string(),
+                            message: format!(
+                                "Codex App Server response exceeded {frame_limit} bytes"
+                            ),
+                            retryable: false,
+                            rpc_code: None,
+                            data: None,
+                        }));
+                    }
+                    None => shared.emit(NormalizedEvent::ProtocolWarning {
+                        epoch: shared.epoch,
+                        message: format!(
+                            "Ignored an oversized response for unknown or expired request {id}"
+                        ),
+                    }),
+                }
+                continue;
+            }
             shared.close(RequestError::transport(
                 format!("Codex App Server frame exceeded {frame_limit} bytes"),
                 false,
@@ -770,6 +809,17 @@ async fn reader_loop<R>(
             }
         }
     }
+}
+
+/// The request id of a response cut off at the frame limit. Codex writes a
+/// response's id before its result, so the kept prefix still names the
+/// request. Anything else, including a server request, has no such id.
+fn truncated_response_id(text: &str) -> Option<u64> {
+    let rest = text.strip_prefix("{\"id\":")?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let id = rest[..digits].parse().ok()?;
+    let rest = &rest[digits..];
+    (rest.starts_with(",\"result\":") || rest.starts_with(",\"error\":")).then_some(id)
 }
 
 impl RequestError {
@@ -1141,3 +1191,5 @@ mod tests {
 
 #[cfg(test)]
 mod backpressure_tests;
+#[cfg(test)]
+mod frame_limit_tests;

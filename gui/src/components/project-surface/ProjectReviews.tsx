@@ -102,7 +102,15 @@ export default function ProjectReviews({
         const documentId = reviewDocumentId(run, links);
         groups.set(documentId, [...(groups.get(documentId) ?? []), run]);
       }
+      // Keep each step on screen, so a retry after a failed step reuses the
+      // collection it already made instead of creating a second one.
+      const remember = (saved: Project) =>
+        setCollections((current) => [
+          saved,
+          ...current.filter((item) => item.id !== saved.id),
+        ]);
       for (const [documentId, group] of groups) {
+        const name = `${documents.find((item) => item.paper.id === documentId)?.paper.title ?? workspaceName} findings`;
         // Never append deck findings to a collection that also contains paper reviews.
         let collection =
           linked.find(
@@ -113,21 +121,25 @@ export default function ProjectReviews({
                 return run && reviewDocumentId(run, links) === documentId;
               }),
           ) ??
-          (await reviewCollectionClient.create({
-            name: `${documents.find((item) => item.paper.id === documentId)?.paper.title ?? workspaceName} findings`,
+          // An empty one left by an earlier attempt that failed to add a run.
+          collections.find(
+            (item) => item.run_ids.length === 0 && item.name === name,
+          );
+        if (!collection) {
+          collection = await reviewCollectionClient.create({
+            name,
             description: null,
-          }));
-        for (const run of group)
+          });
+          remember(collection);
+        }
+        for (const run of group) {
           collection = await reviewCollectionClient.setRun({
             projectId: collection.id,
             runId: run.run_id,
             included: true,
           });
-        const saved = collection;
-        setCollections((current) => [
-          saved,
-          ...current.filter((item) => item.id !== saved.id),
-        ]);
+          remember(collection);
+        }
       }
       onChanged?.();
     } catch (caught) {
@@ -250,7 +262,7 @@ export default function ProjectReviews({
                   </span>
                 </span>
                 <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-ui-meta font-medium ${
                     runFinished(run.status)
                       ? "bg-success-soft text-success"
                       : "bg-warning-soft text-warning"

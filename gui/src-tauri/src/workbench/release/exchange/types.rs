@@ -76,6 +76,17 @@ pub struct BlobEntry {
     pub sha256: String,
     pub size_bytes: u64,
     pub role: String,
+    /// The sender's artifacts that hold these bytes. An import registers
+    /// each one and maps its ID to the local row. Older packages omit it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<BlobArtifact>,
+}
+/// One sender artifact behind a packaged blob.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobArtifact {
+    pub id: String,
+    pub media_kind: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

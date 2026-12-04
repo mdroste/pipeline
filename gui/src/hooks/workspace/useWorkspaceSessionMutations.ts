@@ -1,5 +1,9 @@
 import { useState, type RefObject } from "react";
-import { confirmDialog, promptDialog } from "../../components/DialogService";
+import {
+  confirmDialog,
+  notify,
+  promptDialog,
+} from "../../components/DialogService";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import { appEvents } from "../../lib/appEvents";
 import { newOperation } from "../../lib/workspaceSessionState";
@@ -47,15 +51,12 @@ export function useWorkspaceSessionMutations({
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
   // The open conversation may be archived or on an unread page, so a list that
-  // omits it says nothing about it. Changing another must not move away from it.
-  const reloadAfter = (mutated: WorkbenchSession) => {
-    const open = sessionRef.current;
-    return loadSessions(
-      workspaceId,
-      showArchived,
-      open !== null && open !== mutated.id,
-    );
-  };
+  // omits it says nothing about it. Changing another must not move away from it,
+  // and must not open one when the researcher had none open.
+  const reloadAfter = (
+    mutated: WorkbenchSession,
+    open: string | null = sessionRef.current,
+  ) => loadSessions(workspaceId, showArchived, open !== mutated.id);
   const archiveSession = async (session: WorkbenchSession) => {
     const latest = await conversationClient.sessionSnapshot(session.id);
     await conversationClient.updateSession({
@@ -101,7 +102,11 @@ export function useWorkspaceSessionMutations({
     await refreshSessionRecord(session.id);
   };
 
-  /** Resolves true once the conversation is deleted, false if not confirmed. */
+  /**
+   * Resolves true once the conversation is deleted, false if not confirmed.
+   * Local files that could not be removed are reported, not thrown: the
+   * conversation is gone either way.
+   */
   const deleteSession = async (session: WorkbenchSession) => {
     if (
       !(await confirmDialog(
@@ -128,13 +133,15 @@ export function useWorkspaceSessionMutations({
       cleanupError = cause;
     }
     appEvents.emit("conversations-changed", {});
-    if (sessionRef.current === session.id) {
+    const open = sessionRef.current;
+    if (open === session.id) {
       setSnapshot(null);
       setSessionId(null);
       setDraft("");
     }
-    await reloadAfter(session);
-    if (cleanupError) throw cleanupError;
+    await reloadAfter(session, open);
+    // A toast, because the conversation opened next would clear a page error.
+    if (cleanupError) notify(workbenchErrorMessage(cleanupError));
     return true;
   };
 

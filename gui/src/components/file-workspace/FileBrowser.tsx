@@ -6,6 +6,7 @@
 // three-dot button, a right-click, or the context-menu key. With `onFileDrag`,
 // a file row can also be dragged out, for a conversation to pick it up.
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -27,9 +28,11 @@ import {
   invalidEntryName,
   joinPath,
   listingFromPaths,
+  movedPath,
   parentFolder,
   visibleRows,
 } from "../../lib/fileTree";
+import { unsavedDraftPaths } from "./useFileBuffers";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { isMac } from "../../lib/platform";
 import { followPointerDrag } from "../../lib/pointerDrag";
@@ -42,6 +45,15 @@ import FileIcon from "./FileIcon";
 import ReportIssueLink from "../ReportIssueLink";
 
 const POLL_MS = 2000;
+/** Names the unsaved drafts a trash would leave without their files. */
+function unsavedNote(drafts: string[]) {
+  if (!drafts.length) return "";
+  const named = drafts.slice(0, 3).join(", ");
+  const more = drafts.length > 3 ? ` and ${drafts.length - 3} more` : "";
+  return drafts.length === 1
+    ? ` ${named} has unsaved changes. Its draft stays open, but the file goes to the Trash.`
+    : ` ${named}${more} have unsaved changes. Their drafts stay open, but the files go to the Trash.`;
+}
 const MAX_FILTERED = 200;
 const MAX_POLLED = 64;
 const MORE_ITEMS =
@@ -61,7 +73,8 @@ function restoredExpanded(id: string): Set<string> {
     return new Set();
   }
 }
-export default function FileBrowser({
+/** Memoized: typing in an open file must not re-render every tree row. */
+export default memo(function FileBrowser({
   adapter,
   label = "Project files",
   paths,
@@ -204,7 +217,11 @@ export default function FileBrowser({
         element.closest("[hidden]")
       )
         return;
-      const folders = Object.keys(latest.current).slice(0, MAX_POLLED);
+      // The folders on screen, not every folder listed this session: a
+      // collapsed folder is read again when it opens.
+      const folders = shownFolders.current
+        .filter((folder) => latest.current[folder])
+        .slice(0, MAX_POLLED);
       running = true;
       try {
         const result = await stat(folders);
@@ -228,6 +245,15 @@ export default function FileBrowser({
     () => visibleRows(listings, expanded),
     [listings, expanded],
   );
+  const shownFolders = useRef<string[]>([]);
+  shownFolders.current = [
+    "",
+    ...rows
+      .filter(
+        ({ entry }) => entry.kind === "folder" && expanded.has(entry.path),
+      )
+      .map(({ entry }) => entry.path),
+  ];
   const filtered = useMemo(() => {
     const query = filter.trim().toLowerCase();
     if (!query) return [];
@@ -353,8 +379,11 @@ export default function FileBrowser({
   };
   const trash = async (path = selected) => {
     const folder = entryFor(path)?.kind === "folder";
+    const drafts = unsavedDraftPaths(adapter.id).filter(
+      (draft) => movedPath(draft, path, "") !== null,
+    );
     const confirmed = await confirmDialog(
-      `Move ${path} to the Trash?${folder ? " Everything inside it goes too." : ""}`,
+      `Move ${path} to the Trash?${folder ? " Everything inside it goes too." : ""}${unsavedNote(drafts)}`,
       {
         title: "Move to Trash",
         confirmLabel: "Move to Trash",
@@ -417,17 +446,21 @@ export default function FileBrowser({
       stop?.();
     };
   }, [adapter.importFiles]);
+  // Only the newest search may show its results: editing the box starts over.
+  const searchRun = useRef(0);
   const searchContents = async () => {
     const query = filter.trim();
-    if (!adapter.search || query.length < 2) return;
+    if (!adapter.search || query.length < 2 || searching) return;
+    const run = ++searchRun.current;
     setSearching(true);
     setError("");
     try {
-      setFound(await adapter.search(query));
+      const result = await adapter.search(query);
+      if (run === searchRun.current) setFound(result);
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      if (run === searchRun.current) setError(workbenchErrorMessage(e));
     } finally {
-      setSearching(false);
+      if (run === searchRun.current) setSearching(false);
     }
   };
   const focusRow = (path: string) => {
@@ -469,6 +502,8 @@ export default function FileBrowser({
   const chooseMatch = (path: string) => {
     setFilter("");
     setFound(null);
+    searchRun.current++;
+    setSearching(false);
     reveal(path);
     for (let parent = parentFolder(path); parent; parent = parentFolder(parent))
       if (!latest.current[parent]) void read(parent).catch(() => undefined);
@@ -557,12 +592,16 @@ export default function FileBrowser({
             onChange={(e) => {
               setFilter(e.target.value);
               setFound(null);
+              searchRun.current++;
+              setSearching(false);
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape" && filter) {
                 e.stopPropagation();
                 setFilter("");
                 setFound(null);
+                searchRun.current++;
+                setSearching(false);
               } else if (e.key === "Enter") {
                 if (filtered[0]) chooseMatch(filtered[0]);
                 else void searchContents();
@@ -795,7 +834,7 @@ export default function FileBrowser({
       </Menu>
     </div>
   );
-}
+});
 function SearchResults({
   result,
   onOpen,
@@ -803,14 +842,26 @@ function SearchResults({
   result: FileSearchResult;
   onOpen: (match: FileSearchMatch) => void;
 }) {
+  // Online-only files are counted among the skipped ones too.
+  const onlineOnly = result.onlineOnlyFiles;
+  const skipped = Math.max(0, result.skippedFiles - onlineOnly);
   return (
     <div className="file-browser-results">
       <p role="status" className="file-status">
         {result.matches.length
           ? `${result.matches.length}${result.truncated ? "+" : ""} matches in ${result.searchedFiles} files`
           : `No matches in ${result.searchedFiles} files`}
-        {result.skippedFiles ? ` · ${result.skippedFiles} files skipped` : ""}
+        {skipped
+          ? ` · ${skipped} ${skipped === 1 ? "file" : "files"} skipped`
+          : ""}
       </p>
+      {onlineOnly > 0 && (
+        <p className="file-status">
+          {onlineOnly === 1
+            ? "1 online-only file was not searched; make it available offline to include it."
+            : `${onlineOnly} online-only files were not searched; make them available offline to include them.`}
+        </p>
+      )}
       <ul aria-label="Search results">
         {result.matches.map((match, index) => (
           <li key={index}>

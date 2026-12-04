@@ -121,7 +121,11 @@ it("walks through the real project controls with local changes and the Reviews p
     "Check whether the event study identifies an employment effect.",
   );
   await user.click(screen.getByRole("button", { name: "Save changes" }));
-  await user.click(screen.getByRole("button", { name: "Suggested" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Notes filter" }),
+    "suggested",
+  );
+  await user.click(screen.getByRole("button", { name: "Open note" }));
   await user.click(screen.getByRole("button", { name: "Accept" }));
   expect(
     screen.queryByRole("button", { name: "Accept" }),
@@ -135,11 +139,12 @@ it("walks through the real project controls with local changes and the Reviews p
     screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
     "investigating",
   );
+  await user.click(screen.getByRole("button", { name: "Add action item" }));
   await user.type(
     screen.getByRole("textbox", { name: "New action item" }),
     "Recalculate the benefit-cost ratio",
   );
-  await user.click(screen.getByRole("button", { name: "Add action item" }));
+  await user.click(screen.getByRole("button", { name: "Save action item" }));
   expect(
     await screen.findByText("Recalculate the benefit-cost ratio"),
   ).toBeVisible();
@@ -176,7 +181,7 @@ it("reopens the correct panels when backtracking and resets sample changes on re
   await reachNotes(user);
   await next(user, "Next: action items");
   await next(user, "Back");
-  expect(screen.getByRole("button", { name: "All notes" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Notes filter" })).toBeVisible();
   await next(user, "Back");
   expect(screen.getByRole("group", { name: "Project context" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Close panel" }));

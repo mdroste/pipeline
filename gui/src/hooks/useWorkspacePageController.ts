@@ -44,7 +44,6 @@ import {
 } from "./useWorkspaceRouteEntry";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { conversationClient } from "../lib/workbench/conversationClient";
-import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { WorkbenchEvent } from "../lib/workbench/runtimeTypes";
 import type {
@@ -128,6 +127,7 @@ export function useWorkspacePageController({
     setSubmitting,
     requests,
     setRequests,
+    refreshRequests,
     error,
     setError,
     notice,
@@ -218,14 +218,9 @@ export function useWorkspacePageController({
       .catch((cause) => {
         if (!disposed) setError(workbenchErrorMessage(cause));
       });
-    void runtimeClient
-      .pendingRequests()
-      .then((pending) => {
-        if (!disposed) setRequests(pending);
-      })
-      .catch((cause) => {
-        if (!disposed) setError(workbenchErrorMessage(cause));
-      });
+    void refreshRequests(() => !disposed).catch((cause) => {
+      if (!disposed) setError(workbenchErrorMessage(cause));
+    });
     return () => {
       disposed = true;
     };
@@ -550,7 +545,11 @@ export function useWorkspacePageController({
     hydrate,
   });
 
-  const resolve = useWorkspaceRequestResolution(setRequests, conversation);
+  const resolve = useWorkspaceRequestResolution(
+    setRequests,
+    refreshRequests,
+    conversation,
+  );
 
   const {
     allRenderedItems,
@@ -740,6 +739,8 @@ export function useWorkspacePageController({
 
   return {
     layout: {
+      navigationError: chrome.navigationError,
+      clearNavigationError: () => chrome.setNavigationError(null),
       toolPickerOpen,
       setToolPickerOpen,
       conversationMenuRef,

@@ -1,7 +1,7 @@
 import { RecordedUsage } from "./Budget";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { taskClient } from "../../lib/taskClient";
 import {
@@ -16,6 +16,23 @@ import ScopePreview from "./ScopePreview";
 import Recovery from "./Recovery";
 
 const UNRESOLVED = ["unknown", "failed"];
+/** The backend returns events after a sequence in pages of this size. */
+const EVENT_PAGE = 100;
+interface EventLog {
+  runId: string;
+  /** The newest sequence on screen. */
+  last: number;
+  /** Whether events past `last` were left for "Load more". */
+  more: boolean;
+  /** Reads run one at a time, so each starts after the one before it. */
+  queue: Promise<void>;
+}
+const newLog = (runId: string): EventLog => ({
+  runId,
+  last: 0,
+  more: false,
+  queue: Promise.resolve(),
+});
 /** Past its deadline a wait still takes input, and that starts a new deadline. */
 function lateInput(run: TaskRun) {
   return (
@@ -100,6 +117,9 @@ export default function Detail({
   onBackgroundSetup?: () => void;
 }) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
+  const [moreEvents, setMoreEvents] = useState(false);
+  const [loadingEvents, setLoadingEvents] = useState(false);
+  const log = useRef<EventLog>(newLog(run.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [correctedPapers, setCorrectedPapers] = useState<
@@ -110,26 +130,43 @@ export default function Detail({
       ["failed", "unknown"].includes(r.state) &&
       r.error?.startsWith("The revised artifact is unchanged."),
   );
+  const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const terminal = ["finished", "cancelled", "failed"].includes(run.state);
   useEffect(() => {
     // History cleanup never removes a result nobody has opened.
     if (terminal) void taskClient.markSeen(run.id).catch(() => undefined);
   }, [run.id, terminal]);
-  useEffect(() => {
-    let alive = true;
-    void taskClient
-      .events(run.id)
-      .then((v) => {
-        if (alive) setEvents(v);
+  /** Appends the next page of the activity log. A log for another run, or a
+   * page already on screen, is dropped. */
+  const readEvents = useCallback(() => {
+    const current = log.current;
+    current.queue = current.queue
+      .then(async () => {
+        if (log.current !== current) return;
+        const page = await taskClient.events(current.runId, current.last);
+        if (log.current !== current) return;
+        const fresh = page.filter((e) => e.sequence > current.last);
+        if (fresh.length) current.last = fresh[fresh.length - 1].sequence;
+        current.more = page.length >= EVENT_PAGE;
+        setEvents((old) => [...old, ...fresh]);
+        setMoreEvents(current.more);
       })
       .catch((e) => {
-        if (alive) setError(String(e));
+        if (log.current === current) setError(String(e));
       });
-    return () => {
-      alive = false;
-    };
-  }, [run.id, run.revision]);
+    return current.queue;
+  }, []);
+  useEffect(() => {
+    if (log.current.runId !== run.id) {
+      log.current = newLog(run.id);
+      setEvents([]);
+      setMoreEvents(false);
+    }
+    // A new revision adds events at the end. Read them unless older pages are
+    // still waiting behind "Load more", which reaches them in order.
+    if (!log.current.more) void readEvents();
+  }, [run.id, run.revision, readEvents]);
   async function control(action: string) {
     setBusy(true);
     setError("");
@@ -299,7 +336,34 @@ export default function Detail({
       <details>
         <summary>Steps and limits</summary>
         <Outline steps={run.chain.steps} />
-        <pre className="task-result">{JSON.stringify(run.chain, null, 2)}</pre>
+        <dl className="grid grid-cols-2 gap-2 text-ui-label">
+          <dt>Action limit</dt>
+          <dd>{run.chain.limits.maxActions}</dd>
+          <dt>Deadline</dt>
+          <dd>{run.chain.limits.deadlineHours} hours</dd>
+          <dt>API allowance</dt>
+          <dd>
+            {run.chain.limits.maxApiCostCents == null
+              ? "No additional cap"
+              : `$${(run.chain.limits.maxApiCostCents / 100).toFixed(2)}`}
+          </dd>
+        </dl>
+        <details>
+          <summary>Definition (advanced)</summary>
+          <pre className="task-result">
+            {JSON.stringify(run.chain, null, 2)}
+          </pre>
+          <button
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(JSON.stringify(run.chain, null, 2))
+                .then(() => setCopied(true))
+                .catch((e) => setError(String(e)))
+            }
+          >
+            {copied ? "Definition copied" : "Copy definition"}
+          </button>
+        </details>
         <div className="task-actions">
           <button
             onClick={() => {
@@ -349,13 +413,12 @@ export default function Detail({
             </li>
           ))}
         </ol>
-        {events.length > 0 && events.length % 100 === 0 && (
+        {moreEvents && (
           <button
+            disabled={loadingEvents}
             onClick={() => {
-              void taskClient
-                .events(run.id, events[events.length - 1].sequence)
-                .then((v) => setEvents((old) => [...old, ...v]))
-                .catch((e) => setError(String(e)));
+              setLoadingEvents(true);
+              void readEvents().finally(() => setLoadingEvents(false));
             }}
           >
             Load more events

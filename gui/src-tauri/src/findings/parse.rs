@@ -92,10 +92,13 @@ pub fn parse_value(
                 return None;
             }
         } else {
-            let base_id = id.clone();
+            // Reserve room for "#" and up to five digits before truncating, or
+            // a long id loses its suffix and every candidate collides forever.
+            let stem = bounded_text(&id, MAX_REFERENCE_BYTES - 6);
             let mut suffix = 2usize;
             while !used_ids.insert(id.clone()) {
-                id = bounded_text(&format!("{base_id}#{suffix}"), MAX_REFERENCE_BYTES);
+                // Candidates differ only in the suffix, so the loop ends.
+                id = format!("{stem}#{suffix}");
                 suffix += 1;
             }
         }

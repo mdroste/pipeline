@@ -59,7 +59,7 @@ export default function PromptEditor({
       className={fillHeight ? "flex flex-col h-full min-h-0" : "flex flex-col"}
     >
       {placeholders.length > 0 && (
-        <div className="flex items-center gap-1.5 flex-wrap mb-2 text-[0.625rem]">
+        <div className="flex items-center gap-1.5 flex-wrap mb-2 text-ui-meta">
           <span className="text-gray-500 dark:text-gray-400 mr-1">Insert:</span>
           {placeholders.map((p) => (
             <button
@@ -84,7 +84,7 @@ export default function PromptEditor({
         onChange={(e) => onChange(e.target.value)}
         spellCheck={false}
         rows={rows}
-        className={`${fillHeight ? "flex-1 min-h-0" : ""} w-full resize-none font-mono text-xs leading-relaxed
+        className={`${fillHeight ? "flex-1 min-h-0" : ""} w-full resize-none font-mono text-ui-label leading-relaxed
                     p-4 border border-gray-300 dark:border-gray-600 rounded-lg
                     bg-gray-50 dark:bg-gray-800 dark:text-gray-200
                     focus:outline-none focus:ring-2 focus:ring-gray-400 focus:border-transparent`}
@@ -92,7 +92,7 @@ export default function PromptEditor({
       {lintHits.length > 0 && (
         <div
           className="mt-2 px-2 py-1.5 rounded border border-warning
-                        bg-warning-soft  text-[0.6875rem] text-warning "
+                        bg-warning-soft  text-ui-meta text-warning "
         >
           <span className="font-medium">
             {lintHits.length === 1

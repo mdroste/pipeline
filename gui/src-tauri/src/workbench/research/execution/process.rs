@@ -61,7 +61,14 @@ pub(crate) fn run_profile_process(
     authorized_launch: &Value,
 ) -> Result<ExecutionOutput, String> {
     let launch = launch_manifest(profile).map_err(|e| e.message)?;
-    if &launch != authorized_launch {
+    let path = super::launch::effective_path(profile);
+    // A launch authorized before the PATH identity existed stored the raw PATH.
+    let legacy = || {
+        let mut legacy = launch.clone();
+        legacy["path"] = Value::String(path.clone());
+        &legacy == authorized_launch
+    };
+    if &launch != authorized_launch && !legacy() {
         return Err(
             "The launch program or its environment files changed after authorization; review the command again"
                 .into(),
@@ -106,10 +113,8 @@ pub(crate) fn run_profile_process(
             }
         }
     }
-    command.env(
-        "PATH",
-        launch["path"].as_str().ok_or("Missing execution PATH")?,
-    );
+    // `launch["path"]` is the PATH's identity; the child gets the PATH itself.
+    command.env("PATH", &path);
     for secret in [
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
@@ -143,6 +148,7 @@ pub(crate) fn run_profile_process(
             stderr_truncated: false,
             wrapper_completed_after_stop: true,
             process_started: false,
+            refused_before_launch: true,
         });
     }
     let mut child = crate::process_tree::spawn_independent(&mut command)
@@ -263,5 +269,6 @@ pub(crate) fn run_profile_process(
         stderr_truncated,
         wrapper_completed_after_stop,
         process_started: true,
+        refused_before_launch: false,
     })
 }

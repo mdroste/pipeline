@@ -42,6 +42,33 @@ it("explains the milestone the action limit misses before starting", async () =>
   });
 });
 
+it("keeps the budget preview while the research brief is edited", async () => {
+  vi.mocked(invoke).mockReset().mockResolvedValue({
+    batches: 15,
+    teamActions: 0,
+    beforeAssessment: 31,
+    screenedAtLimit: 75,
+    firstAssessment: 32,
+    shortlistMin: 82,
+    portfolioMin: 119,
+    conditionalHigh: 304,
+    deepLimit: 20,
+    reachable: true,
+  });
+  const definition = { ...newDiscovery(), prompt: "A" };
+  const view = render(<BudgetPreview definition={definition} />);
+  await screen.findByText(/119–304 actions/);
+  view.rerender(
+    <BudgetPreview
+      definition={{ ...definition, prompt: "AB", rankingPriorities: "x" }}
+    />,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(screen.getByText(/119–304 actions/)).toBeInTheDocument();
+  expect(screen.queryByText(/Calculating/)).not.toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
 it("explains which parent or group limit will actually apply", () => {
   const limits = { maxActions: 10, actionTimeoutSecs: 60, deadlineHours: 2 };
   const group: Chain = {

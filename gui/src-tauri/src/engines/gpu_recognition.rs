@@ -13,6 +13,9 @@ const GPU_BACKEND: &str = "Vulkan";
 const GPU_MANIFEST_ENGINE: &str = "paddleocr-vl-gpu";
 pub(super) const GPU_STAGING_PREFIX: &str = ".paddleocr-vl-gpu-staging-";
 pub(super) const GPU_BACKUP_NAME: &str = ".paddleocr-vl-gpu-backup";
+/// Model downloads in progress. They outlive a paused or cancelled attempt so
+/// the next one resumes instead of starting the 1.7 GB again.
+pub(super) const GPU_PARTIAL_NAME: &str = ".paddleocr-vl-gpu-partial";
 /// How long a finished download waits for another try at moving into place.
 const GPU_STAGE_KEEP: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 const DEVICE_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -164,14 +167,42 @@ fn gpu_paths_pinned_at(
     })
 }
 
-/// Resolve graphics-card recognition for an extraction. An absent component
-/// means built-in recognition. A damaged one stops the run rather than quietly
-/// moving a researcher's documents to the processor.
+/// Models installed by an earlier app release: a manifest for this engine
+/// whose pinned revision, hashes or integrity schema differ from this
+/// release's. Setup replaces them; none of their files is used meanwhile.
+fn gpu_models_outdated_at(root: &Path) -> bool {
+    let manifest = root.join("install.json");
+    bounded_regular_file(&manifest, 2 * 1024 * 1024)
+        && std::fs::read(&manifest)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|manifest| {
+                manifest.get("engine").and_then(serde_json::Value::as_str)
+                    == Some(GPU_MANIFEST_ENGINE)
+                    && !gpu_manifest_matches(&manifest)
+            })
+}
+
+/// Whether installed graphics card support is waiting to be replaced after an
+/// app update changed the pinned runtime or models. Extraction then uses the
+/// processor rather than failing.
+pub(crate) fn gpu_update_pending() -> bool {
+    gpu_recognition_listed()
+        && gpu_recognition_root().is_ok_and(|root| {
+            path_present(&root.join("install.json"))
+                && (gpu_models_outdated_at(&root) || gpu_runtime_outdated())
+        })
+}
+
+/// Resolve graphics-card recognition for an extraction. An absent component,
+/// or one an app update left outdated, means built-in recognition. A damaged
+/// one stops the run rather than quietly moving a researcher's documents to
+/// the processor.
 pub(super) fn resolve_gpu_recognition_at(
     root: &Path,
     server: Option<&Path>,
 ) -> Result<Option<PaddleEnginePaths>, String> {
-    if !path_present(&root.join("install.json")) {
+    if !path_present(&root.join("install.json")) || gpu_models_outdated_at(root) {
         return Ok(None);
     }
     // An app upgrade may leave existing models awaiting the optional runtime.
@@ -195,7 +226,12 @@ pub(super) fn resolve_gpu_recognition() -> Result<Option<PaddleEnginePaths>, Str
     if !path_present(&root.join("install.json")) {
         return Ok(None);
     }
-    let server = gpu_server()?;
+    let server = match gpu_server() {
+        Ok(server) => server,
+        // Signed, but from an earlier release: wait for setup to replace it.
+        Err(_) if gpu_runtime_outdated() => return Ok(None),
+        Err(error) => return Err(error),
+    };
     let paths =
         resolve_gpu_recognition_at(&root, server.as_ref().map(|server| server.path.as_path()))?;
     Ok(paths
@@ -322,13 +358,69 @@ async fn install_gpu_files(
     Ok(())
 }
 
-/// Downloads and verifies the model files into a new staging folder, which is
-/// removed if anything fails and returned once it is complete.
+const GPU_MODEL_FILES: [(&str, &str, &str); 2] = [
+    (
+        PADDLE_MODEL_FILE,
+        PADDLE_MODEL_SHA256,
+        "PaddleOCR-VL Q8 model",
+    ),
+    (
+        PADDLE_MMPROJ_FILE,
+        PADDLE_MMPROJ_SHA256,
+        "PaddleOCR-VL vision projector",
+    ),
+];
+
+/// A partial download is named for the digest it must reach, so a file left
+/// by a release that pinned other models is never resumed.
+fn gpu_partial_file(sha256: &str) -> String {
+    format!("{sha256}.part")
+}
+
+/// Remove partial model downloads that no attempt will resume: those for
+/// models this release does not pin, and those untouched for a week.
+pub(super) fn sweep_gpu_partials_at(
+    native_root: &Path,
+    now: std::time::SystemTime,
+) -> Result<usize, String> {
+    let partials = native_root.join(GPU_PARTIAL_NAME);
+    let current = GPU_MODEL_FILES.map(|(_, sha256, _)| gpu_partial_file(sha256));
+    remove_children_matching(&partials, |name| {
+        !current.iter().any(|file| file == name)
+            || std::fs::symlink_metadata(partials.join(name))
+                .and_then(|metadata| metadata.modified())
+                .map_or(true, |written| {
+                    now.duration_since(written)
+                        .is_ok_and(|age| age >= GPU_STAGE_KEEP)
+                })
+    })
+}
+
+/// Downloads and verifies the model files, then assembles them in a new
+/// staging folder, returned once it is complete. Downloads resume from what
+/// an earlier, paused attempt left, so pausing for a document costs nothing.
 async fn download_gpu_stage(
     app: &crate::emit::EventBus,
     native_dir: &Path,
     server: &Path,
 ) -> Result<PathBuf, String> {
+    let partials = native_dir.join(GPU_PARTIAL_NAME);
+    std::fs::create_dir_all(&partials)
+        .map_err(|error| format!("Failed to create the model download folder: {error}"))?;
+    for (filename, sha256, label) in GPU_MODEL_FILES {
+        download_verified_resuming(
+            app,
+            &[paddle_model_url(filename)],
+            &partials.join(gpu_partial_file(sha256)),
+            sha256,
+            MAX_PADDLE_MODEL_BYTES,
+            label,
+        )
+        .await?;
+    }
+    if INSTALL_CANCEL.load(Ordering::Acquire) {
+        return Err("Install cancelled".to_string());
+    }
     let staging = tempfile::Builder::new()
         .prefix(GPU_STAGING_PREFIX)
         .tempdir_in(native_dir)
@@ -336,29 +428,18 @@ async fn download_gpu_stage(
     let model_dir = staging.path().join("models");
     std::fs::create_dir_all(&model_dir)
         .map_err(|error| format!("Failed to create model directory: {error}"))?;
-    for (filename, sha256, label) in [
-        (
-            PADDLE_MODEL_FILE,
-            PADDLE_MODEL_SHA256,
-            "PaddleOCR-VL Q8 model",
-        ),
-        (
-            PADDLE_MMPROJ_FILE,
-            PADDLE_MMPROJ_SHA256,
-            "PaddleOCR-VL vision projector",
-        ),
-    ] {
-        download_verified(
-            app,
-            &[paddle_model_url(filename)],
-            &model_dir.join(filename),
-            sha256,
-            MAX_PADDLE_MODEL_BYTES,
-            label,
+    for (filename, sha256, _) in GPU_MODEL_FILES {
+        std::fs::rename(
+            partials.join(gpu_partial_file(sha256)),
+            model_dir.join(filename),
         )
-        .await?;
+        .map_err(|error| format!("Failed to stage {filename}: {error}"))?;
     }
-    let integrity_sha256 = write_install_integrity(staging.path(), &["models"])?;
+    let stage_root = staging.path().to_path_buf();
+    let integrity_sha256 =
+        tokio::task::spawn_blocking(move || write_install_integrity(&stage_root, &["models"]))
+            .await
+            .map_err(|error| format!("Graphics card check failed: {error}"))??;
     let manifest = serde_json::json!({
         "engine": GPU_MANIFEST_ENGINE,
         "model_version": "1.6",
@@ -375,13 +456,22 @@ async fn download_gpu_stage(
             .map_err(|error| format!("Failed to serialize install manifest: {error}"))?,
     )
     .map_err(|error| format!("Failed to write install manifest: {error}"))?;
-    if gpu_paths_at(staging.path(), server).is_none() {
+    let stage_root = staging.path().to_path_buf();
+    let stage_server = server.to_path_buf();
+    let complete =
+        tokio::task::spawn_blocking(move || gpu_paths_at(&stage_root, &stage_server).is_some())
+            .await
+            .map_err(|error| format!("Graphics card check failed: {error}"))?;
+    if !complete {
         return Err("The staged graphics card model is incomplete".to_string());
     }
+    let stage = staging.keep();
     if INSTALL_CANCEL.load(Ordering::Acquire) {
+        // A complete, verified stage is kept for the next attempt to move
+        // into place (see `reusable_gpu_stage`).
         return Err("Install cancelled".to_string());
     }
-    Ok(staging.keep())
+    Ok(stage)
 }
 
 /// Whether cleanup leaves this staging folder: a finished download that could
@@ -583,11 +673,55 @@ mod tests {
     }
 
     #[test]
+    fn models_from_an_earlier_release_use_the_processor_until_setup_replaces_them() {
+        let root = tempfile::tempdir().unwrap();
+        committed_component(root.path());
+        let manifest_path = root.path().join("install.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["model_revision"] = serde_json::json!("earlier-revision");
+        std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let server = root.path().join("llama-server.exe");
+        assert!(gpu_models_outdated_at(root.path()));
+        assert!(resolve_gpu_recognition_at(root.path(), Some(&server))
+            .unwrap()
+            .is_none());
+        // A manifest that is not this engine's is damaged, not outdated.
+        manifest["engine"] = serde_json::json!("something-else");
+        std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        assert!(!gpu_models_outdated_at(root.path()));
+        assert!(resolve_gpu_recognition_at(root.path(), Some(&server)).is_err());
+    }
+
+    #[test]
     fn existing_models_can_use_cpu_while_optional_runtime_download_is_pending() {
         let root = tempfile::tempdir().unwrap();
         committed_component(root.path());
         assert!(resolve_gpu_recognition_at(root.path(), None)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn partial_model_downloads_survive_cleanup_until_they_are_stale() {
+        let native = tempfile::tempdir().unwrap();
+        let partials = native.path().join(GPU_PARTIAL_NAME);
+        std::fs::create_dir_all(&partials).unwrap();
+        let current = partials.join(gpu_partial_file(PADDLE_MODEL_SHA256));
+        std::fs::write(&current, b"first half").unwrap();
+        std::fs::write(partials.join("0000.part"), b"an earlier release").unwrap();
+        let now = std::time::SystemTime::now();
+
+        assert_eq!(sweep_gpu_partials_at(native.path(), now).unwrap(), 1);
+        assert_eq!(std::fs::read(&current).unwrap(), b"first half");
+        // Partials are not staging folders, so storage cleanup keeps them.
+        cleanup_managed_engine_storage_at(native.path(), true).unwrap();
+        assert!(current.exists());
+
+        assert_eq!(
+            sweep_gpu_partials_at(native.path(), now + GPU_STAGE_KEEP).unwrap(),
+            1
+        );
+        assert!(!current.exists());
     }
 }

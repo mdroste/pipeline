@@ -11,6 +11,9 @@ use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 
+mod limits;
+mod report_cache;
+
 const LEDGER_SCHEMA_VERSION: u32 = 2;
 const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_LEDGER_ISSUES: usize = 10_000;
@@ -384,8 +387,8 @@ fn scan_project(
             skipped_runs.extend(manifests.drain(..).map(|manifest| manifest.run_id));
             break;
         }
-        let report = match read_run_report(&manifest.run_id) {
-            Ok(report) => report,
+        let product = match report_cache::canonical_findings(&manifest.run_id) {
+            Ok(product) => product,
             Err(error) => {
                 push_warning(
                     &mut warnings,
@@ -400,11 +403,13 @@ fn scan_project(
         };
         let annotations = read_annotation_map(&manifest.run_id);
         let remaining = MAX_LEDGER_OCCURRENCES - occurrences.len();
-        occurrences.extend(
-            extract_occurrences(&report, &manifest, &annotations)
-                .into_iter()
-                .take(remaining),
-        );
+        if let Some(product) = product {
+            occurrences.extend(
+                extract_occurrences(&product, &manifest, &annotations)
+                    .into_iter()
+                    .take(remaining),
+            );
+        }
     }
     (occurrences, warnings, skipped_runs)
 }
@@ -446,7 +451,7 @@ fn read_annotation_map(run_id: &str) -> AnnotationMap {
 }
 
 fn extract_occurrences(
-    report: &crate::models::PipelineReport,
+    product: &crate::models::FindingSet,
     manifest: &crate::runs::RunManifest,
     annotations: &AnnotationMap,
 ) -> Vec<ProjectIssueOccurrence> {
@@ -455,9 +460,6 @@ fn extract_occurrences(
         .iter()
         .map(|artifact| artifact.rel_path.as_str())
         .collect::<HashSet<_>>();
-    let Some(product) = crate::findings::canonical_findings(report) else {
-        return Vec::new();
-    };
     product
         .findings
         .iter()
@@ -469,10 +471,20 @@ fn extract_occurrences(
                 .iter()
                 .take(MAX_EVIDENCE_PER_ISSUE)
                 .map(|item| {
-                    let artifact_path = if item.artifact_path.is_empty() {
+                    let mut artifact_path = if item.artifact_path.is_empty() {
                         resolve_artifact_path(&item.source_path, &artifact_paths)
                     } else {
                         resolve_artifact_path(&item.artifact_path, &artifact_paths)
+                    };
+                    // Cut paths would point elsewhere, so drop overlong ones.
+                    if artifact_path.len() > MAX_REFERENCE_BYTES {
+                        artifact_path.clear();
+                    }
+                    let source_path = bounded_text(&item.source_path, MAX_REFERENCE_BYTES);
+                    let source_path = if safe_artifact_path(&source_path) {
+                        source_path
+                    } else {
+                        String::new()
                     };
                     ProjectIssueEvidence {
                         page: item.page,
@@ -481,12 +493,14 @@ fn extract_occurrences(
                         node_id: bounded_text(&item.node_id, MAX_REFERENCE_BYTES),
                         asset_id: bounded_text(&item.asset_id, MAX_REFERENCE_BYTES),
                         artifact_path,
-                        source_path: bounded_text(&item.source_path, MAX_REFERENCE_BYTES),
+                        source_path,
                         source_hash: bounded_text(&item.source_hash, MAX_REFERENCE_BYTES),
                         description: bounded_text(&item.description, MAX_BODY_BYTES),
                         quote: bounded_text(&item.quote, MAX_BODY_BYTES),
                     }
                 })
+                // One bad page or line number must not fail the whole write.
+                .filter(|evidence| validate_evidence(evidence).is_ok())
                 .collect();
             let (annotation_status, annotation_note) =
                 annotations.get(&finding.id).cloned().unwrap_or_default();
@@ -737,7 +751,7 @@ fn sync_ledger(
     mut ledger: ProjectIssueLedger,
     project_id: &str,
     occurrences: Vec<ProjectIssueOccurrence>,
-    warnings: Vec<String>,
+    mut warnings: Vec<String>,
     skipped_runs: &HashSet<String>,
 ) -> ProjectIssueLedger {
     let mut available = occurrences
@@ -812,6 +826,7 @@ fn sync_ledger(
         refresh_issue(&mut issue, false);
         issues.push(issue);
     }
+    limits::fit_within_limits(&mut issues, &mut warnings);
     issues.sort_by(|left, right| {
         right
             .occurrences
@@ -852,15 +867,32 @@ fn sync_project_issue_ledger_in(
             "Project runs changed while the issue ledger was refreshing; retry.".to_string(),
         );
     }
+    let current = load_ledger_from(projects_dir, project_id)?;
     let ledger = sync_ledger(
-        load_ledger_from(projects_dir, project_id)?,
+        current.clone(),
         project_id,
         occurrences,
         warnings,
         &skipped_runs,
     );
+    // Opening project home refreshes every linked collection; only a real
+    // change is worth a rewrite and fsync.
+    if !ledger_changed(projects_dir, &current, &ledger) {
+        return Ok(current);
+    }
     write_ledger_to(projects_dir, &ledger)?;
     Ok(ledger)
+}
+
+fn ledger_changed(
+    projects_dir: &Path,
+    current: &ProjectIssueLedger,
+    next: &ProjectIssueLedger,
+) -> bool {
+    current.schema_version != next.schema_version
+        || current.issues != next.issues
+        || current.warnings != next.warnings
+        || !ledger_path(projects_dir, &next.project_id).is_ok_and(|path| path.exists())
 }
 
 #[tauri::command]

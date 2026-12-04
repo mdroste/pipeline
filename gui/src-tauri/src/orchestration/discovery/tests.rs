@@ -3,9 +3,11 @@ use crate::orchestration::{definition::*, state::Progress};
 use std::io::Read as _;
 
 mod claim_benchmarks;
+mod deadlines;
 mod listing;
 mod manuscript_assessments;
 mod repair;
+mod reviewer_folders;
 
 pub(super) fn fixture(mode: Mode, count: usize) -> Portfolio {
     let mut d = Definition {
@@ -257,7 +259,8 @@ fn interrupted_child_is_retained_without_replay() {
     s.save(&mut child, "interrupted", "Stopped before acknowledgement")
         .unwrap();
     s.recover().unwrap();
-    assert_eq!(s.get(&child.id).unwrap().state, "attention");
+    // The stop stands; the owner accounts for the child when it settles.
+    assert_eq!(s.get(&child.id).unwrap().state, "cancelled");
     assert_eq!(storage::get(&s, &p.run.id).unwrap().actions_reserved, 1);
 }
 #[test]
@@ -1171,7 +1174,7 @@ fn reviewers_receive_one_copy_of_the_original_inputs() {
         "new".into(),
         json!({"kind":"artifact","filename":"extra","bytes":1024}),
     );
-    let files = reviewer_evidence(&inputs, &evidence);
+    let files = bundle::reviewer_bundle(&inputs, &evidence, None, false).files;
     assert_eq!(files.len(), 5);
     check_artifacts(&files).unwrap();
     let mut large = files;

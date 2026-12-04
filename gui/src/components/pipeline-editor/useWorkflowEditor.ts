@@ -5,6 +5,7 @@ import { DEFAULT_PROFILE_ID } from "../../lib/autoReview";
 import { workflowDraftKey } from "../../lib/workflowDraftRecovery";
 
 import { type WaveSelection } from "../WaveDiagram";
+import { selectedStepId } from "../../lib/workflowOverview";
 
 import { conditionUpstreamIds } from "./utils";
 
@@ -72,20 +73,14 @@ export function useWorkflowEditor(onDirtyChange?: (dirty: boolean) => void) {
     }
   }, [activeProfile, config, dirty]);
 
-  // IDs that aren't tied to a specific step's prompt; everything else is treated
-  // as a step ID and looked up in config.steps.
-  const NON_STEP_EDITORS = new Set([
-    "merge",
-    "pipeline_settings",
-    "extraction",
-    "orientation",
-    "auto_adaptive_agents",
-  ]);
-  const isStepEditing = !!editing && !NON_STEP_EDITORS.has(editing);
+  // Pseudo-stages aren't tied to a step's prompt; any other selection names a
+  // step, looked up in config.steps.
+  const editingStepId = editing ? selectedStepId(editing) : null;
+  const isStepEditing = editingStepId !== null;
 
   const editingStep =
     config && isStepEditing
-      ? (config.steps.find((s) => s.id === editing) ?? null)
+      ? (config.steps.find((s) => s.id === editingStepId) ?? null)
       : null;
   const conditionStepIds =
     config && editingStep

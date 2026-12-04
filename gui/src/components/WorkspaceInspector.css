@@ -128,3 +128,34 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
+
+.conversation-reading-area {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.conversation-transcript-slot {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.conversation-inspector-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.conversation-reading-area[data-wide="false"] .conversation-inspector-slot {
+  flex: 1;
+  border-left: 0;
+}
+.conversation-transcript-slot[hidden],
+.conversation-inspector-slot[hidden] {
+  display: none;
+}

@@ -411,8 +411,13 @@ pub(super) fn handle_stat(file: &File) -> io::Result<EntryStat> {
         device: u64::from(info.dwVolumeSerialNumber),
         inode: u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
         executable: false,
+        online_only: info.dwFileAttributes & ONLINE_ONLY != 0,
     })
 }
+
+/// Offline, recall-on-open and recall-on-data-access: a cloud placeholder whose
+/// bytes the sync client would download on read.
+const ONLINE_ONLY: u32 = 0x1000 | 0x40000 | 0x400000;
 
 /// Cloud Files placeholders are ordinary files or folders. Anything else with
 /// a reparse tag is a link or an unknown provider, which is never traversed.
@@ -527,6 +532,7 @@ pub(super) fn list(
                         device: 0,
                         inode: entry.FileId as u64,
                         executable: false,
+                        online_only: entry.FileAttributes & ONLINE_ONLY != 0,
                     };
                     if !keep_listed(&mut entries, limit, &mut truncated, (name, stat)) {
                         return Ok((entries, true));

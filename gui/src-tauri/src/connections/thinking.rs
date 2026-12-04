@@ -22,12 +22,12 @@ pub fn google_config(model: &str, effort: &str) -> Result<Option<Value>, String>
     Ok(Some(google_thinking(model, effort)))
 }
 
-pub fn anthropic_config(model: &str, effort: &str) -> Option<Value> {
-    if model.starts_with("claude-haiku") {
-        return None;
-    }
+/// Callers validate the level against the model's listed efforts first
+/// (`ApiConnection::from_settings`), so every level a catalog can list is sent,
+/// matching the conversation path.
+pub fn anthropic_config(effort: &str) -> Option<Value> {
     match effort {
-        "low" | "medium" | "high" | "max" => Some(json!({"effort":effort})),
+        "low" | "medium" | "high" | "xhigh" | "max" => Some(json!({"effort":effort})),
         _ => None,
     }
 }

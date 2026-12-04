@@ -223,3 +223,39 @@ async fn retry_adopts_a_journaled_child_without_reserving_another_action() {
     assert_eq!(recovered.progress.outputs["action"], result);
     assert_eq!(p.run.actions_reserved, reserved);
 }
+
+/// A reply too long to use, found only when an unknown receipt is recovered:
+/// saving the recovered child wakes the run, and the repair must still be saved.
+#[tokio::test]
+async fn a_recovered_reply_too_long_still_gets_its_repair_turn() {
+    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
+    let temp = tempfile::tempdir().unwrap();
+    let c = coordinator(&temp);
+    let (_w, p, mut child, _) = author_turn(&c, crate::workbench::api::NAMESPACE);
+    child.state = "attention".into();
+    let receipt = child.progress.receipts.get_mut("action").unwrap();
+    receipt.state = "unknown".into();
+    let operation = receipt.operation.clone();
+    c.store.save(&mut child, "fixture", "Lost").unwrap();
+    adapters::atomic_json(
+        &c.store
+            .root
+            .join("actions")
+            .join(operation)
+            .join("result.json"),
+        &json!({"state":"completed","replyTooLong":true,"cursor":"turn:completed","text":"Part of it"}),
+    )
+    .unwrap();
+    let mut p = storage::load(&c.store, &p.run.id).unwrap();
+    // The repair is saved before its turn is sent; this fixture's conversation
+    // has no real turn to send it after, as in the test above.
+    advance(&c, &mut p).await.ok();
+    let stored = storage::load(&c.store, &p.run.id).unwrap();
+    assert_eq!(stored.run.state, "running", "{}", stored.run.reason);
+    assert_eq!(stored.run.repairs, 1);
+    assert!(
+        stored.run.reason.contains("too long"),
+        "{}",
+        stored.run.reason
+    );
+}

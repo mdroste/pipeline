@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
 import type { ArtifactSelectionRequest } from "../../lib/artifactTypes";
 import {
   renderSpecialistMarkdown,
@@ -65,10 +65,21 @@ export default function LocalSources({
     if (requestedPage) setSelected("extracted");
   }, [requestedPage, selectionRequest?.key]);
 
+  // One request object per request, so re-rendering does not repeat it.
+  const requestKey = selectionRequest?.key;
+  const extractedActive = active?.id === "extracted";
+  const scrollRequest = useMemo(
+    () =>
+      requestedPage && requestKey !== undefined && extractedActive
+        ? { key: requestKey, heading: pageHeading(requestedPage) }
+        : null,
+    [requestedPage, requestKey, extractedActive],
+  );
+
   return (
     <div className="flex h-full min-h-0">
       <nav className="w-56 shrink-0 overflow-y-auto border-r border-gray-200 p-3 dark:border-gray-800">
-        <p className="mb-2 px-2 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+        <p className="mb-2 px-2 text-ui-meta font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
           Sources
         </p>
         {options.map((option) => (
@@ -76,7 +87,7 @@ export default function LocalSources({
             key={option.id}
             type="button"
             onClick={() => setSelected(option.id)}
-            className={`mb-0.5 w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs ${
+            className={`mb-0.5 w-full truncate rounded-lg px-2.5 py-1.5 text-left text-ui-label ${
               option.id === active?.id
                 ? "ui-selected"
                 : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
@@ -100,14 +111,7 @@ export default function LocalSources({
             <ReportViewer
               key={active.id}
               markdown={active.markdown}
-              scrollRequest={
-                requestedPage && selectionRequest && active.id === "extracted"
-                  ? {
-                      key: selectionRequest.key,
-                      heading: pageHeading(requestedPage),
-                    }
-                  : null
-              }
+              scrollRequest={scrollRequest}
             />
           )}
         </div>

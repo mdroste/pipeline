@@ -48,7 +48,12 @@ it("rebinds a schedule to its conversation without changing its timing", async (
     <ScheduleCard schedule={schedule} onUpdated={updated} onError={vi.fn()} />,
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Use current conversation settings" }),
+    screen.getByRole("button", { name: "Actions for Weekly review" }),
+  );
+  fireEvent.click(
+    screen.getByRole("menuitem", {
+      name: /^Use current conversation settings/,
+    }),
   );
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
   expect(mocks.invoke).toHaveBeenCalledWith("task_update_schedule", {
@@ -67,7 +72,12 @@ it("shows why a refresh was refused", async () => {
     <ScheduleCard schedule={schedule} onUpdated={vi.fn()} onError={failed} />,
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Use current conversation settings" }),
+    screen.getByRole("button", { name: "Actions for Weekly review" }),
+  );
+  fireEvent.click(
+    screen.getByRole("menuitem", {
+      name: /^Use current conversation settings/,
+    }),
   );
   await waitFor(() =>
     expect(failed).toHaveBeenCalledWith("Prepare a new schedule."),
@@ -83,7 +93,9 @@ it("offers no refresh for a schedule without a conversation", () => {
     />,
   );
   expect(
-    screen.queryByRole("button", { name: "Use current conversation settings" }),
+    screen.queryByRole("menuitem", {
+      name: /^Use current conversation settings/,
+    }),
   ).not.toBeInTheDocument();
 });
 
@@ -133,11 +145,16 @@ it("deletes a schedule only after confirmation", async () => {
   render(
     <ScheduleCard schedule={schedule} onUpdated={updated} onError={vi.fn()} />,
   );
-  const remove = screen.getByRole("button", { name: "Delete schedule" });
-  fireEvent.click(remove);
+  const remove = () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Actions for Weekly review" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete schedule" }));
+  };
+  remove();
   await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
   expect(mocks.invoke).not.toHaveBeenCalled();
-  fireEvent.click(remove);
+  remove();
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
   expect(mocks.invoke).toHaveBeenCalledWith("task_delete_schedule", {
     id: "weekly",
@@ -167,4 +184,22 @@ it("offers the blocking run when the due time passes with the card open", () => 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("cancels a timing edit without saving and restores the saved timing", () => {
+  render(
+    <ScheduleCard schedule={schedule} onUpdated={vi.fn()} onError={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  const fields = screen.getAllByRole("spinbutton");
+  fireEvent.change(fields[0], { target: { value: "99" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(
+    mocks.invoke.mock.calls.some(
+      ([command]) => command === "task_update_schedule",
+    ),
+  ).toBe(false);
+  expect(screen.queryByRole("button", { name: "Save schedule" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  expect(screen.getAllByRole("spinbutton")[0]).not.toHaveValue(99);
 });

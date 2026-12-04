@@ -90,6 +90,17 @@ fn save_state(dismissed: bool, retry_secs: u64, message: Option<String>) -> Resu
 /// How long a graphics-card step that yielded to a review waits before it
 /// resumes, and how quiet the engine must be before automatic setup starts.
 const YIELD_RETRY_SECS: u64 = 15 * 60;
+/// The shorter quiet period when an app update left graphics card support
+/// outdated: documents use the processor until setup replaces it.
+const UPDATE_QUIET_SECS: u64 = 2 * 60;
+
+fn quiet_secs_required(update_pending: bool) -> u64 {
+    if update_pending {
+        UPDATE_QUIET_SECS
+    } else {
+        YIELD_RETRY_SECS
+    }
+}
 
 pub(super) fn record_gpu_setup(result: &Result<bool, String>) -> Result<(), String> {
     record_gpu_setup_outcome(result, false)
@@ -186,8 +197,8 @@ pub fn schedule_default_gpu_setup(app: crate::emit::EventBus) {
             // Never start the download while documents are using the parser,
             // including between the documents of a batch or another process.
             let prepare = tokio::task::spawn_blocking(|| {
-                unix_millis().saturating_sub(last_engine_demand()) >= YIELD_RETRY_SECS * 1000
-                    && should_prepare()
+                let quiet = quiet_secs_required(gpu_update_pending()) * 1000;
+                unix_millis().saturating_sub(last_engine_demand()) >= quiet && should_prepare()
             })
             .await
             .unwrap_or(false);
@@ -226,6 +237,11 @@ mod tests {
         assert!(due(Some(&saved), 100));
         saved.runtime_version = "previous".into();
         assert!(due(Some(&saved), 0));
+    }
+    #[test]
+    fn an_outdated_install_needs_a_shorter_quiet_period() {
+        assert!(quiet_secs_required(true) < quiet_secs_required(false));
+        assert_eq!(quiet_secs_required(false), YIELD_RETRY_SECS);
     }
     #[test]
     fn explicit_removal_or_cancellation_survives_upgrades() {

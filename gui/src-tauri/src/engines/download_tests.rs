@@ -413,3 +413,73 @@ async fn pinned_windows_runtime_downloads_and_verifies_from_github() {
 
     assert_eq!(std::fs::metadata(&destination).unwrap().len(), bytes);
 }
+
+/// Fetch into a partial file that already holds `held`, as a paused attempt
+/// leaves it.
+async fn fetch_resuming(sources: &[String], expected: &str, held: &[u8]) -> Outcome {
+    let directory = tempfile::tempdir().unwrap();
+    let destination = directory.path().join("artifact.part");
+    std::fs::write(&destination, held).unwrap();
+    let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let client = download_client(false).unwrap();
+    let job = Job {
+        client: &client,
+        app: &app,
+        max_bytes: 1024,
+        label: "test artifact",
+    };
+    let transfer = Transfer::resume(&destination, job.max_bytes).unwrap();
+    assert_eq!(transfer.bytes, held.len() as u64);
+    let result = fetch_into(&job, sources, transfer, expected).await;
+    Outcome {
+        result,
+        stored: std::fs::read(&destination).ok(),
+    }
+}
+
+#[tokio::test]
+async fn a_download_paused_in_an_earlier_attempt_resumes_from_its_bytes() {
+    let body = b"0123456789abcdefghij".to_vec();
+    let resumed = response(
+        "206 Partial Content",
+        "Content-Range: bytes 8-19/20\r\n",
+        &body[8..],
+    );
+    let (origin, requests) = serve(vec![resumed]).await;
+
+    let outcome = fetch_resuming(&[format!("{origin}/asset")], &digest(&body), &body[..8]).await;
+
+    assert_eq!(outcome.result, Ok(body.len() as u64));
+    assert_eq!(outcome.stored, Some(body));
+    assert!(requests.await.unwrap()[0].contains("range: bytes=8-\r\n"));
+}
+
+#[tokio::test]
+async fn a_resumed_download_that_fails_its_checksum_keeps_nothing() {
+    let body = b"0123456789abcdefghij".to_vec();
+    let resumed = response(
+        "206 Partial Content",
+        "Content-Range: bytes 8-19/20\r\n",
+        &body[8..],
+    );
+    let (origin, _) = serve(vec![resumed]).await;
+
+    let outcome = fetch_resuming(&[format!("{origin}/asset")], &digest(&body), b"XXXXXXXX").await;
+
+    assert!(outcome.result.unwrap_err().contains("checksum mismatch"));
+    assert_eq!(outcome.stored, Some(Vec::new()));
+}
+
+#[tokio::test]
+async fn an_unreachable_last_source_leaves_the_partial_bytes_for_later() {
+    let body = b"0123456789abcdefghij".to_vec();
+    let unavailable = (0..5)
+        .map(|_| response("503 Service Unavailable", "", b""))
+        .collect();
+    let (origin, _) = serve(unavailable).await;
+
+    let outcome = fetch_resuming(&[format!("{origin}/asset")], &digest(&body), &body[..8]).await;
+
+    assert!(outcome.result.is_err());
+    assert_eq!(outcome.stored, Some(body[..8].to_vec()));
+}

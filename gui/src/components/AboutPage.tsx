@@ -1,3 +1,4 @@
+import { router } from "../lib/router";
 import { Icon } from "../ui/icons";
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
@@ -211,10 +212,18 @@ function HelpContent({
                 name: "ChatGPT plan",
                 description: (
                   <>
-                    Install the Codex command-line tool. On the{" "}
-                    <Label>OpenAI</Label> card, choose{" "}
-                    <Label>Sign in to ChatGPT</Label>, then{" "}
-                    <Label>Subscription</Label>.
+                    On the <Label>ChatGPT account</Label> card, choose{" "}
+                    <Label>Sign in to ChatGPT</Label>.{" "}
+                    <NavLink
+                      label="Open ChatGPT account"
+                      onClick={() =>
+                        void router.navigate({
+                          page: "settings",
+                          section: "providers",
+                          targetId: "workspace-provider",
+                        })
+                      }
+                    />
                   </>
                 ),
               },
@@ -225,7 +234,17 @@ function HelpContent({
                     Install Claude Code and run{" "}
                     <InlineCode>claude auth login</InlineCode> in a terminal. On
                     the <Label>Anthropic</Label> card, choose{" "}
-                    <Label>Subscription</Label>.
+                    <Label>Claude Code Subscription</Label>.{" "}
+                    <NavLink
+                      label="Open Anthropic connection"
+                      onClick={() =>
+                        void router.navigate({
+                          page: "settings",
+                          section: "providers",
+                          targetId: "anthropic-provider",
+                        })
+                      }
+                    />
                   </>
                 ),
               },
@@ -239,7 +258,7 @@ function HelpContent({
                 description: (
                   <>
                     Enter the address of a server such as Ollama or LM Studio on
-                    the <Label>OpenAI-compatible</Label> card.
+                    the <Label>Local server</Label> card.
                   </>
                 ),
               },
@@ -289,9 +308,9 @@ function HelpContent({
             title="Check the preview"
             description={
               <>
-                Choose <Label>Start review</Label> to open the preview. It shows
-                each step, its provider, the files it can read, and the expected
-                usage. Choose <Label>Start review</Label> again when it looks
+                Choose <Label>Preview review</Label> to open the preview. It
+                shows each step, its provider, the files it can read, and the
+                expected usage. Choose <Label>Start review</Label> when it looks
                 right.
               </>
             }
@@ -746,7 +765,7 @@ function BadgeRow({
   return (
     <div className="flex items-start gap-3">
       <span
-        className={`text-[0.625rem] font-semibold uppercase px-1.5 py-0.5 rounded shrink-0 mt-0.5 whitespace-nowrap ${badgeColor}`}
+        className={`text-ui-meta font-semibold uppercase px-1.5 py-0.5 rounded shrink-0 mt-0.5 whitespace-nowrap ${badgeColor}`}
       >
         {badge}
       </span>

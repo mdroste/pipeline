@@ -1,3 +1,4 @@
+import ConversationReadingArea from "./workspace/ConversationReadingArea";
 import { useWorkspacePaneVisible } from "./workspacePaneVisibility";
 import { useAppPreferences, shouldSendMessage } from "../lib/appPreferences";
 import { isMac } from "../lib/platform";
@@ -43,6 +44,8 @@ interface Props {
   taskCards?: ReactNode;
   inspector?: ReactNode;
   inspectorOpen?: boolean;
+  inspectorTitle?: string;
+  onCloseInspector?: () => void;
   composerControls?: ReactNode;
   composerSetup?: ReactNode;
   /** A file drag is over the conversation, or dropped files are importing. */
@@ -71,6 +74,8 @@ interface Props {
   warnings?: string[];
   draft: string;
   disabled: boolean;
+  /** Draft editing is independent of whether a turn can be submitted. */
+  canEditDraft?: boolean;
   active: boolean;
   submitting: boolean;
   contextBusy: boolean;
@@ -128,6 +133,8 @@ export default function WorkspaceConversationView({
   taskCards,
   inspector,
   inspectorOpen = Boolean(inspector),
+  inspectorTitle = "Inspector",
+  onCloseInspector,
   composerControls,
   composerSetup,
   dropState = "idle",
@@ -153,6 +160,7 @@ export default function WorkspaceConversationView({
   warnings = [],
   draft,
   disabled,
+  canEditDraft = !disabled,
   active,
   submitting,
   contextBusy,
@@ -265,123 +273,126 @@ export default function WorkspaceConversationView({
             </button>
           </div>
         )}
-      {inspector && (
-        <div hidden={!inspectorOpen} className="workspace-assistant-inspector">
-          {inspector}
-        </div>
-      )}
-      <div
-        hidden={inspectorOpen}
-        ref={transcriptRef}
-        {...scrollHandlers}
-        className="workspace-transcript min-h-0 flex-1 overflow-auto"
+      <ConversationReadingArea
+        inspector={inspector}
+        open={inspectorOpen}
+        title={inspectorTitle}
+        onClose={onCloseInspector}
       >
-        <div className="workspace-transcript-content">
-          {(!snapshot ||
-            (!totalItems && !hasEarlier && !pendingUser && !streaming)) && (
-            <div className="workspace-chat-empty">
-              <WorkspaceIcon
-                name="message"
-                size={30}
-                style={{ margin: "0 auto" }}
+        <div
+          ref={transcriptRef}
+          {...scrollHandlers}
+          className="workspace-transcript min-h-0 flex-1 overflow-auto"
+        >
+          <div className="workspace-transcript-content">
+            {(!snapshot ||
+              (!totalItems && !hasEarlier && !pendingUser && !streaming)) && (
+              <div className="workspace-chat-empty">
+                <WorkspaceIcon
+                  name="message"
+                  size={30}
+                  style={{ margin: "0 auto" }}
+                />
+                <h2>
+                  {snapshot
+                    ? "What are you working on?"
+                    : "Start a conversation"}
+                </h2>
+                {snapshot && <p>Ask a question or add files.</p>}
+                {onNewConversation && (
+                  <button
+                    type="button"
+                    className="ui-page-button primary"
+                    onClick={onNewConversation}
+                  >
+                    New conversation
+                  </button>
+                )}
+              </div>
+            )}
+            {(transcriptStart > 0 || hasEarlier) && (
+              <button
+                type="button"
+                onClick={() => {
+                  beforePaging("earlier");
+                  onEarlier();
+                }}
+                disabled={loadingEarlier}
+                className="mx-auto block rounded border px-3 py-2 text-ui-label text-ink-muted"
+              >
+                {loadingEarlier
+                  ? "Loading earlier messages…"
+                  : "Show earlier messages"}
+              </button>
+            )}
+            {renderedItems.map((item) => {
+              const text = payloadText(item);
+              const failure = failures.afterItem.get(item.id);
+              return (
+                <Fragment key={item.id}>
+                  {text && (
+                    <TranscriptMessage
+                      id={item.id}
+                      text={text}
+                      role={roleFor(item)}
+                      selected={selectedMessage === item.id}
+                      workspaceId={snapshot?.session.workspaceId ?? undefined}
+                      conversationId={snapshot?.session.id}
+                    />
+                  )}
+                  {failure && <TurnFailure text={failure} />}
+                </Fragment>
+              );
+            })}
+            {failures.atEnd && transcriptEnd >= totalItems && (
+              <TurnFailure text={failures.atEnd} />
+            )}
+            {pendingUser && (
+              <article className="workspace-message workspace-message--user">
+                <div className="workspace-message-author">You</div>
+                <div className="workspace-message-body whitespace-pre-wrap">
+                  {pendingUser}
+                </div>
+              </article>
+            )}
+            {visible && (
+              <LiveMessage
+                store={streamStore}
+                assistantName={assistantName}
+                active={active}
               />
-              <h2>
-                {snapshot ? "What are you working on?" : "Start a conversation"}
-              </h2>
-              {snapshot && <p>Ask a question or add files.</p>}
-              {onNewConversation && (
-                <button
-                  type="button"
-                  className="ui-page-button primary"
-                  onClick={onNewConversation}
-                >
-                  New conversation
-                </button>
-              )}
+            )}
+            {taskCards}
+            {transcriptEnd < totalItems && (
+              <button
+                type="button"
+                onClick={() => {
+                  beforePaging("newer");
+                  onNewer();
+                }}
+                className="mx-auto block rounded border px-3 py-2 text-ui-label text-ink-muted"
+              >
+                Show {TRANSCRIPT_WINDOW} newer messages
+              </button>
+            )}
+          </div>
+          {(!following || transcriptEnd < totalItems) && (
+            // Out of flow at the end, so showing it never moves the text.
+            <div className="workspace-latest-control">
+              <button
+                type="button"
+                onClick={() => {
+                  follow(true);
+                  onLatest();
+                }}
+                className="rounded-lg px-2 py-1 text-ui-label text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800"
+              >
+                ↓ Latest
+              </button>
             </div>
           )}
-          {(transcriptStart > 0 || hasEarlier) && (
-            <button
-              type="button"
-              onClick={() => {
-                beforePaging("earlier");
-                onEarlier();
-              }}
-              disabled={loadingEarlier}
-              className="mx-auto block rounded border px-3 py-2 text-xs text-ink-muted"
-            >
-              {loadingEarlier
-                ? "Loading earlier messages…"
-                : "Show earlier messages"}
-            </button>
-          )}
-          {renderedItems.map((item) => {
-            const text = payloadText(item);
-            const failure = failures.afterItem.get(item.id);
-            return (
-              <Fragment key={item.id}>
-                {text && (
-                  <TranscriptMessage
-                    id={item.id}
-                    text={text}
-                    role={roleFor(item)}
-                    selected={selectedMessage === item.id}
-                    workspaceId={snapshot?.session.workspaceId ?? undefined}
-                    conversationId={snapshot?.session.id}
-                  />
-                )}
-                {failure && <TurnFailure text={failure} />}
-              </Fragment>
-            );
-          })}
-          {failures.atEnd && transcriptEnd >= totalItems && (
-            <TurnFailure text={failures.atEnd} />
-          )}
-          {pendingUser && (
-            <article className="workspace-message workspace-message--user">
-              <div className="workspace-message-author">You</div>
-              <div className="workspace-message-body whitespace-pre-wrap">
-                {pendingUser}
-              </div>
-            </article>
-          )}
-          {visible && (
-            <LiveMessage
-              store={streamStore}
-              assistantName={assistantName}
-              active={active}
-            />
-          )}
-          {taskCards}
-          {transcriptEnd < totalItems && (
-            <button
-              type="button"
-              onClick={() => {
-                beforePaging("newer");
-                onNewer();
-              }}
-              className="mx-auto block rounded border px-3 py-2 text-xs text-ink-muted"
-            >
-              Show {TRANSCRIPT_WINDOW} newer messages
-            </button>
-          )}
         </div>
-        {(!following || transcriptEnd < totalItems) && (
-          // Out of flow at the end, so showing it never moves the text.
-          <div className="workspace-latest-control">
-            <button
-              type="button"
-              onClick={() => {
-                follow(true);
-                onLatest();
-              }}
-              className="rounded-lg px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800"
-            >
-              ↓ Latest
-            </button>
-          </div>
-        )}
-      </div>
+      </ConversationReadingArea>
       <div className="workspace-conversation-notices">
         {requests}
         {notice && (
@@ -430,10 +441,8 @@ export default function WorkspaceConversationView({
               ref={messageRef}
               aria-label="Message"
               value={draft}
-              // Read-only during a response keeps keyboard focus here, where a
-              // disabled field would drop it.
               disabled={Boolean(onNewConversation)}
-              readOnly={disabled}
+              readOnly={!canEditDraft}
               onChange={(event) => onDraft(event.target.value)}
               onCompositionStart={() => {
                 composing.current = true;

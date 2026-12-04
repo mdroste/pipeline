@@ -84,6 +84,36 @@ fn manifest_must_be_signed_and_match_requested_release_and_runtime() {
 }
 
 #[test]
+fn a_signed_runtime_from_an_earlier_release_is_outdated_not_damaged() {
+    let fixture = fixture();
+    let key = fixture["public_key"].as_str().unwrap();
+    let write = |case: &str| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("manifest.json"),
+            fixture[case]["manifest"].as_str().unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("manifest.sig"),
+            fixture[case]["signature"].as_str().unwrap(),
+        )
+        .unwrap();
+        root
+    };
+    let old = write("wrong_runtime");
+    assert!(read_manifest(old.path(), key).is_err());
+    assert!(runtime_outdated_with_key(old.path(), key));
+    assert!(!runtime_outdated_with_key(write("windows").path(), key));
+    assert!(!runtime_outdated_with_key(
+        write("wrong_platform").path(),
+        key
+    ));
+    std::fs::write(old.path().join("manifest.sig"), "unsigned").unwrap();
+    assert!(!runtime_outdated_with_key(old.path(), key));
+}
+
+#[test]
 fn signed_inventory_cannot_be_replaced_with_locally_rehashed_files() {
     let (root, key) = prepared();
     std::fs::write(root.path().join(SERVER), "different-server").unwrap();

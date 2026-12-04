@@ -27,9 +27,22 @@ fn openai_chat_filter_excludes_specialty_and_responses_only_models() {
         "gpt-4o-search-preview",
         "omni-moderation-latest",
         "ft:gpt-4.1:org:custom",
+        "o1-pro",
+        "o3-pro",
+        "gpt-5-pro",
+        "gpt-5.2-pro-2025-12-11",
+        "gpt-3.5-turbo-instruct",
     ] {
         assert!(!is_openai_chat_model(model), "{model}");
     }
+}
+
+#[test]
+fn local_discovery_trims_the_base_url_like_the_chat_endpoint() {
+    assert_eq!(
+        local_models_base(" http://localhost:11434/v1/ "),
+        "http://localhost:11434/v1"
+    );
 }
 
 #[test]
@@ -151,6 +164,47 @@ fn identical_discovery_keys_share_one_operation() {
         assert_eq!(first.source, "shared");
         assert_eq!(second.source, "shared");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn completed_cli_catalogs_are_reused_until_an_explicit_refresh() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let probe = |key: DiscoveryKey, stale: bool| {
+            let calls = Arc::clone(&calls);
+            single_flight_discovery(key, move || async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                let mut catalog = test_catalog("probe");
+                catalog.stale = stale;
+                Ok(catalog)
+            })
+        };
+        let mut cli = test_discovery_key("cli-reuse");
+        cli.transport = "cli".into();
+        probe(cli.clone(), false).await.unwrap();
+        probe(cli.clone(), false).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        resolution::forget_completed_flight(&cli);
+        probe(cli.clone(), false).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        resolution::forget_completed_flight(&cli);
+
+        // Stale fallbacks and API catalogs are not kept in memory.
+        calls.store(0, Ordering::SeqCst);
+        let mut stale = test_discovery_key("cli-stale");
+        stale.transport = "cli".into();
+        probe(stale.clone(), true).await.unwrap();
+        probe(stale, true).await.unwrap();
+        let api = test_discovery_key("api-no-reuse");
+        probe(api.clone(), false).await.unwrap();
+        probe(api, false).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
     });
 }
 

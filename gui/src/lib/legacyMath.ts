@@ -4,6 +4,8 @@
  * signal. It never infers missing operators or subscripts. Unknown words and
  * malformed expressions stay text; callers protect Markdown code and links.
  */
+import { looksLikeGreekProse } from "./bareMath";
+
 export interface LegacyMathSpan {
   start: number;
   end: number;
@@ -184,6 +186,7 @@ function parse(source: string, start: number): Part | null {
 /** Offsets always refer to the supplied source, never a normalized copy. */
 export function legacyMathSpans(source: string): LegacyMathSpan[] {
   const spans: LegacyMathSpan[] = [];
+  if (looksLikeGreekProse(source)) return spans;
   for (let start = 0; start < source.length;) {
     const previous = source[start - 1] ?? "";
     if (WORD.test(previous) || /[\\/$^]/.test(previous)) {

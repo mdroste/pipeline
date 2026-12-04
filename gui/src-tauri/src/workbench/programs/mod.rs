@@ -16,6 +16,7 @@ pub mod delivery;
 pub mod experiments;
 pub mod followups;
 pub mod monitors;
+pub(crate) mod notices;
 #[cfg(test)]
 mod tests;
 pub mod theory;

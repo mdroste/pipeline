@@ -150,6 +150,130 @@ type ViewerProbe = {
   scaleValue: string;
   scaleAssignments: string[];
 };
+it("reveals tools on demand and restores focus after closing search", async () => {
+  const { container } = render(
+    <PdfReader
+      documentKey="tools"
+      title="Paper"
+      load={async () => "JVBERg=="}
+      onSelection={vi.fn()}
+    />,
+  );
+  await screen.findByText("of 2");
+  expect(screen.queryByLabelText("Find in PDF")).not.toBeInTheDocument();
+  expect(screen.queryByText("Rotate clockwise")).not.toBeInTheDocument();
+  fireEvent.keyDown(container.querySelector(".pdf-scroll-container")!, {
+    key: "f",
+    ctrlKey: true,
+  });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Find in PDF")).toHaveFocus(),
+  );
+  fireEvent.change(screen.getByLabelText("Find in PDF"), {
+    target: { value: "Euler" },
+  });
+  fireEvent.keyDown(screen.getByLabelText("Find in PDF"), {
+    key: "Enter",
+    shiftKey: true,
+  });
+  expect(last(mocks.events)).toMatchObject({
+    name: "find",
+    value: { query: "Euler", findPrevious: true, type: "again" },
+  });
+  const bus = (
+    last(mocks.options) as {
+      eventBus: { dispatch: (name: string, value: unknown) => void };
+    }
+  ).eventBus;
+  act(() =>
+    bus.dispatch("updatefindmatchescount", {
+      matchesCount: { current: 1, total: 3 },
+    }),
+  );
+  expect(screen.getByLabelText("Search matches")).toHaveTextContent("1 / 3");
+  act(() =>
+    bus.dispatch("updatefindcontrolstate", {
+      matchesCount: { current: 2, total: 3 },
+    }),
+  );
+  expect(screen.getByLabelText("Search matches")).toHaveTextContent("2 / 3");
+  fireEvent.keyDown(screen.getByLabelText("Find in PDF"), { key: "Escape" });
+  expect(screen.queryByLabelText("Find in PDF")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Find text" })).toHaveFocus();
+  expect(last(mocks.events)).toMatchObject({ name: "findbarclose" });
+  fireEvent.click(screen.getByRole("button", { name: "More PDF tools" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Select region/ }));
+  expect(container.querySelector(".pdf-scroll-container")).toHaveClass(
+    "pdf-region-mode",
+  );
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(container.querySelector(".pdf-scroll-container")).not.toHaveClass(
+    "pdf-region-mode",
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Zoom:/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Fit page" }));
+  expect(viewer().scaleValue).toBe("page-fit");
+  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Outline" }));
+  expect(screen.getByRole("button", { name: "Introduction" })).toBeVisible();
+});
+
+it("windows thumbnails while scrolling and follows page jumps in long documents", async () => {
+  mocks.getDocument.mockReturnValue({
+    promise: Promise.resolve(pdfDocument(500)),
+    destroy: mocks.destroy,
+  });
+  render(
+    <PdfReader
+      documentKey="very-long"
+      title="Paper"
+      load={async () => "JVBERg=="}
+    />,
+  );
+  await screen.findByText("of 500");
+  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  const thumbnails = screen.getByLabelText("Page thumbnails");
+  expect(
+    screen.getAllByRole("button", { name: /^Open page/ }).length,
+  ).toBeLessThan(15);
+  fireEvent.scroll(thumbnails, { target: { scrollTop: 100 * 176 } });
+  expect(
+    screen.getByRole("button", { name: "Open page 101" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Open page 1" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button", { name: /^Open page/ }).length,
+  ).toBeLessThan(15);
+  fireEvent.click(screen.getByRole("button", { name: "Open page 101" }));
+  expect(viewer().page).toBe(101);
+  expect(screen.getByRole("button", { name: "Open page 101" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const input = screen.getByLabelText("PDF page number");
+  fireEvent.change(input, { target: { value: "450" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByRole("button", { name: "Open page 450" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(thumbnails.scrollTop).toBeGreaterThan(400 * 176);
+  fireEvent.keyDown(thumbnails, { key: "End" });
+  expect(viewer().page).toBe(500);
+  expect(screen.getByRole("button", { name: "Open page 500" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.keyDown(thumbnails, { key: "Home" });
+  expect(viewer().page).toBe(1);
+  expect(screen.getByRole("button", { name: "Open page 1" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
 const viewer = () => last(mocks.viewers) as unknown as ViewerProbe;
 it("loads only supplied bytes with text and annotation layers, and routes external links", async () => {
   const { container, unmount } = render(
@@ -173,6 +297,7 @@ it("loads only supplied bytes with text and annotation layers, and routes extern
   });
   fireEvent.click(screen.getByLabelText("Next PDF page"));
   expect(screen.getByLabelText("PDF page number")).toHaveValue("1");
+  fireEvent.click(screen.getByRole("button", { name: "Find text" }));
   fireEvent.change(screen.getByLabelText("Find in PDF"), {
     target: { value: "Euler" },
   });
@@ -209,6 +334,27 @@ it("offers the existing page-image fallback when PDF bytes cannot load", async (
   );
   fireEvent.click(screen.getByRole("button", { name: "Use page images" }));
   expect(screen.getByText("Retained page image")).toBeVisible();
+});
+
+it("shows the backend's message when a captured PDF can't be opened", async () => {
+  // workbench_file_open rejects with a structured WorkbenchError, not an Error.
+  const read = vi.fn().mockRejectedValue({
+    kind: "notFound",
+    message: "This checkpoint was removed.",
+    recovery: "Open the current version instead.",
+  });
+  render(
+    <PdfReader
+      title="Paper"
+      documentKey="pruned"
+      capture={{ id: "paper", read, release: vi.fn() }}
+    />,
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "This checkpoint was removed. Open the current version instead.",
+  );
+  expect(alert).not.toHaveTextContent("[object Object]");
 });
 
 it("aborts replaced viewers, clears document references, and detaches scroll listeners", async () => {
@@ -342,6 +488,31 @@ it("goes to a typed page only on Enter or blur, and ignores fractional pages", a
   expect(viewer().page).toBe(2);
 });
 
+it("returns to a linked page each time the same page link is followed", async () => {
+  const load = async () => "JVBERg==";
+  const { rerender } = render(
+    <PdfReader
+      documentKey="linked"
+      title="Paper"
+      reveal={{ page: 2 }}
+      load={load}
+    />,
+  );
+  await screen.findByText("of 2");
+  await waitFor(() => expect(viewer().page).toBe(2));
+  // The researcher scrolls back to page 1.
+  viewer().page = 1;
+  rerender(
+    <PdfReader
+      documentKey="linked"
+      title="Paper"
+      reveal={{ page: 2 }}
+      load={load}
+    />,
+  );
+  expect(viewer().page).toBe(2);
+});
+
 it("starts thumbnails and search afresh for a different document", async () => {
   mocks.getDocument.mockReturnValue({
     promise: Promise.resolve(pdfDocument(30)),
@@ -352,10 +523,12 @@ it("starts thumbnails and search afresh for a different document", async () => {
     <PdfReader documentKey="long" title="Paper" load={load} />,
   );
   await screen.findByText("of 30");
-  fireEvent.click(screen.getByRole("button", { name: "Thumbnails" }));
-  fireEvent.click(screen.getByRole("button", { name: "Next 12" }));
-  fireEvent.click(screen.getByRole("button", { name: "Next 12" }));
+  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  fireEvent.scroll(screen.getByLabelText("Page thumbnails"), {
+    target: { scrollTop: 24 * 176 },
+  });
   expect(screen.getByLabelText("Open page 25")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Find text" }));
   fireEvent.change(screen.getByLabelText("Find in PDF"), {
     target: { value: "Euler" },
   });
@@ -367,7 +540,10 @@ it("starts thumbnails and search afresh for a different document", async () => {
   await screen.findByText("of 5");
   expect(screen.getByLabelText("Find in PDF")).toHaveValue("");
   expect(screen.getAllByLabelText(/^Open page/)).toHaveLength(5);
-  expect(screen.getByRole("button", { name: "Previous 12" })).toBeDisabled();
+  expect(screen.getByLabelText("Page thumbnails").scrollTop).toBe(0);
+  expect(
+    screen.queryByRole("button", { name: "Next 12" }),
+  ).not.toBeInTheDocument();
 });
 
 it("fits a reader opened in a hidden pane once it is shown, and refits on resize", async () => {
@@ -596,4 +772,67 @@ it("renews an evicted captured PDF token against the same revision and releases 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("keeps the reading position when a rebuilt file reloads", async () => {
+  mocks.getDocument.mockReturnValue({
+    promise: Promise.resolve(pdfDocument(2)),
+    destroy: mocks.destroy,
+  });
+  const load = async () => "JVBERg==";
+  const viewer = () => last(mocks.viewers) as unknown as ViewerProbe;
+  const { rerender } = render(
+    <PdfReader
+      documentKey="a:p:h1"
+      positionKey="a:p"
+      title="Paper"
+      load={load}
+    />,
+  );
+  await screen.findByText("of 2");
+  act(() => {
+    (viewer() as unknown as { currentPageNumber: number }).currentPageNumber =
+      2;
+  });
+  expect(JSON.parse(localStorage.getItem("pipeline.pdf.a:p")!)).toMatchObject({
+    page: 2,
+  });
+
+  rerender(
+    <PdfReader
+      documentKey="a:p:h2"
+      positionKey="a:p"
+      title="Paper"
+      load={load}
+    />,
+  );
+  await waitFor(() => expect(mocks.viewers).toHaveLength(2));
+  await waitFor(() => expect(viewer().page).toBe(2));
+  expect(screen.getByLabelText("PDF page number")).toHaveValue("2");
+  expect(localStorage.getItem("pipeline.pdf.a:p:h1")).toBeNull();
+  expect(localStorage.getItem("pipeline.pdf.a:p:h2")).toBeNull();
+});
+
+it("reads a position saved per version, then forgets the per-version keys", async () => {
+  localStorage.setItem("pipeline.pdf.a:p:h1", JSON.stringify({ page: 2 }));
+  localStorage.setItem("pipeline.pdf.a:p:h0", JSON.stringify({ page: 1 }));
+  localStorage.setItem(
+    "pipeline.pdf.a:p/other.pdf",
+    JSON.stringify({ page: 1 }),
+  );
+  render(
+    <PdfReader
+      documentKey="a:p:h1"
+      positionKey="a:p"
+      title="Paper"
+      load={async () => "JVBERg=="}
+    />,
+  );
+  await screen.findByText("of 2");
+  await waitFor(() =>
+    expect((last(mocks.viewers) as unknown as ViewerProbe).page).toBe(2),
+  );
+  expect(localStorage.getItem("pipeline.pdf.a:p:h1")).toBeNull();
+  expect(localStorage.getItem("pipeline.pdf.a:p:h0")).toBeNull();
+  expect(localStorage.getItem("pipeline.pdf.a:p/other.pdf")).not.toBeNull();
 });

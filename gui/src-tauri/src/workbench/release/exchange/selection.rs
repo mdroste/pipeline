@@ -14,6 +14,9 @@ pub(super) struct Package {
     pub(super) objects: BTreeMap<(String, String), Value>,
     pub(super) titles: BTreeMap<(String, String), String>,
     pub(super) blobs: BTreeMap<String, (PathBuf, String, u64, String)>,
+    /// For each packaged blob, the sender artifact IDs it holds and their
+    /// media kinds.
+    pub(super) blob_artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub(super) external: Vec<ExternalReference>,
     pub(super) limitations: BTreeSet<String>,
     /// Selected paper files that can't travel, which stop an export.
@@ -30,12 +33,23 @@ pub(super) struct Index {
     papers: HashSet<String>,
     source_versions: HashMap<String, String>,
     sources: HashSet<String>,
-    artifacts: HashMap<String, (String, String, u64, String)>,
+    artifacts: HashMap<String, (String, String, u64, String, String)>,
     claims: HashSet<String>,
     claim_versions: HashMap<String, String>,
     evidence: HashSet<String>,
 }
+#[cfg(test)]
+thread_local! { static INDEX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+/// How many project indexes this thread has built, so a test can bound the
+/// work an import plan does.
+#[cfg(test)]
+pub(super) fn index_builds() -> usize {
+    INDEX_BUILDS.with(std::cell::Cell::get)
+}
+
 pub(super) fn index(store: &Store, ws: &str) -> WorkbenchResult<Index> {
+    #[cfg(test)]
+    INDEX_BUILDS.with(|builds| builds.set(builds.get() + 1));
     let conn = store.connection()?;
     let mut records = HashMap::new();
     let mut stmt = conn
@@ -81,7 +95,7 @@ pub(super) fn index(store: &Store, ws: &str) -> WorkbenchResult<Index> {
         .map(|(a, _)| a)
         .collect();
     let mut artifacts = HashMap::new();
-    let mut stmt = conn.prepare("SELECT id,storage_reference,content_hash,size_bytes,origin FROM artifacts WHERE workspace_id=?1").map_err(err)?;
+    let mut stmt = conn.prepare("SELECT id,storage_reference,content_hash,size_bytes,origin,media_kind FROM artifacts WHERE workspace_id=?1").map_err(err)?;
     for row in stmt
         .query_map([ws], |r| {
             Ok((
@@ -90,12 +104,13 @@ pub(super) fn index(store: &Store, ws: &str) -> WorkbenchResult<Index> {
                 r.get::<_, String>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
             ))
         })
         .map_err(err)?
     {
-        let (id, reference, hash, size, origin) = row.map_err(err)?;
-        artifacts.insert(id, (reference, hash, size.max(0) as u64, origin));
+        let (id, reference, hash, size, origin, media) = row.map_err(err)?;
+        artifacts.insert(id, (reference, hash, size.max(0) as u64, origin, media));
     }
     let claims = list("SELECT id,id FROM claims WHERE workspace_id=?1")?
         .into_iter()
@@ -151,6 +166,10 @@ fn truncate(text: Option<String>, note: &mut BTreeSet<String>, label: &str) -> O
     })
 }
 
+/// One object as a package holds it. `pack_text` names each paper revision's
+/// and source version's extracted text by its hash (`blobs/<hash>.txt`), which
+/// reads every text file. A content comparison ignores text references (see
+/// `fingerprint`), so it skips that work.
 pub(super) fn load_object(
     store: &Store,
     ws: &str,
@@ -158,6 +177,7 @@ pub(super) fn load_object(
     kind: &str,
     id: &str,
     pkg: &mut Package,
+    pack_text: bool,
 ) -> WorkbenchResult<Option<(Value, String)>> {
     let conn = store.connection()?;
     Ok(match kind {
@@ -178,7 +198,7 @@ pub(super) fn load_object(
             let mut encoded = Vec::new();
             for r in revisions {
                 let mut v = serde_json::to_value(&r).map_err(err)?;
-                if let Some(reference) = &r.text_reference {
+                if let Some(reference) = r.text_reference.as_ref().filter(|_| pack_text) {
                     let path = PathBuf::from(reference);
                     if path.is_file() {
                         let (hash, size) = hash_file(&path)?;
@@ -195,7 +215,7 @@ pub(super) fn load_object(
                     }
                 }
                 if let Some(aid) = &r.compiled_artifact_id {
-                    if let Some((_, hash, _, _)) = ix.artifacts.get(aid) {
+                    if let Some((_, hash, ..)) = ix.artifacts.get(aid) {
                         v["compiledSha256"] = Value::String(hash.clone());
                     }
                 }
@@ -274,7 +294,8 @@ pub(super) fn load_object(
                 .map_err(err)?;
             let mut encoded = Vec::new();
             for mut v in versions {
-                if let Some(reference) = v["textReference"].as_str().map(str::to_string) {
+                let reference = v["textReference"].as_str().filter(|_| pack_text);
+                if let Some(reference) = reference.map(str::to_string) {
                     let path = PathBuf::from(&reference);
                     if path.is_file() {
                         let (hash, size) = hash_file(&path)?;
@@ -333,7 +354,7 @@ pub(super) fn load_object(
             let mut v = serde_json::to_value(&e).map_err(err)?;
             if e.target_type == "artifact" {
                 include_artifact(ix, &e.target_id, "evidence_target", pkg);
-                if let Some((_, hash, _, _)) = ix.artifacts.get(&e.target_id) {
+                if let Some((_, hash, ..)) = ix.artifacts.get(&e.target_id) {
                     v["targetSha256"] = Value::String(hash.clone());
                 }
             }
@@ -352,7 +373,7 @@ pub(super) fn load_object(
     })
 }
 fn include_artifact(ix: &Index, artifact_id: &str, role: &str, pkg: &mut Package) {
-    let Some((reference, hash, size, origin)) = ix.artifacts.get(artifact_id) else {
+    let Some((reference, hash, size, origin, media)) = ix.artifacts.get(artifact_id) else {
         pkg.external.push(ExternalReference {
             kind: "artifact".into(),
             id: artifact_id.into(),
@@ -402,6 +423,10 @@ fn include_artifact(ix: &Index, artifact_id: &str, role: &str, pkg: &mut Package
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| hash.clone())
     );
+    pkg.blob_artifacts
+        .entry(name.clone())
+        .or_default()
+        .insert(artifact_id.into(), media.clone());
     pkg.blobs
         .entry(name)
         .or_insert((path, hash.clone(), *size, role.into()));
@@ -515,6 +540,7 @@ pub(super) fn collect(
         objects: BTreeMap::new(),
         titles: BTreeMap::new(),
         blobs: BTreeMap::new(),
+        blob_artifacts: BTreeMap::new(),
         external: Vec::new(),
         limitations: BTreeSet::new(),
         unpackaged: Vec::new(),
@@ -567,7 +593,7 @@ pub(super) fn collect(
         if pkg.objects.len() >= MAX_OBJECTS {
             return Err(too_many_objects(&pkg, &queue, &kind));
         }
-        let Some((value, title)) = load_object(store, ws, &ix, &kind, &id, &mut pkg)? else {
+        let Some((value, title)) = load_object(store, ws, &ix, &kind, &id, &mut pkg, true)? else {
             pkg.external.push(ExternalReference {
                 kind: kind.clone(),
                 id: id.clone(),

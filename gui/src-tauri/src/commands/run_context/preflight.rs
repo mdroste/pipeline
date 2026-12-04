@@ -24,7 +24,7 @@ pub(in crate::commands) async fn check_snapshot_dependencies(
         if let Some(codex) = report.deps.iter_mut().find(|dep| dep.name == "Codex CLI") {
             apply_workflow_codex_status(
                 codex,
-                Box::pin(crate::pipeline::codex_server::workflow_codex_status()).await,
+                Box::pin(crate::pipeline::codex_server::workflow_codex_connection_status()).await,
             );
         }
         report.ready = report.deps.iter().all(crate::deps::dependency_ready);
@@ -308,14 +308,23 @@ pub(in crate::commands) fn validate_named_input_paths(
                     ));
                 }
                 if !slot.mime_types.is_empty() {
-                    let mime = match extension.as_str() {
-                        "pdf" => "application/pdf",
-                        "tex" => "application/x-tex",
-                        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                        _ => "application/octet-stream",
+                    // The first name is the one reported; the rest are
+                    // common aliases a workflow may list instead.
+                    let names: &[&str] = match extension.as_str() {
+                        "pdf" => &["application/pdf"],
+                        "tex" => &["application/x-tex", "text/x-tex"],
+                        "docx" => &["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+                        "pptx" => &["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+                        "md" | "markdown" => &["text/markdown", "text/x-markdown"],
+                        "txt" => &["text/plain"],
+                        _ => &["application/octet-stream"],
                     };
-                    if !slot.mime_types.iter().any(|allowed| allowed == mime) {
+                    let mime = names[0];
+                    if !slot.mime_types.iter().any(|allowed| {
+                        names
+                            .iter()
+                            .any(|name| allowed.trim().eq_ignore_ascii_case(name))
+                    }) {
                         return Err(format!(
                             "Named input '{label}' has MIME type '{mime}', which this workflow does not accept"
                         ));

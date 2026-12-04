@@ -269,3 +269,38 @@ describe("ProjectsPage", () => {
     );
   });
 });
+
+it("lists the reports added before 'Add reports for same input' failed", async () => {
+  const member = { ...project, run_ids: ["run_1"] };
+  const second = { ...run, run_id: "run_2", title: "Revision 3" };
+  const third = { ...run, run_id: "run_3", title: "Revision 4" };
+  invoke.mockReset();
+  invoke.mockImplementation((command: string, args?: { runId?: string }) => {
+    if (command === "list_projects")
+      return Promise.resolve({ projects: [member], warnings: [] });
+    if (command === "list_runs") return Promise.resolve([run, second, third]);
+    if (command === "sync_project_issue_ledger")
+      return Promise.resolve({
+        schema_version: 1,
+        project_id: project.id,
+        updated: project.updated,
+        issues: [],
+        warnings: [],
+      });
+    if (command === "set_project_run") {
+      if (args?.runId === "run_3")
+        return Promise.reject(new Error("That report is in the Trash."));
+      return Promise.resolve({ ...member, run_ids: ["run_1", "run_2"] });
+    }
+    return Promise.reject(new Error(`unexpected command: ${command}`));
+  });
+  const user = userEvent.setup();
+  render(<ProjectsPage onOpenRun={vi.fn()} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Add reports for same input" }),
+  );
+  expect(await screen.findByText("That report is in the Trash.")).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2),
+  );
+});

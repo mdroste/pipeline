@@ -215,14 +215,41 @@ fn publish() {
 
 /// Publish a changed concurrency limit and start reviews it now allows.
 pub(crate) fn settings_changed() {
+    *lock_limit() = None;
     publish();
     pump();
 }
 
+/// The concurrency limit last read from Settings, and when. Loading Settings
+/// decrypts every stored key, too much for each stage event of each run.
+static LIMIT: std::sync::Mutex<Option<(std::time::Instant, usize)>> = std::sync::Mutex::new(None);
+/// How long a read limit is used before Settings are read again. Saving
+/// Settings in the app refreshes it at once; this bounds other writers.
+const LIMIT_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn lock_limit() -> std::sync::MutexGuard<'static, Option<(std::time::Instant, usize)>> {
+    LIMIT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn concurrency_limit() -> usize {
-    crate::settings::load_persisted()
-        .max_concurrent_reviews
-        .clamp(1, 4) as usize
+    cached_limit(&mut lock_limit(), std::time::Instant::now(), || {
+        crate::settings::load_persisted().max_concurrent_reviews
+    })
+}
+
+fn cached_limit(
+    cache: &mut Option<(std::time::Instant, usize)>,
+    now: std::time::Instant,
+    read: impl FnOnce() -> u32,
+) -> usize {
+    match *cache {
+        Some((read_at, limit)) if now.saturating_duration_since(read_at) < LIMIT_TTL => limit,
+        _ => {
+            let limit = read().clamp(1, 4) as usize;
+            *cache = Some((now, limit));
+            limit
+        }
+    }
 }
 
 fn is_finished(status: &QueuedRunStatus) -> bool {
@@ -653,10 +680,18 @@ pub async fn enqueue_rerun(
     expected_fingerprint: Option<String>,
 ) -> Result<QueuedRun, String> {
     let parent_hold = crate::runs::hold_from_retention(&run_id);
-    let _ = crate::runs::recover_resumable_runs();
-    let parent = crate::runs::load_manifest(&run_id)?;
-    let plan = super::rerun::RerunPlan::prepare(&parent, only_failed)?;
-    plan.verify(expected_fingerprint.as_deref())?;
+    // The plan must match the one `rerun_requirements` showed, so the parent
+    // is read as it is; the re-run recovers it when it starts. Reading the
+    // manifest, Settings and saved workflow is file work, kept off the runtime.
+    let parent_id = run_id.clone();
+    let (parent, plan) = tokio::task::spawn_blocking(move || {
+        let parent = crate::runs::load_manifest(&parent_id)?;
+        let plan = super::rerun::RerunPlan::prepare(&parent, only_failed)?;
+        plan.verify(expected_fingerprint.as_deref())?;
+        Ok::<_, String>((parent, plan))
+    })
+    .await
+    .map_err(|e| format!("The re-run could not be prepared: {e}"))??;
     let launch = Launch::rerun(
         run_id.clone(),
         parent_hold,
@@ -715,6 +750,18 @@ pub async fn dismiss_queued_runs(key: Option<String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_concurrency_limit_is_read_again_only_after_it_expires() {
+        let start = std::time::Instant::now();
+        let mut cache = None;
+        assert_eq!(cached_limit(&mut cache, start, || 3), 3);
+        let unread = || -> u32 { panic!("Settings were read again") };
+        assert_eq!(cached_limit(&mut cache, start + LIMIT_TTL / 2, unread), 3);
+        assert_eq!(cached_limit(&mut cache, start + LIMIT_TTL, || 9), 4);
+        cache = None;
+        assert_eq!(cached_limit(&mut cache, start, || 0), 1);
+    }
 
     fn finished(key: &str, at: u64, result: bool) -> Entry {
         Entry {

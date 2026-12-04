@@ -143,3 +143,20 @@
     max-height: calc(100dvh - 2rem);
   }
 }
+
+.search-summary {
+  padding: 0 var(--ui-space-4) var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.search-scope-details {
+  margin-top: var(--ui-space-1);
+}
+.search-scope-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.search-scope-details p {
+  margin-block: var(--ui-space-2);
+  line-height: 1.5;
+}

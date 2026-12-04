@@ -41,6 +41,32 @@ it("includes finished step automations, discloses pagination, and loads the next
   await waitFor(() => expect(result.current.tasks).toHaveLength(53));
   expect(new Set(result.current.tasks.map((task) => task.id)).size).toBe(53);
   expect(result.current.moreTasks).toBe(false);
+  await waitFor(() => expect(result.current.tasks[52].projectId).toBe("p"));
+  expect(result.current.tasks[0].projectId).toBe("p");
+});
+it("reads only the next automations when more are shown", async () => {
+  const rows = Array.from({ length: 53 }, (_, i) => ({
+    id: String(i),
+    name: `Automation ${i}`,
+  }));
+  mocks.tasks.mockImplementation((_view, _session, offset) =>
+    Promise.resolve(rows.slice(offset, offset + 51)),
+  );
+  const { result } = renderHook(useSearchSources);
+  await waitFor(() => expect(result.current.states.Automations).toBe("ready"));
+  await waitFor(() => expect(result.current.states.Reviews).toBe("ready"));
+  const projects = result.current.projects;
+  mocks.tasks.mockClear();
+  mocks.task.mockClear();
+  act(() => result.current.loadMoreTasks());
+  await waitFor(() => expect(result.current.states.Automations).toBe("ready"));
+  expect(result.current.tasks).toHaveLength(53);
+  expect(mocks.tasks).toHaveBeenCalledTimes(1);
+  expect(mocks.tasks).toHaveBeenCalledWith("session", null, 50, true);
+  expect(mocks.task).toHaveBeenCalledTimes(3);
+  expect(mocks.projects).toHaveBeenCalledTimes(1);
+  expect(mocks.reviews).toHaveBeenCalledTimes(1);
+  expect(result.current.projects).toBe(projects);
 });
 it("keeps names when project associations fail and retries the missing scope", async () => {
   mocks.task.mockRejectedValueOnce(new Error("unavailable"));

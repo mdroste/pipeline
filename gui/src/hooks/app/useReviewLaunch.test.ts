@@ -362,6 +362,35 @@ it("keeps a Workspace handoff's identity through review preview and queuing", as
   );
 });
 
+it("leaves the review setup alone when the page cannot be left", async () => {
+  const { router } = await import("../../lib/router");
+  const { result } = await setupReview();
+  vi.mocked(router.navigate).mockResolvedValueOnce(false);
+  await act(async () => {
+    await result.current.launch.handleWorkspaceReviewHandoff({
+      version: 1,
+      id: "handoff",
+      workspaceId: "ws",
+      sessionId: null,
+      paperId: "doc",
+      revisionId: "rev",
+      contentHash: "hash",
+      mediaKind: "pdf",
+      stagedPath: "/deck.pdf",
+      inputInterpretation: "document",
+      metadata: { documentType: "slides" },
+      externalReference: null,
+      createdAt: "now",
+      linkedAt: null,
+    });
+  });
+  expect(router.navigate).toHaveBeenCalledWith({ page: "main" });
+  expect(result.current.setup.paperPath).toBe("/paper.pdf");
+  expect(result.current.setup.inputSelection).toEqual(selection);
+  expect(client.switchProfile).not.toHaveBeenCalled();
+  expect(result.current.setup.pendingRun).toBeNull();
+});
+
 it("uses Slide Review for a slide document and Paper Review for a paper", async () => {
   const { result } = await setupReview();
   for (const [type, profile] of [

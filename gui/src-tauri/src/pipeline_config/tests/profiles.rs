@@ -87,9 +87,11 @@ fn invalid_step_ids_are_rejected_instead_of_rewritten() {
 }
 
 #[test]
-fn bundle_preflight_rejects_bad_graphs_duplicates_and_missing_active_profile() {
+fn bundle_preflight_rejects_duplicates_and_missing_active_profile() {
+    // A profile that fails today's rules is kept as saved, not refused.
     let cycle = vec![step_dep("a", &["b"]), step_dep("b", &["a"])];
-    assert!(validate_bundle_profiles(&[bundle_profile("one", cycle)], "one").is_err());
+    let restored = validate_bundle_profiles(&[bundle_profile("one", cycle)], "one").unwrap();
+    assert!(restored[0].2.is_some());
 
     let duplicate_ids = vec![
         bundle_profile("same", Vec::new()),
@@ -106,11 +108,12 @@ fn bundle_preflight_rejects_bad_graphs_duplicates_and_missing_active_profile() {
         }],
     )];
     assert!(validate_bundle_profiles(&valid, "missing").is_err());
-    assert!(validate_bundle_profiles(&valid, "one").is_ok());
+    let restored = validate_bundle_profiles(&valid, "one").unwrap();
+    assert_eq!(restored[0].2, None);
 }
 
 #[test]
-fn bundle_preflight_rejects_invalid_profile_metadata() {
+fn bundle_profiles_that_fail_todays_rules_are_kept_as_saved() {
     let mut profile = bundle_profile("one", Vec::new());
     profile.variables = vec![
         VarSpec {
@@ -130,11 +133,29 @@ fn bundle_preflight_rejects_invalid_profile_metadata() {
             ..Default::default()
         },
     ];
-    assert!(validate_bundle_profiles(&[profile], "one").is_err());
+    let restored = validate_bundle_profiles(&[profile], "one").unwrap();
+    assert!(restored[0]
+        .2
+        .as_deref()
+        .is_some_and(|reason| !reason.is_empty()));
 
-    let mut profile = bundle_profile("one", Vec::new());
-    profile.extraction.input_mode = "socket".into();
-    assert!(validate_bundle_profiles(&[profile], "one").is_err());
+    // A backup from before the `invalid` marker existed, holding a profile
+    // that passed the older release's rules, restores whole.
+    let mut legacy = bundle_profile("legacy", Vec::new());
+    legacy.extraction.input_mode = "socket".into();
+    let mut good = bundle_profile(
+        "good",
+        vec![StepConfig {
+            id: "synthesis".into(),
+            phase: Phase::Sequential,
+            ..Default::default()
+        }],
+    );
+    good.name = "Good".into();
+    let restored = validate_bundle_profiles(&[legacy, good], "legacy").unwrap();
+    assert_eq!(restored.len(), 2);
+    assert!(restored[0].2.is_some());
+    assert_eq!(restored[1].2, None);
 }
 
 #[test]

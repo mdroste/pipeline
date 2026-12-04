@@ -1,7 +1,5 @@
 .settings-shell {
   @apply flex h-full min-h-0 min-w-0 overflow-hidden bg-sunken text-ink;
-  --ui-control-height: 2rem;
-  --ui-control-height-sm: 1.875rem;
   --settings-row-padding: 0.5rem;
   --settings-card-padding: 1rem;
 }
@@ -10,10 +8,10 @@
   container: settings-content / inline-size;
 }
 .settings-eyebrow {
-  @apply mb-2 text-[0.6875rem] font-semibold uppercase tracking-widest text-ink-muted;
+  @apply mb-2 text-ui-meta font-semibold uppercase tracking-widest text-ink-muted;
 }
 .settings-save-status {
-  @apply mx-3 mt-4 max-w-full border-t border-gray-200 pt-4 text-[0.6875rem] leading-relaxed dark:border-neutral-800;
+  @apply mx-3 mt-4 max-w-full border-t border-gray-200 pt-4 text-ui-meta leading-relaxed dark:border-neutral-800;
   overflow-wrap: anywhere;
 }
 .settings-save-status:empty {
@@ -50,7 +48,7 @@
   @apply cursor-pointer text-[0.8125rem] font-medium;
 }
 .settings-disclosure summary > span {
-  @apply ml-1.5 text-[0.6875rem] font-normal text-ink-muted;
+  @apply ml-1.5 text-ui-meta font-normal text-ink-muted;
 }
 .settings-shell button:focus-visible,
 .settings-shell summary:focus-visible {
@@ -191,14 +189,7 @@
 .settings-row-control select {
   font-size: var(--ui-text-label);
 }
-:root #interface-density select {
-  display: block;
-  width: 8.5rem;
-  max-width: 100%;
-  min-height: var(--ui-control-height-sm);
-  margin-left: auto;
-  padding-block: 0.25rem;
-}
+
 .settings-toggle button {
   margin-top: 0;
 }
@@ -298,7 +289,7 @@
 }
 .settings-status-badge {
   @apply inline-block rounded-md bg-sunken text-ink-muted;
-  font-size: 0.6875rem;
+  font-size: var(--ui-text-meta);
   line-height: 1.5;
   padding: 0.125rem 0.4375rem;
   font-weight: 500;
@@ -492,7 +483,4 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
   line-height: 1.45;
-}
-:root .settings-shell select:not([multiple]):is(:not([size]), [size="1"]) {
-  padding-block: 0.3125rem;
 }

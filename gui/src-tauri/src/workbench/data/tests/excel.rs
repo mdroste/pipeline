@@ -330,3 +330,18 @@ fn viewer_pages_keep_blank_rows_past_the_preview_length() {
     assert_eq!(inside.rows[139][0].as_deref(), Some("r239"));
     assert_eq!(inside.rows.len(), 140);
 }
+
+#[test]
+fn empty_shared_strings_count_toward_the_shared_string_limit() {
+    let mut table = String::with_capacity(11 * 1024 * 1024);
+    table.push_str("<sst>");
+    for _ in 0..2_000_001 {
+        table.push_str("<si/>");
+    }
+    table.push_str("</sst>");
+    let book = workbook(SHEET, &[("xl/sharedStrings.xml", table)]);
+    assert!(xlsx::read(&book, None, None)
+        .unwrap_err()
+        .message
+        .contains("shared-string table exceeds its limit"));
+}

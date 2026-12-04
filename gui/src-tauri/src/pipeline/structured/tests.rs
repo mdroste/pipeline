@@ -393,3 +393,137 @@ fn provider_schema_rejects_enums_outside_the_common_provider_limits() {
         .unwrap_err()
         .contains("enum values"));
 }
+
+fn built_in_contracts() -> Vec<(&'static str, serde_json::Value)> {
+    let resolve =
+        |schema: serde_json::Value| crate::auto_review::resolve_schema_catalogs(&schema).unwrap();
+    vec![
+        ("findings", crate::findings::output_schema()),
+        (
+            "findings-validation",
+            crate::findings::validation_output_schema_for_taxonomy(
+                &crate::findings::CATEGORIES
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        (
+            "orientation",
+            resolve(crate::auto_review::orientation_schema()),
+        ),
+        (
+            "quick-orientation",
+            resolve(crate::auto_review::quick_orientation_schema()),
+        ),
+        (
+            "slide-orientation",
+            resolve(crate::auto_review::slide_orientation_schema()),
+        ),
+        (
+            "specialist",
+            resolve(crate::auto_review::specialist_schema()),
+        ),
+        ("text-artifact", crate::output::text_artifact_schema()),
+    ]
+}
+
+fn optional_count(value: &serde_json::Value) -> usize {
+    let Some(object) = value.as_object() else {
+        return 0;
+    };
+    let mut count = 0;
+    if let Some(properties) = object.get("properties").and_then(|p| p.as_object()) {
+        let required = object["required"]
+            .as_array()
+            .map(|keys| keys.iter().filter_map(|k| k.as_str()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        count += properties
+            .keys()
+            .filter(|key| !required.contains(&key.as_str()))
+            .count();
+        count += properties.values().map(optional_count).sum::<usize>();
+    }
+    count + object.get("items").map(optional_count).unwrap_or(0)
+}
+
+#[test]
+fn every_built_in_contract_compiles_to_the_anthropic_dialect() {
+    fn assert_anthropic(value: &serde_json::Value, path: &str) {
+        let object = value.as_object().unwrap();
+        assert!(object.get("maxItems").is_none(), "{path} keeps maxItems");
+        assert!(
+            object
+                .get("minItems")
+                .and_then(serde_json::Value::as_u64)
+                .is_none_or(|min| min <= 1),
+            "{path} keeps minItems above 1"
+        );
+        if declares_type(object, "object") {
+            assert_eq!(
+                object.get("additionalProperties"),
+                Some(&serde_json::Value::Bool(false)),
+                "{path} lacks additionalProperties:false"
+            );
+            for (key, child) in object["properties"].as_object().unwrap() {
+                assert_anthropic(child, &format!("{path}.{key}"));
+            }
+        }
+        if let Some(items) = object.get("items") {
+            assert_anthropic(items, &format!("{path}[]"));
+        }
+    }
+    for (name, contract) in built_in_contracts() {
+        let projected = provider_schema(&contract).unwrap();
+        assert!(
+            optional_count(&projected) <= MAX_ANTHROPIC_OPTIONAL_PROPERTIES,
+            "{name} has more optional properties than Anthropic compiles"
+        );
+        let schema = anthropic_schema(&projected)
+            .unwrap_or_else(|| panic!("{name} has no Anthropic structured-output form"));
+        assert_anthropic(&schema, name);
+    }
+}
+
+#[test]
+fn anthropic_array_bounds_move_into_the_description() {
+    let projected = serde_json::json!({
+        "type": "object",
+        "required": ["items", "pair", "few"],
+        "properties": {
+            "items": {"type": "array", "minItems": 2, "maxItems": 6, "description": "Notes.", "items": {"type": "string"}},
+            "pair": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}},
+            "few": {"type": "array", "minItems": 1, "maxItems": 40, "items": {"type": "string"}}
+        }
+    });
+    let schema = anthropic_schema(&projected).unwrap();
+    let items = &schema["properties"]["items"];
+    assert_eq!(items["minItems"], 1);
+    assert!(items.get("maxItems").is_none());
+    assert_eq!(items["description"], "Notes. Between 2 and 6 items.");
+    assert_eq!(
+        schema["properties"]["pair"]["description"],
+        "Exactly 2 items."
+    );
+    assert_eq!(schema["properties"]["few"]["minItems"], 1);
+    assert_eq!(
+        schema["properties"]["few"]["description"],
+        "At most 40 items."
+    );
+    assert_eq!(schema["additionalProperties"], false);
+}
+
+#[test]
+fn free_form_objects_and_too_many_optional_fields_skip_the_anthropic_constraint() {
+    let nested = serde_json::json!({
+        "type": "object",
+        "required": ["data"],
+        "properties": {"data": {"type": "object"}}
+    });
+    assert!(anthropic_schema(&nested).is_none());
+    let properties = (0..25)
+        .map(|index| (format!("f{index}"), serde_json::json!({"type": "string"})))
+        .collect::<serde_json::Map<_, _>>();
+    let wide = serde_json::json!({"type": "object", "properties": properties});
+    assert!(anthropic_schema(&wide).is_none());
+}

@@ -450,11 +450,45 @@ it("offers API and custom connections with an editable model ID", () => {
   }
   fireEvent.click(screen.getByRole("option", { name: "OpenAI API" }));
   expect(runtimeChange).toHaveBeenCalledWith("openai-api");
-  fireEvent.change(screen.getByRole("textbox", { name: "Model ID" }), {
-    target: { value: "another-model" },
-  });
+  const field = screen.getByRole("textbox", { name: "Model ID" });
+  fireEvent.change(field, { target: { value: "another" } });
+  fireEvent.change(field, { target: { value: "another-model " } });
+  // Typing alone saves nothing: each save writes the conversation.
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.blur(field);
+  expect(change).toHaveBeenCalledOnce();
   expect(change).toHaveBeenCalledWith("another-model", "");
   expect(screen.queryByText(/No longer offered/)).not.toBeInTheDocument();
+});
+
+it("saves a typed model ID on Enter and when the picker closes", () => {
+  const change = vi.fn();
+  render(
+    <WorkspaceComposerControls
+      layout="combined"
+      models={[]}
+      model="custom-model"
+      effort=""
+      disabled={false}
+      runtime="openai-api"
+      onChange={change}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: /Model and thinking/ });
+  fireEvent.click(trigger);
+  let field = screen.getByRole("textbox", { name: "Model ID" });
+  field.focus();
+  fireEvent.change(field, { target: { value: "gpt-next" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(change).toHaveBeenCalledExactlyOnceWith("gpt-next", "");
+  change.mockClear();
+  field = screen.getByRole("textbox", { name: "Model ID" });
+  fireEvent.change(field, { target: { value: "gpt-other" } });
+  fireEvent.click(trigger);
+  expect(
+    screen.queryByRole("textbox", { name: "Model ID" }),
+  ).not.toBeInTheDocument();
+  expect(change).toHaveBeenCalledExactlyOnceWith("gpt-other", "");
 });
 
 it("filters long catalogs and keeps keyboard selection and dismissal usable", () => {

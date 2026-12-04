@@ -122,6 +122,41 @@ fn explicit_input_interpretation_separates_container_from_meaning() {
 }
 
 #[test]
+fn named_input_mime_types_cover_every_accepted_document_kind() {
+    let root = tempfile::tempdir().unwrap();
+    let slot = |mime_types: &[&str]| {
+        let mut config = empty_test_config();
+        config.extraction.extra_inputs = vec![crate::pipeline_config::InputSlot {
+            key: "notes".to_string(),
+            label: "Notes".to_string(),
+            mode: "document".to_string(),
+            mime_types: mime_types.iter().map(|mime| mime.to_string()).collect(),
+            ..Default::default()
+        }];
+        config
+    };
+    let input = |name: &str| {
+        let path = root.path().join(name);
+        std::fs::write(&path, b"fixture").unwrap();
+        std::collections::HashMap::from([("notes".to_string(), path.to_string_lossy().to_string())])
+    };
+    for (name, mime) in [
+        ("notes.md", "text/markdown"),
+        ("notes.markdown", "text/x-markdown"),
+        ("notes.txt", "text/plain"),
+        ("paper.pdf", "application/pdf"),
+    ] {
+        assert!(
+            validate_named_input_paths(&slot(&[mime]), &input(name), true).is_ok(),
+            "{name} as {mime}"
+        );
+    }
+    let error =
+        validate_named_input_paths(&slot(&["text/plain"]), &input("notes.md"), true).unwrap_err();
+    assert!(error.contains("'text/markdown'"), "{error}");
+}
+
+#[test]
 fn named_input_validation_matches_backend_extraction_contract() {
     let root = tempfile::tempdir().unwrap();
     let document = root.path().join("APPENDIX.PDF");

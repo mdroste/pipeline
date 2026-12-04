@@ -25,11 +25,13 @@ pub use authorization::{authorize_host_execution, preview_host_execution};
 pub(super) use file_identity::{hash_regular_file, SNAPSHOT_BUDGET};
 pub(super) use launch::launch_manifest;
 #[cfg(test)]
+pub(crate) use lifecycle::prepare_execution;
+#[cfg(test)]
 pub use lifecycle::run_execution;
 pub use lifecycle::{cancel_execution, cancel_executions_for_provider_turn};
 pub(crate) use lifecycle::{
-    finalize_execution, prepare_execution, start_execution, wait_execution, PreparedExecution,
-    PreparedOrExisting,
+    finalize_execution, prepare_owned_execution, start_execution, turn_stopped, wait_execution,
+    JobOwnership, PreparedExecution, PreparedOrExisting,
 };
 pub(super) use outputs::validate_execution_outputs;
 pub(crate) use process::{cancelled_executions, run_profile_process};
@@ -106,6 +108,24 @@ pub(crate) fn get_execution(
     open_connection(store)?
         .query_row(
             &format!("{EXECUTION_SELECT} WHERE id = ?1"),
+            [execution_id],
+            execution_from_row,
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read research execution", error))?
+        .ok_or_else(|| WorkbenchError::invalid("Research execution was not found"))
+}
+
+/// One run without its output, for callers that check only its scope,
+/// outcome or manifests.
+pub(crate) fn get_execution_summary(
+    store: &Store,
+    execution_id: &str,
+) -> WorkbenchResult<ResearchExecution> {
+    validate_id("execution id", execution_id)?;
+    open_connection(store)?
+        .query_row(
+            &format!("{EXECUTION_LIST_SELECT} WHERE id = ?1"),
             [execution_id],
             execution_from_row,
         )

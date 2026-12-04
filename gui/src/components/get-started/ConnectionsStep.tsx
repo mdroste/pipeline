@@ -5,7 +5,7 @@ import {
 } from "../../lib/chatgptAccountClient";
 import { settingsClient } from "../../lib/settingsClient";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
-import { Badge, Button } from "../../ui";
+import { Button } from "../../ui";
 import { connectionRows, connectionSummary } from "./guide";
 
 const message = (error: unknown) =>
@@ -95,9 +95,6 @@ export default function ConnectionsStep({
             key={row.id}
             className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-ui-md border border-line px-3 py-2.5"
           >
-            <span className="mt-2">
-              <Badge kind={row.tone} label={row.status} />
-            </span>
             <div className="min-w-[12rem] flex-1">
               <p className="text-ui-label font-medium">{row.name}</p>
               <p className="text-ui-meta text-ink-muted">{row.use}</p>
@@ -109,10 +106,23 @@ export default function ConnectionsStep({
               </p>
             </div>
             <Button
-              aria-label={`Open ${row.name} in Settings`}
-              onClick={() => onOpenConnections(row.target)}
+              aria-label={
+                row.tone === "error"
+                  ? `Retry ${row.name} status`
+                  : `${row.tone === "ok" ? "Manage" : "Connect"} ${row.name} in Settings`
+              }
+              onClick={() => {
+                if (row.tone === "error") {
+                  onCheckDependencies();
+                  load();
+                } else onOpenConnections(row.target);
+              }}
             >
-              Open in Settings
+              {row.tone === "error"
+                ? "Retry"
+                : row.tone === "ok"
+                  ? "Manage"
+                  : "Connect"}
             </Button>
           </li>
         ))}

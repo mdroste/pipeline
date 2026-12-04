@@ -154,7 +154,7 @@ export function PipelineSettingsEditorPanel({
               <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
                 Reuse shared input context
               </span>
-              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[0.625rem] font-medium text-blue-600 dark:bg-blue-950/50 dark:text-blue-300">
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-ui-meta font-medium text-blue-600 dark:bg-blue-950/50 dark:text-blue-300">
                 {ADAPTIVE_REVIEW_PROFILE_IDS.includes(activeProfile)
                   ? "Built-in default"
                   : "Optional"}
@@ -167,7 +167,7 @@ export function PipelineSettingsEditorPanel({
               this by default; other providers process each call normally.
             </p>
             {config.context_cache?.enabled && (
-              <p className="text-[0.6875rem] text-success mt-1">
+              <p className="text-ui-meta text-success mt-1">
                 Enabled for this review. Cache reads and writes will appear in
                 token usage.
               </p>
@@ -190,7 +190,7 @@ export function PipelineSettingsEditorPanel({
               <button
                 type="button"
                 onClick={() => onResetParallelTemplate("generic")}
-                className="text-[0.625rem] text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
+                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
                 title="Include the document bundle preparation, step instructions, and file path."
               >
                 Reset to generic
@@ -198,7 +198,7 @@ export function PipelineSettingsEditorPanel({
               <button
                 type="button"
                 onClick={() => onResetParallelTemplate("paper")}
-                className="text-[0.625rem] text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
+                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
                 title="Give reviewers the paper type, guidance on figures, and instructions for identifying problems."
               >
                 Reset to paper review
@@ -227,6 +227,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
   onOpenAdvanced,
   controls,
   warningTarget,
+  onWarningHandled,
   step,
   config,
   settings,
@@ -240,6 +241,9 @@ export const StepEditorPanel = memo(function StepEditorPanel({
   controls: ReactNode;
   onOpenAdvanced: (destination: "model" | "schema") => void;
   warningTarget?: (WorkflowLintWarning & { request: number }) | null;
+  /** Called once the warned field has been shown, so the request does not
+   *  replay on later visits to the step or clicks on its tab. */
+  onWarningHandled?: (request: number) => void;
   step: StepConfig;
   config: PipelineConfig;
   settings: Settings | null;
@@ -276,7 +280,8 @@ export const StepEditorPanel = memo(function StepEditorPanel({
     const field = panel.current?.querySelector<HTMLElement>(selector);
     field?.focus();
     field?.scrollIntoView?.({ block: "nearest" });
-  }, [activeTab, step.id, warningTarget]);
+    onWarningHandled?.(warningTarget.request);
+  }, [activeTab, step.id, warningTarget, onWarningHandled]);
 
   const otherSteps = config.steps
     .filter((candidate) => candidate.enabled && candidate.id !== step.id)
@@ -340,6 +345,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
         />
         <AdvancedStepOptions
           section="execution"
+          modelFields={false}
           step={step}
           otherSteps={otherSteps}
           defaultReportStepIds={defaultReportStepIds}
@@ -494,7 +500,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
           </p>
         </div>
         <div className="mb-5">
-          <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1.5">
+          <label className="block text-ui-label font-medium text-gray-600 dark:text-gray-300 mb-1.5">
             When it runs
           </label>
           <div className="flex gap-2">
@@ -504,7 +510,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
                 type="button"
                 aria-pressed={step.phase === phase}
                 onClick={() => onPhaseChange(step.id, phase)}
-                className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${
+                className={`px-3 py-1.5 text-ui-label rounded-full border transition-colors ${
                   step.phase === phase
                     ? "border-inverse bg-inverse text-on-inverse"
                     : "border-line bg-surface text-ink-muted hover:border-line-strong"
@@ -522,12 +528,12 @@ export const StepEditorPanel = memo(function StepEditorPanel({
             <h4 className="text-xs font-medium text-gray-600 dark:text-gray-300">
               Published results
             </h4>
-            <p className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
               Tell Pipeline which step is the report people read and which
               structured findings Projects tracks.
             </p>
           </div>
-          <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300">
+          <label className="flex items-start gap-2 text-ui-label text-gray-700 dark:text-gray-300">
             <input
               type="checkbox"
               className="mt-0.5"
@@ -543,12 +549,12 @@ export const StepEditorPanel = memo(function StepEditorPanel({
             />
             <span>
               Use as the primary report
-              <span className="block text-[0.625rem] text-gray-500 dark:text-gray-400">
+              <span className="block text-ui-meta text-gray-500 dark:text-gray-400">
                 Use this step’s output as the final report.
               </span>
             </span>
           </label>
-          <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300">
+          <label className="flex items-start gap-2 text-ui-label text-gray-700 dark:text-gray-300">
             <input
               type="checkbox"
               className="mt-0.5"
@@ -564,14 +570,14 @@ export const StepEditorPanel = memo(function StepEditorPanel({
             />
             <span>
               Track findings in the project ledger
-              <span className="block text-[0.625rem] text-gray-500 dark:text-gray-400">
+              <span className="block text-ui-meta text-gray-500 dark:text-gray-400">
                 Track this step’s findings across reviews of the document.
                 Pipeline adds the required findings format in Schemas.
               </span>
             </span>
           </label>
           {step.phase !== "sequential" && (
-            <p className="text-[0.625rem] text-warning">
+            <p className="text-ui-meta text-warning">
               Choose a sequential step for the final report or tracked findings.
             </p>
           )}
@@ -606,7 +612,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
           </p>
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1.5">
+          <label className="block text-ui-label font-medium text-gray-500 mb-1.5">
             Tools
           </label>
           {["WebSearch"].map((tool) => {
@@ -614,7 +620,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
             return (
               <label
                 key={tool}
-                className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer"
+                className="flex items-center gap-1.5 text-ui-label text-gray-700 dark:text-gray-300 cursor-pointer"
               >
                 <input
                   type="checkbox"

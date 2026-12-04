@@ -12,7 +12,6 @@ import type { Mission } from "../../lib/missionClient";
 import type { DiscoveryRun } from "../../lib/discoveryClient";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { confirmDialog } from "../DialogService";
 import Builder, { type TemplateKind } from "./Builder";
 import "../research-missions/Missions.css";
 import "../self-discovery/discovery.css";
@@ -95,20 +94,7 @@ export default function NewAutomation({
     }
   }, [kind]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-  async function chooseType() {
-    if (
-      dirty.current &&
-      !(await confirmDialog(
-        "This automation has not been previewed or saved. Discard it?",
-        {
-          title: "Discard automation draft?",
-          confirmLabel: "Discard",
-          cancelLabel: "Keep editing",
-          destructive: true,
-        },
-      ))
-    )
-      return;
+  function chooseType() {
     changeDirty(false);
     setKind(null);
   }
@@ -151,6 +137,7 @@ export default function NewAutomation({
           {kind === "research" ? (
             <ResearchBuilder
               initialSessionId={initialSessionId}
+              onDirtyChange={changeDirty}
               onPrepared={onMissionPrepared}
               onClose={onClose}
               onChooseType={() => void chooseType()}
@@ -160,6 +147,7 @@ export default function NewAutomation({
               <DiscoveryBuilder
                 initialSessionId={initialSessionId}
                 initialMode="supervised"
+                onDirtyChange={changeDirty}
                 onStarted={onDiscoveryStarted}
                 onClose={onClose}
                 onChooseType={() => void chooseType()}

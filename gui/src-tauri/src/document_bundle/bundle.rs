@@ -12,13 +12,13 @@ fn file_sha256(path: &Path) -> Result<String, String> {
 pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuild, String> {
     let kind = source_kind(extraction);
     let mut added_artifacts = Vec::new();
+    let mut media_notes = Vec::new();
     if kind == "latex" {
         added_artifacts.extend(copy_tex_assets(extraction, run_dir)?);
     } else if kind == "docx" {
-        added_artifacts.extend(copy_docx_media(
-            Path::new(&extraction.source_path),
-            run_dir,
-        )?);
+        let (media, notes) = copy_docx_media(Path::new(&extraction.source_path), run_dir)?;
+        added_artifacts.extend(media);
+        media_notes = notes;
     }
 
     let mut assets = scan_asset_dir(run_dir, "artifacts/pages", "page", &extraction.method);
@@ -71,6 +71,7 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
         sha256: (kind == "docx")
             .then(|| file_sha256(Path::new(&extraction.source_path)))
             .transpose()?,
+        parser: None,
     }];
     if let Some(pdf) = companion_pdf(&extraction.source_path) {
         origins.push(DocumentOrigin {
@@ -79,6 +80,7 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
             path: pdf.to_string_lossy().to_string(),
             role: "visual-companion".to_string(),
             sha256: None,
+            parser: None,
         });
     }
     let rendered_slides = crate::pipeline::extract::slides::SLIDE_PDF_PATH;
@@ -98,6 +100,7 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
             sha256: Some(crate::pipeline::extract::compute_hash(
                 &run_dir.join(rendered_slides),
             )?),
+            parser: None,
         });
         assets.push(pdf);
     }
@@ -118,6 +121,7 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
         quality: extraction
             .quality_notes
             .iter()
+            .chain(&media_notes)
             .map(|message| DocumentQualityNote {
                 severity: "warning".to_string(),
                 scope: "extraction".to_string(),
@@ -146,7 +150,12 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
         add_markdown_nodes(&mut bundle, &extraction.text, &extraction.method);
     }
     if kind == "latex" {
-        add_tex_nodes(&mut bundle, &extraction.text, &extraction.method);
+        add_tex_nodes(
+            &mut bundle,
+            &extraction.text,
+            &extraction.method,
+            &added_artifacts,
+        );
         beamer::add_frames(&mut bundle, &extraction.text);
     } else if kind == "docx" {
         let parsed = parse_docx(Path::new(&extraction.source_path))?;

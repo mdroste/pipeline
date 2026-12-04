@@ -33,7 +33,11 @@ export function currentManuscript(data: ProjectHome): {
     paper: primary ? null : (papers[0] ?? null),
     chosen: false,
     // A choice that matches no current paper points at an earlier import.
-    superseded: !primary && Boolean(chosenId) && papers.length > 0,
+    superseded:
+      !primary &&
+      Boolean(chosenId) &&
+      papers.length > 0 &&
+      !papers.some((paper) => paper.revision?.id === chosenId),
   };
 }
 

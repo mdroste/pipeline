@@ -2,6 +2,8 @@
    narrow windows and larger text reflow rather than clipping controls. */
 .ui-page.review-setup {
   min-height: 100%;
+  max-width: none;
+  padding-top: 0;
   display: flex;
   flex-direction: column;
   container: review-setup / inline-size;
@@ -9,7 +11,7 @@
   color: var(--ui-text);
 }
 .review-setup .ui-page-header {
-  margin-bottom: var(--ui-section-gap);
+  margin: 0 calc(-1 * var(--ui-page-gutter)) var(--ui-section-gap);
 }
 .review-setup-grid {
   display: grid;

@@ -595,3 +595,32 @@ fn report_math_survives_schema_decode_and_assembly() {
         assert!(contract.contains("verbatim evidence quotations"));
     }
 }
+
+#[test]
+fn only_a_refusal_that_opens_the_report_is_rejected() {
+    let nonce = "abc123";
+    let (start, end) = report_markers(nonce);
+    let wrap = |text: &str| format!("{start}\n{text}\n{end}");
+    for refusal in [
+        "# Response\n\nI'm unable to provide the requested report.",
+        "I'm sorry, but I can't help with that.",
+        "**I cannot complete this review.**",
+        "Unfortunately, I cannot complete the review of this paper.",
+    ] {
+        assert!(
+            extract_report_envelope(&wrap(refusal), nonce).is_err(),
+            "{refusal}"
+        );
+    }
+    for content in [
+        "The paper quotes a model that said \"I cannot help with that request\" in its first study.",
+        "# Report\n\n> I cannot comply with this request.\n\nThe authors document this refusal pattern.",
+        "I cannot complete the review of Appendix C because it was not supplied. The main text is sound.",
+        "The references check out. However, I cannot complete the review of the supplement.",
+    ] {
+        assert!(
+            extract_report_envelope(&wrap(content), nonce).is_ok(),
+            "{content}"
+        );
+    }
+}

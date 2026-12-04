@@ -1097,6 +1097,23 @@ fn extraction_waits_for_the_optional_graphics_card_step_to_yield() {
 }
 
 #[test]
+fn a_paused_graphics_card_step_stays_pausable_until_the_install_releases_the_gate() {
+    let _serial = ENGINE_GATE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = acquire_install_guard().unwrap();
+    let step = GpuStep::begin();
+    // The step finished pausing; the install still runs its cleanup.
+    drop(step);
+    let error = acquire_engine_guard(false).err().unwrap();
+    assert!(
+        gpu_step_holds_gate(&error),
+        "a document must keep waiting: {error}"
+    );
+    drop(guard);
+    assert!(!GPU_STEP_RUNNING.load(Ordering::SeqCst));
+    assert!(acquire_engine_guard(false).is_ok());
+}
+
+#[test]
 fn interrupted_parser_staging_is_swept_and_finished_caches_stay() {
     let cache = tempfile::tempdir().unwrap();
     let paper = cache.path().join("0123456789abcdef");

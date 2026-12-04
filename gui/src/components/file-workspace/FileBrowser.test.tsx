@@ -8,7 +8,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FileBrowser from "./FileBrowser";
-import type { FileAdapter, FileListEntry } from "../../lib/fileWorkspaceClient";
+import type {
+  FileAdapter,
+  FileListEntry,
+  FileSearchResult,
+} from "../../lib/fileWorkspaceClient";
+import { writeFileDraft } from "../../lib/sharedFileDrafts";
 
 const dialogs = vi.hoisted(() => ({
   confirmDialog: vi.fn(),
@@ -299,6 +304,7 @@ it("filters by name and searches inside files on request", async () => {
     matches: [{ path: "code/run.do", line: 3, text: "regress wage" }],
     searchedFiles: 4,
     skippedFiles: 1,
+    onlineOnlyFiles: 0,
     truncated: false,
   }));
   const onOpen = vi.fn();
@@ -414,4 +420,92 @@ it("drags a file row out with its name following the pointer", async () => {
   fireEvent.pointerUp(document, { clientX: 400, clientY: 200 });
   expect(onFileDrag).toHaveBeenCalledTimes(2);
   vi.unstubAllGlobals();
+});
+
+it("checks only the folders on screen, so one opened later is refreshed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stat = vi.fn(async (paths: string[]) => stamped(paths));
+  render(
+    <FileBrowser adapter={adapter({ stat })} paths={[]} onOpen={vi.fn()} />,
+  );
+  const folder = await screen.findByRole("treeitem", { name: "code" });
+  fireEvent.click(folder);
+  await screen.findByRole("treeitem", { name: "run.do" });
+  await intervals(1);
+  expect(stat).toHaveBeenLastCalledWith(["", "code"]);
+  fireEvent.click(folder);
+  await intervals(1);
+  expect(stat).toHaveBeenLastCalledWith([""]);
+});
+
+it("shows only the newest content search, and Enter does not start a second", async () => {
+  const pending: Array<(value: FileSearchResult) => void> = [];
+  const search = vi.fn(
+    () => new Promise<FileSearchResult>((done) => pending.push(done)),
+  );
+  render(
+    <FileBrowser adapter={adapter({ search })} paths={[]} onOpen={vi.fn()} />,
+  );
+  await screen.findByRole("treeitem", { name: "a.txt" });
+  const box = screen.getByLabelText("Find a file");
+  fireEvent.change(box, { target: { value: "beta" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(search).toHaveBeenCalledTimes(1);
+  fireEvent.change(box, { target: { value: "gamma" } });
+  await act(async () =>
+    pending[0]({
+      matches: [{ path: "notes.md", line: 2, text: "beta value" }],
+      searchedFiles: 3,
+      skippedFiles: 0,
+      onlineOnlyFiles: 0,
+      truncated: false,
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /notes\.md:2/ })).toBeNull();
+  expect(screen.queryByText(/matches in 3 files/)).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Search inside files" }),
+  ).toBeEnabled();
+});
+
+it("says plainly when online-only files were not searched", async () => {
+  const search = vi.fn(async () => ({
+    matches: [],
+    searchedFiles: 6,
+    skippedFiles: 4,
+    onlineOnlyFiles: 3,
+    truncated: false,
+  }));
+  render(
+    <FileBrowser adapter={adapter({ search })} paths={[]} onOpen={vi.fn()} />,
+  );
+  await screen.findByRole("treeitem", { name: "a.txt" });
+  fireEvent.change(screen.getByLabelText("Find a file"), {
+    target: { value: "wage" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Search inside files" }));
+  expect(
+    await screen.findByText(
+      "3 online-only files were not searched; make them available offline to include them.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText("No matches in 6 files · 1 file skipped"),
+  ).toBeVisible();
+});
+
+it("names unsaved drafts inside a folder before it goes to the Trash", async () => {
+  dialogs.confirmDialog.mockResolvedValue(false);
+  writeFileDraft("test", {
+    file: { path: "code/run.do", hash: "h", text: "reg y x" },
+    draft: "reg y x z",
+  });
+  render(<FileBrowser adapter={adapter()} paths={[]} onOpen={vi.fn()} />);
+  fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "code" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash" }));
+  await waitFor(() => expect(dialogs.confirmDialog).toHaveBeenCalled());
+  expect(dialogs.confirmDialog.mock.calls[0][0]).toBe(
+    "Move code to the Trash? Everything inside it goes too. code/run.do has unsaved changes. Its draft stays open, but the file goes to the Trash.",
+  );
 });

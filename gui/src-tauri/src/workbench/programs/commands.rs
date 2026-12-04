@@ -1,7 +1,6 @@
 //! Narrow host facade; only this module crosses the blocking-store boundary.
 use super::*;
 use crate::workbench::{research, runtime as host};
-use tauri::Emitter;
 #[derive(Debug, Deserialize)]
 #[serde(
     tag = "action",
@@ -439,6 +438,27 @@ pub async fn workbench_followups(
         let result = host::submit_turn(Some(app), request, Some(binding), Default::default()).await;
         let transport = match result {
             Ok(receipt) => json!({"accepted":receipt}),
+            // A message that never left goes back in the queue, and the
+            // researcher sees why instead of an uncertain-delivery row.
+            Err(error) if host::definitely_not_sent(&error) => {
+                let refusal = json!(error);
+                let (session, key) = (session_id.clone(), id.clone());
+                if host::run_store(move |s| followups::requeue_unsent(&s, &session, &key, &refusal))
+                    .await?
+                {
+                    return Err(WorkbenchError {
+                        code: error.code,
+                        message: format!(
+                            "The follow-up was not sent and is back in the queue. {}",
+                            error.message.trim_start_matches("task_busy: ")
+                        ),
+                        retryable: true,
+                        recovery: error.recovery,
+                        transient: false,
+                    });
+                }
+                json!({"error":error})
+            }
             Err(error) => json!({"error":error}),
         };
         return host::run_store(move |s| {
@@ -573,6 +593,8 @@ pub fn start(app: tauri::AppHandle) {
     if STARTED.set(()).is_err() {
         return;
     }
+    // The first pass runs before the window listens; its notices wait for it.
+    super::notices::install(&app);
     tauri::async_runtime::spawn(async move {
         // Jobs an ended launch left behind must not read as running in Activity,
         // or hold up cleanup, until someone opens Local jobs. Those of another
@@ -587,9 +609,15 @@ pub fn start(app: tauri::AppHandle) {
             Ok(())
         })
         .await;
+        // Old journal rows keep a receipt rather than a whole edit's record.
+        if let Err(e) = host::run_store(|s| crate::workbench::project::compact_operations(&s)).await
+        {
+            eprintln!("The project journal could not be compacted: {}", e.message);
+        }
         let mut observed = None;
         let mut deadline: Option<i64> = None;
         let mut force = true;
+        let checks = CheckRunner::default();
         loop {
             let time = chrono::Utc::now().timestamp();
             // Sample before reading due work so a concurrent commit cannot
@@ -618,61 +646,7 @@ pub fn start(app: tauri::AppHandle) {
             // Detached research jobs can arrive independently of a grid.
             research::jobs::launch_pending();
             if run {
-                if let Ok(checks) =
-                    host::run_store(|s| monitors::due(&s, chrono::Utc::now().timestamp())).await
-                {
-                    for (record, revision) in checks {
-                        let Ok(m) = serde_json::from_value::<monitors::Monitor>(record.body) else {
-                            continue;
-                        };
-                        let ws = record.workspace_id.clone();
-                        let id = record.id.clone();
-                        let result = if m.kind == "metadata_query" {
-                            let consent = m.network_consent;
-                            let allowed =
-                                host::run_store(move |s| acquisition_allowed(&s, &ws, consent))
-                                    .await
-                                    .unwrap_or(false);
-                            if allowed {
-                                crate::workbench::acquisition::crossref(&m.target)
-                                    .await
-                                    .map(|items| {
-                                        let mut works = items
-                                        .into_iter()
-                                        .map(|i| json!({"doi":i.doi,"title":i.title,"year":i.year}))
-                                        .collect::<Vec<_>>();
-                                        works.sort_by_key(Value::to_string);
-                                        json!({"works":works})
-                                    })
-                            } else {
-                                Err(WorkbenchError::invalid(
-                                    "Project network access or this query's consent is disabled",
-                                ))
-                            }
-                        } else {
-                            host::run_store(move |s| monitors::local(&s, &ws, &m)).await
-                        };
-                        let ws = record.workspace_id.clone();
-                        let notify = host::run_store(move |s| {
-                            monitors::record_outcome(
-                                &s,
-                                &ws,
-                                &id,
-                                revision,
-                                result,
-                                chrono::Utc::now().timestamp(),
-                            )
-                        })
-                        .await
-                        .unwrap_or(false);
-                        if notify {
-                            let _ = app.emit(
-                                "workbench-research-attention",
-                                json!({"workspaceId":record.workspace_id,"checkId":record.id}),
-                            );
-                        }
-                    }
-                }
+                run_due_checks(&app, &checks).await;
             }
             let seconds = deadline.map_or(5, |at| {
                 (at - chrono::Utc::now().timestamp()).clamp(1, 5) as u64
@@ -684,6 +658,127 @@ pub fn start(app: tauri::AppHandle) {
         }
     });
 }
+/// Remote checks in flight, and the few allowed to run at once. They run off
+/// the scheduler loop, so a slow Crossref never holds up grids or wake-ups.
+#[derive(Clone)]
+struct CheckRunner {
+    running: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    remote: std::sync::Arc<tokio::sync::Semaphore>,
+}
+impl Default for CheckRunner {
+    fn default() -> Self {
+        Self {
+            running: Default::default(),
+            remote: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+        }
+    }
+}
+impl CheckRunner {
+    fn running(&self) -> std::collections::HashSet<String> {
+        self.running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    fn set_running(&self, id: &str, running: bool) {
+        let mut set = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if running {
+            set.insert(id.to_owned());
+        } else {
+            set.remove(id);
+        }
+    }
+}
+/// Claims the due checks, runs local ones here and remote ones in the
+/// background. Each occurrence is claimed before it runs, so one whose result
+/// can't be recorded waits out its claim instead of running on every pass.
+async fn run_due_checks(app: &tauri::AppHandle, runner: &CheckRunner) {
+    let running = runner.running();
+    let taken =
+        host::run_store(move |s| monitors::take_due(&s, chrono::Utc::now().timestamp(), &running))
+            .await;
+    let (claimed, unreadable) = match taken {
+        Ok(taken) => taken,
+        Err(error) => {
+            eprintln!("Scheduled checks could not be read: {}", error.message);
+            return;
+        }
+    };
+    for (workspace, check) in unreadable {
+        super::notices::announce(app, json!({"workspaceId":workspace,"checkId":check}));
+    }
+    for check in claimed {
+        if check.monitor.kind == "metadata_query" {
+            runner.set_running(&check.record.id, true);
+            let (app, runner) = (app.clone(), runner.clone());
+            tauri::async_runtime::spawn(async move {
+                let id = check.record.id.clone();
+                if let Ok(_permit) = runner.remote.clone().acquire_owned().await {
+                    let result = remote_check(&check).await;
+                    finish_check(&app, check, result).await;
+                }
+                runner.set_running(&id, false);
+            });
+        } else {
+            let (ws, m) = (check.record.workspace_id.clone(), check.monitor.clone());
+            let result = host::run_store(move |s| monitors::local(&s, &ws, &m)).await;
+            finish_check(app, check, result).await;
+        }
+    }
+}
+async fn remote_check(check: &monitors::Claimed) -> WorkbenchResult<Value> {
+    let (ws, consent) = (
+        check.record.workspace_id.clone(),
+        check.monitor.network_consent,
+    );
+    if !host::run_store(move |s| acquisition_allowed(&s, &ws, consent)).await? {
+        return Err(WorkbenchError::invalid(
+            "Project network access or this query's consent is disabled",
+        ));
+    }
+    let items = crate::workbench::acquisition::crossref(&check.monitor.target).await?;
+    let mut works = items
+        .into_iter()
+        .map(|i| json!({"doi":i.doi,"title":i.title,"year":i.year}))
+        .collect::<Vec<_>>();
+    works.sort_by_key(Value::to_string);
+    Ok(json!({"works":works}))
+}
+async fn finish_check(
+    app: &tauri::AppHandle,
+    check: monitors::Claimed,
+    result: WorkbenchResult<Value>,
+) {
+    let (ws, id, revision) = (
+        check.record.workspace_id.clone(),
+        check.record.id.clone(),
+        check.revision,
+    );
+    let recorded = host::run_store(move |s| {
+        monitors::record_outcome(
+            &s,
+            &ws,
+            &id,
+            revision,
+            result,
+            chrono::Utc::now().timestamp(),
+        )
+    })
+    .await;
+    match recorded {
+        Ok(true) => super::notices::announce(
+            app,
+            json!({"workspaceId":check.record.workspace_id,"checkId":check.record.id}),
+        ),
+        Ok(false) => {}
+        // The claim keeps it out of the due set for a while; it runs again
+        // after that rather than on every pass.
+        Err(error) => eprintln!(
+            "Scheduled check {} could not be recorded: {}",
+            check.record.id, error.message
+        ),
+    }
+}
 fn acquisition_allowed(store: &Store, ws: &str, consent: bool) -> WorkbenchResult<bool> {
     Ok(consent && crate::workbench::acquisition::network_enabled(store, ws)?)
 }
@@ -691,11 +786,11 @@ fn acquisition_allowed(store: &Store, ws: &str, consent: bool) -> WorkbenchResul
 pub async fn workbench_research_activity() -> WorkbenchResult<Value> {
     let pending = host::codex::requests::codex_pending_requests();
     let mut activity=host::run_store(|s|{let c=s.connection()?;
-        let mut q=c.prepare("SELECT s.id,s.workspace_id,s.title,b.provider_thread_id,t.provider_turn_id,t.state FROM turns t JOIN session_bindings b ON b.id=t.binding_id JOIN sessions s ON s.id=b.session_id WHERE t.terminal_at IS NULL ORDER BY t.created_at DESC LIMIT 100").map_err(err)?;
+        let mut q=c.prepare("SELECT s.id,s.workspace_id,s.title,b.provider_thread_id,t.provider_turn_id,t.state FROM turns t JOIN session_bindings b ON b.id=t.binding_id JOIN sessions s ON s.id=b.session_id WHERE b.retired_at IS NULL AND t.terminal_at IS NULL ORDER BY t.created_at DESC LIMIT 100").map_err(err)?;
         let turns=q.query_map([],|r|Ok(json!({"sessionId":r.get::<_,String>(0)?,"workspaceId":r.get::<_,Option<String>>(1)?,"title":r.get::<_,String>(2)?,"threadId":r.get::<_,String>(3)?,"turnId":r.get::<_,Option<String>>(4)?,"state":r.get::<_,String>(5)?}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
         let mut q=c.prepare("SELECT e.id,e.workspace_id,w.name,e.adapter,e.outcome,j.owner FROM research_executions e JOIN workspaces w ON w.id=e.workspace_id LEFT JOIN execution_jobs j ON j.execution_id=e.id WHERE e.outcome IN ('queued','running','outcome_unknown') ORDER BY e.created_at DESC LIMIT 100").map_err(err)?;
         let jobs=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"workspaceId":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"adapter":r.get::<_,String>(3)?,"state":r.get::<_,String>(4)?,"owner":r.get::<_,Option<String>>(5)?}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
-        let count:i64=c.query_row("SELECT COUNT(*) FROM research_attention WHERE acknowledged_at IS NULL",[],|r|r.get(0)).map_err(err)?;
+        let count = monitors::open_attention(&s)?;
         Ok(json!({"turns":turns,"jobs":jobs,"researchAttention":count}))
     }).await?;
     activity["pendingRequests"] = json!(pending);

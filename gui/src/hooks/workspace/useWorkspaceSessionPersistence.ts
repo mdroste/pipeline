@@ -55,7 +55,15 @@ export function useWorkspaceSessionPersistence({
       // Navigation can flush a draft while its debounce save is in flight.
       const pending = sessionWriteRef.current
         .catch(() => undefined)
-        .then(() => saveWorkspaceDraft(selectedSession, text, expectedSent))
+        .then(() =>
+          saveWorkspaceDraft(
+            selectedSession,
+            text,
+            expectedSent,
+            Boolean(activeRef.current) &&
+              sessionRef.current === selectedSession,
+          ),
+        )
         .then((next) => {
           if (sessionRef.current === selectedSession)
             setSnapshot((old) => mergeSessionSnapshot(old, next));
@@ -85,7 +93,6 @@ export function useWorkspaceSessionPersistence({
         id &&
         snapshotRef.current?.session.id === id &&
         draftOwedRef.current !== id &&
-        !activeRef.current &&
         !submittingRef.current
       )
         void persistDraft(id, draftRef.current).catch(() => undefined);
@@ -102,7 +109,6 @@ export function useWorkspaceSessionPersistence({
       id &&
       snapshotRef.current?.session.id === id &&
       draftOwedRef.current !== id &&
-      !activeRef.current &&
       !submittingRef.current
     )
       await persistDraft(id, draftRef.current);
@@ -204,8 +210,6 @@ export function useWorkspaceDraftAutosave(
     if (
       !current ||
       current.session.id !== sessionId ||
-      pendingUser ||
-      active ||
       submitting ||
       contextBusy ||
       current.session.draft === draft

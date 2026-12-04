@@ -91,9 +91,17 @@ fn render(
         latex::copy_scoped_source_file(source, &input, &mut total, MAX_STAGED_PDF_BYTES)?;
         let profile = workspace.join("office-profile");
         tools::office_profile(&profile)?;
+        let inputs = input_bytes(workspace)?;
         let mut command = program.command(tools::office_args(&input, &output, &profile)?);
         command.current_dir(workspace);
-        run_converter(command, "LibreOffice", workspace, started, transcript)?;
+        run_converter(
+            command,
+            "LibreOffice",
+            workspace,
+            inputs,
+            started,
+            transcript,
+        )?;
         output.join("deck.pdf")
     } else {
         let root = source
@@ -105,17 +113,28 @@ fn render(
         let filename = source.file_name().ok_or("Beamer source has no filename")?;
         let source_text = read_latex_capped(source, MAX_LATEX_SIZE)?.0;
         let engine = tools::tex_engine(&source_text)?;
-        compile_native(&engine, filename, workspace, started, transcript)?;
+        let inputs = input_bytes(workspace)?;
+        compile_native(&engine, filename, workspace, inputs, started, transcript)?;
         output.join(Path::new(filename).with_extension("pdf"))
     };
     validate_pdf(&pdf)?;
     Ok(pdf)
 }
 
+/// What the workspace holds before a converter runs: the copied deck or
+/// project. The output limit applies to what conversion adds on top.
+fn input_bytes(workspace: &Path) -> Result<u64, String> {
+    directory_bytes_bounded(
+        workspace,
+        &mut crate::safety::WalkBudget::new_cancellable("Slide rendering inputs"),
+    )
+}
+
 fn compile_native(
     engine: &str,
     filename: &std::ffi::OsStr,
     workspace: &Path,
+    inputs: u64,
     started: Instant,
     transcript: &mut String,
 ) -> Result<(), String> {
@@ -139,7 +158,8 @@ fn compile_native(
         command.current_dir(&build);
         tools::tex_environment(&mut command, workspace, &output);
         transcript.push_str(&format!("\n{engine}, pass {pass}\n"));
-        run_converter(command, engine, workspace, started, transcript)?;
+        // One baseline for every pass: earlier passes' output still counts.
+        run_converter(command, engine, workspace, inputs, started, transcript)?;
     }
     Ok(())
 }
@@ -148,6 +168,7 @@ fn run_converter(
     command: StdCommand,
     label: &str,
     workspace: &Path,
+    inputs: u64,
     started: Instant,
     transcript: &mut String,
 ) -> Result<(), String> {
@@ -158,7 +179,7 @@ fn run_converter(
     let remaining = RENDER_TIMEOUT
         .checked_sub(started.elapsed())
         .ok_or("Slide rendering exceeded its two-minute time limit")?;
-    let result = run_bounded_output(command, label, remaining, LOG_LIMIT, Some(workspace))?;
+    let result = run_bounded_output_after(command, label, remaining, LOG_LIMIT, workspace, inputs)?;
     let stdout = String::from_utf8_lossy(&result.stdout);
     let stderr = String::from_utf8_lossy(&result.stderr);
     transcript.push_str(&stdout);

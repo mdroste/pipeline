@@ -11,7 +11,9 @@
   border-radius: var(--ui-radius-sm);
   background-color: var(--ui-surface);
   color: var(--ui-text);
-  padding: 0.4375rem 2rem 0.4375rem 0.6875rem;
+  padding: max(0.125rem, calc((var(--ui-control-height) - 1.125rem - 2px) / 2))
+    2rem max(0.125rem, calc((var(--ui-control-height) - 1.125rem - 2px) / 2))
+    0.6875rem;
   font-family: inherit;
   font-size: var(--ui-text-label);
   font-weight: 450;
@@ -209,7 +211,7 @@
   background-color: var(--ui-accent-soft);
   color: var(--ui-accent);
   padding: 0.0625rem 0.4375rem;
-  font-size: 0.6875rem;
+  font-size: var(--ui-text-meta);
   font-weight: 550;
   line-height: 1rem;
   letter-spacing: 0.01em;

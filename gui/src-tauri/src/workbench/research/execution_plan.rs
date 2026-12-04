@@ -97,7 +97,7 @@ pub fn capture(store: &Store, r: CapturePlanRequest) -> WorkbenchResult<DeskReco
     // Absolute directly referenced scripts must be converted by the researcher;
     // silently rewriting arbitrary shell strings would change their meaning.
     for arg in profile.argv.iter().skip(1) {
-        if arg.contains(&profile.cwd) {
+        if arg.contains(&profile.cwd) || names_path_under(arg, &root) {
             return Err(WorkbenchError::invalid("Use paths relative to the profile cwd before capture, including inside Stata launcher commands"));
         }
     }
@@ -285,6 +285,62 @@ pub fn authorize(
     open_connection(store)?.execute("INSERT INTO execution_plan_state(plan_id,fingerprint,authorized) VALUES(?1,?2,1) ON CONFLICT(plan_id) DO UPDATE SET fingerprint=?2,authorized=1",params![id,fingerprint]).map_err(|e|WorkbenchError::storage("Plan authorization",e))?;
     status(store, ws, id)
 }
+/// Whether an argument, or any path-like word in it, names a place inside
+/// `root` by an absolute path. The stored root is canonical, so an argument
+/// can spell the same folder differently: without Windows' `\\?\` prefix, in
+/// other letter case, or through a symlinked parent folder.
+fn names_path_under(arg: &str, root: &Path) -> bool {
+    let root = path_key(root);
+    let mut candidates = vec![arg];
+    candidates.extend(arg.split(['\'', '"']));
+    candidates.extend(arg.split(char::is_whitespace));
+    candidates.iter().any(|candidate| {
+        let candidate = candidate.trim();
+        let value = candidate
+            .split_once('=')
+            .map_or(candidate, |(_, value)| value);
+        [candidate, value].into_iter().any(|text| {
+            let path = Path::new(text);
+            path.is_absolute() && path_key(&resolve_existing_prefix(path)).starts_with(&root)
+        })
+    })
+}
+
+/// `path` with its longest existing ancestor canonicalized, so a file not yet
+/// written still resolves through a symlinked parent folder.
+fn resolve_existing_prefix(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut current = path;
+    loop {
+        if let Ok(mut resolved) = fs::canonicalize(current) {
+            resolved.extend(rest.iter().rev());
+            return resolved;
+        }
+        match (current.parent(), current.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                current = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// Path segments for comparison: Windows paths lose their verbatim prefix,
+/// use one separator and ignore letter case.
+fn path_key(path: &Path) -> Vec<String> {
+    let text = path.to_string_lossy();
+    let text = if cfg!(windows) {
+        crate::file_viewer::normalize_external_path(&text).to_lowercase()
+    } else {
+        text.into_owned()
+    };
+    text.trim_end_matches('/')
+        .split('/')
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(crate) fn stage(
     store: &Store,
     ws: &str,
@@ -390,4 +446,40 @@ pub(crate) fn stage(
         boundary: p.containment,
     };
     Ok((profile, authorization, manifest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absolute_project_paths_are_found_however_they_are_spelled() {
+        let temp = tempfile::tempdir().unwrap();
+        let plain = temp.path().join("proj");
+        fs::create_dir(&plain).unwrap();
+        fs::create_dir(temp.path().join("proj2")).unwrap();
+        // The stored root is canonical: `\?\C:\...` on Windows.
+        let root = fs::canonicalize(&plain).unwrap();
+        let data = plain.join("data").join("panel.csv");
+        let data = data.to_string_lossy();
+        assert!(names_path_under(&data, &root), "{data}");
+        assert!(names_path_under(&format!("--input={data}"), &root));
+        assert!(names_path_under(
+            &format!("stata -b do '{}'", plain.join("main.do").display()),
+            &root
+        ));
+        let sibling = temp.path().join("proj2").join("data.csv");
+        assert!(!names_path_under(&sibling.to_string_lossy(), &root));
+        assert!(!names_path_under("data/panel.csv", &root));
+        assert!(!names_path_under("--seed=42", &root));
+        #[cfg(windows)]
+        assert!(names_path_under(&data.to_uppercase(), &root));
+        #[cfg(unix)]
+        {
+            let link = temp.path().join("link");
+            std::os::unix::fs::symlink(&plain, &link).unwrap();
+            let through = link.join("out.csv");
+            assert!(names_path_under(&through.to_string_lossy(), &root));
+        }
+    }
 }

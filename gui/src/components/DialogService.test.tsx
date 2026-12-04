@@ -1,3 +1,4 @@
+import { NotificationHistoryButton } from "./notifications/NotificationCenter";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -39,6 +40,7 @@ function mount() {
   return render(
     <DialogService>
       <button type="button">Origin</button>
+      <NotificationHistoryButton />
     </DialogService>,
   );
 }
@@ -142,6 +144,10 @@ it("offers the issues link on error toasts only", () => {
       screen.getByRole("link", { name: "GitHub Issues" }),
     ).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(6000));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" }),
+    );
     act(() => notify("Copied.", "success"));
     expect(screen.getByRole("status")).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -154,14 +160,14 @@ it("keeps a toast while the pointer is on it, then lets it leave", () => {
   const restore = toastTimers();
   try {
     mount();
-    act(() => notify("Could not copy the file."));
-    const toast = screen.getByRole("alert");
+    act(() => notify("Copied.", "success"));
+    const toast = screen.getByRole("status");
     fireEvent.mouseEnter(toast);
     act(() => vi.advanceTimersByTime(20_000));
     expect(toast).toBeInTheDocument();
     fireEvent.mouseLeave(toast);
     act(() => vi.advanceTimersByTime(6000));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   } finally {
     restore();
   }
@@ -171,16 +177,16 @@ it("keeps a toast while keyboard focus is inside it", () => {
   const restore = toastTimers();
   try {
     mount();
-    act(() => notify("Could not copy the file."));
+    act(() => notify("Copied.", "success"));
     const dismiss = screen.getByRole("button", {
       name: "Dismiss notification",
     });
     act(() => dismiss.focus());
     act(() => vi.advanceTimersByTime(20_000));
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
     act(() => dismiss.blur());
     act(() => vi.advanceTimersByTime(6000));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   } finally {
     restore();
   }
@@ -224,4 +230,34 @@ it("wraps long unbroken paths in toasts and dialogs", async () => {
   expect(document.getElementById("pipeline-confirm-description")).toHaveClass(
     "break-words",
   );
+});
+
+it("retains errors and actions through time and notification bursts, without duplicating repeats", () => {
+  const restore = toastTimers();
+  try {
+    mount();
+    const recover = vi.fn();
+    act(() => {
+      notify("Save failed");
+      notify("Save failed");
+      notify("Moved item", "info", { label: "Undo move", run: recover });
+    });
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByText("Save failed")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Undo move" })).toBeVisible();
+    act(() => {
+      for (let i = 0; i < 6; i++) notify(`Routine ${i}`, "success");
+    });
+    expect(screen.queryByText("Save failed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Notifications (2)" }));
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+    expect(screen.getByText("Save failed")).toBeVisible();
+    expect(screen.getByText("Error · 2 occurrences")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Undo move" }));
+    expect(recover).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Notifications (1)" }));
+    expect(screen.queryByRole("button", { name: "Undo move" })).toBeNull();
+  } finally {
+    restore();
+  }
 });

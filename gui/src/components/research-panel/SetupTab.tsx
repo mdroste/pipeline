@@ -49,11 +49,14 @@ export default function SetupTab({
         <select
           value={snapshot.session.presetId ?? "plain"}
           disabled={busy || settingsDisabled}
-          onChange={(event) =>
+          onChange={(event) => {
+            // React restores a controlled select before `act` resumes, so
+            // read the choice now.
+            const presetId = event.target.value;
             void act(async () => {
-              await patchSession({ presetId: event.target.value });
-            })
-          }
+              await patchSession({ presetId });
+            });
+          }}
           className="mt-1 w-full rounded border bg-white p-2 dark:bg-neutral-950"
         >
           {catalog.presets.map((preset) => (
@@ -90,17 +93,18 @@ export default function SetupTab({
               : ""
           }
           disabled={busy || settingsDisabled}
-          onChange={(event) =>
+          onChange={(event) => {
+            const mode = event.target.value;
             void act(async () => {
               const latest = await conversationClient.sessionSnapshot(
                 snapshot.session.id,
               );
               const overrides = { ...latest.session.overrides };
-              if (event.target.value) overrides.mode = event.target.value;
+              if (mode) overrides.mode = mode;
               else delete overrides.mode;
               await patchSession({ overrides });
-            })
-          }
+            });
+          }}
           className="mt-1 w-full rounded border bg-white p-2 dark:bg-neutral-950"
         >
           <option value="">
@@ -111,7 +115,7 @@ export default function SetupTab({
           <option value="edit">Allow edits</option>
         </select>
       </label>
-      <p className="text-[0.6875rem] text-gray-500">
+      <p className="text-ui-meta text-gray-500">
         {compactAccessSummary(effective)} · {compactModuleSummary(effective)}
       </p>
       {successor && (
@@ -160,11 +164,11 @@ export default function SetupTab({
             type="button"
             disabled={busy || settingsDisabled}
             onClick={onEditHarness}
-            className="rounded border px-3 py-2 text-xs font-medium"
+            className="rounded border px-3 py-2 text-ui-label font-medium"
           >
             Manage agent profiles…
           </button>
-          <p className="mt-1 text-[0.6875rem] text-gray-500">
+          <p className="mt-1 text-ui-meta text-gray-500">
             Create profiles, view system prompts, and choose allowed tools.
           </p>
         </div>

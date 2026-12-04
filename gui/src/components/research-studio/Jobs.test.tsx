@@ -245,3 +245,26 @@ it("finishes a manuscript build while the native window is backgrounded", async 
   expect(mocks.jobs).toHaveBeenCalledTimes(2);
   visibility.mockRestore();
 });
+
+it("stops polling fast once an expanded panel disappears, and comes back collapsed", async () => {
+  mocks.jobs.mockResolvedValue([job("running")]);
+  const view = render(<Jobs workspaceId="ws" onCompleted={vi.fn()} quiet />);
+  await flush();
+  await openPanel(view.container);
+  const done = job("completed");
+  mocks.jobs.mockResolvedValue([
+    { ...done, execution: { ...done.execution, outcome: "completed" } },
+  ]);
+  await advance(1500);
+  await flush();
+  expect(view.container.querySelector("details")).toBeNull();
+  const calls = mocks.jobs.mock.calls.length;
+  await advance(4500);
+  expect(mocks.jobs).toHaveBeenCalledTimes(calls);
+  await advance(6000);
+  expect(mocks.jobs).toHaveBeenCalledTimes(calls + 1);
+  mocks.jobs.mockResolvedValue([job("running")]);
+  await advance(10_000);
+  await flush();
+  expect(view.container.querySelector("details")).not.toHaveAttribute("open");
+});

@@ -988,7 +988,8 @@ fn a_prepared_review_copy_moves_with_the_folder() {
                 workspace_id: f.workspace.clone(),
                 session_id: None,
                 paper_id: paper.clone(),
-                metadata: json!({}),
+                // Different inputs, so each gets its own copy.
+                metadata: json!({ "send": operation }),
                 operation_id: operation.into(),
             },
         )

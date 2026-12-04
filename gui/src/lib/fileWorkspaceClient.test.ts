@@ -30,14 +30,41 @@ describe("fetchRange", () => {
   });
 
   it("stops at the end of a file shorter than requested", async () => {
+    // The stream server answers a range past the end with 416.
     vi.stubGlobal(
       "fetch",
       vi
         .fn()
         .mockResolvedValueOnce(part([1]))
-        .mockResolvedValueOnce(part([])),
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 416,
+            headers: { "Content-Range": "bytes */1" },
+          }),
+        ),
     );
     expect(await fetchRange("url", 0, 4)).toEqual(new Uint8Array([1]));
+  });
+
+  it("returns nothing for a range that starts past the end of the file", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(null, {
+          status: 416,
+          headers: { "Content-Range": "bytes */3" },
+        }),
+      ),
+    );
+    expect(await fetchRange("url", 8, 12)).toEqual(new Uint8Array([]));
+  });
+
+  it("still reports a 416 that is not the end of the file", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 416 })),
+    );
+    await expect(fetchRange("url", 0, 4)).rejects.toThrow("(416)");
   });
 
   it("explains a file that changed under the reader", async () => {

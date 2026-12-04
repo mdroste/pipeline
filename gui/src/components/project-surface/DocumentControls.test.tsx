@@ -80,7 +80,9 @@ beforeEach(() => {
 });
 it("browses and filters multiple decks without listing archived documents by default", async () => {
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "Browse documents" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Choose document and version" }),
+  );
   const browser = screen.getByRole("region", { name: "Document browser" });
   fireEvent.change(screen.getByLabelText("Filter document type"), {
     target: { value: "slides" },
@@ -88,7 +90,7 @@ it("browses and filters multiple decks without listing archived documents by def
   expect(
     within(browser).queryByRole("button", { name: /Main paper/ }),
   ).toBeNull();
-  expect(within(browser).getAllByRole("button")).toHaveLength(2);
+  expect(within(browser).getAllByRole("button")).toHaveLength(3);
   fireEvent.change(screen.getByLabelText("Search documents"), {
     target: { value: "conference" },
   });
@@ -102,13 +104,20 @@ it("browses and filters multiple decks without listing archived documents by def
 });
 it("keeps document identity while reading an old version and selecting it as current", async () => {
   render(<Harness />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Choose document and version" }),
+  );
   await screen.findByRole("option", { name: /Nov 1, 2026/ });
   fireEvent.change(screen.getByLabelText("Document version"), {
     target: { value: "seminar-1" },
   });
-  await screen.findByText("Viewing an earlier version.");
-  expect(screen.getByLabelText("Document")).toHaveValue("seminar-2");
-  fireEvent.click(screen.getByRole("button", { name: "Make current version" }));
+  expect(
+    screen.getByRole("button", { name: "Choose document and version" }),
+  ).toHaveTextContent("Seminar deck");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Make current version" }),
+  );
   await waitFor(() =>
     expect(api.updateDocument).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -122,7 +131,8 @@ it("keeps document identity while reading an old version and selecting it as cur
 });
 it("edits title and document type without creating a new document or revision", async () => {
   render(<Harness />);
-  fireEvent.click(screen.getByText("Slides · Document details"));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Document details…" }));
   fireEvent.change(screen.getByLabelText("Document name"), {
     target: { value: "Response to referees" },
   });

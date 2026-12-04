@@ -47,6 +47,17 @@ fn relative_prompt(suffix: &str) -> String {
     )
 }
 
+/// Files that Finder and Explorer write into folders a developer browses, such
+/// as `.DS_Store`, `Thumbs.db` and `desktop.ini`. Any other stray file still
+/// fails the build.
+fn is_os_metadata(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(|name| {
+        name.starts_with('.')
+            || name.eq_ignore_ascii_case("thumbs.db")
+            || name.eq_ignore_ascii_case("desktop.ini")
+    })
+}
+
 fn load_catalog_kind(
     manifest_dir: &Path,
     directory: &str,
@@ -65,6 +76,9 @@ fn load_catalog_kind(
     for entry in entries {
         let entry = entry.unwrap_or_else(|error| panic!("failed to read catalog entry: {error}"));
         let path = entry.path();
+        if is_os_metadata(&entry.file_name()) {
+            continue;
+        }
         if !path.is_dir() {
             panic!(
                 "catalog '{}' may contain only role directories",

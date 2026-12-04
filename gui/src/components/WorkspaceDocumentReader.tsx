@@ -275,7 +275,7 @@ export default function WorkspaceDocumentReader({
                   ? "This document could not be opened"
                   : "Opening document…")}
             </h2>
-            <p className="text-[0.6875rem] text-gray-500">
+            <p className="text-ui-meta text-gray-500">
               Captured revision {view?.revision.contentHash.slice(0, 12)}
               {busy && " · Loading…"}
             </p>
@@ -341,7 +341,7 @@ export default function WorkspaceDocumentReader({
                 >
                   Previous
                 </button>
-                <label className="text-xs">
+                <label className="text-ui-label">
                   Page{" "}
                   <input
                     aria-label="PDF page"
@@ -398,7 +398,7 @@ export default function WorkspaceDocumentReader({
             {hits.map((hit) => (
               <button
                 key={hit.start}
-                className="block w-full truncate p-1 text-left text-xs hover:bg-gray-100 dark:hover:bg-neutral-800"
+                className="block w-full truncate p-1 text-left text-ui-label hover:bg-gray-100 dark:hover:bg-neutral-800"
                 onClick={() => {
                   setMode("source");
                   setStart(hit.start);

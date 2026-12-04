@@ -238,7 +238,7 @@ pub fn save_context(
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(err)?;
-    let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE b.session_id=?1 AND t.terminal_at IS NULL)",[session],|r|r.get(0)).map_err(err)?;
+    let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE b.session_id=?1 AND b.retired_at IS NULL AND t.terminal_at IS NULL)",[session],|r|r.get(0)).map_err(err)?;
     if active {
         return Err(WorkbenchError::conflict(
             "Wait for this conversation's turn before changing context",

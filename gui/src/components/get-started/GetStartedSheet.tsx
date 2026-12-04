@@ -83,7 +83,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
                   type="button"
                   aria-current={index === step ? "step" : undefined}
                   onClick={() => onStepChange(index)}
-                  className={`rounded-ui-sm px-2.5 py-1 text-ui-meta font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  className={`rounded-ui-sm px-2.5 py-1 text-ui-label font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                     index === step
                       ? "bg-inverse text-on-inverse"
                       : "bg-sunken text-ink-muted hover:text-ink"
@@ -162,37 +162,34 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
 
         <footer className="ui-overlay-footer !mt-0 shrink-0 items-center border-t border-line px-4 py-3 sm:px-5">
           <Button variant="link" onClick={onClose}>
-            Skip for now
+            {step === last ? "Close guide" : "Skip for now"}
           </Button>
-          <span className="ml-auto" />
-          {step > 0 && (
-            <Button
-              variant="primary"
-              onClick={
-                (props.goal ?? "review") === "review"
-                  ? props.onNewReview
-                  : props.onNewProject
-              }
-            >
-              {(props.goal ?? "review") === "review"
-                ? "Continue to review"
-                : "Create project"}
-            </Button>
-          )}
           {step > 0 && (
             <Button onClick={() => onStepChange(step - 1)}>Back</Button>
           )}
-          {step < last ? (
-            <Button
-              variant={step === 0 ? "primary" : "default"}
-              data-autofocus
-              onClick={() => onStepChange(step + 1)}
-            >
-              {step === 0 ? "Check models" : "See optional tools"}
+          <span className="ml-auto" />
+          {step === 1 && (
+            <Button variant="link" onClick={() => onStepChange(step + 1)}>
+              Optional tools
             </Button>
-          ) : (
-            <Button onClick={onClose}>Close guide</Button>
           )}
+          <Button
+            variant="primary"
+            data-autofocus
+            onClick={
+              step === 0
+                ? () => onStepChange(1)
+                : (props.goal ?? "review") === "review"
+                  ? props.onNewReview
+                  : props.onNewProject
+            }
+          >
+            {step === 0
+              ? "Check models"
+              : (props.goal ?? "review") === "review"
+                ? "Continue to review"
+                : "Create project"}
+          </Button>
         </footer>
       </div>
     </div>

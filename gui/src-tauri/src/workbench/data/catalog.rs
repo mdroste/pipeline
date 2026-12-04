@@ -114,13 +114,15 @@ fn store_blob(
     ext: &str,
     content_hash: &str,
 ) -> WorkbenchResult<String> {
-    let artifact = format!("data_{content_hash}");
+    // The media kind is part of the id, as it is of the unique key: the same
+    // bytes imported as .csv and as .tsv are two artifacts.
+    let artifact = format!("data_{content_hash}_{ext}_{}", desk::hash(ws.as_bytes()));
     let destination = store
         .root_path()
         .join("blobs")
         .join(format!("{content_hash}.{ext}"));
     desk::write_blob_atomic(&destination, bytes, content_hash).map_err(err)?;
-    store.connection()?.execute("INSERT OR IGNORE INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES(?1,?2,?3,?4,?5,'dataset',?6,?7)",params![format!("{artifact}_{}",desk::hash(ws.as_bytes())),ws,content_hash,ext,bytes.len() as i64,destination.to_string_lossy(),desk::now()]).map_err(err)?;
+    store.connection()?.execute("INSERT OR IGNORE INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES(?1,?2,?3,?4,?5,'dataset',?6,?7)",params![artifact,ws,content_hash,ext,bytes.len() as i64,destination.to_string_lossy(),desk::now()]).map_err(err)?;
     store
         .connection()?
         .query_row(

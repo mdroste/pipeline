@@ -43,10 +43,29 @@ pub(crate) fn call(
     };
     match tool {
         "project_files" => {
-            let mut inventory = inventory_at(&root, &[])?;
-            let truncated = !inventory.complete || inventory.files.len() > 200;
-            inventory.files.truncate(200);
-            Ok(json!({"files":inventory.files,"truncated":truncated,"warnings":inventory.warnings}))
+            // A listing reads no file: project_read gives the hash an edit needs.
+            // The project itself leaves out what its settings exclude, as its
+            // working copies already do.
+            let (root, owner) = store.runtime_file_scope(session_id)?;
+            let inventory = match owner {
+                crate::workbench::store::RuntimeFileOwner::Project {
+                    workspace_id,
+                    checkpoint_id: None,
+                } => {
+                    let settings: ProjectHomeSettings =
+                        decode(&home_record(store, &workspace_id)?)?;
+                    listing_at(&root, &settings.ignored_paths, true)?
+                }
+                _ => listing_at(&root, &[], false)?,
+            };
+            let truncated = scan_limited(&inventory) || inventory.files.len() > 200;
+            let files: Vec<Value> = inventory
+                .files
+                .iter()
+                .take(200)
+                .map(|f| json!({"path":f.path,"size":f.size,"status":f.status}))
+                .collect();
+            Ok(json!({"files":files,"truncated":truncated,"warnings":inventory.warnings}))
         }
         "project_read" => {
             let path = argument("path")?;
@@ -190,7 +209,9 @@ pub(crate) fn capture_session(store: &Store, session: &str) -> WorkbenchResult<(
         snapshot.session.workspace_id.as_deref(),
         snapshot.session.overrides["projectCheckpointId"].as_str(),
     ) {
-        let _guard = lock(store, ws)?;
+        // A background scan holds the lock only briefly; wait for it rather
+        // than lose the turn's capture.
+        let _guard = lock_waiting(store, ws)?;
         tasks::capture_changes(store, ws, cp)?;
     }
     Ok(())

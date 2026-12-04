@@ -37,6 +37,16 @@ async fn run(
     paper_text_path: &str,
     source_path: &str,
 ) -> (ExecutionResult, Vec<(String, serde_json::Value)>) {
+    let empty = std::collections::HashMap::new();
+    execute(config, paper_text_path, source_path, &empty).await
+}
+
+async fn execute(
+    config: &PipelineConfig,
+    paper_text_path: &str,
+    source_path: &str,
+    extra_inputs: &std::collections::HashMap<String, String>,
+) -> (ExecutionResult, Vec<(String, serde_json::Value)>) {
     let recorder = Arc::new(RecordingEvents::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let empty = std::collections::HashMap::new();
@@ -45,7 +55,7 @@ async fn run(
         app: &bus,
         config,
         variables: &empty,
-        extra_inputs: &empty,
+        extra_inputs,
         extra_input_sources: &empty,
         preloaded: &preloaded,
         write_dir: None,
@@ -222,4 +232,104 @@ async fn stop_ends_a_waiting_reference_check_at_once() {
     let outcome = crate::run_scope::scoped(scope, run_check(&check)).await;
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     assert_eq!(outcome.err().as_deref(), Some("Pipeline cancelled"));
+}
+
+/// Answers each Crossref request with no matches after a short delay.
+fn slow_crossref() -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 8192];
+                let _ = stream.read(&mut buffer);
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let body = r#"{"message":{"items":[]}}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    format!("http://{address}")
+}
+
+fn pass_position(events: &[(String, serde_json::Value)], name: &str, status: &str) -> usize {
+    events
+        .iter()
+        .position(|(event, payload)| {
+            event == "pipeline:pass" && payload["name"] == name && payload["status"] == status
+        })
+        .unwrap_or_else(|| panic!("no {status} event for {name}: {events:?}"))
+}
+
+#[tokio::test]
+async fn a_network_check_runs_alongside_the_reviewers_in_its_wave() {
+    let check = waiting_check();
+    let mut refs = check.step.clone();
+    refs.phase = Phase::Parallel;
+    // A reviewer that fails while it is prepared, so no provider is needed.
+    let mut reviewer = make_step("reviewer", Phase::Parallel);
+    reviewer.context.include.push(ArtifactSelector::NamedInput {
+        key: "appendix".into(),
+        parts: vec![NamedInputArtifactPart::Text],
+    });
+    let workflow = config(vec![refs, reviewer]);
+    let missing = std::path::Path::new(&check.paper).with_file_name("missing-appendix.md");
+    let inputs = std::collections::HashMap::from([(
+        "appendix".to_string(),
+        missing.to_str().unwrap().to_string(),
+    )]);
+    let (result, events) = super::super::analyzer_step::TEST_CROSSREF_API
+        .scope(
+            slow_crossref(),
+            execute(&workflow, &check.paper, "", &inputs),
+        )
+        .await;
+    let output: serde_json::Value = serde_json::from_str(&result.outputs[0].raw_text).unwrap();
+    assert!(output["requests"].as_u64().unwrap() >= 1, "{output}");
+    assert_eq!(result.failed_steps[0].step_id, "reviewer");
+    assert!(
+        pass_position(&events, "reviewer", "pending") < pass_position(&events, "refs", "done"),
+        "the reviewer waited for the check: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_sequential_step_whose_artifacts_cannot_be_staged_fails_alone() {
+    let package = tempfile::tempdir().unwrap();
+    std::fs::write(package.path().join("main.do"), "display 1\n").unwrap();
+    let mut synthesis = make_step("synthesis", Phase::Sequential);
+    synthesis.after = vec!["package".into()];
+    synthesis
+        .context
+        .include
+        .push(ArtifactSelector::NamedInput {
+            key: "appendix".into(),
+            parts: vec![NamedInputArtifactPart::Text],
+        });
+    let workflow = config(vec![
+        analyzer("package", Phase::Parallel, "replication_static"),
+        synthesis,
+    ]);
+    let missing = package.path().join("missing").join("appendix.md");
+    let inputs = std::collections::HashMap::from([(
+        "appendix".to_string(),
+        missing.to_str().unwrap().to_string(),
+    )]);
+    let (result, events) = execute(&workflow, "", package.path().to_str().unwrap(), &inputs).await;
+    assert_eq!(result.outputs.len(), 1, "prior outputs are kept");
+    assert_eq!(result.outputs[0].step_id, "package");
+    assert_eq!(result.failed_steps.len(), 1);
+    assert_eq!(result.failed_steps[0].step_id, "synthesis");
+    assert!(
+        result.failed_steps[0].error.contains("Failed to stage"),
+        "{}",
+        result.failed_steps[0].error
+    );
+    pass_position(&events, "synthesis", "error");
 }

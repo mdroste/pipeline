@@ -223,7 +223,10 @@ pub(super) fn retention_plan_from_state(
     let mut candidates = Vec::new();
 
     for (index, (run_id, protected, bytes)) in sized.iter().enumerate().rev() {
-        let count_exceeded = keep > 0 && remaining > keep;
+        // The count limit keeps the newest `keep` runs. Protected runs
+        // still count toward it, but they never push a run inside that
+        // window out: when they fill the limit, history stays above it.
+        let count_exceeded = keep > 0 && remaining > keep && index >= keep;
         let bytes_exceeded = max_bytes > 0 && remaining_bytes > max_bytes;
         if !count_exceeded && !bytes_exceeded {
             break;

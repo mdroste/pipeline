@@ -223,3 +223,54 @@ it("follows the latest page of a long live response and pauses for earlier pages
   expect(screen.getByText("Page 2 of 3")).toBeVisible();
   expect(screen.getByText("Follow output")).toBeVisible();
 });
+it("stays on the last page when the reader scrolls up from a live response", () => {
+  const text = "x".repeat(48_100);
+  render(
+    <Console
+      logs={[log(1, text, "streaming")]}
+      usage={EMPTY_USAGE}
+      initialView="output"
+      active
+    />,
+  );
+  expect(screen.getByText("Page 3 of 3")).toBeVisible();
+  const reader = document.querySelector(".console-output-reader")!;
+  Object.defineProperty(reader, "scrollHeight", { value: 2000 });
+  Object.defineProperty(reader, "clientHeight", { value: 500 });
+  reader.scrollTop = 1000;
+  fireEvent.scroll(reader);
+  expect(screen.getByText("Follow output")).toBeVisible();
+  expect(screen.getByText("Page 3 of 3")).toBeVisible();
+});
+it("stays on the last page when a followed response completes", () => {
+  const text = "x".repeat(48_100);
+  const { rerender } = render(
+    <Console
+      logs={[log(1, text, "streaming")]}
+      usage={EMPTY_USAGE}
+      initialView="output"
+      active
+    />,
+  );
+  expect(screen.getByText("Page 3 of 3")).toBeVisible();
+  // The final snapshot also starts a new page.
+  rerender(
+    <Console
+      logs={[log(1, text + "y".repeat(24_000), "complete")]}
+      usage={EMPTY_USAGE}
+      initialView="output"
+      active
+    />,
+  );
+  expect(screen.getByText("Page 4 of 4")).toBeVisible();
+});
+it("opens a completed long response on its first page", () => {
+  render(
+    <Console
+      logs={[log(1, "x".repeat(48_100))]}
+      usage={EMPTY_USAGE}
+      initialView="output"
+    />,
+  );
+  expect(screen.getByText("Page 1 of 3")).toBeVisible();
+});

@@ -96,7 +96,7 @@ export function DocumentBundleView({
               with {bundle.extraction?.method}
             </p>
           </div>
-          <code className="rounded bg-gray-100 dark:bg-gray-800 px-2 py-1 text-[0.6875rem]">
+          <code className="rounded bg-gray-100 dark:bg-gray-800 px-2 py-1 text-ui-meta">
             {bundle.bundle_id}
           </code>
         </div>
@@ -107,7 +107,7 @@ export function DocumentBundleView({
               className="rounded-lg border border-gray-200 dark:border-gray-700 p-3"
             >
               <div className="text-xl font-semibold">{value}</div>
-              <div className="text-[0.6875rem] uppercase tracking-wide text-gray-500">
+              <div className="text-ui-meta uppercase tracking-wide text-gray-500">
                 {label}
               </div>
             </div>
@@ -126,7 +126,7 @@ export function DocumentBundleView({
                 <div className="font-medium">
                   {origin.role} · {origin.kind}
                 </div>
-                <div className="mt-0.5 break-all font-mono text-[0.6875rem] text-gray-500">
+                <div className="mt-0.5 break-all font-mono text-ui-meta text-gray-500">
                   {origin.path}
                 </div>
               </div>
@@ -194,22 +194,22 @@ export function DocumentBundleView({
                 >
                   <div className="flex justify-between gap-2">
                     <span className="font-medium truncate">{displayLabel}</span>
-                    <span className="text-[0.625rem] uppercase text-gray-500">
+                    <span className="text-ui-meta uppercase text-gray-500">
                       {asset.kind}
                     </span>
                   </div>
-                  <div className="mt-1 text-[0.6875rem] text-gray-500">
+                  <div className="mt-1 text-ui-meta text-gray-500">
                     {asset.page ? `Page ${asset.page} · ` : ""}
                     {asset.width && asset.height
                       ? `${asset.width}×${asset.height} · `
                       : ""}
                     {asset.media_type}
                   </div>
-                  <div className="mt-1 truncate font-mono text-[0.625rem] text-gray-600 dark:text-gray-400">
+                  <div className="mt-1 truncate font-mono text-ui-meta text-gray-600 dark:text-gray-400">
                     {asset.rel_path}
                   </div>
                   {!canOpen && (
-                    <div className="mt-1 text-[0.625rem] text-warning">
+                    <div className="mt-1 text-ui-meta text-warning">
                       Asset missing from this report
                     </div>
                   )}
@@ -235,7 +235,7 @@ export function DocumentBundleView({
                   setKindFilter(kind);
                   setNodeLimit(INITIAL_BUNDLE_NODES);
                 }}
-                className={`rounded-full border px-2 py-0.5 text-[0.6875rem] ${
+                className={`rounded-full border px-2 py-0.5 text-ui-label ${
                   kindFilter === kind
                     ? "ui-selected"
                     : "border-gray-300 text-gray-600 dark:border-gray-700 dark:text-gray-300"
@@ -270,13 +270,13 @@ export function DocumentBundleView({
                         ({node.number})
                       </span>
                     )}
-                    <div className="mt-0.5 text-[0.6875rem] text-gray-500">
+                    <div className="mt-0.5 text-ui-meta text-gray-500">
                       {node.id}
                       {node.page ? ` · page ${node.page}` : ""} ·{" "}
                       {node.provenance?.method}
                     </div>
                   </div>
-                  <span className="rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-[0.625rem] uppercase">
+                  <span className="rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-ui-meta uppercase">
                     {node.kind}
                   </span>
                 </div>
@@ -318,7 +318,7 @@ export function DocumentBundleView({
                                 : pageSelection(indexedPage),
                             )
                           }
-                          className="rounded border border-gray-300 dark:border-gray-600 px-2 py-1 text-[0.6875rem] disabled:opacity-50"
+                          className="rounded border border-gray-300 dark:border-gray-600 px-2 py-1 text-ui-label disabled:opacity-50"
                         >
                           View {asset?.label ?? assetId}
                         </button>
@@ -328,10 +328,10 @@ export function DocumentBundleView({
                 )}
                 {node.representations?.map((representation, index) => (
                   <details key={`${representation.format}-${index}`}>
-                    <summary className="cursor-pointer text-xs font-medium text-gray-500">
+                    <summary className="cursor-pointer text-ui-label font-medium text-gray-500">
                       {representation.format} representation
                     </summary>
-                    <pre className="mt-1 overflow-auto rounded bg-gray-50 dark:bg-gray-900 p-2 text-[0.6875rem] whitespace-pre-wrap">
+                    <pre className="mt-1 overflow-auto rounded bg-gray-50 dark:bg-gray-900 p-2 text-ui-meta whitespace-pre-wrap">
                       {formatRepresentation(representation.content)}
                     </pre>
                   </details>
@@ -350,7 +350,7 @@ export function DocumentBundleView({
               onClick={() =>
                 setNodeLimit((limit) => limit + INITIAL_BUNDLE_NODES)
               }
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-500
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-ui-label text-gray-500
                          hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:hover:border-gray-500
                          dark:hover:text-gray-200"
             >

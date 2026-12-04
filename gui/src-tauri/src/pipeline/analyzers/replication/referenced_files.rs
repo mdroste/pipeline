@@ -106,14 +106,31 @@ pub(super) fn referenced_file_checks(
     files: &[(String, String)],
     checks: &mut Vec<Check>,
 ) {
+    // A partial file list can't show that anything is missing.
+    if inventory.truncated {
+        checks.push(Check {
+            id: "referenced_files",
+            label: "Files read by code are in the package",
+            status: "info",
+            detail: "The package has more files than this check lists, so files read by code could not all be looked up.".into(),
+            locations: Vec::new(),
+        });
+        return;
+    }
     let known: std::collections::HashSet<String> = inventory
         .files
         .iter()
         .map(|(path, _)| path.to_ascii_lowercase())
         .collect();
+    // Every tail of a known path after a `/`, so that a path relative to a
+    // changed working directory is found without scanning the inventory.
+    let known_tails: std::collections::HashSet<&str> = known
+        .iter()
+        .flat_map(|path| path.match_indices('/').map(|(at, _)| &path[at + 1..]))
+        .collect();
     let written = written_paths(files);
     let mut missing = Vec::new();
-    for (path, text) in files {
+    'files: for (path, text) in files {
         let dir = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
         let mut comments = StataBlockComments::default();
         for (index, line) in text.lines().enumerate() {
@@ -141,9 +158,7 @@ pub(super) fn referenced_file_checks(
                     known.contains(candidate)
                         || written.contains(candidate)
                         || left_out(candidate)
-                        || known
-                            .iter()
-                            .any(|known| known.ends_with(&format!("/{candidate}")))
+                        || known_tails.contains(candidate.as_str())
                 });
                 if !exists {
                     missing.push(Location {
@@ -151,23 +166,12 @@ pub(super) fn referenced_file_checks(
                         line: Some(index + 1),
                         snippet: snippet(line),
                     });
+                    if missing.len() >= MAX_LOCATIONS {
+                        break 'files;
+                    }
                 }
             }
-            if missing.len() >= MAX_LOCATIONS {
-                break;
-            }
         }
-    }
-    // A partial file list can't show that anything is missing.
-    if inventory.truncated {
-        checks.push(Check {
-            id: "referenced_files",
-            label: "Files read by code are in the package",
-            status: "info",
-            detail: "The package has more files than this check lists, so files read by code could not all be looked up.".into(),
-            locations: Vec::new(),
-        });
-        return;
     }
     checks.push(Check {
         id: "referenced_files",

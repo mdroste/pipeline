@@ -213,16 +213,35 @@ pub(in crate::pipeline::extract) fn paddle_full_page_has_content(
     })
 }
 
+/// The Full Parser reads at most `MAX_RENDERED_PDF_PAGES` pages. The error
+/// names the remedy, and says when Automatic made the choice for the user.
+pub(in crate::pipeline::extract) fn full_parser_page_limit(
+    pages: usize,
+    automatic: bool,
+) -> Result<(), String> {
+    if pages <= MAX_RENDERED_PDF_PAGES as usize {
+        return Ok(());
+    }
+    let chosen = if automatic {
+        " Automatic chose the Full Parser because it is installed."
+    } else {
+        ""
+    };
+    Err(format!(
+        "This PDF has {pages} pages; the PaddleOCR-VL Full Parser reads at most \
+         {MAX_RENDERED_PDF_PAGES}.{chosen} Choose Selected model or pdftotext extraction \
+         for this review, or change the default in Settings → Reviews → PDF extraction."
+    ))
+}
+
 pub(in crate::pipeline::extract) fn full_parser_extraction_from_structure(
     structure: &PaddleStructure,
     path: &Path,
     hash: &str,
     baseline: Option<&[PdfPageTextBaseline]>,
 ) -> Result<ExtractionResult, String> {
-    if baseline.is_some_and(|pages| pages.len() > MAX_RENDERED_PDF_PAGES as usize) {
-        return Err(format!(
-            "PaddleOCR-VL Full Parser is limited to {MAX_RENDERED_PDF_PAGES} pages per PDF"
-        ));
+    if let Some(baseline) = baseline {
+        full_parser_page_limit(baseline.len(), false)?;
     }
     if structure.schema_version != PADDLE_STRUCTURE_SCHEMA
         || structure.parser != "paddleocr-vl-full"

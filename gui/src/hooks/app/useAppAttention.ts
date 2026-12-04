@@ -55,21 +55,23 @@ export function useAppAttention(page: AppPage) {
     let unresolved: ReadonlyMap<string, string | null> = new Map();
     let bootstrapping = true;
     const observed: WorkbenchEvent[] = [];
-    void import("../../lib/workbench/runtimeClient")
-      .then(({ runtimeClient }) => runtimeClient.pendingRequests())
-      .then((requests) => {
-        if (!disposed) {
-          let ids: ReadonlyMap<string, string | null> = new Map();
-          for (const r of [...requests, ...observed])
-            ids = pendingRequestSessions(ids, r);
-          unresolved = ids;
+    // Events seen while the snapshot is read are replayed on top of it.
+    const readPendingRequests = () =>
+      void import("../../lib/workbench/runtimeClient")
+        .then(({ runtimeClient }) => runtimeClient.pendingRequests())
+        .then((requests) => {
+          if (!disposed) {
+            let ids: ReadonlyMap<string, string | null> = new Map();
+            for (const r of [...requests, ...observed])
+              ids = pendingRequestSessions(ids, r);
+            unresolved = ids;
+            bootstrapping = false;
+            setWaiting(ids);
+          }
+        })
+        .catch(() => {
           bootstrapping = false;
-          setWaiting(ids);
-        }
-      })
-      .catch(() => {
-        bootstrapping = false;
-      });
+        });
     void listenConversationEvents(({ payload }) => {
       if (
         bootstrapping &&
@@ -87,6 +89,7 @@ export function useAppAttention(page: AppPage) {
         unlisten = dispose;
         // Read after subscribing, so no change can fall between the two.
         void refreshActiveTurn();
+        readPendingRequests();
       }
     });
     return () => {

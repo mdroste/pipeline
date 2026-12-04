@@ -38,7 +38,7 @@ pub(crate) const REFERENCE_COLUMNS: [(&str, &str); 6] = [
 /// Folders under the data root that hold referenced files.
 const REFERENCED_AREAS: [&str; 2] = ["blobs", "context"];
 /// Folders whose entries can be moved to Trash, matching retention's journal rule.
-const TRASHABLE_AREAS: [&str; 4] = ["blobs", "jobs", "context", "backups"];
+const TRASHABLE_AREAS: [&str; 5] = ["blobs", "jobs", "context", "backups", "handoffs"];
 /// How a stored file is named inside a research backup.
 const PORTABLE_PREFIX: &str = "workspace://blobs/";
 /// Stands in for a required reference whose file was left out of a research
@@ -60,6 +60,24 @@ pub(crate) fn is_local_reference(reference: &str, root: &Path) -> bool {
         && REFERENCED_AREAS
             .iter()
             .any(|area| parts[0].as_os_str() == *area)
+}
+
+/// Where a stored document file may sit: directly under `blobs/`, or under
+/// `blobs/synced/`, where Dropbox sync puts files it receives from another
+/// computer. Compared by path component, so `<root>/blobs/../x` is refused.
+pub(crate) fn is_immutable_blob(root: &Path, path: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(root.join("blobs")) else {
+        return false;
+    };
+    let parts = relative.components().collect::<Vec<_>>();
+    parts
+        .iter()
+        .all(|part| matches!(part, Component::Normal(_)))
+        && match parts.as_slice() {
+            [_] => true,
+            [first, _] => first.as_os_str() == "synced",
+            _ => false,
+        }
 }
 
 /// The placeholder for a file a backup left out, from its portable name.

@@ -30,7 +30,7 @@ interface Props {
 }
 
 const chipClass = (active: boolean) =>
-  `rounded-full border px-2.5 py-1 text-[0.6875rem] font-medium transition-colors disabled:opacity-50 ${
+  `rounded-full border px-2.5 py-1 text-ui-meta font-medium transition-colors disabled:opacity-50 ${
     active
       ? "ui-selected"
       : "border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
@@ -92,7 +92,7 @@ function HarnessModulesEditor({
       </p>
 
       <div>
-        <div className="mb-1.5 text-[0.625rem] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        <div className="mb-1.5 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
           Capabilities
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -110,7 +110,7 @@ function HarnessModulesEditor({
             </button>
           ))}
         </div>
-        <p className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
           Choose a group of sources, tools, and research panels, or switch them
           individually below.
         </p>
@@ -125,7 +125,7 @@ function HarnessModulesEditor({
             <h4 className="text-xs font-semibold text-gray-800 dark:text-gray-200">
               {group.label}
             </h4>
-            <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
+            <p className="text-ui-meta text-gray-500 dark:text-gray-400">
               {group.hint}
             </p>
           </header>
@@ -154,25 +154,25 @@ function HarnessModulesEditor({
                       <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
                         {moduleName(module)}
                       </span>
-                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[0.625rem] text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-ui-meta text-gray-600 dark:bg-gray-800 dark:text-gray-300">
                         {module.capability}
                       </span>
                       {module.requiresWorkspace && (
-                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[0.625rem] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-ui-meta font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                           Project
                         </span>
                       )}
                       {automatic && (
-                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[0.625rem] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-ui-meta font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
                           Always on
                         </span>
                       )}
                     </div>
-                    <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
+                    <p className="text-ui-meta text-gray-500 dark:text-gray-400">
                       {moduleDescription(module)}
                     </p>
                     {enabled && !state.available && (
-                      <div className="mt-1.5 rounded border border-warning bg-warning-soft px-2 py-1.5 text-[0.6875rem] text-warning">
+                      <div className="mt-1.5 rounded border border-warning bg-warning-soft px-2 py-1.5 text-ui-meta text-warning">
                         <span className="font-medium">
                           In this conversation:
                         </span>{" "}
@@ -182,7 +182,7 @@ function HarnessModulesEditor({
                             type="button"
                             disabled={busy}
                             onClick={onSwitchToEdit}
-                            className="ml-2 rounded border border-warning bg-white px-2 py-0.5 text-[0.6875rem] font-medium text-warning hover:bg-warning-soft dark:bg-transparent"
+                            className="ml-2 rounded border border-warning bg-white px-2 py-0.5 text-ui-label font-medium text-warning hover:bg-warning-soft dark:bg-transparent"
                           >
                             Allow edits in this conversation
                           </button>

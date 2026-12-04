@@ -102,6 +102,24 @@ export default function WorkspaceExchangePanel({
   const [draft, setDraft] = useState<DraftWorkflow | null>(null);
   const [notice, setNotice] = useState("");
 
+  // Run choices and a draft built from them belong to one conversation.
+  useEffect(() => {
+    setRuns([]);
+    setDraftRuns([]);
+    setDraft(null);
+  }, [sessionId]);
+  // Only what is listed now goes into a draft, so a choice the list no longer
+  // shows can't be sent unseen.
+  const completedTasks =
+    home?.tasks.filter((t) => t.body.status === "completed") ?? [];
+  const completedRuns = runs.filter((r) => r.status === "completed");
+  const chosenTasks = draftTasks.filter((id) =>
+    completedTasks.some((t) => t.id === id),
+  );
+  const chosenRuns = draftRuns.filter((id) =>
+    completedRuns.some((r) => r.id === id),
+  );
+
   const refreshConflicts = useCallback(async () => {
     setConflicts(await releaseClient.listExchangeConflicts(workspaceId));
   }, [workspaceId]);
@@ -562,41 +580,37 @@ export default function WorkspaceExchangePanel({
         <div className="mt-2 grid gap-2 text-xs md:grid-cols-2">
           <div>
             <p className="font-medium">Completed tasks</p>
-            {home?.tasks
-              .filter((t) => t.body.status === "completed")
-              .map((t) => (
-                <label key={t.id} className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={draftTasks.includes(t.id)}
-                    onChange={(e) =>
-                      toggle(draftTasks, setDraftTasks, t.id, e.target.checked)
-                    }
-                  />
-                  <span className="truncate">{t.body.objective}</span>
-                </label>
-              ))}
-            {!home?.tasks.some((t) => t.body.status === "completed") && (
+            {completedTasks.map((t) => (
+              <label key={t.id} className="flex gap-2">
+                <input
+                  type="checkbox"
+                  checked={draftTasks.includes(t.id)}
+                  onChange={(e) =>
+                    toggle(draftTasks, setDraftTasks, t.id, e.target.checked)
+                  }
+                />
+                <span className="truncate">{t.body.objective}</span>
+              </label>
+            ))}
+            {!completedTasks.length && (
               <p className="text-gray-500">None yet.</p>
             )}
           </div>
           <div>
             <p className="font-medium">Completed steps in this conversation</p>
-            {runs
-              .filter((r) => r.status === "completed")
-              .map((r) => (
-                <label key={r.id} className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={draftRuns.includes(r.id)}
-                    onChange={(e) =>
-                      toggle(draftRuns, setDraftRuns, r.id, e.target.checked)
-                    }
-                  />
-                  <span className="truncate">{r.recipe.name}</span>
-                </label>
-              ))}
-            {!runs.some((r) => r.status === "completed") && (
+            {completedRuns.map((r) => (
+              <label key={r.id} className="flex gap-2">
+                <input
+                  type="checkbox"
+                  checked={draftRuns.includes(r.id)}
+                  onChange={(e) =>
+                    toggle(draftRuns, setDraftRuns, r.id, e.target.checked)
+                  }
+                />
+                <span className="truncate">{r.recipe.name}</span>
+              </label>
+            ))}
+            {!completedRuns.length && (
               <p className="text-gray-500">None yet.</p>
             )}
           </div>
@@ -611,15 +625,15 @@ export default function WorkspaceExchangePanel({
           <button
             type="button"
             className={button}
-            disabled={busy || (!draftTasks.length && !draftRuns.length)}
+            disabled={busy || (!chosenTasks.length && !chosenRuns.length)}
             onClick={() =>
               onAction(async () =>
                 setDraft(
                   await releaseClient.draftWorkflow({
                     workspaceId,
                     name: draftName,
-                    recipeRunIds: draftRuns,
-                    taskIds: draftTasks,
+                    recipeRunIds: chosenRuns,
+                    taskIds: chosenTasks,
                     theoryIds: [],
                   }),
                 ),

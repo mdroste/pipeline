@@ -336,8 +336,8 @@ export default function ProjectsPage({
     if (!(await saveProject())) return;
     setPending(true);
     setError(null);
+    let updated = selected;
     try {
-      let updated = selected;
       for (const run of related) {
         updated = await reviewCollectionClient.setRun({
           projectId: selected.id,
@@ -345,10 +345,11 @@ export default function ProjectsPage({
           included: true,
         });
       }
-      replaceProject(updated);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      // Reports added before a failure are saved, so the page shows them.
+      if (updated !== selected) replaceProject(updated);
       setPending(false);
     }
   };
@@ -463,13 +464,13 @@ export default function ProjectsPage({
               onChange={(event) => setCreateDescription(event.target.value)}
               placeholder="Optional note"
               rows={2}
-              className="w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-900"
+              className="w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCreating(false)}
-                className="px-2 py-1 text-xs text-gray-500"
+                className="px-2 py-1 text-ui-label text-gray-500"
               >
                 Cancel
               </button>
@@ -501,7 +502,7 @@ export default function ProjectsPage({
               <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">
                 {project.name}
               </span>
-              <span className="mt-0.5 block text-[0.6875rem] text-ink-muted">
+              <span className="mt-0.5 block text-ui-meta text-ink-muted">
                 {project.run_ids.length} run
                 {project.run_ids.length === 1 ? "" : "s"} ·{" "}
                 {formatDate(project.updated)}
@@ -521,7 +522,7 @@ export default function ProjectsPage({
             aria-expanded={trashOpen}
             aria-controls="project-trash"
             onClick={() => setTrashOpen((value) => !value)}
-            className="w-full rounded-lg px-3 py-2 text-left text-xs text-gray-600 hover:bg-white dark:text-gray-400 dark:hover:bg-gray-900"
+            className="w-full rounded-lg px-3 py-2 text-left text-ui-label text-gray-600 hover:bg-white dark:text-gray-400 dark:hover:bg-gray-900"
           >
             Trash{trashedProjects.length ? ` (${trashedProjects.length})` : ""}
           </button>
@@ -548,7 +549,7 @@ export default function ProjectsPage({
                     <p className="truncate text-xs font-medium text-gray-900 dark:text-gray-100">
                       {entry.project.name}
                     </p>
-                    <p className="mt-0.5 text-[0.625rem] text-gray-500">
+                    <p className="mt-0.5 text-ui-meta text-gray-500">
                       Moved {formatDate(entry.deleted_at)}
                     </p>
                     <div className="mt-1 flex gap-2">
@@ -556,7 +557,7 @@ export default function ProjectsPage({
                         type="button"
                         disabled={pending}
                         onClick={() => void restoreProject(entry)}
-                        className="text-[0.6875rem] text-gray-700 disabled:opacity-40 dark:text-gray-300"
+                        className="text-ui-label text-gray-700 disabled:opacity-40 dark:text-gray-300"
                       >
                         Restore
                       </button>
@@ -564,7 +565,7 @@ export default function ProjectsPage({
                         type="button"
                         disabled={pending}
                         onClick={() => void permanentlyDeleteProject(entry)}
-                        className="text-[0.6875rem] text-danger disabled:opacity-40"
+                        className="text-ui-label text-danger disabled:opacity-40"
                       >
                         Delete forever
                       </button>
@@ -603,7 +604,7 @@ export default function ProjectsPage({
             <div className="flex items-start gap-4">
               <div className="min-w-0 flex-1">
                 <label
-                  className="text-xs font-medium text-ink-muted"
+                  className="text-ui-label font-medium text-ink-muted"
                   htmlFor="project-name"
                 >
                   Collection name
@@ -627,7 +628,7 @@ export default function ProjectsPage({
                 <p
                   role="status"
                   aria-live="polite"
-                  className="mt-1 text-[0.6875rem] text-ink-muted"
+                  className="mt-1 text-ui-meta text-ink-muted"
                 >
                   {detailsStatus === "saving"
                     ? "Saving…"
@@ -649,7 +650,7 @@ export default function ProjectsPage({
                       editDescription === selected.description)
                   }
                   onClick={() => void saveProject()}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300"
+                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300"
                 >
                   Save details
                 </button>
@@ -657,7 +658,7 @@ export default function ProjectsPage({
                   type="button"
                   disabled={pending}
                   onClick={() => void deleteSelected()}
-                  className="rounded-lg px-3 py-1.5 text-xs text-danger disabled:opacity-40"
+                  className="rounded-lg px-3 py-1.5 text-ui-label text-danger disabled:opacity-40"
                 >
                   Delete collection
                 </button>
@@ -698,7 +699,7 @@ export default function ProjectsPage({
                         )
                       }
                       onClick={() => void addRelatedRuns()}
-                      className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs text-gray-600 disabled:opacity-40 dark:border-gray-700 dark:text-gray-400"
+                      className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-ui-label text-gray-600 disabled:opacity-40 dark:border-gray-700 dark:text-gray-400"
                     >
                       Add reports for same input
                     </button>
@@ -707,7 +708,7 @@ export default function ProjectsPage({
                     aria-label="Report to add"
                     value={addRunId}
                     onChange={(event) => setAddRunId(event.target.value)}
-                    className="max-w-xs rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-900"
+                    className="max-w-xs rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-ui-label dark:border-gray-700 dark:bg-gray-900"
                   >
                     <option value="">Add an existing report…</option>
                     {availableRuns.map((run) => (
@@ -747,7 +748,7 @@ export default function ProjectsPage({
                       <button
                         type="button"
                         onClick={() => void openRun(run.run_id)}
-                        className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs dark:border-gray-700"
+                        className="rounded-lg border border-gray-300 px-2.5 py-1 text-ui-label dark:border-gray-700"
                       >
                         Open
                       </button>
@@ -756,7 +757,7 @@ export default function ProjectsPage({
                       type="button"
                       disabled={pending}
                       onClick={() => void setRunMembership(runId, false)}
-                      className="px-2 py-1 text-xs text-gray-500 disabled:opacity-40"
+                      className="px-2 py-1 text-ui-label text-gray-500 disabled:opacity-40"
                     >
                       Remove
                     </button>

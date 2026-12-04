@@ -6,11 +6,13 @@ import { Icon } from "../ui/icons";
 /** A "more" button with its action menu. Children are `MenuItem`s. */
 export default function WorkspaceMenu({
   label,
+  text,
   children,
   triggerRef,
   disabled = false,
 }: {
   label: string;
+  text?: string;
   children: ReactNode;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   disabled?: boolean;
@@ -20,17 +22,31 @@ export default function WorkspaceMenu({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <IconButton
-        ref={trigger}
-        label={label}
-        tooltipSide="bottom"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Icon name="more" />
-      </IconButton>
+      {text ? (
+        <button
+          ref={trigger}
+          className="ui-button ui-button--sm"
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {text}
+        </button>
+      ) : (
+        <IconButton
+          ref={trigger}
+          label={label}
+          tooltipSide="bottom"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Icon name="more" />
+        </IconButton>
+      )}
       <Menu
         open={open}
         onClose={() => setOpen(false)}

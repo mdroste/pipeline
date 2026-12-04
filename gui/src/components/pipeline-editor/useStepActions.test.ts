@@ -175,6 +175,13 @@ describe("edits the designer offers save", () => {
   );
 });
 
+it.each(["merge", "extraction", "orientation", "pipeline_settings"])(
+  "never gives a new step the id of the %s stage",
+  (base) => {
+    expect(uniqueStepId(base, [])).toBe(`${base}_2`);
+  },
+);
+
 describe("what the designer tells the researcher", () => {
   const grant = stepRemoval["grant-review"].source;
   const graph = (steps: Partial<StepConfig>[], outputs = {}) =>

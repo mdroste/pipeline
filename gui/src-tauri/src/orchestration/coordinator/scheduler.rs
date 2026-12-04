@@ -72,6 +72,10 @@ impl Coordinator {
 
     pub(super) async fn tick(self: &Arc<Self>) -> Result<()> {
         let _gate = self.gate.lock().await;
+        // Shutdown has signalled every action to stop; start nothing new.
+        if self.stopping.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let acting = !self
             .active
             .lock()
@@ -267,6 +271,11 @@ impl Coordinator {
                     Vec::new()
                 };
                 for pending in ready {
+                    // A shutdown that began during this tick has already sent
+                    // its stop signals, which a new action would never get.
+                    if self.stopping.load(Ordering::Acquire) {
+                        break;
+                    }
                     let control = matches!(
                         pending.step.action,
                         Action::Delay { .. } | Action::Until { .. } | Action::Input { .. }
@@ -420,6 +429,9 @@ impl Coordinator {
                                 }
                             };
                             let result = time_limited(timeout, receiver, worker).await;
+                            // Counted before the slot is released, so shutdown
+                            // never sees neither while the outcome is unsaved.
+                            let _publishing = super::Publishing::start();
                             coordinator
                                 .active
                                 .lock()

@@ -11,10 +11,6 @@ import type {
   TablePreview,
 } from "../../../lib/fileWorkspaceClient";
 
-vi.mock("../../ReportViewer", () => ({
-  default: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
-}));
-
 it("zooms from fit and reports when an image cannot be decoded", () => {
   render(<ImageViewer src="x" alt="plot.png" bytes={2048} />);
   const image = screen.getByRole("img", { name: "plot.png" });
@@ -74,6 +70,55 @@ it("renders cells and outputs but never runs saved HTML", () => {
   expect(screen.getByText("frame")).toBeVisible();
   expect(screen.getByText("ValueError: bad")).toBeVisible();
   expect(container.querySelector("script")).toBeNull();
+});
+
+const prose = (source: string) => ({ cell_type: "markdown", source });
+const longNotebook = JSON.stringify({
+  cells: [
+    prose("# Intro\n\nFirst cell"),
+    prose("# Intro\n\nSecond cell"),
+    prose("Third cell mentions heteroskedasticity once."),
+    {
+      cell_type: "code",
+      execution_count: 1,
+      source: "fit()",
+      outputs: [{ output_type: "stream", text: "converged after 12 steps" }],
+    },
+  ],
+});
+
+it("shows markdown cells without a report toolbar each, with distinct heading ids", () => {
+  const { container } = render(
+    <NotebookViewer text={longNotebook} path="a.ipynb" />,
+  );
+  expect(
+    screen.getByText("Third cell mentions heteroskedasticity once."),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Increase report text size" }),
+  ).not.toBeInTheDocument();
+  const ids = [...container.querySelectorAll("h1")].map((h) => h.id);
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).not.toBe("");
+  expect(ids[0]).not.toBe(ids[1]);
+});
+
+it.each([
+  ["a later markdown cell", "heteroskedasticity"],
+  ["a code output", "converged"],
+])("finds text in %s with one find bar", (_where, query) => {
+  const { container } = render(
+    <NotebookViewer text={longNotebook} path="a.ipynb" />,
+  );
+  fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+  expect(
+    screen.getAllByRole("textbox", { name: "Find in notebook" }),
+  ).toHaveLength(1);
+  fireEvent.change(screen.getByRole("textbox", { name: "Find in notebook" }), {
+    target: { value: query },
+  });
+  expect(screen.getByText("1/1")).toBeVisible();
+  expect(container.querySelectorAll("mark.search-hit")).toHaveLength(1);
 });
 
 it("reads large notebooks whole and rejects files that are not notebooks", async () => {

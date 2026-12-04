@@ -66,8 +66,8 @@ pub use settings::{
     discard_undecryptable_secret, get_model_catalog, get_settings, save_settings, SettingsResponse,
 };
 
-pub use guard::pipeline_is_running;
 use guard::*;
+pub use guard::{pipeline_is_running, try_enter_maintenance, MaintenanceGuard};
 use lifecycle::*;
 use profile_import::*;
 use run::*;

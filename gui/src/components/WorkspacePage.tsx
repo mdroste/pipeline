@@ -1,3 +1,4 @@
+import { appEvents } from "../lib/appEvents";
 import { providerName } from "../lib/workspaceProviders";
 import type { AppRoute } from "../lib/router";
 import { useWorkspacePageController } from "../hooks/useWorkspacePageController";
@@ -28,7 +29,7 @@ import RequestCard from "./WorkspaceRequestCard";
 import WorkspaceBackgroundTurnNotice from "./WorkspaceBackgroundTurnNotice";
 import useComposerFileDrop from "../hooks/useComposerFileDrop";
 import IconButton from "../ui/IconButton";
-import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
+import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { Icon } from "../ui/icons";
 import WorkspaceIcon from "./WorkspaceIcon";
 import WorkspaceComposerMenu from "./WorkspaceComposerMenu";
@@ -75,7 +76,13 @@ export default function WorkspacePage({
   onReviewHandoff?: (handoff: ReviewHandoff) => void;
 }) {
   const {
-    layout: { toolPickerOpen, setToolPickerOpen, conversationMenuRef },
+    layout: {
+      toolPickerOpen,
+      setToolPickerOpen,
+      conversationMenuRef,
+      navigationError,
+      clearNavigationError,
+    },
     inspector: {
       inspector,
       harnessEditor,
@@ -265,8 +272,21 @@ export default function WorkspacePage({
   );
   // The project pane is memoized, so typing here leaves it alone. Its callbacks
   // stay stable and run the latest closures.
-  const paneActions = useRef({ createSession, onAllProjects, onReviewHandoff });
-  paneActions.current = { createSession, onAllProjects, onReviewHandoff };
+  const paneActions = useRef({
+    createSession,
+    onAllProjects,
+    onReviewHandoff,
+    selectSession,
+  });
+  paneActions.current = {
+    createSession,
+    onAllProjects,
+    onReviewHandoff,
+    selectSession,
+  };
+  const resumeSession = useCallback(async (id: string) => {
+    await paneActions.current.selectSession(id);
+  }, []);
   const startConversation = useCallback(
     () => paneActions.current.createSession(),
     [],
@@ -423,7 +443,20 @@ export default function WorkspacePage({
         onStop={active ? () => void stopCurrent() : undefined}
         stopping={stopping}
         feedback={
-          actionError ? (
+          navigationError ? (
+            <p role="alert" className="ui-notice ui-notice--error">
+              {navigationError}{" "}
+              <span>
+                Save the current draft, then choose the destination again.
+              </span>{" "}
+              <button
+                className="ui-button ui-button--quiet ui-button--sm"
+                onClick={clearNavigationError}
+              >
+                Dismiss
+              </button>
+            </p>
+          ) : actionError ? (
             <p role="alert" className="p-3 text-sm text-danger">
               {actionError}
               <ReportIssueLink />
@@ -472,11 +505,12 @@ export default function WorkspacePage({
                         className="px-4 py-2 text-ui-meta text-ink-muted"
                         role="status"
                       >
-                        Loading artifacts…
+                        Loading conversation files…
                       </p>
                     }
                   >
                     <ConversationArtifacts
+                      key={snapshot.session.id}
                       snapshot={snapshot}
                       active={Boolean(active)}
                       initial={artifactSelection.location}
@@ -504,9 +538,7 @@ export default function WorkspacePage({
                       workspaceId={workspaceId}
                       sessionId={sessionId}
                       sessions={paneSessions}
-                      onResumeSession={async (id) => {
-                        await selectSession(id);
-                      }}
+                      onResumeSession={resumeSession}
                       onStartConversation={startConversation}
                       onAllProjects={
                         onAllProjects ? showAllProjects : undefined
@@ -573,7 +605,11 @@ export default function WorkspacePage({
           <header className="workspace-chat-header workspace-chat-header-minimal workspace-chat-header-tabs">
             {/* The tabs name the conversation on screen. */}
             <div className="sr-only">
-              <h1>{snapshot?.session.title ?? DEFAULT_TITLE}</h1>
+              {workspaceId ? (
+                <h2>{snapshot?.session.title ?? DEFAULT_TITLE}</h2>
+              ) : (
+                <h1>{snapshot?.session.title ?? DEFAULT_TITLE}</h1>
+              )}
               {(active || submitting) && (
                 <p role="status">{providerName(runtime)} is working…</p>
               )}
@@ -612,7 +648,7 @@ export default function WorkspacePage({
               </IconButton>
             )}
             <IconButton
-              label="Artifacts"
+              label="Conversation files"
               size="sm"
               tooltipSide="bottom"
               aria-controls={artifactsOpen ? artifactsId : undefined}
@@ -629,27 +665,14 @@ export default function WorkspacePage({
               triggerRef={conversationMenuRef}
               disabled={!snapshot || contextBusy || harnessEditor}
             >
-              {sessions.length > 1 && (
-                <>
-                  <MenuLabel>Conversations</MenuLabel>
-                  {sessions.map((session) => (
-                    <MenuItem
-                      key={session.id}
-                      checked={session.id === sessionId}
-                      description={session.archivedAt ? "Archived" : undefined}
-                      onSelect={() => {
-                        if (session.id !== sessionId)
-                          void selectSession(session.id).catch((cause) =>
-                            setError(workbenchErrorMessage(cause)),
-                          );
-                      }}
-                    >
-                      {session.title}
-                    </MenuItem>
-                  ))}
-                  <MenuSeparator />
-                </>
-              )}
+              <MenuItem
+                onSelect={() =>
+                  appEvents.emit("open-search", { kind: "Conversations" })
+                }
+              >
+                Switch conversation…
+              </MenuItem>
+              <MenuSeparator />
               <MenuItem
                 onSelect={() =>
                   openInspector(
@@ -718,6 +741,16 @@ export default function WorkspacePage({
             onOpenFile={openArtifacts}
             dropState={dropState}
             inspectorOpen={Boolean(inspector)}
+            inspectorTitle={
+              inspector === "settings"
+                ? "Assistant settings"
+                : inspector === "context"
+                  ? "Conversation context"
+                  : inspector === "outline"
+                    ? "Outline"
+                    : "Activity"
+            }
+            onCloseInspector={closeInspector}
             inspector={
               <WorkspaceInspectors
                 inspector={inspector}
@@ -814,6 +847,11 @@ export default function WorkspacePage({
             notice={notice}
             warnings={warnings}
             draft={draft}
+            canEditDraft={
+              Boolean(sessionId && snapshot?.session.id === sessionId) &&
+              !submitting &&
+              !contextBusy
+            }
             disabled={
               !sessionId ||
               snapshot?.session.id !== sessionId ||

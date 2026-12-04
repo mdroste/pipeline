@@ -75,7 +75,8 @@ test("reads license files but not source files that share the name", () => {
     fs.writeFileSync(path.join(folder, "COPYING.txt"), "copying text");
     fs.writeFileSync(path.join(folder, "license.js"), "module.exports = 1");
     fs.writeFileSync(path.join(folder, "README.md"), "read me");
-    assert.deepEqual(readLicenseTexts(folder).sort(), ["MIT text\nline two", "copying text"].sort());
+    // Sorted by file name, not the file system's listing order.
+    assert.deepEqual(readLicenseTexts(folder), ["copying text", "MIT text\nline two"]);
   });
 });
 
@@ -101,6 +102,12 @@ test("the notice is byte-identical whatever order or location its inputs have", 
   assert.equal([...notice.matchAll(/^shared$/gm)].length, 1, "shared text appears once");
   assert.match(notice, /Used by: crate a 1\.0\.0, crate b 1\.0\.0/);
   assert.match(notice, /Published without a license file[\s\S]*crate c 1\.0\.0: MIT\n {2}Authors: A/);
+
+  // A dual-licensed crate publishes two texts, read in file-system order.
+  const dual = (texts) => [library("d", "/d", texts), library("e", "/e", ["MIT text"])];
+  const mitFirst = renderLibraryNotice("1.2.3", dual(["MIT text", "Apache text"]));
+  assert.equal(mitFirst, renderLibraryNotice("1.2.3", dual(["Apache text", "MIT text"])));
+  assert.ok(mitFirst.indexOf("Apache text") < mitFirst.indexOf("MIT text"));
 });
 
 test("an official build refuses packages with no license evidence", () => {

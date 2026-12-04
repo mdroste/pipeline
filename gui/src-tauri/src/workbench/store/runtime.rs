@@ -141,6 +141,28 @@ impl Store {
         Ok(turns)
     }
 
+    /// This conversation's retired bindings that still hold open provider
+    /// turns, as (binding id, namespace, provider thread id). Nothing owns a
+    /// turn on a retired binding, so such a turn can only be an orphan.
+    pub(crate) fn retired_bindings_with_open_turns(
+        &self,
+        session_id: &str,
+    ) -> WorkbenchResult<Vec<(String, String, String)>> {
+        validate_id("session id", session_id)?;
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT DISTINCT b.id, b.runtime_namespace, b.provider_thread_id FROM session_bindings b JOIN turns t ON t.binding_id = b.id WHERE b.session_id = ?1 AND b.retired_at IS NOT NULL AND t.terminal_at IS NULL AND t.provider_turn_id IS NOT NULL")
+            .map_err(|error| WorkbenchError::storage("Failed to prepare retired bindings", error))?;
+        let bindings = statement
+            .query_map([session_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|error| WorkbenchError::storage("Failed to read retired bindings", error))?
+            .collect::<Result<_, _>>()
+            .map_err(|error| WorkbenchError::storage("Failed to decode retired bindings", error))?;
+        Ok(bindings)
+    }
+
     pub(crate) fn set_binding_harness(
         &self,
         binding_id: &str,

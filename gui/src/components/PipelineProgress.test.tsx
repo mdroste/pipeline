@@ -514,6 +514,34 @@ describe("PipelineProgress", () => {
     expect(screen.queryByText("failed")).not.toBeInTheDocument();
   });
 
+  it("labels a failure that only mentions cancellation as failed", () => {
+    render(
+      <PipelineProgress
+        state={{
+          kind: "error",
+          message: "Provider task was cancelled unexpectedly: join error",
+          failedAt: "dispatching",
+        }}
+      />,
+    );
+    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(screen.queryByText("cancelled")).not.toBeInTheDocument();
+  });
+
+  it("labels a stop the queue reported as cancelled", () => {
+    render(
+      <PipelineProgress
+        state={{
+          kind: "error",
+          message: "Review cancelled.",
+          failedAt: "dispatching",
+          cancelled: true,
+        }}
+      />,
+    );
+    expect(screen.getByText("cancelled")).toBeInTheDocument();
+  });
+
   it("gives each sequential wave its own row titled by its step", () => {
     const plan: ExecutionPlanStage[] = [
       {

@@ -28,15 +28,13 @@ export default function EmptyState({
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
       {icon && (
-        <span aria-hidden="true" className="text-gray-300 dark:text-gray-600">
+        <span aria-hidden="true" className="text-ink-muted">
           {icon}
         </span>
       )}
-      <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-        {title}
-      </p>
+      <p className="text-ui-body font-medium text-ink">{title}</p>
       {description && (
-        <p className="max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
+        <p className="max-w-sm text-ui-label leading-5 text-ink-muted">
           {description}
         </p>
       )}

@@ -227,8 +227,10 @@ async fn http(
         ));
     }
     let authority = authority.as_str().to_owned();
-    let path = uri.path_and_query().map_or("/", |p| p.as_str()).to_owned();
-    *request.uri_mut() = path.parse().unwrap();
+    let Some(target) = origin_form(uri) else {
+        return Ok(denied());
+    };
+    *request.uri_mut() = target;
     strip_hop_headers(request.headers_mut());
     // Only the URL's admitted host is forwarded, never the caller's Host.
     request
@@ -323,9 +325,33 @@ async fn socks(stream: &mut TcpStream, domains: &[String]) -> Result<(), ()> {
     Ok(())
 }
 
+/// The origin-form target sent upstream. An absolute-form request may name a
+/// query with no path (`http://site?x`), which needs the root path in front.
+fn origin_form(uri: &hyper::Uri) -> Option<hyper::Uri> {
+    let target = match uri.path_and_query().map(|p| p.as_str()) {
+        Some(p) if p.starts_with('/') => p.to_owned(),
+        Some(p) => format!("/{p}"),
+        None => "/".into(),
+    };
+    target.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absolute_form_targets_become_origin_form_without_panicking() {
+        for (absolute, origin) in [
+            ("http://example.com?x=1", "/?x=1"),
+            ("http://example.com", "/"),
+            ("http://example.com/a/b?c", "/a/b?c"),
+            ("http://example.com:8080/", "/"),
+        ] {
+            let uri: hyper::Uri = absolute.parse().unwrap();
+            assert_eq!(origin_form(&uri).unwrap().to_string(), origin, "{absolute}");
+        }
+    }
 
     #[test]
     fn admission_requires_domain_boundaries_and_rejects_ip_literals() {

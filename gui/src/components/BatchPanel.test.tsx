@@ -48,6 +48,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("shows a preloaded active workflow while status synchronization continues", () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") {
         return new Promise(() => {});
       }
@@ -76,6 +84,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("collects and passes the full active profile options", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") return Promise.resolve(setup());
       if (command === "start_batch") return Promise.resolve();
@@ -90,22 +106,37 @@ describe("BatchPanel profile semantics", () => {
     const tone = await screen.findByRole("textbox", { name: "Tone" });
     await user.clear(tone);
     await user.type(tone, "strict");
-    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
     await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Start batch (1)" }));
+    await user.click(screen.getByRole("button", { name: "Preview batch" }));
 
+    expect(
+      invoke.mock.calls.some(([command]) => command === "start_batch"),
+    ).toBe(false);
+    await user.click(
+      await screen.findByRole("button", { name: /Queue \d+ reviews?/ }),
+    );
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("start_batch", {
         paths: ["/papers/paper.pdf"],
         variables: { tone: "strict" },
         extraInputs: { rubric: "/inputs/rubric.pdf" },
         expectedProfileConfigSnapshotId: "config-exact",
+        expectedProfileSnapshotId: "runtime-exact",
       });
     });
   });
 
   it("surfaces a file-picker plugin failure without suggesting a setup retry", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") return Promise.resolve(setup());
       return Promise.reject(new Error(`unexpected command: ${command}`));
@@ -139,6 +170,14 @@ describe("BatchPanel profile semantics", () => {
       ],
     };
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") return Promise.resolve(plan);
       return Promise.reject(new Error(`unexpected command: ${command}`));
@@ -148,7 +187,7 @@ describe("BatchPanel profile semantics", () => {
     render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
 
     await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
 
     expect(open).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -159,6 +198,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("identifies the field when a named-input picker fails", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") return Promise.resolve(setup());
       return Promise.reject(new Error(`unexpected command: ${command}`));
@@ -168,7 +215,7 @@ describe("BatchPanel profile semantics", () => {
     render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
 
     await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not open the file picker for “Rubric”: dialog permission denied",
@@ -177,6 +224,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("preflights a PDF-capable representative when a mixed batch starts with DOCX", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") return Promise.resolve(setup());
       if (command === "start_batch") return Promise.resolve();
@@ -189,9 +244,9 @@ describe("BatchPanel profile semantics", () => {
     render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
 
     await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
     await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Start batch (2)" }));
+    await user.click(screen.getByRole("button", { name: "Preview batch" }));
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("get_execution_plan", {
@@ -207,6 +262,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("accepts queued documents for a folder-profile batch", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan")
         return Promise.resolve(folderSetup());
@@ -220,10 +283,13 @@ describe("BatchPanel profile semantics", () => {
     render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
 
     await screen.findByRole("button", { name: "Add files…" });
-    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
     await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Start batch (1)" }));
+    await user.click(screen.getByRole("button", { name: "Preview batch" }));
 
+    await user.click(
+      await screen.findByRole("button", { name: /Queue \d+ reviews?/ }),
+    );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
         "start_batch",
@@ -234,6 +300,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("gates batch processing only for workflows with no primary input", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan")
         return Promise.resolve(setup("none"));
@@ -251,6 +325,14 @@ describe("BatchPanel profile semantics", () => {
 
   it("shows the exact captured profile and snapshot for a batch", async () => {
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") {
         return Promise.resolve([
           {
@@ -290,7 +372,7 @@ describe("BatchPanel profile semantics", () => {
     );
     expect(cleanups[0]).toHaveBeenCalledTimes(1);
     expect(
-      screen.getByRole("button", { name: "Start batch (0)" }),
+      screen.getByRole("button", { name: "Preview batch" }),
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Retry setup" })).toBeEnabled();
   });
@@ -298,6 +380,14 @@ describe("BatchPanel profile semantics", () => {
   it("rejects a stale profile schema immediately before starting", async () => {
     let plans = 0;
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") {
         plans += 1;
@@ -315,9 +405,9 @@ describe("BatchPanel profile semantics", () => {
     render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
 
     await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
     await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Start batch (1)" }));
+    await user.click(screen.getByRole("button", { name: "Preview batch" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "profile config snapshot changed",
@@ -355,6 +445,14 @@ describe("BatchPanel profile semantics", () => {
       inputSlots: [],
     };
     invoke.mockImplementation((command: string) => {
+      if (command === "get_pipeline_config")
+        return Promise.resolve({
+          steps: [],
+          merge: { enabled: false },
+          use_orientation: false,
+          extraction: { extra_inputs: [] },
+          name: "Review",
+        });
       if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_execution_plan") return Promise.resolve(choiceSetup);
       if (command === "start_batch") return Promise.resolve();
@@ -378,7 +476,10 @@ describe("BatchPanel profile semantics", () => {
       "title",
       "C:\\Users\\Ada\\paper.pdf",
     );
-    await user.click(screen.getByRole("button", { name: "Start batch (1)" }));
+    await user.click(screen.getByRole("button", { name: "Preview batch" }));
+    await user.click(
+      await screen.findByRole("button", { name: /Queue \d+ reviews?/ }),
+    );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
         "start_batch",

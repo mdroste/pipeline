@@ -44,24 +44,39 @@ export function useProjectSurfaceData(
     [],
   );
   const clearError = useCallback(() => setError(null), []);
-  const refresh = useCallback(async () => {
-    const { home, workspace: ws } = await readProjectHome(workspaceId);
-    setData(home);
-    setWorkspace(ws);
-    setRevisionId(
-      (current) =>
-        current ??
-        currentManuscript(home).paper?.revision?.id ??
-        home.papers.find((document) => !document.paper.archived)?.revision
-          ?.id ??
-        null,
-    );
-  }, [workspaceId]);
+  const latestRead = useRef(0);
+  // Only the first load may share a read already in flight. Every later read
+  // follows a change, so it starts a new read: one that began before the
+  // change could show the old data. Of overlapping reads, the newest wins.
+  const read = useCallback(
+    async (fresh: boolean) => {
+      const request = ++latestRead.current;
+      const { home, workspace: ws } = await readProjectHome(workspaceId, {
+        fresh,
+      });
+      if (request !== latestRead.current) return;
+      setData(home);
+      setWorkspace(ws);
+      setRevisionId(
+        (current) =>
+          current ??
+          currentManuscript(home).paper?.revision?.id ??
+          home.papers.find((document) => !document.paper.archived)?.revision
+            ?.id ??
+          null,
+      );
+    },
+    [workspaceId],
+  );
+  const refresh = useCallback(() => read(true), [read]);
+  const shown = useRef(false);
   useEffect(() => {
     // Load on first display and reconcile any changes made while hidden.
     if (!visible) return;
-    void refresh().catch((e) => reportError(workbenchErrorMessage(e)));
-  }, [refresh, reportError, visible]);
+    const first = !shown.current;
+    shown.current = true;
+    void read(!first).catch((e) => reportError(workbenchErrorMessage(e)));
+  }, [read, reportError, visible]);
   // A chat can create and capture its copy while this surface remains mounted.
   // Refresh saved review data without rescanning or modifying the project folder.
   useEffect(() => {
@@ -72,11 +87,12 @@ export function useProjectSurfaceData(
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (!live || busyRef.current || background.current) return;
-        background.current = refresh()
+        const reloaded: Promise<void> = refresh()
           .catch((e) => reportError(workbenchErrorMessage(e)))
           .finally(() => {
-            background.current = null;
+            if (background.current === reloaded) background.current = null;
           });
+        background.current = reloaded;
       }, 100);
     };
     const offNavigation = appEvents.on("workspace-destination", (event) => {
@@ -159,7 +175,7 @@ export function useProjectSurfaceData(
   // show "Saving…", or clear an error the researcher is reading.
   const backgroundRefresh = useCallback(() => {
     if (busyRef.current || background.current) return;
-    background.current = projectClient
+    const checked: Promise<void> = projectClient
       .mutate(workspaceId, { action: "checkForChanges" })
       .then(() => {
         if (visible) return refresh();
@@ -173,8 +189,9 @@ export function useProjectSurfaceData(
         setError((current) => current ?? message);
       })
       .finally(() => {
-        background.current = null;
+        if (background.current === checked) background.current = null;
       });
+    background.current = checked;
   }, [refresh, workspaceId, visible]);
 
   // Bounded polling is optional; a focus refresh handles the usual external-editor

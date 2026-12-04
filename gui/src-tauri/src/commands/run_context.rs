@@ -6,8 +6,8 @@ mod preflight;
 mod snapshot;
 
 pub(super) use bindings::{
-    bind_runtime_snapshot, durable_variables, rerun_variables, secrets_to_reenter,
-    validate_runtime_bindings,
+    bind_runtime_snapshot, durable_variables, rerun_extra_input_sources, rerun_variables,
+    secrets_to_reenter, validate_runtime_bindings,
 };
 pub(super) use models::{apply_model_overrides, bind_model_overrides, bind_review_limits};
 pub use models::{ReviewLimitOverrides, ReviewModelChoice, RunModelOverrides};

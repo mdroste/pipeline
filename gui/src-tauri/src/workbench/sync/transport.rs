@@ -1,13 +1,45 @@
 //! Dropbox transports only completed, immutable files. Never a database/WAL.
-use super::protocol::{digest, hash_id, Version, MAX_RECORD_BYTES, MAX_VERSIONS};
+use super::protocol::{hash_id, Version, MAX_RECORD_BYTES, MAX_VERSIONS};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
-use serde_json::Value;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-const BLOB_PREFIX: &str = "workspace://sync-blobs/";
-const MAX_BLOB_BYTES: u64 = 128 * 1024 * 1024;
+const ROOT_NAME: &str = "Pipeline Sync";
+/// Incoming revisions read in one pass. Later files wait for the next cycle,
+/// so joining a large library takes several passes instead of failing.
+const MAX_PASS_BYTES: usize = 256 * 1024 * 1024;
+const MOVED: &str = "The Dropbox sync folder is unavailable. Make it available offline. If you moved or renamed your Dropbox folder, choose Reconnect folder in Settings > Dropbox sync.";
+
+fn is_root_name(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case(ROOT_NAME))
+}
+
+/// The library folder inside `selected`, spelled as it is on disk. A folder
+/// another computer renamed only by case ("Pipeline sync") is the same library.
+fn library_folder(selected: PathBuf) -> PathBuf {
+    if is_root_name(&selected) {
+        return selected;
+    }
+    let children = fs::read_dir(&selected)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir() && is_root_name(path))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    children
+        .iter()
+        .find(|path| path.file_name().and_then(|n| n.to_str()) == Some(ROOT_NAME))
+        .or_else(|| children.first())
+        .cloned()
+        .unwrap_or_else(|| selected.join(ROOT_NAME))
+}
 
 pub fn prepare(store: &Store, selected: &Path) -> WorkbenchResult<PathBuf> {
     if !selected.is_absolute() || !selected.is_dir() {
@@ -15,12 +47,7 @@ pub fn prepare(store: &Store, selected: &Path) -> WorkbenchResult<PathBuf> {
             "Choose an existing, locally available Dropbox folder.",
         ));
     }
-    let selected = selected.canonicalize().map_err(err)?;
-    let root = if selected.file_name().and_then(|n| n.to_str()) == Some("Pipeline Sync") {
-        selected
-    } else {
-        selected.join("Pipeline Sync")
-    };
+    let root = library_folder(selected.canonicalize().map_err(err)?);
     let private = store.root_path().canonicalize().map_err(err)?;
     if root.starts_with(&private) || private.starts_with(&root) {
         return Err(WorkbenchError::invalid(
@@ -45,17 +72,17 @@ pub fn prepare(store: &Store, selected: &Path) -> WorkbenchResult<PathBuf> {
     }
     fs::create_dir_all(&root).map_err(err)?;
     let resolved = root.canonicalize().map_err(err)?;
-    if resolved != root {
+    if !same_location(&resolved, &root) {
         return Err(WorkbenchError::invalid(
             "The Pipeline Sync folder must not be a link to another folder.",
         ));
     }
     for name in ["revisions", "blobs"] {
-        safe_directory(&root.join(name))?;
+        safe_directory(&resolved.join(name))?;
     }
-    Ok(root)
+    Ok(resolved)
 }
-fn safe_directory(path: &Path) -> WorkbenchResult<()> {
+pub(super) fn safe_directory(path: &Path) -> WorkbenchResult<()> {
     if path.exists()
         && fs::symlink_metadata(path)
             .map_err(err)?
@@ -68,29 +95,59 @@ fn safe_directory(path: &Path) -> WorkbenchResult<()> {
     }
     fs::create_dir_all(path).map_err(err)
 }
-pub fn available(root: &Path) -> WorkbenchResult<()> {
+
+/// Whether two spellings name the same folder. Windows and macOS file names
+/// ignore case, so a folder renamed only by case is still the library.
+fn same_location(left: &Path, right: &Path) -> bool {
+    left == right
+        || (cfg!(any(windows, target_os = "macos"))
+            && left
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&right.to_string_lossy()))
+}
+
+/// Checks the library folder and returns its current spelling.
+pub fn available(root: &Path) -> WorkbenchResult<PathBuf> {
     if !root.is_dir() {
-        return Err(WorkbenchError::invalid("The Dropbox sync folder is unavailable. Reconnect it and make it available offline, then retry."));
+        return Err(WorkbenchError::invalid(MOVED));
     }
+    let canonical = root.canonicalize().map_err(err)?;
     if fs::symlink_metadata(root)
         .map_err(err)?
         .file_type()
         .is_symlink()
-        || root.canonicalize().map_err(err)? != root
+        || !same_location(&canonical, root)
     {
-        return Err(WorkbenchError::invalid("The configured sync folder was replaced by a link or moved. Reconnect its original location."));
+        return Err(WorkbenchError::invalid("The configured sync folder was replaced by a link or moved. Choose Reconnect folder in Settings > Dropbox sync."));
     }
     for name in ["revisions", "blobs"] {
-        let metadata = fs::symlink_metadata(root.join(name)).map_err(err)?;
+        let metadata = fs::symlink_metadata(canonical.join(name)).map_err(err)?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err(WorkbenchError::invalid(
                 "The Dropbox sync folder is incomplete or contains links. Nothing was imported.",
             ));
         }
     }
-    Ok(())
+    Ok(canonical)
 }
-fn read_bounded(path: &Path, limit: u64) -> WorkbenchResult<Vec<u8>> {
+
+/// Whether `candidate` holds this library: at least half of the revisions this
+/// computer has already published or received are there. Revision names are
+/// content hashes, so another library shares none of them.
+pub fn same_library(candidate: &Path, published: &[String]) -> bool {
+    let Ok(entries) = fs::read_dir(candidate.join("revisions")) else {
+        return false;
+    };
+    let present = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|name| name.strip_suffix(".json").map(str::to_string))
+        .collect::<HashSet<_>>();
+    let found = published.iter().filter(|id| present.contains(*id)).count();
+    found > 0 && found * 2 >= published.len()
+}
+
+pub(super) fn read_bounded(path: &Path, limit: u64) -> WorkbenchResult<Vec<u8>> {
     let metadata = fs::symlink_metadata(path).map_err(err)?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > limit {
         return Err(WorkbenchError::invalid(
@@ -142,112 +199,76 @@ pub fn publish(path: &Path, bytes: &[u8]) -> WorkbenchResult<()> {
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod tests;
-pub fn read_versions(
-    root: &Path,
-    known: &std::collections::BTreeSet<String>,
-) -> WorkbenchResult<Vec<Version>> {
-    available(root)?;
-    let mut versions = Vec::new();
-    let mut count = 0;
+
+/// What one pass read from the revisions folder.
+pub struct Delivery {
+    pub versions: Vec<Version>,
+    /// Every revision id with a file in the folder, read or not.
+    pub present: HashSet<String>,
+    /// Files that could not be read or verified. They are left in place and
+    /// tried again next pass; nothing they contain is applied.
+    pub rejected: Vec<String>,
+    /// Unread revisions left for the next pass by the per-pass byte limit.
+    pub deferred: usize,
+}
+
+pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<Delivery> {
+    let mut delivery = Delivery {
+        versions: Vec::new(),
+        present: HashSet::new(),
+        rejected: Vec::new(),
+        deferred: 0,
+    };
     let mut total_bytes = 0usize;
     for entry in fs::read_dir(root.join("revisions")).map_err(err)? {
         let path = entry.map_err(err)?.path();
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
-        count += 1;
-        if count > MAX_VERSIONS {
-            return Err(WorkbenchError::invalid("This sync folder exceeds the supported revision count. Pause sync and contact support before pruning history."));
-        }
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if hash_id(name) && known.contains(name) {
+        if hash_id(name) {
+            delivery.present.insert(name.to_string());
+            if delivery.present.len() > MAX_VERSIONS {
+                return Err(WorkbenchError::invalid("This sync folder exceeds the supported revision count. Pause sync and contact support before pruning history."));
+            }
+            if known.contains(name) {
+                continue;
+            }
+        }
+        let size = fs::symlink_metadata(&path).map(|m| m.len()).unwrap_or(0) as usize;
+        if total_bytes > 0 && total_bytes + size > MAX_PASS_BYTES {
+            delivery.deferred += 1;
             continue;
         }
-        let bytes = read_bounded(&path, MAX_RECORD_BYTES as u64)?;
-        total_bytes += bytes.len();
-        if total_bytes > 256 * 1024 * 1024 {
-            return Err(WorkbenchError::invalid(
-                "Incoming sync history exceeds the 256 MiB processing limit.",
-            ));
+        let file = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match read_version(&path, name) {
+            Ok(version) => {
+                total_bytes += size;
+                delivery.versions.push(version);
+            }
+            Err(error) => delivery.rejected.push(format!(
+                "Dropbox file {file} was skipped: {}",
+                error.message
+            )),
         }
-        let version: Version = serde_json::from_slice(&bytes).map_err(|_| WorkbenchError::invalid("A Dropbox revision is incomplete or malformed. Wait for Dropbox to finish downloading, then retry."))?;
-        version.validate()?;
-        if !name.starts_with(&version.id) {
-            return Err(WorkbenchError::invalid(
-                "A Dropbox revision's filename does not match its verified contents.",
-            ));
-        }
-        versions.push(version);
     }
-    Ok(versions)
+    Ok(delivery)
 }
-
-/// Portable references are content addressed. Only app-owned blobs are read.
-pub fn export_blobs(store: &Store, root: &Path, value: &mut Value) -> WorkbenchResult<()> {
-    transform(value, &mut |text| {
-        let path = Path::new(text);
-        let blob_root = store.root_path().join("blobs");
-        if !path.is_absolute() || !path.starts_with(&blob_root) {
-            return Ok(None);
-        }
-        let canonical_root = blob_root.canonicalize().map_err(err)?;
-        let canonical = path.canonicalize().map_err(err)?;
-        if !canonical.starts_with(&canonical_root) {
-            return Err(WorkbenchError::invalid(
-                "A document blob points outside Pipeline's private storage.",
-            ));
-        }
-        let bytes = read_bounded(path, MAX_BLOB_BYTES)?;
-        let hash = digest(&bytes);
-        publish(&root.join("blobs").join(&hash), &bytes)?;
-        Ok(Some(format!("{BLOB_PREFIX}{hash}")))
-    })
-}
-pub fn import_blobs(store: &Store, root: &Path, value: &mut Value) -> WorkbenchResult<()> {
-    transform(value, &mut |text| {
-        let Some(hash) = text.strip_prefix(BLOB_PREFIX) else {
-            return Ok(None);
-        };
-        if !hash_id(hash) {
-            return Err(WorkbenchError::invalid("Invalid sync document reference."));
-        }
-        let destination = store.root_path().join("blobs").join("synced");
-        safe_directory(&destination)?;
-        let local = destination.join(hash);
-        if local.exists() && digest(&read_bounded(&local, MAX_BLOB_BYTES)?) == hash {
-            return Ok(Some(local.to_string_lossy().into_owned()));
-        }
-        let bytes = read_bounded(&root.join("blobs").join(hash), MAX_BLOB_BYTES)?;
-        if digest(&bytes) != hash {
-            return Err(WorkbenchError::invalid(
-                "A synced document failed its checksum. The existing document was kept.",
-            ));
-        }
-        publish(&local, &bytes)?;
-        Ok(Some(local.to_string_lossy().into_owned()))
-    })
-}
-fn transform(
-    value: &mut Value,
-    callback: &mut impl FnMut(&str) -> WorkbenchResult<Option<String>>,
-) -> WorkbenchResult<()> {
-    match value {
-        Value::String(text) => {
-            if let Some(next) = callback(text)? {
-                *text = next;
-            }
-        }
-        Value::Array(array) => {
-            for v in array {
-                transform(v, callback)?;
-            }
-        }
-        Value::Object(map) => {
-            for v in map.values_mut() {
-                transform(v, callback)?;
-            }
-        }
-        _ => {}
+fn read_version(path: &Path, name: &str) -> WorkbenchResult<Version> {
+    let bytes = read_bounded(path, MAX_RECORD_BYTES as u64)?;
+    let version: Version = serde_json::from_slice(&bytes).map_err(|_| {
+        WorkbenchError::invalid(
+            "it is incomplete or malformed. Wait for Dropbox to finish downloading.",
+        )
+    })?;
+    version.validate()?;
+    if !name.starts_with(&version.id) {
+        return Err(WorkbenchError::invalid(
+            "its filename does not match its verified contents.",
+        ));
     }
-    Ok(())
+    Ok(version)
 }

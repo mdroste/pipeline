@@ -34,9 +34,19 @@ export default function ChatgptConnection({
   const identity = useRef<string | null>(null);
   const readiness = useRef<string | null>(null);
   const mounted = useRef(true);
+  // Polls, the account-changed event and actions all read the status. Only the
+  // newest read may land, so a slow one can't put back the state before an action.
+  const requests = useRef(0);
   const refresh = useCallback(async () => {
-    const next = await chatgptAccountClient.status();
-    if (mounted.current) {
+    const request = ++requests.current;
+    let next: AccountStatus;
+    try {
+      next = await chatgptAccountClient.status();
+    } catch (e) {
+      if (request === requests.current) throw e;
+      return;
+    }
+    if (mounted.current && request === requests.current) {
       setStatus(next);
       setPollError(null);
     }
@@ -52,12 +62,16 @@ export default function ChatgptConnection({
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") poll();
     }, 5000);
+    // This effect's own flag: under StrictMode a second setup has already set
+    // `mounted` again by the time the first listener arrives.
+    let live = true;
     let dispose: (() => void) | undefined;
     void listen("chatgpt:account-changed", poll).then((stop) => {
-      if (mounted.current) dispose = stop;
+      if (live) dispose = stop;
       else stop();
     });
     return () => {
+      live = false;
       mounted.current = false;
       window.clearInterval(timer);
       dispose?.();
@@ -150,10 +164,13 @@ export default function ChatgptConnection({
               disabled={disabled}
               onClick={() =>
                 void act(async () => {
+                  const account = identity.current;
                   const [models, usage] = await Promise.all([
                     chatgptAccountClient.models(),
                     chatgptAccountClient.limits(),
                   ]);
+                  // Models for an account that has since changed don't apply.
+                  if (!mounted.current || identity.current !== account) return;
                   setCatalog(models);
                   setLimits(usage);
                 })

@@ -1,19 +1,46 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   programClient,
   type ResearchActivity as Activity,
 } from "../lib/programClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
-import { listen } from "@tauri-apps/api/event";
 import { taskClient } from "../lib/taskClient";
-import { type TaskSummary } from "../lib/taskTypes";
+import type { TaskSummary } from "../lib/taskTypes";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
+import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { listedRunStatus } from "../lib/reportPresentation";
+import { workStatus, type WorkGroup } from "../lib/workStatus";
 import type { RunSummary } from "../lib/reviewTypes";
-import { button, muted, Inspect } from "./research-programs/shared";
 import PageHeader from "../ui/PageHeader";
+import PaneHeader from "../ui/PaneHeader";
+import WorkStatus from "../ui/WorkStatus";
+import Button from "../ui/Button";
+import WorkspaceMenu from "./WorkspaceMenu";
+import { MenuItem } from "../ui/Menu";
 import ReportIssueLink from "./ReportIssueLink";
+
+const QUEUE_REFRESH_MS = 1000;
+
+interface ActivityRow {
+  id: string;
+  title: string;
+  kind: string;
+  state: string;
+  project?: string;
+  reason?: string;
+  updated?: number;
+  open: () => void;
+  stop?: () => Promise<void>;
+  details?: ReactNode;
+}
+const groups: { key: WorkGroup; label: string }[] = [
+  { key: "attention", label: "Needs attention" },
+  { key: "running", label: "Running" },
+  { key: "waiting", label: "Scheduled / paused" },
+  { key: "finished", label: "Recently finished" },
+];
+
 export default function ResearchActivity({
   onClose,
   onSession,
@@ -27,14 +54,18 @@ export default function ResearchActivity({
   onProject: (id: string) => void;
   onTasks: (id: string) => void;
   onReview: (id: string) => void;
-  /** Render as the Activity destination instead of a side overlay. */
   asPage?: boolean;
 }) {
-  const [activity, setActivity] = useState<Activity | null>(null),
-    [tasks, setTasks] = useState<TaskSummary[]>([]),
-    [reviews, setReviews] = useState<RunSummary[]>([]),
-    [error, setError] = useState(""),
-    [reviewError, setReviewError] = useState("");
+  const [activity, setActivity] = useState<Activity | null>(null);
+  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  const [reviews, setReviews] = useState<RunSummary[]>([]);
+  const [projects, setProjects] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [stopping, setStopping] = useState<string | null>(null);
   const refresh = async () => {
     const [a, t] = await Promise.allSettled([
       programClient.activity(),
@@ -44,43 +75,73 @@ export default function ResearchActivity({
     if (t.status === "fulfilled") setTasks(t.value);
     setError(
       [a, t]
-        .flatMap((result) =>
+        .flatMap((result, i) =>
           result.status === "rejected"
-            ? [workbenchErrorMessage(result.reason)]
+            ? [
+                `${i ? "Automations" : "Conversations and jobs"}: ${workbenchErrorMessage(result.reason)}`,
+              ]
             : [],
         )
         .join(" · "),
     );
+    setLoading(false);
   };
-  const refreshReviews = () =>
-    reviewHistoryClient
+  // Listing reviews reads every run's manifest, so one read runs at a time
+  // and requests made meanwhile share a single follow-up read.
+  const reviewRead = useRef({ running: false, again: false });
+  const refreshReviews = () => {
+    const read = reviewRead.current;
+    if (read.running) {
+      read.again = true;
+      return;
+    }
+    read.running = true;
+    void reviewHistoryClient
       .list()
       .then((next) => {
         setReviews(next);
         setReviewError("");
       })
-      .catch((e) => setReviewError(workbenchErrorMessage(e)));
+      .catch((e) => setReviewError(`Reviews: ${workbenchErrorMessage(e)}`))
+      .finally(() => {
+        setReviewsLoading(false);
+        read.running = false;
+        if (read.again) {
+          read.again = false;
+          refreshReviews();
+        }
+      });
+  };
   useEffect(() => {
-    void refresh().catch((e) => setError(workbenchErrorMessage(e)));
-    void refreshReviews();
+    void refresh();
+    refreshReviews();
+    void workspaceClient
+      .listWorkspaces()
+      .then(({ workspaces }) =>
+        setProjects(Object.fromEntries(workspaces.map((p) => [p.id, p.name]))),
+      )
+      .catch(() => undefined);
     let pending = false;
     const timer = setInterval(() => {
       if (pending || document.visibilityState === "hidden") return;
       pending = true;
-      void refresh()
-        .catch(() => undefined)
-        .finally(() => {
-          pending = false;
-        });
+      void refresh().finally(() => {
+        pending = false;
+      });
     }, 4000);
-    // Listing reviews reads every run, so it follows the queue. The slow timer
-    // catches states the queue does not report, such as a paused review.
     const reviewTimer = setInterval(() => {
-      if (document.visibilityState !== "hidden") void refreshReviews();
+      if (document.visibilityState !== "hidden") refreshReviews();
     }, 30_000);
-    const queue = listen("runs:queue", () => void refreshReviews()).catch(
-      () => undefined,
-    );
+    // The queue reports every stage of every running review; a burst of
+    // events reads the list once.
+    let queued: number | undefined;
+    const queue = listen("runs:queue", () => {
+      if (queued !== undefined) return;
+      queued = window.setTimeout(() => {
+        queued = undefined;
+        refreshReviews();
+      }, QUEUE_REFRESH_MS);
+    }).catch(() => undefined);
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !asPage) onClose();
     };
@@ -88,19 +149,76 @@ export default function ResearchActivity({
     return () => {
       clearInterval(timer);
       clearInterval(reviewTimer);
+      window.clearTimeout(queued);
       void queue.then((off) => off?.());
       window.removeEventListener("keydown", key);
     };
   }, []);
-  const running =
-    (activity?.turns.length ?? 0) +
-    (activity?.jobs.length ?? 0) +
-    tasks.filter((t) => !["finished", "cancelled"].includes(t.state)).length +
-    reviews.filter((r) =>
-      ["running", "paused", "interrupted"].includes(r.status),
-    ).length;
-  const action = asPage ? "ui-page-button mr-2" : button;
-  const row = asPage ? "ui-page-row space-y-2" : "space-y-2 border-t py-3";
+  const rows: ActivityRow[] = [
+    ...(activity?.turns ?? []).map((turn): ActivityRow => {
+      const requests = activity!.pendingRequests.filter(
+        (request) => request.params?.threadId === turn.threadId,
+      );
+      return {
+        id: `turn:${turn.sessionId}:${turn.turnId}`,
+        title: turn.title,
+        kind: "Conversation",
+        state: requests.length ? "attention" : turn.state,
+        project: turn.workspaceId ? projects[turn.workspaceId] : undefined,
+        open: () => onSession(turn.sessionId),
+        stop: turn.turnId
+          ? async () => {
+              await runtimeClient.interruptTurn(turn.threadId, turn.turnId!);
+              await refresh();
+            }
+          : undefined,
+        details: requests.length ? (
+          <pre className="overflow-auto whitespace-pre-wrap text-ui-meta">
+            {JSON.stringify(requests, null, 2)}
+          </pre>
+        ) : undefined,
+      };
+    }),
+    ...(activity?.jobs ?? []).map((job): ActivityRow => ({
+      id: `job:${job.id}`,
+      title: job.title,
+      kind: "Local job",
+      state: job.state,
+      project: projects[job.workspaceId],
+      open: () => onProject(job.workspaceId),
+      details: (
+        <dl className="text-ui-meta">
+          <dt>Adapter</dt>
+          <dd>{job.adapter}</dd>
+          {job.owner && (
+            <>
+              <dt>Owner</dt>
+              <dd className="break-all">{job.owner}</dd>
+            </>
+          )}
+        </dl>
+      ),
+    })),
+    ...tasks.map((task): ActivityRow => ({
+      id: `task:${task.id}`,
+      title: task.name,
+      kind: "Automation",
+      state: task.state,
+      reason: task.reason || undefined,
+      updated: task.updatedAt,
+      open: () => onTasks(task.id),
+    })),
+    ...reviews.map((review): ActivityRow => ({
+      id: `review:${review.run_id}`,
+      title: review.title || review.input_name,
+      kind: "Review",
+      state: review.status,
+      updated: Date.parse(review.created) / 1000,
+      open: () => onReview(review.run_id),
+    })),
+  ];
+  const ready = !loading && !reviewsLoading;
+  const failures = [error, reviewError].filter(Boolean);
   return (
     <aside
       role={asPage ? undefined : "dialog"}
@@ -108,130 +226,139 @@ export default function ResearchActivity({
       className={
         asPage
           ? "ui-page ui-page--index"
-          : "absolute right-0 top-0 z-50 flex h-full w-[min(32rem,95vw)] flex-col overflow-auto border-l bg-white p-5 shadow-xl dark:bg-neutral-950"
+          : "absolute right-0 top-0 z-50 flex h-full w-[min(32rem,95vw)] flex-col overflow-auto border-l border-line bg-surface p-5 shadow-xl"
       }
     >
       {asPage ? (
         <PageHeader title="All activity" />
       ) : (
-        <div className="flex justify-between">
-          <h2 className="font-semibold">Suite activity</h2>
-          <button autoFocus className={button} onClick={onClose}>
-            Close
-          </button>
-        </div>
+        <PaneHeader
+          title="Suite activity"
+          actions={
+            <Button autoFocus size="sm" onClick={onClose}>
+              Close
+            </Button>
+          }
+        />
       )}
-      {(error || reviewError) && (
-        <p role="alert">
-          {[error, reviewError].filter(Boolean).join(" · ")}
-          <ReportIssueLink />
+      {!ready && (
+        <p role="status" className="py-4 text-ui-label text-ink-muted">
+          Loading activity…
         </p>
       )}
-      <p className={`${muted} ${asPage ? "ui-page-toolbar" : "my-3"}`}>
-        {activity?.pendingRequests.length ?? 0} unresolved conversation requests
-        · {activity?.researchAttention ?? 0} research attention items
-      </p>
-      {activity?.turns.map((t) => (
-        <section className={row} key={`${t.sessionId}:${t.turnId}`}>
-          <h3>{t.title}</h3>
-          <p className={muted}>Conversation · {t.state}</p>
-          <button className={action} onClick={() => onSession(t.sessionId)}>
-            Open conversation and requests
-          </button>
-          {t.turnId && (
-            <button
-              className={action}
-              onClick={() =>
-                void runtimeClient
-                  .interruptTurn(t.threadId, t.turnId!)
-                  .then(refresh)
-                  .catch((e) => setError(workbenchErrorMessage(e)))
-              }
-            >
-              Stop this turn
-            </button>
-          )}
-          <Inspect
-            label="Pending requests for this turn"
-            value={activity.pendingRequests.filter(
-              (r) => r.params?.threadId === t.threadId,
-            )}
-          />
-        </section>
-      ))}
-      {activity?.jobs.map((j) => (
-        <section className={row} key={j.id}>
-          <h3>
-            {j.title} · {j.adapter}
-          </h3>
-          <p className={muted}>
-            Local job · {j.state} · owner: {j.owner ?? "unestablished"}
-          </p>
-          <button className={action} onClick={() => onProject(j.workspaceId)}>
-            Open job logs and recovery
-          </button>
-        </section>
-      ))}
-      {tasks
-        .filter((t) => !["finished", "cancelled"].includes(t.state))
-        .map((t) => (
-          <section className={row} key={t.id}>
-            <h3>{t.name}</h3>
-            <p className={muted}>
-              Automation · {t.state} · {t.reason}
-            </p>
-            <button className={action} onClick={() => onTasks(t.id)}>
-              Open task controls
-            </button>
-          </section>
-        ))}
-      {reviews
-        .filter((r) => ["running", "paused", "interrupted"].includes(r.status))
-        .map((r) => (
-          <section className={row} key={r.run_id}>
-            <h3>{r.title || r.input_name}</h3>
-            <p className={muted}>Review · {r.status}</p>
-            <button className={action} onClick={() => onReview(r.run_id)}>
-              Open Review controls
-            </button>
-          </section>
-        ))}
-      {asPage && running === 0 && (
-        <p className={`${muted} ui-page-row`}>Nothing is running right now.</p>
+      {failures.length > 0 && (
+        <div role="alert" className="ui-notice ui-notice--error mb-4">
+          <p>{failures.join(" · ")}</p>
+          <p className="text-ui-meta">Activity may be incomplete.</p>
+          <Button
+            size="sm"
+            onClick={() => {
+              void refresh();
+              refreshReviews();
+            }}
+          >
+            Retry
+          </Button>
+          <ReportIssueLink />
+        </div>
       )}
-      {asPage && (
-        <section aria-label="Recently finished reviews" className="mt-7">
-          <h2 className="ui-page-label">Recently finished reviews</h2>
-          {reviews
-            .filter(
-              (r) => !["running", "paused", "interrupted"].includes(r.status),
-            )
-            .slice(0, 6)
-            .map((r) => (
-              <div
-                key={r.run_id}
-                className="ui-page-row flex items-center gap-3"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {r.title || r.input_name}
-                </span>
-                <span className={muted}>{listedRunStatus(r.status)}</span>
-                <button
-                  className="ui-page-button"
-                  onClick={() => onReview(r.run_id)}
-                >
-                  Open
-                </button>
-              </div>
+      {actionError && (
+        <p role="alert" className="ui-notice ui-notice--error">
+          {actionError}
+        </p>
+      )}
+      {!!activity?.pendingRequests.length && (
+        <p className="mb-3 text-ui-label text-warning">
+          {activity.pendingRequests.length} unresolved conversation{" "}
+          {activity.pendingRequests.length === 1 ? "request" : "requests"}
+        </p>
+      )}
+      {!!activity?.researchAttention && (
+        <p className="mb-4 text-ui-label text-warning">
+          {activity.researchAttention} research{" "}
+          {activity.researchAttention === 1 ? "item needs" : "items need"}{" "}
+          attention. Open the project to review.
+        </p>
+      )}
+      {groups.map((group) => {
+        const items = rows.filter(
+          (item) => workStatus(item.state).group === group.key,
+        );
+        if (!items.length) return null;
+        const visible =
+          group.key === "finished"
+            ? items
+                .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))
+                .slice(0, 6)
+            : items;
+        return (
+          <section key={group.key} aria-label={group.label} className="mb-6">
+            <h2 className="ui-page-label">{group.label}</h2>
+            {visible.map((item) => (
+              <article key={item.id} className="ui-page-row">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <h3 className="break-words">{item.title}</h3>
+                    <p className="text-ui-meta text-ink-muted">
+                      {item.kind}
+                      {item.project ? ` · ${item.project}` : ""}
+                    </p>
+                  </div>
+                  <WorkStatus state={item.state} />
+                  <Button
+                    size="sm"
+                    onClick={item.open}
+                    aria-label={`Open ${item.title}`}
+                  >
+                    Open
+                  </Button>
+                  {item.stop && (
+                    <WorkspaceMenu label={`Actions for ${item.title}`}>
+                      <MenuItem
+                        danger
+                        disabled={stopping === item.id}
+                        onSelect={() => {
+                          setStopping(item.id);
+                          setActionError("");
+                          void item.stop!()
+                            .catch((e) =>
+                              setActionError(workbenchErrorMessage(e)),
+                            )
+                            .finally(() => setStopping(null));
+                        }}
+                      >
+                        {stopping === item.id ? "Stopping…" : "Stop turn"}
+                      </MenuItem>
+                    </WorkspaceMenu>
+                  )}
+                </div>
+                {item.reason &&
+                  workStatus(item.state).group === "attention" && (
+                    <p className="mt-2 text-ui-label text-ink-muted">
+                      {item.reason}
+                    </p>
+                  )}
+                {(item.details ||
+                  (item.reason &&
+                    workStatus(item.state).group !== "attention")) && (
+                  <details className="mt-2 text-ui-meta text-ink-muted">
+                    <summary className="cursor-pointer text-ui-label">
+                      Details
+                    </summary>
+                    {item.details}
+                    {item.reason && <p>{item.reason}</p>}
+                  </details>
+                )}
+              </article>
             ))}
-          {reviews.length === 0 && (
-            <p className={`${muted} px-3 pt-2`}>No reviews yet.</p>
-          )}
-        </section>
+          </section>
+        );
+      })}
+      {ready && !failures.length && rows.length === 0 && (
+        <p className="ui-page-row text-ui-label text-ink-muted">
+          No activity yet.
+        </p>
       )}
-      <p className={`${muted} ${asPage ? "mt-6 px-3" : "mt-4"}`}>
-        Open an item to stop or resume it.
-      </p>
     </aside>
   );
 }

@@ -118,14 +118,7 @@ pub(super) fn list_profiles_at(dir: &Path) -> Result<Vec<ProfileSummary>, String
 pub fn create_profile(name: &str) -> Result<ProfileSummary, String> {
     let _ = ensure_migrated();
     let _lock = lock_profile_mutations()?;
-    let id = slugify(name);
-    if id.is_empty() {
-        return Err("Profile name produces empty ID".into());
-    }
-    let path = profile_path(&id)?;
-    if path.exists() {
-        return Err(format!("A profile with ID '{id}' already exists"));
-    }
+    let id = profile_id_for(name, "profile", &profiles_dir()?)?;
     // New profiles start domain-neutral: generic starter steps, generic
     // context template, and an explicit generic survey prompt (empty would
     // fall back to the paper survey at runtime).
@@ -143,14 +136,7 @@ pub fn duplicate_profile(source_id: &str, new_name: &str) -> Result<ProfileSumma
     let _ = ensure_migrated();
     let _lock = lock_profile_mutations()?;
     let source = load_profile(source_id)?;
-    let new_id = slugify(new_name);
-    if new_id.is_empty() {
-        return Err("Profile name produces empty ID".into());
-    }
-    let path = profile_path(&new_id)?;
-    if path.exists() {
-        return Err(format!("A profile with ID '{new_id}' already exists"));
-    }
+    let new_id = profile_id_for(new_name, "profile", &profiles_dir()?)?;
     let profile = duplicate_profile_data(source, new_name);
     save_profile_unlocked(&new_id, &profile)?;
     Ok(profile_summary(new_id, &profile))
@@ -464,17 +450,8 @@ pub fn import_profile_data(
     validate_unique_step_ids(&steps)?;
     validate_dependencies(&steps)?;
     validate_enabled_sequential_step(&steps)?;
-    let mut id = slugify(name);
-    if id.is_empty() {
-        id = format!("imported-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
-    }
-    // Deduplicate ID if it already exists
-    let base_id = id.clone();
-    let mut counter = 1u32;
-    while profile_path(&id)?.exists() {
-        id = format!("{base_id}-{counter}");
-        counter += 1;
-    }
+    let fallback = format!("imported-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let id = profile_id_for(name, &fallback, &profiles_dir()?)?;
     let mut profile = ProfileData::new(name, steps, merge);
     profile.outputs = outputs;
     profile.context_cache = context_cache;
@@ -524,11 +501,6 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
             // app would actually load, not the raw export.
             let imported_settings = imported_settings.normalized_for_import();
             imported_settings.validate()?;
-            let keep_as_saved: std::collections::HashSet<&str> = profiles
-                .iter()
-                .filter(|profile| profile.invalid.is_some())
-                .map(|profile| profile.id.as_str())
-                .collect();
             if imported_settings.active_profile != active_profile {
                 return Err(format!(
                     "Bundle active profile mismatch: settings name '{}', envelope names '{}'",
@@ -551,7 +523,7 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
             // previous bytes (or remove a newly-created file).
             let snapshots: Vec<(PathBuf, Option<Vec<u8>>)> = validated
                 .iter()
-                .map(|(id, _)| {
+                .map(|(id, _, _)| {
                     let path = profile_path(id)?;
                     let prior = match fs::symlink_metadata(&path) {
                         Ok(_) => Some(read_profile_file(&path)?.into_bytes()),
@@ -566,8 +538,8 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
                     Ok((path, prior))
                 })
                 .collect::<Result<_, String>>()?;
-            for (id, profile) in &validated {
-                let saved = if keep_as_saved.contains(id.as_str()) {
+            for (id, profile, keep_as_saved) in &validated {
+                let saved = if keep_as_saved.is_some() {
                     write_profile_as_saved(id, profile)
                 } else {
                     save_profile_unlocked(id, profile)
@@ -598,10 +570,20 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
     }
 }
 
+/// A bundle profile to restore: its id, its data, and why it is kept
+/// exactly as saved when it does not pass today's validation.
+pub(super) type BundleRestore = (String, ProfileData, Option<String>);
+
+/// Check a bundle before anything is written. Only problems with the bundle
+/// itself (a bad or duplicate id, a missing active profile, a saved secret)
+/// stop the restore. A profile that fails today's validation, whether the
+/// backup already marked it or it passed an older release's rules, is kept
+/// as saved: every load validates, so it is listed as needing repair and
+/// can't run until it is fixed.
 pub(super) fn validate_bundle_profiles(
     profiles: &[ProfileExport],
     active_profile: &str,
-) -> Result<Vec<(String, ProfileData)>, String> {
+) -> Result<Vec<BundleRestore>, String> {
     let mut ids = std::collections::HashSet::new();
     let mut validated = Vec::with_capacity(profiles.len());
     for profile in profiles {
@@ -610,13 +592,31 @@ pub(super) fn validate_bundle_profiles(
             return Err(format!("Duplicate profile id '{}'", profile.id));
         }
         let data = profile.to_profile_data();
-        // Every load validates, so one kept as it was still can't be run.
-        if profile.invalid.is_none() {
-            validate_profile_data(&data).map_err(|e| format!("Profile '{}': {e}", profile.name))?;
-            validate_enabled_sequential_step(&data.steps)
-                .map_err(|e| format!("Profile '{}': {e}", profile.name))?;
-        }
-        validated.push((profile.id.clone(), data));
+        let keep_as_saved = match &profile.invalid {
+            Some(reason) => Some(reason.clone()),
+            None => {
+                if let Some(variable) = data
+                    .variables
+                    .iter()
+                    .find(|variable| variable.secret && !variable.default.is_empty())
+                {
+                    return Err(format!(
+                        "Profile '{}': Secret variable '{}' cannot have a saved default; supply it when the workflow runs",
+                        profile.name, variable.key
+                    ));
+                }
+                validate_profile_data(&data)
+                    .and_then(|()| validate_enabled_sequential_step(&data.steps))
+                    .err()
+                    .inspect(|error| {
+                        eprintln!(
+                            "WARNING: restoring profile '{}' as saved; it needs repair: {error}",
+                            profile.name
+                        )
+                    })
+            }
+        };
+        validated.push((profile.id.clone(), data, keep_as_saved));
     }
     if !ids.contains(active_profile) {
         return Err(format!(
@@ -626,8 +626,8 @@ pub(super) fn validate_bundle_profiles(
     Ok(validated)
 }
 
-/// A restored profile that needed repair when it was backed up, written
-/// without the validator it is already known to fail.
+/// A restored profile that needs repair, written without the validator it is
+/// already known to fail.
 fn write_profile_as_saved(id: &str, profile: &ProfileData) -> Result<(), String> {
     let json =
         serde_json::to_string_pretty(profile).map_err(|e| format!("Failed to serialize: {e}"))?;

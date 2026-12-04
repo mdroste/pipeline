@@ -591,10 +591,14 @@ mod tests {
         const OWNED_OUTSIDE_A_RUN: &[(&str, usize)] = &[
             // The launch preview runs before a run exists.
             ("pipeline/executor/budget_estimate.rs", 1),
-            // The shared ChatGPT connection outlives every run that uses it.
-            ("pipeline/codex_server/connection.rs", 1),
-            // Interrupting a dropped turn outlives its run; it reads no scope.
-            ("pipeline/codex_server/invocation.rs", 1),
+            // The shared ChatGPT connection outlives every run that uses it:
+            // its launch, its startup thread cleanup and that cleanup's journal
+            // write, the Settings status read, and a recovery action's journal
+            // write all run outside any Review and read no run state.
+            ("pipeline/codex_server/connection.rs", 5),
+            // Interrupting a dropped turn, or deleting the thread of a settled
+            // call that was cut short, outlives its run; neither reads a scope.
+            ("pipeline/codex_server/invocation.rs", 2),
             // Shared History scans outlive callers and read no per-run state.
             ("runs/history_reads.rs", 2),
         ];

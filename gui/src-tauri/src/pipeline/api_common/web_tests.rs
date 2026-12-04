@@ -84,7 +84,7 @@ async fn run(url: &str, provider: &str, tools: Vec<Value>) -> Result<(String, Us
             "",
             provider,
             request,
-            120,
+            StepClock::starting_now(120),
             "web fixture",
             provider == "Local",
             false,
@@ -186,4 +186,89 @@ async fn review_web_live_search_and_fetch_round_trip_both_providers() {
         assert!(page["text"].as_str().unwrap().contains("Example Domain"));
         assert!(page["authority"].as_str().unwrap().contains("Untrusted"));
     }
+}
+
+fn tool_messages_answer_every_call(request: &Value) -> usize {
+    let messages = request["messages"].as_array().unwrap();
+    let calls: Vec<&str> = messages
+        .iter()
+        .filter_map(|message| message["tool_calls"].as_array())
+        .flatten()
+        .map(|call| call["id"].as_str().unwrap())
+        .collect();
+    let answered = messages
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .count();
+    assert_eq!(answered, calls.len());
+    calls.len()
+}
+
+#[tokio::test]
+async fn a_loop_at_its_request_cap_asks_for_a_final_answer_without_tools() {
+    let mut responses: Vec<_> = (0..MAX_TOOL_ITERATIONS - 1)
+        .map(|_| (200, call("WebSearch", json!({"query":""}))))
+        .collect();
+    responses.push((200, answer()));
+    let (url, task) = server(responses).await;
+    let (text, _) = run(&url, "OpenAI", web::tools()).await.unwrap();
+    assert!(text.starts_with("Answer"), "{text}");
+    let requests = task.await.unwrap();
+    assert_eq!(requests.len(), MAX_TOOL_ITERATIONS);
+    let (last, earlier) = requests.split_last().unwrap();
+    assert!(earlier
+        .iter()
+        .all(|request| request.get("tool_choice").is_none()));
+    assert_eq!(last["tool_choice"], "none");
+    assert_eq!(last["tools"], json!(web::tools()));
+    assert_eq!(
+        tool_messages_answer_every_call(last),
+        MAX_TOOL_ITERATIONS - 1
+    );
+    let note = last["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(note["role"], "user");
+    assert!(note["content"].as_str().unwrap().contains("final answer"));
+}
+
+#[tokio::test]
+async fn a_used_up_tool_call_budget_answers_the_turn_and_asks_for_a_final_answer() {
+    let calls: Vec<Value> = (0..=MAX_TOOL_CALLS)
+        .map(|index| {
+            json!({"id":format!("call-{index}"),"type":"function",
+                "function":{"name":"WebSearch","arguments":"{\"query\":\"\"}"}})
+        })
+        .collect();
+    let turn = json!({"choices":[{"finish_reason":"tool_calls","message":{
+        "role":"assistant","content":null,"tool_calls":calls}}],
+        "usage":{"prompt_tokens":10,"completion_tokens":4}});
+    let (url, task) = server(vec![(200, turn), (200, answer())]).await;
+    let (text, usage) = run(&url, "OpenAI", web::tools()).await.unwrap();
+    assert!(text.starts_with("Answer"), "{text}");
+    assert_eq!(usage.tool_calls.web, 0, "no call of the refused turn ran");
+    let requests = task.await.unwrap();
+    assert_eq!(requests[1]["tool_choice"], "none");
+    assert_eq!(
+        tool_messages_answer_every_call(&requests[1]),
+        MAX_TOOL_CALLS + 1
+    );
+    assert!(requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .all(|message| message["content"]
+            .as_str()
+            .unwrap()
+            .contains("Tool budget exhausted")));
+}
+
+#[tokio::test]
+async fn a_model_that_ignores_the_final_request_fails_instead_of_looping() {
+    let responses: Vec<_> = (0..MAX_TOOL_ITERATIONS)
+        .map(|_| (200, call("WebSearch", json!({"query":""}))))
+        .collect();
+    let (url, task) = server(responses).await;
+    let error = run(&url, "Local", web::tools()).await.unwrap_err();
+    assert!(error.contains("kept calling tools"), "{error}");
+    assert_eq!(task.await.unwrap().len(), MAX_TOOL_ITERATIONS);
 }

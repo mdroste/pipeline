@@ -153,9 +153,11 @@ export function RunRetention({
         </button>
       </div>
       <p className="settings-row-description mt-3">
-        After each review, Pipeline moves the oldest reports to Trash to meet
-        these limits. Reports in Trash use disk space until permanent deletion,
-        30 days after they were moved.
+        After each review, Pipeline keeps the newest reports and moves older
+        completed ones to Trash to meet these limits. Reports that are pinned,
+        annotated, in a project, or not completed are never moved, so they can
+        keep history above the limit. Reports in Trash use disk space until
+        permanent deletion, 30 days after they were moved.
       </p>
       {purgeError && (
         <p role="alert" className="mt-2 text-sm text-danger">

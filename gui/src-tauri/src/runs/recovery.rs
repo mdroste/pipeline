@@ -1,9 +1,11 @@
 //! Recovery from retained responses and durable logical-step receipts.
+#[cfg(test)]
+use super::open_run_lock;
 use super::{
-    open_run_lock, read_utf8_at_most, recovery_failure, register_recovered_artifact,
-    register_recovered_directory, run_lock_path, runs_dir, validate_run_id, write_manifest,
-    write_text_atomic, RunManifest, CURRENT_ARTIFACT_SCHEMA_VERSION, DOCUMENT_TEXT_PATH,
-    LEGACY_EXTRACTED_TEXT_PATH, MAX_MANIFEST_BYTES, MAX_RECOVERY_CONTEXT_BYTES, MAX_REPORT_BYTES,
+    read_utf8_at_most, recovery_failure, register_recovered_artifact, register_recovered_directory,
+    runs_dir, validate_run_id, write_manifest, write_text_atomic, RunManifest,
+    CURRENT_ARTIFACT_SCHEMA_VERSION, DOCUMENT_TEXT_PATH, LEGACY_EXTRACTED_TEXT_PATH,
+    MAX_MANIFEST_BYTES, MAX_RECOVERY_CONTEXT_BYTES, MAX_REPORT_BYTES,
 };
 use std::fs;
 use std::path::Path;
@@ -375,15 +377,17 @@ pub(super) fn recover_stopped_run_dir(dir: &Path) -> Result<bool, String> {
 /// Completed step checkpoints become a partial `report.json`, allowing the
 /// normal re-run path to reuse them.
 pub fn recover_resumable_runs() -> Result<usize, String> {
-    // This process may itself hold the guard (the OS lock is per file, not per
-    // process); never rewrite the run it is executing.
-    if crate::commands::pipeline_is_running() {
+    // Through this process's run lock: never while it executes a run itself
+    // (the OS lock is per file, not per process), and a run that starts
+    // during the scan is told History is busy rather than another process.
+    let Some(_maintenance) = crate::commands::try_enter_maintenance() else {
         return Ok(0);
-    }
-    recover_resumable_runs_at(&runs_dir()?, &run_lock_path()?)
+    };
+    recover_runs_in(&runs_dir()?, store_walk())
 }
 
 /// Recovery over an explicit runs directory and lock file.
+#[cfg(test)]
 pub(super) fn recover_resumable_runs_at(root: &Path, lock_path: &Path) -> Result<usize, String> {
     use fs2::FileExt as _;
     let lock = open_run_lock(lock_path)

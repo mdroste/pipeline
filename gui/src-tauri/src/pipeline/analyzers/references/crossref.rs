@@ -65,6 +65,92 @@ fn issued_year(value: &Value) -> Option<u16> {
     None
 }
 
+/// Removes a MathML block from `<math` or `<mml:math` to its closing tag.
+fn without_math(text: &str) -> String {
+    let mut rest = text;
+    let mut kept = String::with_capacity(text.len());
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let Some(open) = ["<mml:math", "<math"]
+            .iter()
+            .filter_map(|tag| lower.find(tag))
+            .min()
+        else {
+            kept.push_str(rest);
+            return kept;
+        };
+        kept.push_str(&rest[..open]);
+        kept.push(' ');
+        let after = &lower[open..];
+        let close = ["</mml:math>", "</math>"]
+            .iter()
+            .filter_map(|tag| after.find(tag).map(|at| at + tag.len()))
+            .min();
+        match close {
+            Some(close) => rest = &rest[open + close..],
+            None => return kept,
+        }
+    }
+}
+
+fn entity(name: &str) -> Option<char> {
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => ' ',
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => number.parse().ok()?,
+            };
+            char::from_u32(code)?
+        }
+    })
+}
+
+/// Crossref titles carry inline JATS, HTML, and MathML markup (`<scp>`,
+/// `<sub>`, `<i>`, `<mml:math>`) and character entities. Tags are removed so
+/// their names do not count as title words; formulas are dropped, since a
+/// reference rarely spells them the same way.
+pub fn plain_title(raw: &str) -> String {
+    let text = without_math(raw);
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find(['<', '&']) {
+        plain.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if rest.starts_with('<') {
+            let inner = &rest[1..];
+            let tag = inner.find(['<', '>']).filter(|end| {
+                inner[*end..].starts_with('>')
+                    && inner
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
+            });
+            if let Some(end) = tag {
+                rest = &rest[end + 2..];
+                continue;
+            }
+        } else if let Some(end) = rest[1..].find(';').filter(|end| *end <= 10) {
+            if let Some(c) = entity(&rest[1..=end]) {
+                plain.push(c);
+                rest = &rest[end + 2..];
+                continue;
+            }
+        }
+        let c = rest.chars().next().unwrap_or_default();
+        plain.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    plain.push_str(rest);
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn parse_work(value: &Value) -> Work {
     Work {
         doi: value
@@ -72,7 +158,7 @@ pub fn parse_work(value: &Value) -> Work {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_ascii_lowercase(),
-        title: text_field(value, "title"),
+        title: plain_title(&text_field(value, "title")),
         families: value
             .get("author")
             .and_then(Value::as_array)
@@ -83,7 +169,7 @@ pub fn parse_work(value: &Value) -> Work {
             .take(20)
             .collect(),
         year: issued_year(value),
-        container: text_field(value, "container-title"),
+        container: plain_title(&text_field(value, "container-title")),
         kind: value
             .get("type")
             .and_then(Value::as_str)

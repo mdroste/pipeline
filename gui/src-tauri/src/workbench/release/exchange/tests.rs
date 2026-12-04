@@ -7,8 +7,12 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use zip::write::SimpleFileOptions;
 
+mod artifact_ids;
+mod open_conflicts;
+mod plan_cost;
 mod project_folders;
 mod record_authority;
+mod streaming;
 
 fn fixture() -> (tempfile::TempDir, Store, String, PathBuf) {
     let temp = tempfile::tempdir().unwrap();

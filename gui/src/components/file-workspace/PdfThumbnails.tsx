@@ -1,0 +1,183 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+// Fixed slots keep scrolling stable as pages of different sizes finish rendering.
+const ROW_HEIGHT = 176;
+const OVERSCAN = 3;
+
+function Thumbnail({
+  pdf,
+  page,
+  label,
+  active,
+  onOpen,
+}: {
+  pdf: PDFDocumentProxy;
+  page: number;
+  label: string;
+  active: boolean;
+  onOpen: () => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let live = true;
+    let task:
+      | ReturnType<Awaited<ReturnType<PDFDocumentProxy["getPage"]>>["render"]>
+      | undefined;
+    void pdf
+      .getPage(page)
+      .then((p) => {
+        if (!live || !canvas.current) return;
+        const original = p.getViewport({ scale: 1 });
+        const viewport = p.getViewport({
+          scale: Math.min(110 / original.width, 140 / original.height),
+        });
+        const element = canvas.current;
+        // Crisp previews on high-density screens, with a bounded rendering cost.
+        const density = Math.min(window.devicePixelRatio || 1, 2);
+        element.width = Math.floor(viewport.width * density);
+        element.height = Math.floor(viewport.height * density);
+        element.style.width = `${viewport.width}px`;
+        element.style.height = `${viewport.height}px`;
+        task = p.render({
+          canvas: element,
+          viewport,
+          transform: [density, 0, 0, density, 0, 0],
+        });
+        return task.promise;
+      })
+      .catch(() => {
+        // A thumbnail failure must not prevent navigation or main-page rendering.
+      });
+    return () => {
+      live = false;
+      task?.cancel();
+    };
+  }, [pdf, page]);
+  return (
+    <button
+      type="button"
+      className="pdf-thumbnail"
+      aria-label={`Open page ${label}`}
+      aria-current={active ? "page" : undefined}
+      onClick={onOpen}
+    >
+      <span className="pdf-thumbnail-sheet">
+        <canvas ref={canvas} />
+      </span>
+      <span className="pdf-thumbnail-label">{label}</span>
+    </button>
+  );
+}
+
+export default function PdfThumbnails({
+  pdf,
+  page,
+  labels,
+  onPage,
+}: {
+  pdf: PDFDocumentProxy;
+  page: number;
+  labels: string[];
+  onPage: (page: number) => void;
+}) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState({ top: 0, height: 528 });
+  useLayoutEffect(() => {
+    const element = scroll.current;
+    if (!element) return;
+    const measure = () =>
+      setViewport({
+        top: element.scrollTop,
+        height: element.clientHeight || 528,
+      });
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, []);
+  useEffect(() => {
+    const element = scroll.current;
+    if (!element) return;
+    const top = (page - 1) * ROW_HEIGHT;
+    const height = element.clientHeight || 528;
+    if (
+      top < element.scrollTop ||
+      top + ROW_HEIGHT > element.scrollTop + height
+    ) {
+      element.scrollTop = Math.max(0, top - (height - ROW_HEIGHT) / 2);
+      setViewport({ top: element.scrollTop, height });
+    }
+  }, [page]);
+  const start = Math.max(0, Math.floor(viewport.top / ROW_HEIGHT) - OVERSCAN);
+  const end = Math.min(
+    pdf.numPages,
+    Math.ceil((viewport.top + viewport.height) / ROW_HEIGHT) + OVERSCAN,
+  );
+  return (
+    <div
+      ref={scroll}
+      className="pdf-thumbnail-scroll"
+      tabIndex={0}
+      aria-label="Page thumbnails"
+      onScroll={(event) => {
+        const element = event.currentTarget;
+        setViewport({
+          top: element.scrollTop,
+          height: element.clientHeight || 528,
+        });
+      }}
+      onKeyDown={(event) => {
+        const target =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>("[data-thumbnail-page]")
+            : null;
+        const current = target ? Number(target.dataset.thumbnailPage) : page;
+        const next =
+          event.key === "ArrowDown"
+            ? Math.min(pdf.numPages, current + 1)
+            : event.key === "ArrowUp"
+              ? Math.max(1, current - 1)
+              : event.key === "Home"
+                ? 1
+                : event.key === "End"
+                  ? pdf.numPages
+                  : null;
+        if (next !== null) {
+          event.preventDefault();
+          // Keep focus on a stable element while the thumbnail window changes.
+          scroll.current?.focus();
+          onPage(next);
+        }
+      }}
+    >
+      <div
+        className="pdf-thumbnail-track"
+        style={{ height: pdf.numPages * ROW_HEIGHT }}
+      >
+        {Array.from({ length: Math.max(0, end - start) }, (_, index) => {
+          const number = start + index + 1;
+          return (
+            <div
+              key={number}
+              className="pdf-thumbnail-slot"
+              data-thumbnail-page={number}
+              style={{ top: (number - 1) * ROW_HEIGHT, height: ROW_HEIGHT }}
+            >
+              <Thumbnail
+                pdf={pdf}
+                page={number}
+                label={labels[number - 1] ?? String(number)}
+                active={number === page}
+                onOpen={() => onPage(number)}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

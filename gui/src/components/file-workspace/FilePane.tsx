@@ -304,8 +304,10 @@ export default function FilePane({
       return (
         <PdfReader
           documentKey={`${adapter.id}:${file.path}:${file.hash}`}
+          positionKey={`${adapter.id}:${file.path}`}
           title={file.path}
           initialPage={location.page}
+          reveal={location}
           load={() => Promise.resolve(file.base64 ?? "")}
           stream={stream ? { url: stream, size: file.bytes } : undefined}
           onSelection={stream ? pdfSelection : undefined}
@@ -466,7 +468,7 @@ export default function FilePane({
             adapter.external ||
             adapter.reveal) && <MenuSeparator />}
           {onOpenInFiles && (
-            <MenuItem onSelect={onOpenInFiles}>Open in Files</MenuItem>
+            <MenuItem onSelect={onOpenInFiles}>Open project files</MenuItem>
           )}
           {adapter.openCopyWith && (
             <MenuItem

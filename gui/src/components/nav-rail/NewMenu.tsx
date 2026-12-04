@@ -56,38 +56,22 @@ export default function NewMenu({
         label="New"
         side={compact ? "right" : "bottom"}
         align="start"
-        width={288}
+        width={240}
       >
         <MenuItem
           icon={<Icon name="assistant" />}
-          description={
-            projectName
-              ? `In ${projectName}`
-              : "Ask a question or work through a draft"
-          }
+          description={projectName ? `In ${projectName}` : undefined}
           onSelect={onNewConversation}
         >
           New conversation
         </MenuItem>
-        <MenuItem
-          icon={<Icon name="review" />}
-          description="Assess a paper and save the report"
-          onSelect={onNewReview}
-        >
+        <MenuItem icon={<Icon name="review" />} onSelect={onNewReview}>
           New review
         </MenuItem>
-        <MenuItem
-          icon={<Icon name="project" />}
-          description="Keep a paper's files, notes, and results together"
-          onSelect={onNewProject}
-        >
+        <MenuItem icon={<Icon name="project" />} onSelect={onNewProject}>
           New project
         </MenuItem>
-        <MenuItem
-          icon={<Icon name="tasks" />}
-          description="Run work on a schedule or in sequence"
-          onSelect={onNewAutomation}
-        >
+        <MenuItem icon={<Icon name="tasks" />} onSelect={onNewAutomation}>
           New automation
         </MenuItem>
       </Menu>

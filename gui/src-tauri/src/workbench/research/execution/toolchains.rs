@@ -90,10 +90,49 @@ pub fn detect_toolchains(project_root: Option<&Path>) -> ToolchainReport {
 /// Resolve an installed program for a user-started artifact without running
 /// version probes or trusting a project-local executable.
 pub(super) fn artifact_program(kind: &str) -> Option<PathBuf> {
-    locations::candidates(&Host::current())
+    program_with(&Host::current(), kind)
+}
+
+/// The newest install of `kind` that detection would not refuse to start.
+/// Installs without a known version keep their discovery order, after the
+/// versioned ones.
+fn program_with(host: &Host, kind: &str) -> Option<PathBuf> {
+    let mut found = locations::candidates(host)
         .into_iter()
-        .find(|candidate| candidate.kind == kind)
-        .map(|candidate| candidate.path)
+        .filter(|candidate| candidate.kind == kind)
+        .filter(|candidate| probe::probe_blocked(&candidate.path, host.platform).is_none())
+        .collect::<Vec<_>>();
+    // Stable, so equal versions (Stata editions in one folder) keep their order.
+    found.sort_by_key(|candidate| std::cmp::Reverse(version_rank(candidate)));
+    found.into_iter().next().map(|candidate| candidate.path)
+}
+
+/// Numeric version parts from install metadata, or from a Windows Python
+/// folder name such as `Python312`.
+fn version_rank(candidate: &Candidate) -> Option<Vec<u64>> {
+    let text = match &candidate.version_hint {
+        Some((version, _)) => version.clone(),
+        None if candidate.kind == "python" && candidate.source == "standardLocation" => {
+            let name = candidate.path.parent()?.file_name()?.to_str()?;
+            let digits = name
+                .get(..6)
+                .filter(|prefix| prefix.eq_ignore_ascii_case("python"))
+                .map(|_| &name[6..])?
+                .split(|c: char| !c.is_ascii_digit())
+                .next()?;
+            if digits.len() < 2 {
+                return None;
+            }
+            format!("{}.{}", &digits[..1], &digits[1..])
+        }
+        None => return None,
+    };
+    let parts = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse().ok())
+        .collect::<Option<Vec<u64>>>()?;
+    (!parts.is_empty()).then_some(parts)
 }
 
 pub(super) fn detect_with(host: &Host, project_root: Option<&Path>) -> ToolchainReport {

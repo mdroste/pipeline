@@ -29,6 +29,8 @@ pub(super) fn mutate(
     }
     let root = super::super::discovery::runtime_root(store, session)?
         .ok_or_else(|| WorkbenchError::invalid("Discovery folder is unavailable"))?;
+    let safe = files::SafeRoot::open(&root)?;
+    recover_interrupted(store, session, &safe)?;
     let digest = hash(
         &serde_json::to_vec(&json!({"session":session,"tool":tool,"input":input})).map_err(err)?,
     );
@@ -77,7 +79,6 @@ pub(super) fn mutate(
         }
         text.as_bytes().to_vec()
     };
-    let safe = files::SafeRoot::open(&root)?;
     let before = safe.optional_read(path)?;
     let expected = if tool == "project_edit" {
         Some(
@@ -108,7 +109,34 @@ pub(super) fn mutate(
             params![operation, digest, result.to_string(), now()],
         )
         .map_err(err)?;
-    safe.replace(path, expected, executable, Some(&bytes), executable, &claim)?;
+    if let Err(error) = safe.replace(path, expected, executable, Some(&bytes), executable, &claim) {
+        // A failed replacement can leave the original under its claim. Put it
+        // back; a recovery error must not hide the cause.
+        let _ = safe.recover_claim(path, &claim);
+        let restored = safe
+            .optional_read(path)
+            .is_ok_and(|current| current.as_deref().map(hash) == before_hash);
+        let connection = store.connection()?;
+        if restored {
+            // Nothing changed, so a retry with this operation runs again.
+            connection
+                .execute(
+                    "DELETE FROM project_operations WHERE operation_id=?1",
+                    [operation],
+                )
+                .map_err(err)?;
+        } else {
+            result["outcome"] = json!("failed");
+            result["error"] = json!(error.message);
+            connection
+                .execute(
+                    "UPDATE project_operations SET response_json=?2 WHERE operation_id=?1",
+                    params![operation, result.to_string()],
+                )
+                .map_err(err)?;
+        }
+        return Err(error);
+    }
     safe.clear_claim(path, &claim)?;
     result["outcome"] = json!("completed");
     result["saved"] = json!(true);
@@ -120,4 +148,71 @@ pub(super) fn mutate(
         )
         .map_err(err)?;
     Ok(result)
+}
+
+/// Settles this role's edits that stopped before their outcome was recorded,
+/// for example when the app quit during a write. A file left under its claim
+/// goes back in place. A file already replaced keeps the edit. Anything else
+/// is left as it is and the edit is marked failed, so nothing is overwritten.
+/// Runs under the project lock.
+fn recover_interrupted(
+    store: &Store,
+    session: &str,
+    safe: &files::SafeRoot,
+) -> WorkbenchResult<()> {
+    let pending: Vec<(String, String)> = {
+        let connection = store.connection()?;
+        let mut statement = connection
+            .prepare("SELECT operation_id,response_json FROM project_operations WHERE json_extract(response_json,'$.outcome')='unknown' AND json_extract(response_json,'$.sessionId')=?1 AND json_extract(response_json,'$.claim') LIKE 'discovery-edit%'")
+            .map_err(err)?;
+        let rows = statement
+            .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        rows
+    };
+    for (operation, response) in pending {
+        // One edit that cannot be settled must not stop the role's next edit;
+        // it stays unknown and is tried again then.
+        let _ = settle_interrupted(store, safe, &operation, &response);
+    }
+    Ok(())
+}
+
+fn settle_interrupted(
+    store: &Store,
+    safe: &files::SafeRoot,
+    operation: &str,
+    response: &str,
+) -> WorkbenchResult<()> {
+    let mut result: Value = serde_json::from_str(response).map_err(err)?;
+    let (Some(path), Some(claim)) = (result["path"].as_str(), result["claim"].as_str()) else {
+        return Ok(());
+    };
+    let (path, claim) = (path.to_owned(), claim.to_owned());
+    let mut current = safe.optional_read(&path)?.as_deref().map(hash);
+    if current.is_none() && safe.recover_claim(&path, &claim)? {
+        current = safe.optional_read(&path)?.as_deref().map(hash);
+    }
+    if current.is_some() && current.as_deref() == result["hash"].as_str() {
+        safe.clear_claim(&path, &claim)?;
+        result["outcome"] = json!("completed");
+        result["saved"] = json!(true);
+    } else {
+        result["outcome"] = json!("failed");
+        result["error"] = json!(if current.as_deref() == result["previousHash"].as_str() {
+            "The edit was interrupted before it was saved; the file is as it was."
+        } else {
+            "The edit was interrupted. Inspect the file before retrying; both versions are kept in project snapshots."
+        });
+    }
+    store
+        .connection()?
+        .execute(
+            "UPDATE project_operations SET response_json=?2 WHERE operation_id=?1",
+            params![operation, result.to_string()],
+        )
+        .map_err(err)?;
+    Ok(())
 }

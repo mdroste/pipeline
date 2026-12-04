@@ -31,6 +31,9 @@ pub struct FileSearchResult {
     pub matches: Vec<FileSearchMatch>,
     pub searched_files: usize,
     pub skipped_files: usize,
+    /// Online-only cloud files, which are left unread rather than downloaded.
+    /// They are also counted in `skipped_files`.
+    pub online_only_files: usize,
     pub truncated: bool,
 }
 /// The file's bytes, or `None` for a binary file. Checking the head first keeps
@@ -39,6 +42,8 @@ fn read_text_candidate(safe: &SafeRoot, path: &str) -> WorkbenchResult<Option<Ve
     let (mut file, _) = safe
         .open_read(path)?
         .ok_or_else(|| WorkbenchError::invalid(format!("Missing file: {path}")))?;
+    // The file may have become a placeholder since it was listed.
+    files::ensure_available(&file)?;
     let mut bytes = Vec::new();
     Read::by_ref(&mut file)
         .take(BINARY_CHECK)
@@ -95,6 +100,7 @@ fn search_within(
         matches: Vec::new(),
         searched_files: 0,
         skipped_files: 0,
+        online_only_files: 0,
         truncated: false,
     };
     let mut folders = vec![String::new()];
@@ -126,6 +132,11 @@ fn search_within(
             }
             match stat.kind {
                 EntryKind::Folder => folders.push(path),
+                // Reading even the head of a placeholder downloads the file.
+                EntryKind::File if stat.online_only => {
+                    result.skipped_files += 1;
+                    result.online_only_files += 1;
+                }
                 EntryKind::File if stat.size <= MAX_FILE => {
                     let bytes = match read_text_candidate(&safe, &path) {
                         Ok(Some(bytes)) => bytes,
@@ -218,6 +229,37 @@ mod tests {
         fs::write(outside.join("secret.txt"), "needle").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
         assert!(search_files(&root, "needle").unwrap().matches.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn online_only_files_are_counted_and_never_read() {
+        use std::os::windows::ffi::OsStrExt;
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("local.txt"), "needle").unwrap();
+        let cloud = temp.path().join("cloud.txt");
+        fs::write(&cloud, "needle").unwrap();
+        let wide: Vec<u16> = cloud.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a NUL-terminated path that outlives the call.
+        let set = unsafe {
+            windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(
+                wide.as_ptr(),
+                windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_OFFLINE,
+            )
+        };
+        assert_ne!(set, 0);
+        let result = search_files(temp.path(), "needle").unwrap();
+        let hits: Vec<_> = result.matches.iter().map(|m| m.path.as_str()).collect();
+        assert_eq!(hits, ["local.txt"]);
+        assert_eq!(result.searched_files, 1);
+        assert_eq!(result.online_only_files, 1);
+        assert_eq!(result.skipped_files, 1);
+        let (file, _) = SafeRoot::open(temp.path())
+            .unwrap()
+            .open_read("cloud.txt")
+            .unwrap()
+            .unwrap();
+        assert!(files::ensure_available(&file).is_err());
     }
 
     #[test]

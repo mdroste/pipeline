@@ -1,3 +1,7 @@
+import {
+  clearAutomationDraft,
+  useAutomationDraft,
+} from "../../lib/automationDraft";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 /** Full-width, tabbed setup keeps draft state and validation shared across sections. */
@@ -8,6 +12,7 @@ import { type SessionChoice } from "../../lib/taskTypes";
 import {
   missionClient,
   newMission,
+  switchMissionMode,
   type Mission,
   type MissionChoices,
   type MissionDefinition,
@@ -66,11 +71,13 @@ function recover(sessionId?: string | null): MissionDraft {
 export default function MissionBuilder({
   initialSessionId,
   onChooseType,
+  onDirtyChange,
   onPrepared,
   onClose,
 }: {
   initialSessionId?: string | null;
   onChooseType?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onPrepared: (m: Mission) => void;
   onClose: () => void;
 }) {
@@ -106,13 +113,8 @@ export default function MissionBuilder({
       live = false;
     };
   }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem(draftKey, JSON.stringify(draft));
-    } catch {
-      /* The prepared mission is persisted natively. */
-    }
-  }, [draft]);
+  const draftError = useAutomationDraft(draftKey, draft);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
     const version = ++choiceVersion.current;
     setChoices(null);
@@ -166,7 +168,8 @@ export default function MissionBuilder({
         draft.sessionId,
         draft.operationId,
       );
-      localStorage.removeItem(draftKey);
+      clearAutomationDraft(draftKey);
+      onDirtyChange?.(false);
       onPrepared(m);
     } catch (e) {
       setError(String(e));
@@ -179,6 +182,7 @@ export default function MissionBuilder({
       className="mission-builder"
       noValidate
       aria-label="New research automation"
+      onChangeCapture={() => onDirtyChange?.(true)}
       onSubmit={(e) => {
         e.preventDefault();
         // Reveal an invalid field before asking the browser to focus it.
@@ -221,6 +225,25 @@ export default function MissionBuilder({
           </IconButton>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
+        <span>Draft saved on this device.</span>
+        <button
+          type="button"
+          className="ui-button ui-button--sm"
+          onClick={() => {
+            clearAutomationDraft(draftKey);
+            onDirtyChange?.(false);
+            onClose();
+          }}
+        >
+          Discard draft
+        </button>
+      </div>
+      {draftError && (
+        <p role="alert" className="task-error">
+          {draftError}
+        </p>
+      )}
       <fieldset disabled={busy} className="mission-fields">
         <div className="mission-builder-context">
           <label>
@@ -245,15 +268,10 @@ export default function MissionBuilder({
             Starting point
             <select
               value={d.mode}
-              onChange={(e) => {
-                const next = newMission(e.target.value as MissionMode);
-                patch({
-                  mode: next.mode,
-                  name: next.name,
-                  objective: next.objective,
-                  criteria: next.criteria,
-                });
-              }}
+              onChange={(e) =>
+                // Only blank or template text takes the new mode's template.
+                patch(switchMissionMode(d, e.target.value as MissionMode))
+              }
             >
               {(
                 [

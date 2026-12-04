@@ -132,7 +132,7 @@ function NoteCard({
   const tooLong =
     new TextEncoder().encode(trimmed).length > profile.maxNoteBytes;
   // An edit that has not been saved holds navigation, like an unsaved key.
-  useSettingsOperation({ pending: changed || saving, error });
+  useSettingsOperation({ dirty: changed, pending: saving, error });
   const save = async () => {
     setSaving(true);
     setSaved(false);
@@ -539,7 +539,7 @@ function SampleRow({
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <label className="flex items-center gap-2 text-xs">
+        <label className="flex items-center gap-2 text-ui-label">
           <input
             type="checkbox"
             checked={sample.useAsExample}

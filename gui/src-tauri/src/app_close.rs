@@ -39,9 +39,31 @@ pub(crate) fn set_app_close_guard(
     Ok(())
 }
 
+/// A page reload skips React cleanup, so guards from the old page would
+/// otherwise block quitting and ask a page that no longer listens.
+pub(crate) fn reset_guards(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<CloseState>() {
+        if let Ok(mut listeners) = state.listeners.lock() {
+            listeners.clear();
+        }
+    }
+}
+
 #[tauri::command]
-pub(crate) fn app_close_hides() -> bool {
+pub(crate) async fn app_close_hides(app: tauri::AppHandle) -> bool {
+    // The setting is read when the coordinator starts, seconds after launch on
+    // a large store. Wait for it so an early close does not quit by mistake.
+    if !crate::orchestration::background_enabled() && tasks_store_exists() {
+        if let Err(error) = crate::orchestration::manager(app).await {
+            eprintln!("Could not read the background setting: {error}");
+        }
+    }
     crate::orchestration::background_enabled()
+}
+
+fn tasks_store_exists() -> bool {
+    crate::orchestration::store::Store::default_root()
+        .is_ok_and(|root| root.join("tasks.sqlite3").exists())
 }
 
 #[tauri::command]
@@ -56,7 +78,7 @@ pub(crate) fn complete_app_close(
         CloseAction::Hide => {
             // If the setting changed during the request, let the user retry;
             // never convert a hide into an unconfirmed quit.
-            if !app_close_hides() {
+            if !crate::orchestration::background_enabled() {
                 return Err("Background operation changed. Try closing the window again.".into());
             }
             window.hide().map_err(|e| e.to_string())
@@ -69,6 +91,16 @@ pub(crate) fn complete_app_close(
                 .exit(state.exit_code.load(Ordering::Acquire));
             Ok(())
         }
+    }
+}
+
+/// Bring the main window back, including one hidden by background operation:
+/// from the tray, a quit confirmation, or a Dock click or relaunch on macOS.
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
 }
 
@@ -95,9 +127,7 @@ pub(crate) fn on_exit_requested(
         api.prevent_exit();
         state.exit_code.store(code.unwrap_or(0), Ordering::Release);
         // A tray Quit must make its confirmation visible even if already hidden.
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        show_main_window(app);
         if let Err(error) = window.emit("app:quit-requested", ()) {
             eprintln!("Could not request quit confirmation: {error}");
         }

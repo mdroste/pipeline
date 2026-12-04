@@ -97,6 +97,49 @@ fn role_defaults_never_replace_a_step_model_policy() {
 }
 
 #[test]
+fn role_transport_defaults_never_replace_a_step_provider_wide_override() {
+    let pinned = |model: &str| crate::settings::ModelSelection::Pinned {
+        model: model.into(),
+    };
+    let mut step = step_with_id("portable");
+    step.model_overrides
+        .insert("claude".into(), pinned("step-model"));
+    step.effort_overrides.insert("claude".into(), "high".into());
+    let mut config: PipelineConfig =
+        ProfileData::new("Defaults", vec![step], MergeConfig::default()).into();
+    let mut settings = crate::settings::Settings {
+        default_parallel_agents: vec!["claude".into(), "codex".into()],
+        ..Default::default()
+    };
+    let claude = settings.model_context_key("claude");
+    let codex = settings.model_context_key("codex");
+    assert!(claude.contains(':'), "context key carries a transport");
+    for (key, model) in [(&claude, "role-claude"), (&codex, "role-codex")] {
+        settings
+            .default_parallel_model_overrides
+            .insert(key.clone(), pinned(model));
+        settings
+            .default_parallel_effort_overrides
+            .insert(key.clone(), "low".into());
+    }
+
+    apply_agent_defaults(&mut config, &settings);
+
+    let step = &config.steps[0];
+    assert_eq!(
+        step.model_selection_for(&settings, "claude"),
+        Some(pinned("step-model"))
+    );
+    assert_eq!(step.effort_for(&settings, "claude"), "high");
+    // Another provider the step leaves open still inherits the role default.
+    assert_eq!(
+        step.model_selection_for(&settings, "codex"),
+        Some(pinned("role-codex"))
+    );
+    assert_eq!(step.effort_for(&settings, "codex"), "low");
+}
+
+#[test]
 fn role_defaults_never_replace_a_step_model_or_effort_field() {
     let mut model_only = step_with_id("model-only");
     model_only.model = "step-model".into();

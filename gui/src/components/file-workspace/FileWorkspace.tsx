@@ -33,7 +33,7 @@ import FileBrowser from "./FileBrowser";
 import FileWorkspaceLayout from "./FileWorkspaceLayout";
 import useFileExplorer from "./useFileExplorer";
 import FileIcon from "./FileIcon";
-import { isDirty, useFileBuffers } from "./useFileBuffers";
+import { isDirty, unsavedDraftPaths, useFileBuffers } from "./useFileBuffers";
 import useFileChanges from "./useFileChanges";
 import useTabReorder, { type TabDock } from "./useTabReorder";
 import {
@@ -80,6 +80,11 @@ interface Props {
   /** Lets files be dragged out of the file list. */
   onFileDrag?: (drag: ProjectFileDrag) => void;
 }
+const sameLocation = (a: FileLocation, b: FileLocation) =>
+  a.path === b.path &&
+  a.line === b.line &&
+  a.page === b.page &&
+  a.fragment === b.fragment;
 function restoredLayout(id: string, allowSplit: boolean) {
   let saved: unknown = null;
   try {
@@ -123,15 +128,10 @@ export default function FileWorkspace({
   const navigationListener = useRef(onNavigate);
   navigationListener.current = onNavigate;
   const [layout] = useState(() => restoredLayout(adapter.id, allowSplit));
+  // The first file gets its tab at once, so a file that fails to open can
+  // lose it like any other.
   const [files, setFiles] = useState<FileLayout>(() =>
-    initial
-      ? {
-          ...layout.files,
-          groups: layout.files.groups.map((group, i) =>
-            i === layout.files.focus ? { ...group, active: initial } : group,
-          ),
-        }
-      : layout.files,
+    initial ? showIn(layout.files, initial) : layout.files,
   );
   const { groups, focus, direction } = files;
   const split = groups.length > 1;
@@ -181,6 +181,29 @@ export default function FileWorkspace({
     update,
     release,
   });
+  /**
+   * Drop a file's draft. When the file changed on disk after the draft began,
+   * the draft's starting text is out of date, so read the file again. If that
+   * read fails, the draft still goes, and the change check reloads the file.
+   */
+  const discard = (path: string) => {
+    const revert = () =>
+      update(path, (old) => ({
+        ...old,
+        draft: old.file.text ?? "",
+        status: old.missing
+          ? "This file was moved or deleted."
+          : /draft/i.test(old.status)
+            ? ""
+            : old.status,
+      }));
+    const buffer = latest.current[path];
+    if (!buffer?.stale || buffer.missing) return revert();
+    void load(path, "discard").catch((e) => {
+      revert();
+      setError(workbenchErrorMessage(e));
+    });
+  };
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -201,7 +224,10 @@ export default function FileWorkspace({
     (path: string, cause: unknown) => {
       setError(workbenchErrorMessage(cause));
       if (latest.current[path]) return;
-      if ((cause as { code?: unknown } | null)?.code === "file_missing")
+      if (
+        (cause as { code?: unknown } | null)?.code === "file_missing" &&
+        shown.current.groups.some((group) => group.tabs.includes(path))
+      )
         dropTabs([path]);
       else setFailed((old) => new Set(old).add(path));
     },
@@ -224,7 +250,10 @@ export default function FileWorkspace({
       else if (location.fragment) setMode(location.path, "preview");
       const before = shown.current;
       const old = before.groups[group ?? before.focus]?.active;
-      if (old) setHistory((h) => [...h.slice(-99), old]);
+      // Showing the location already shown, such as the first file, is not a
+      // step Back can return from.
+      if (old && !sameLocation(old, location))
+        setHistory((h) => [...h.slice(-99), old]);
       setFiles((layout) => showIn(layout, location, group ?? layout.focus));
       setForward([]);
       setPassage(null);
@@ -271,9 +300,11 @@ export default function FileWorkspace({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [setBrowserOpen]);
+  // Each pane's scope supplies its own path, so changing panes keeps this, and
+  // the images in a preview are not read again.
   const navigation = useMemo(
     () => ({
-      path: active?.path ?? "",
+      path: "",
       open,
       image: async (path: string) => {
         const file = await (adapter.readInline ?? adapter.read)(path);
@@ -284,7 +315,7 @@ export default function FileWorkspace({
         return `data:${file.mime};base64,${file.base64}`;
       },
     }),
-    [active?.path, adapter, open],
+    [adapter, open],
   );
   useEffect(() => {
     for (const tab of workspaceRoot.current?.querySelectorAll(
@@ -292,27 +323,34 @@ export default function FileWorkspace({
     ) ?? [])
       tab.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [onScreen]);
+  // Each location scrolls to its heading once, inside its own pane, so moving
+  // between panes keeps the place the researcher scrolled to.
+  const scrolledTo = useRef(new WeakSet<FileLocation>());
+  const headingReady = Boolean(active?.fragment && buffers[active.path]);
   useEffect(() => {
-    if (!active?.fragment || !buffers[active.path]) return;
+    const location = active;
+    const fragment = location?.fragment;
+    if (!fragment || !headingReady || scrolledTo.current.has(location)) return;
     const frame = requestAnimationFrame(() => {
-      const target = [
-        ...(workspaceRoot.current?.querySelectorAll<HTMLElement>("[id]") ?? []),
-      ].find(
-        (e) =>
-          e.dataset.sourceAnchor === active.fragment ||
-          e.id === active.fragment,
+      scrolledTo.current.add(location);
+      const pane = workspaceRoot.current?.querySelector(
+        `.file-group-body[data-group="${focus}"]`,
       );
+      const target = [
+        ...(pane?.querySelectorAll<HTMLElement>("[id]") ?? []),
+      ].find((e) => e.dataset.sourceAnchor === fragment || e.id === fragment);
       if (target) target.scrollIntoView({ block: "start" });
-      else setError(`Heading unavailable: ${active.fragment}`);
+      else setError(`Heading unavailable: ${fragment}`);
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, Boolean(active && buffers[active.path])]);
+  }, [active, focus, headingReady]);
   const moveHistory = (back: boolean) => {
     const source = back ? history : forward;
     const next = source[source.length - 1];
     if (!next) return;
     navigationSequence.current++;
-    setFiles((layout) => showIn(layout, next));
+    // A new object, so going back to a heading scrolls to it again.
+    setFiles((layout) => showIn(layout, { ...next }));
     if (back) {
       setHistory(source.slice(0, -1));
       if (active) setForward((old) => [...old, active]);
@@ -479,15 +517,36 @@ export default function FileWorkspace({
       }
     });
   };
-  // A file with unsaved text keeps its tab. One never read has nothing to show.
+  // A file with unsaved text keeps its tab, including one not read since a
+  // restart whose draft is only in storage. Other unread tabs have nothing.
   const followTrash = (trashed: string) => {
+    const drafts = new Set(unsavedDraftPaths(adapter.id));
     const closing = [...new Set(groups.flatMap((g) => g.tabs))].filter(
       (path) =>
         movedPath(path, trashed, "") !== null &&
-        (!latest.current[path] || forget(path)),
+        (latest.current[path] ? forget(path) : !drafts.has(path)),
     );
     if (closing.length) closeTabs(closing);
   };
+  // Stable handlers keep the memoized file list still while a draft changes.
+  const browserActions = useRef({ followMove, followTrash });
+  browserActions.current = { followMove, followTrash };
+  const { closeOverlay } = explorer;
+  const openFromBrowser = useCallback(
+    (location: FileLocation) => {
+      openReporting(location);
+      closeOverlay();
+    },
+    [openReporting, closeOverlay],
+  );
+  const moveFromBrowser = useCallback(
+    (from: string, to: string) => browserActions.current.followMove(from, to),
+    [],
+  );
+  const trashFromBrowser = useCallback(
+    (path: string) => browserActions.current.followTrash(path),
+    [],
+  );
   const renderPane = (location: FileLocation) => {
     const buffer = buffers[location.path];
     if (!buffer)
@@ -525,12 +584,7 @@ export default function FileWorkspace({
                 old.draft === draft ? old : { ...old, draft },
               )
             }
-            onDiscard={() =>
-              update(location.path, (old) => ({
-                ...old,
-                draft: old.file.text ?? "",
-              }))
-            }
+            onDiscard={() => discard(location.path)}
             onSave={() => void save(location.path)}
             onCompare={() => void compareWithCurrent(location.path)}
             onReload={() =>
@@ -801,13 +855,10 @@ export default function FileWorkspace({
               label={fileListLabel}
               paths={paths}
               activePath={active?.path}
-              onOpen={(location) => {
-                openReporting(location);
-                explorer.closeOverlay();
-              }}
+              onOpen={openFromBrowser}
               onChanged={onSaved}
-              onMoved={followMove}
-              onTrashed={followTrash}
+              onMoved={moveFromBrowser}
+              onTrashed={trashFromBrowser}
               onAddToDocuments={onAddToDocuments}
               onAskFile={onAskFile}
               onFileDrag={onFileDrag}

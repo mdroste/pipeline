@@ -46,6 +46,42 @@ pub(super) fn discovery_key(provider: &str, transport: &str, settings: &Settings
     }
 }
 
+/// How long a completed installed-CLI catalog is reused. Probing the Claude
+/// CLI starts three processes, and every pass, step and merge resolves its
+/// model, so without reuse a Review would probe before each call.
+const CLI_CATALOG_REUSE: Duration = Duration::from_secs(5 * 60);
+
+/// Completed flights stay registered only when worth reusing: a fresh
+/// installed-CLI catalog, not an error or a stale fallback.
+fn reusable(key: &DiscoveryKey, result: &Result<ModelCatalog, String>) -> bool {
+    key.transport == "cli" && result.as_ref().is_ok_and(|catalog| !catalog.stale)
+}
+
+fn flight_live(flight: &DiscoveryFlight) -> bool {
+    let completed = flight.result.lock().map_or(true, |slot| slot.is_some());
+    let limit = if completed {
+        CLI_CATALOG_REUSE
+    } else {
+        DISCOVERY_FLIGHT_TTL
+    };
+    flight.started_at.elapsed() < limit
+}
+
+/// An explicit refresh must probe again rather than reuse a completed flight.
+/// A probe still running is fresh enough to join.
+pub(super) fn forget_completed_flight(key: &DiscoveryKey) {
+    if let Some(registry) = DISCOVERY_FLIGHTS.get() {
+        if let Ok(mut flights) = registry.lock() {
+            if flights
+                .get(key)
+                .is_some_and(|flight| flight.result.lock().map_or(true, |slot| slot.is_some()))
+            {
+                flights.remove(key);
+            }
+        }
+    }
+}
+
 pub(super) async fn single_flight_discovery<F, Fut>(
     key: DiscoveryKey,
     operation: F,
@@ -59,7 +95,7 @@ where
         let mut flights = registry
             .lock()
             .map_err(|_| "Model discovery coordination is unavailable".to_string())?;
-        flights.retain(|_, flight| flight.started_at.elapsed() < DISCOVERY_FLIGHT_TTL);
+        flights.retain(|_, flight| flight_live(flight));
         if let Some(flight) = flights.get(&key) {
             (Arc::clone(flight), false)
         } else {
@@ -88,14 +124,16 @@ where
                 Ok(result) => result,
                 Err(error) => Err(format!("Model discovery task failed: {error}")),
             };
+            let keep = reusable(&completed_key, &result);
             if let Ok(mut slot) = coordinated_flight.result.lock() {
                 *slot = Some(result);
             }
             if let Some(registry) = DISCOVERY_FLIGHTS.get() {
                 if let Ok(mut flights) = registry.lock() {
-                    if flights
-                        .get(&completed_key)
-                        .is_some_and(|current| Arc::ptr_eq(current, &coordinated_flight))
+                    if !keep
+                        && flights
+                            .get(&completed_key)
+                            .is_some_and(|current| Arc::ptr_eq(current, &coordinated_flight))
                     {
                         flights.remove(&completed_key);
                     }
@@ -183,6 +221,9 @@ pub async fn discover_connection(
     // Never coalesce subscription and Console account probes.
     if connection == crate::connections::ConnectionId::ClaudeCodeApi {
         key.credential_fingerprint.push_str("-claude-code-api");
+    }
+    if refresh {
+        forget_completed_flight(&key);
     }
     let settings = settings.clone();
     single_flight_discovery(key, move || async move {

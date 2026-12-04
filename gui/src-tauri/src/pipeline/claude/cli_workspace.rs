@@ -77,9 +77,18 @@ pub(crate) struct PreparedCliPrompt {
 }
 
 pub(crate) fn prepare_cli_prompt(prompt: &str) -> Result<PreparedCliPrompt, String> {
-    if prompt.len() <= MAX_DIRECT_PROMPT_LENGTH {
+    if prompt.len() < MAX_DIRECT_PROMPT_LENGTH {
+        // Claude Code reads any argument that starts with '-' as an option,
+        // so a prompt opening with a Markdown bullet or '---' front matter
+        // would fail as "unknown option". A leading newline keeps it an
+        // operand; `<` above leaves room for that byte.
+        let argument = if prompt.starts_with('-') {
+            format!("\n{prompt}")
+        } else {
+            prompt.to_string()
+        };
         return Ok(PreparedCliPrompt {
-            argument: prompt.to_string(),
+            argument,
             path: None,
             read_root: None,
             _temp_dir: None,

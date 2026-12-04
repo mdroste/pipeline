@@ -50,7 +50,9 @@ export type IconName =
   | "arrow-down"
   | "chevron-left"
   | "info"
-  | "minus";
+  | "minus"
+  | "clock"
+  | "grip";
 
 export function Icon({
   name,
@@ -534,6 +536,23 @@ export function Icon({
         <svg {...common}>
           <rect x="3.5" y="5" width="17" height="14" rx="2" />
           <path strokeLinejoin="round" d="M10 9.25v5.5l4.5-2.75-4.5-2.75Z" />
+        </svg>
+      );
+    case "clock":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.5" />
+          <path strokeLinecap="round" d="M12 7v5l3 2" />
+        </svg>
+      );
+    case "grip":
+      return (
+        <svg {...common}>
+          <path
+            strokeLinecap="round"
+            d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01"
+            strokeWidth="3"
+          />
         </svg>
       );
     case "link":

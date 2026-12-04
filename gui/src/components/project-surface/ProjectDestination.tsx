@@ -110,13 +110,21 @@ export default function ProjectDestination({
   tab,
 }: Props) {
   const { workspaceId, data, workspace, run, reportError, setTab } = api;
-  const [checkpointId, setCheckpointId] = useState<string>();
+  // A request counter, as for responses, so opening the same edit again
+  // re-selects it after the researcher picked another one by hand.
+  const [checkpointTarget, setCheckpointTarget] = useState<{
+    id?: string;
+    request: number;
+  }>({ request: 0 });
   const [reviewsBeside, setReviewsBeside] = useState(false);
   const [responseTarget, setResponseTarget] = useState<{
     id?: string;
     request: number;
   }>({ request: 0 });
-  const [executionTargetId, setExecutionTargetId] = useState<string>();
+  const [executionTarget, setExecutionTarget] = useState<{
+    id?: string;
+    request: number;
+  }>({ request: 0 });
   const askSource = async (
     passage: FilePassage & { checkpointId?: string | null },
   ) => {
@@ -153,13 +161,21 @@ export default function ProjectDestination({
     if (action.kind === "tab") {
       if (action.tab === "tasks" && action.targetId)
         api.setTaskId(action.targetId);
-      if (action.tab === "edits") setCheckpointId(action.targetId);
+      if (action.tab === "edits")
+        setCheckpointTarget((previous) => ({
+          id: action.targetId,
+          request: previous.request + 1,
+        }));
       if (action.tab === "responses")
         setResponseTarget((previous) => ({
           id: action.targetId,
           request: previous.request + 1,
         }));
-      if (action.tab === "execution") setExecutionTargetId(action.targetId);
+      if (action.tab === "execution")
+        setExecutionTarget((previous) => ({
+          id: action.targetId,
+          request: previous.request + 1,
+        }));
       setTab(action.tab);
     }
   };
@@ -355,11 +371,13 @@ export default function ProjectDestination({
             {...api}
             error={error}
             onDismissError={clearError}
-            options={(onClose) => (
+            options={(onClose, open) => (
               <OverviewOptions
                 {...api}
+                active={open}
                 watch={watch}
                 setWatch={setWatch}
+                onChanged={onChanged}
                 onImportPaper={(folder) => {
                   onClose();
                   void importPaper(folder);
@@ -422,8 +440,10 @@ export default function ProjectDestination({
         <ProjectPage view="project-settings">
           <ProjectSettings
             {...api}
+            active={!object && tab === "project-settings"}
             watch={watch}
             setWatch={setWatch}
+            onChanged={onChanged}
             onImportPaper={(folder) => void importPaper(folder)}
             onAttachFolder={() => void attachFolder()}
           />
@@ -452,7 +472,7 @@ export default function ProjectDestination({
                 location,
               });
           }}
-          onSaved={() => void refresh()}
+          onSaved={onChanged}
           onAsk={(passage) => void askSource(passage).catch(reportError)}
           onAskFile={(path) => void askFile(path).catch(reportError)}
         />
@@ -465,10 +485,11 @@ export default function ProjectDestination({
           api={api}
           tab={tab}
           active={!object && (tab === "edits" || tab === "version-control")}
-          selectedCheckpointId={checkpointId}
+          selectedCheckpointId={checkpointTarget.id}
+          selectedCheckpointRequest={checkpointTarget.request}
           onConversation={onConversation}
           onAttachFolder={() => void attachFolder()}
-          onFilesChanged={() => void refresh()}
+          onFilesChanged={onChanged}
         />
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "documents"}>
@@ -558,8 +579,9 @@ export default function ProjectDestination({
                 allowedTabs={[panelTab[view]]}
                 resultsView="all"
                 executionTargetId={
-                  view === "execution" ? executionTargetId : undefined
+                  view === "execution" ? executionTarget.id : undefined
                 }
+                executionTargetRequest={executionTarget.request}
                 releaseView={view === "exchange" ? "share" : "review"}
                 onReviewHandoff={onReviewHandoff}
               />

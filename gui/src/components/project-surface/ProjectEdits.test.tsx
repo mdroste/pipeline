@@ -190,7 +190,9 @@ describe("accepting selected changes", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Accepted 1 change.",
     );
-    expect(refresh).toHaveBeenCalledWith({ action: "refresh" });
+    // A quick check, not a full re-hash of the project folder.
+    expect(refresh).toHaveBeenCalledWith({ action: "checkForChanges" });
+    expect(refresh).not.toHaveBeenCalledWith({ action: "refresh" });
 
     // The refreshed edit has a new base, so only the other change is left, and
     // the next acceptance names the new revision.
@@ -249,14 +251,20 @@ describe("accepting selected changes", () => {
     const api = surface(twoHunks());
     render(<ProjectEdits {...api} />);
     mocks.confirm.mockResolvedValueOnce(false);
-    fireEvent.click(screen.getByRole("button", { name: "Discard this edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Discard this edit" }),
+    );
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
     await act(async () => {});
     expect(mocks.confirm.mock.calls[0][0]).toContain("stays on your computer");
     expect(api.act).not.toHaveBeenCalled();
 
     mocks.confirm.mockResolvedValueOnce(true);
-    fireEvent.click(screen.getByRole("button", { name: "Discard this edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Discard this edit" }),
+    );
     await waitFor(() =>
       expect(api.act).toHaveBeenCalledWith({
         action: "reject",
@@ -274,11 +282,13 @@ describe("accepting selected changes", () => {
       const api = surface(home("after", { state, revision: 3 }));
       render(<ProjectEdits {...api} />);
       mocks.confirm.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole("button", { name: label }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
       await waitFor(() => expect(mocks.confirm).toHaveBeenCalled());
       expect(api.act).not.toHaveBeenCalled();
       mocks.confirm.mockResolvedValueOnce(true);
-      fireEvent.click(screen.getByRole("button", { name: label }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
       await waitFor(() =>
         expect(api.act).toHaveBeenCalledWith({
           action,
@@ -311,4 +321,149 @@ describe("accepting selected changes", () => {
       screen.queryByRole("button", { name: /selected change/ }),
     ).toBeNull();
   });
+
+  it("selects exactly 200 shown files separately from all 250 matches", () => {
+    const data = {
+      ...home(),
+      changes: [],
+      inventory: {
+        body: {
+          files: Array.from({ length: 250 }, (_, i) => ({
+            ...entry("hash"),
+            path: `file-${i}.txt`,
+          })),
+        },
+      },
+    } as unknown as ProjectHome;
+    const api = {
+      ...surface(data),
+      workspace: { root: "/project" },
+      taskId: "task",
+      run: vi.fn(),
+    } as unknown as SurfaceApi;
+    render(<ProjectEdits {...api} onConversation={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
+    expect(
+      screen.getByRole("button", { name: "Copy 200 files and start" }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select all 250 matches" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy 250 files and start" }),
+    ).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Filter files"), {
+      target: { value: "file-249" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Copy 250 files and start" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
+    expect(
+      screen.getByRole("button", { name: "Copy 1 file and start" }),
+    ).toBeVisible();
+  });
+  it("opens an existing proposal before the creation form", () => {
+    render(<ProjectEdits {...surface(home())} />);
+    expect(screen.getByRole("button", { name: "paper.tex" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Start an edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start an edit" }));
+    expect(
+      screen.getByRole("button", { name: "Close new edit" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+it("puts interrupted-copy recovery before the proposal and creation controls", () => {
+  const data = home();
+  data.applications = [
+    {
+      id: "interrupted",
+      workspaceId: "workspace",
+      kind: "application",
+      revision: 1,
+      updatedAt: "now",
+      body: {
+        state: "recovery_required",
+        checkpointId: "edit",
+        rootIdentity: "root",
+        direction: "accept_changes",
+        checksValid: false,
+        files: [],
+        error: "Copy interrupted",
+      },
+    },
+  ];
+  const action = vi.fn();
+  render(
+    <ProjectEdits
+      {...({
+        data,
+        workspaceId: "workspace",
+        act: action,
+        run: vi.fn(),
+        taskId: "task",
+        reportError: vi.fn(),
+        onConversation: vi.fn(),
+        workspace: null,
+      } as unknown as Parameters<typeof ProjectEdits>[0])}
+    />,
+  );
+  const recovery = screen.getByRole("heading", {
+    name: "Recover interrupted changes",
+  });
+  const edit = screen.getByRole("combobox", { name: "Edit" });
+  expect(
+    recovery.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Restore original files" }),
+  );
+  expect(action).toHaveBeenCalledWith({
+    action: "recover",
+    applicationId: "interrupted",
+  });
+});
+
+it("selects the same edit again when it is opened a second time", () => {
+  const data = home();
+  data.changes = [
+    data.changes[0],
+    {
+      ...data.changes[0],
+      id: "other",
+      body: { ...data.changes[0].body, instruction: "Shorten the abstract" },
+    },
+  ];
+  const props = {
+    data,
+    workspaceId: "workspace",
+    workspace: null,
+    act: vi.fn(),
+    run: vi.fn(),
+    reportError: vi.fn(),
+    setTab: vi.fn(),
+    taskId: "",
+    setTaskId: vi.fn(),
+    onConversation: vi.fn(),
+  } as unknown as Parameters<typeof ProjectEdits>[0];
+  const edit = () => screen.getByRole("combobox", { name: "Edit" });
+  const view = render(
+    <ProjectEdits
+      {...props}
+      selectedCheckpointId="edit"
+      selectedCheckpointRequest={1}
+    />,
+  );
+  expect(edit()).toHaveValue("edit");
+  fireEvent.change(edit(), { target: { value: "other" } });
+  expect(edit()).toHaveValue("other");
+  view.rerender(
+    <ProjectEdits
+      {...props}
+      selectedCheckpointId="edit"
+      selectedCheckpointRequest={2}
+    />,
+  );
+  expect(edit()).toHaveValue("edit");
 });

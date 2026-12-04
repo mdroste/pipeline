@@ -19,10 +19,13 @@ export default function EarlierRecords({
   workspaceId,
   root,
   reportError,
+  onChanged,
 }: {
   workspaceId: string;
   root: string | null;
   reportError: (message: string) => void;
+  /** Export can turn abandoned approaches into notes that other views list. */
+  onChanged?: () => void;
 }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,9 +56,12 @@ export default function EarlierRecords({
     if (typeof destination !== "string") return;
     setBusy(true);
     try {
-      setDone(
-        await projectClient.exportEarlierRecords(workspaceId, destination),
+      const exported = await projectClient.exportEarlierRecords(
+        workspaceId,
+        destination,
       );
+      setDone(exported);
+      if (exported.notesCreated > 0) onChanged?.();
     } catch (cause) {
       reportError(workbenchErrorMessage(cause));
     } finally {

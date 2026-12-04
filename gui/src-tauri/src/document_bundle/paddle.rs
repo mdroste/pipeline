@@ -316,29 +316,47 @@ fn match_paddle_formula_numbers(
         .collect()
 }
 
+/// A block as the parser described it, without what the bundle already holds
+/// elsewhere: the parser and its settings are on the primary origin, the
+/// node's text is not repeated as Markdown when the two are the same, and the
+/// raw record drops its copies of the block's Markdown and label.
+/// `node_text` is the text of the node this representation belongs to.
 fn paddle_block_representation(
     block: &crate::pipeline::extract::PaddleStructuredBlock,
-    structure: &crate::pipeline::extract::PaddleStructure,
+    node_text: &str,
 ) -> DocumentRepresentation {
+    let mut content = serde_json::json!({
+        "block_id": block.block_id,
+        "role": block.role,
+        "block_label": block.block_label,
+        "boundary": block.boundary,
+        "note_marker": block.note_marker,
+        "order": block.order,
+        "bbox": block.bbox,
+        "polygon": block.polygon,
+        "confidence": block.confidence,
+        "asset_files": block.asset_files,
+    });
+    if block.markdown != node_text {
+        content["markdown"] = serde_json::json!(block.markdown);
+    }
+    let mut raw = block.raw.clone();
+    if let Some(fields) = raw.as_object_mut() {
+        for key in ["block_content", "content"] {
+            if fields.get(key).and_then(serde_json::Value::as_str) == Some(&block.markdown) {
+                fields.remove(key);
+            }
+        }
+        for key in ["block_label", "label"] {
+            if fields.get(key).and_then(serde_json::Value::as_str) == Some(&block.block_label) {
+                fields.remove(key);
+            }
+        }
+    }
+    content["raw"] = raw;
     DocumentRepresentation {
         format: "paddle_block".to_string(),
-        content: serde_json::json!({
-            "block_id": block.block_id,
-            "role": block.role,
-            "block_label": block.block_label,
-            "markdown": block.markdown,
-            "boundary": block.boundary,
-            "note_marker": block.note_marker,
-            "order": block.order,
-            "bbox": block.bbox,
-            "polygon": block.polygon,
-            "confidence": block.confidence,
-            "asset_files": block.asset_files,
-            "raw": block.raw,
-            "parser": structure.parser,
-            "parser_version": structure.parser_version,
-            "parser_settings": structure.settings,
-        }),
+        content,
     }
 }
 
@@ -411,6 +429,17 @@ pub(super) fn add_paddle_structured_nodes(
     bundle: &mut DocumentBundle,
     structure: &crate::pipeline::extract::PaddleStructure,
 ) {
+    if let Some(origin) = bundle
+        .origins
+        .iter_mut()
+        .find(|origin| origin.role == "primary")
+    {
+        origin.parser = Some(serde_json::json!({
+            "parser": structure.parser,
+            "parser_version": structure.parser_version,
+            "parser_settings": structure.settings,
+        }));
+    }
     let mut heading_stack: [Option<String>; 6] = std::array::from_fn(|_| None);
     for page in &structure.pages {
         let formula_matches = match_paddle_formula_numbers(page);
@@ -423,13 +452,15 @@ pub(super) fn add_paddle_structured_nodes(
             }
             let kind = paddle_node_kind(block);
             let asset_ids = paddle_block_assets(bundle, block, page.number, kind);
-            let mut representations = vec![paddle_block_representation(block, structure)];
+            let mut representations = vec![paddle_block_representation(block, &block.text)];
             let number_block = formula_matches
                 .get(&block_index)
                 .and_then(|index| page.blocks.get(*index));
             let number = number_block.and_then(paddle_formula_number);
             if let Some(number_block) = number_block {
-                representations.push(paddle_block_representation(number_block, structure));
+                // The number's own text appears nowhere else, so its Markdown
+                // always stays.
+                representations.push(paddle_block_representation(number_block, ""));
             }
             let mut created = node(
                 bundle,

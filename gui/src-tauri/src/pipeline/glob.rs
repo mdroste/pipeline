@@ -8,16 +8,9 @@
 use regex::Regex;
 use std::path::Path;
 use std::time::Instant;
-const EXCLUDED_DIRS: &[&str] = &[
-    ".git",
-    "node_modules",
-    "target",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "dist",
-    "build",
-];
+/// Fan-out runs over a Review's private copy, so it skips only the folders
+/// that copy leaves out and matches every file the inventory lists.
+const EXCLUDED_DIRS: &[&str] = crate::pipeline::extract::GENERATED_DIRS;
 
 pub struct ExpandResult {
     pub matches: Vec<String>,

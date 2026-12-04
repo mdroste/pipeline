@@ -1,0 +1,480 @@
+//! Sync keeps working when one record can't travel, and what arrives is usable.
+use super::tests::{seed, Device};
+use super::*;
+use crate::workbench::research::{self, ImportPaperRequest, PaperReadRequest};
+use serde_json::json;
+use std::fs;
+use std::path::PathBuf;
+
+fn root(device: &Device) -> PathBuf {
+    PathBuf::from(status(&device.store).unwrap().config.unwrap().folder)
+}
+fn count(device: &Device, sql: &str) -> i64 {
+    device
+        .store
+        .connection()
+        .unwrap()
+        .query_row(sql, [], |r| r.get(0))
+        .unwrap()
+}
+fn text(device: &Device, sql: &str) -> String {
+    device
+        .store
+        .connection()
+        .unwrap()
+        .query_row(sql, [], |r| r.get(0))
+        .unwrap()
+}
+fn import(device: &Device, path: &Path, role: &str, kind: Option<&str>) -> String {
+    research::import_paper(
+        &device.store,
+        ImportPaperRequest {
+            workspace_id: "project".into(),
+            paper_id: None,
+            title: "Main paper".into(),
+            role: role.into(),
+            document_type: kind.map(str::to_string),
+            path: path.to_string_lossy().into_owned(),
+            operation_id: format!("import_{}", role),
+        },
+    )
+    .unwrap()
+    .revision
+    .unwrap()
+    .id
+}
+fn read(device: &Device, revision: &str) -> String {
+    research::paper_read(
+        &device.store,
+        PaperReadRequest {
+            workspace_id: "project".into(),
+            revision_id: revision.into(),
+            start: None,
+            length: None,
+        },
+    )
+    .unwrap()
+    .text
+}
+
+#[test]
+fn stored_document_paths_accept_only_blobs_and_synced_blobs() {
+    use crate::workbench::store::is_immutable_blob;
+    let root = Path::new("/data");
+    assert!(is_immutable_blob(root, Path::new("/data/blobs/a.txt")));
+    assert!(is_immutable_blob(
+        root,
+        Path::new("/data/blobs/synced/a.txt")
+    ));
+    assert!(!is_immutable_blob(
+        root,
+        Path::new("/data/blobs/other/a.txt")
+    ));
+    assert!(!is_immutable_blob(
+        root,
+        Path::new("/data/blobs/synced/../../x")
+    ));
+    assert!(!is_immutable_blob(root, Path::new("/data/blobs/../x")));
+    assert!(!is_immutable_blob(root, Path::new("/data/context/a.txt")));
+}
+
+#[test]
+fn synced_papers_can_be_read_searched_and_opened_on_the_other_computer() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let source = folder.path().join("paper.md");
+    fs::write(&source, "# Findings\n\nThe synced estimate is 0.42.").unwrap();
+    let revision = import(&a, &source, "manuscript", None);
+    a.run();
+    let result = b.run();
+    assert!(result.pending.is_empty(), "{:?}", result.pending);
+    assert!(read(&b, &revision).contains("synced estimate"));
+    assert!(
+        !research::paper_search(&b.store, "project", &revision, "estimate", 5)
+            .unwrap()
+            .is_empty()
+    );
+    let view =
+        crate::workbench::project::read_document(&b.store, "project", &revision, 0, None).unwrap();
+    assert!(view.text.contains("0.42"));
+    // A paper imported on A keeps its type, so B's project still has its manuscript.
+    assert_eq!(text(&b, "SELECT document_type FROM papers"), "paper");
+    assert_eq!(a.run().conflict_count, 0);
+    assert_eq!(b.run().received, 0);
+}
+
+#[test]
+fn latex_source_folders_sync_file_by_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let project = folder.path().join("draft");
+    fs::create_dir_all(project.join("sections")).unwrap();
+    fs::write(
+        project.join("main.tex"),
+        "\\documentclass{article} Hello tree",
+    )
+    .unwrap();
+    fs::write(project.join("sections/intro.tex"), "Introduction text").unwrap();
+    let revision = import(&a, &project, "manuscript", None);
+    let status = a.run();
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+    b.run();
+    assert!(read(&b, &revision).contains("Hello tree"));
+    let stored = PathBuf::from(text(&b, "SELECT storage_reference FROM artifacts"));
+    assert!(stored.starts_with(b.store.root_path().join("blobs").join("synced")));
+    assert_eq!(
+        fs::read_to_string(stored.join("sections").join("intro.tex")).unwrap(),
+        "Introduction text"
+    );
+    assert_eq!(b.run().conflict_count, 0);
+    assert_eq!(a.run().conflict_count, 0);
+}
+
+#[test]
+fn one_unexportable_record_is_reported_and_everything_else_still_syncs() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let blobs = a.store.root_path().join("blobs");
+    let big = fs::File::create(blobs.join("big.bin")).unwrap();
+    big.set_len(blobs::MAX_BLOB_BYTES + 1).unwrap();
+    drop(big);
+    let insert = "INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES(?1,'project',?1,'bin',1,'import',?2,'2026-12-01')";
+    let connection = a.store.connection().unwrap();
+    for (id, reference) in [
+        ("big", blobs.join("big.bin").to_string_lossy().into_owned()),
+        (
+            "missing",
+            blobs.join("gone.txt").to_string_lossy().into_owned(),
+        ),
+        ("moved", "/an/old/library/blobs/x.txt".to_string()),
+        ("leftout", "unavailable://blobs/lost.pdf".to_string()),
+    ] {
+        connection
+            .execute(insert, rusqlite::params![id, reference])
+            .unwrap();
+    }
+    drop(connection);
+    let result = a.run();
+    let pending = result.pending.join("\n");
+    assert!(pending.contains("larger than the 256 MiB"), "{pending}");
+    assert!(pending.contains("missing"), "{pending}");
+    assert!(
+        pending.contains("outside portable blob storage"),
+        "{pending}"
+    );
+    b.run();
+    assert_eq!(b.title(), "Analysis");
+    // A placeholder for a file a backup left out travels as the same placeholder.
+    assert_eq!(
+        text(
+            &b,
+            "SELECT storage_reference FROM artifacts WHERE id='leftout'"
+        ),
+        "unavailable://blobs/lost.pdf"
+    );
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM artifacts"), 1);
+    // The skipped records were not published as deletions or changes.
+    a.sql("UPDATE sessions SET title='Still syncing' WHERE id='chat'");
+    fs::remove_file(blobs.join("big.bin")).unwrap();
+    fs::write(blobs.join("gone.txt"), "back").unwrap();
+    a.run();
+    b.run();
+    assert_eq!(b.title(), "Still syncing");
+    assert_eq!(
+        count(&b, "SELECT COUNT(*) FROM artifacts WHERE id='missing'"),
+        1
+    );
+    assert_eq!(b.run().conflict_count, 0);
+}
+
+#[test]
+fn a_missing_conversation_or_document_revision_waits_without_blocking_the_cycle() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    b.sql("DELETE FROM sessions WHERE id='chat'");
+    b.run();
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('binding','chat','claude','thread',1,'2026-12-01'); INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at,terminal_at) VALUES('turn','binding','submission','completed','2026-12-01','2026-12-01','2026-12-01'); INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('message','binding','turn','native','agentMessage','{\"text\":\"later\"}',1,'2026-12-01','2026-12-01');");
+    let source = folder.path().join("paper.md");
+    fs::write(&source, "Document body").unwrap();
+    let revision = import(&a, &source, "manuscript", None);
+    a.run();
+    // Dropbox hasn't delivered the document's contents to B yet.
+    let remote = root(&a).join("blobs");
+    let aside = folder.path().join("aside");
+    fs::rename(&remote, &aside).unwrap();
+    fs::create_dir(&remote).unwrap();
+    b.sql("UPDATE workspaces SET name='Renamed on B'");
+    let result = b.run();
+    let pending = result.pending.join("\n");
+    assert!(pending.contains("conversation"), "{pending}");
+    assert!(pending.contains("complete revision"), "{pending}");
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM papers"), 0);
+    a.run();
+    assert_eq!(text(&a, "SELECT name FROM workspaces"), "Renamed on B");
+    // A restores the contents Dropbox lost from its own copies.
+    assert!(fs::read_dir(&remote).unwrap().count() > 0);
+    b.run();
+    assert!(read(&b, &revision).contains("Document body"));
+}
+
+#[test]
+fn paper_type_pin_and_archive_state_sync_and_older_sync_points_do_not_conflict() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let source = folder.path().join("slides.md");
+    fs::write(&source, "Slide text").unwrap();
+    import(&a, &source, "other", Some("slides"));
+    a.sql("UPDATE papers SET pinned=1");
+    a.run();
+    b.run();
+    assert_eq!(text(&b, "SELECT document_type FROM papers"), "slides");
+    assert_eq!(count(&b, "SELECT pinned FROM papers"), 1);
+    a.sql("UPDATE papers SET archived=1");
+    a.run();
+    b.run();
+    assert_eq!(count(&b, "SELECT archived FROM papers"), 1);
+    // A sync point Pipeline 1.7.0 saved has no type fields; it is not a change.
+    b.sql("UPDATE sync_applied SET value_json=json_remove(value_json,'$.document_type','$.pinned','$.archived'),value_hash=NULL WHERE kind='papers'; UPDATE papers SET document_type='other',pinned=0,archived=0");
+    let before = count(&b, "SELECT COUNT(*) FROM sync_versions");
+    b.run();
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM sync_versions"), before);
+}
+
+#[test]
+fn layouts_keep_only_the_newest_revision_and_never_block_research() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "Laptop");
+    let b = Device::new(folder.path(), "Desktop");
+    seed(&a);
+    cycle(
+        &a.store,
+        json!({"pipeline.workspace.workspaceId":"one"}),
+        None,
+    )
+    .unwrap();
+    let first: String = text(&a, "SELECT id FROM sync_versions WHERE kind='layout'");
+    // A changing layout is republished at most every few minutes.
+    cycle(
+        &a.store,
+        json!({"pipeline.workspace.workspaceId":"two"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        count(&a, "SELECT COUNT(*) FROM sync_versions WHERE kind='layout'"),
+        1
+    );
+    a.sql("UPDATE sync_versions SET body_json=json_set(body_json,'$.createdAt','2020-01-01T00:00:00+00:00') WHERE kind='layout'");
+    cycle(
+        &a.store,
+        json!({"pipeline.workspace.workspaceId":"three"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        count(&a, "SELECT COUNT(*) FROM sync_versions WHERE kind='layout'"),
+        1
+    );
+    assert!(!root(&a)
+        .join("revisions")
+        .join(format!("{first}.json"))
+        .exists());
+    let status = b.run();
+    let devices = status
+        .devices
+        .iter()
+        .filter(|d| d.device_name == "Laptop")
+        .collect::<Vec<_>>();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(
+        read_version(&b.store, &devices[0].version_id).unwrap()["pipeline.workspace.workspaceId"],
+        "three"
+    );
+    // An oversized layout is reported; research records still sync.
+    let large = (0..1001)
+        .map(|i| (format!("pipeline.desk.{i}"), json!("x")))
+        .collect::<serde_json::Map<_, _>>();
+    a.sql("UPDATE sessions SET title='After layout' WHERE id='chat'");
+    let result = cycle(&a.store, Value::Object(large), None).unwrap();
+    assert!(result
+        .pending
+        .iter()
+        .any(|p| p.contains("layout is too large")));
+    b.run();
+    assert_eq!(b.title(), "After layout");
+}
+
+#[test]
+fn a_moved_sync_folder_can_be_reconnected_but_another_library_cannot() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    let moved = folder.path().join("Moved Dropbox");
+    fs::create_dir(&moved).unwrap();
+    fs::rename(root(&a), moved.join("Pipeline Sync")).unwrap();
+    assert!(cycle(&a.store, json!({}), None)
+        .unwrap_err()
+        .message
+        .contains("Reconnect folder"));
+    let versions = count(&a, "SELECT COUNT(*) FROM sync_versions");
+    configure(
+        &a.store,
+        ConfigureRequest {
+            folder: Some(moved.to_string_lossy().into_owned()),
+            device_name: "A".into(),
+            enabled: true,
+        },
+    )
+    .unwrap();
+    a.sql("UPDATE sessions SET title='After move' WHERE id='chat'");
+    a.run();
+    assert_eq!(
+        count(&a, "SELECT COUNT(*) FROM sync_versions"),
+        versions + 1
+    );
+    let b = Device::new(&moved, "B");
+    b.run();
+    assert_eq!(b.title(), "After move");
+    let other = tempfile::tempdir().unwrap();
+    let c = Device::new(other.path(), "C");
+    seed(&c);
+    c.run();
+    let error = configure(
+        &a.store,
+        ConfigureRequest {
+            folder: Some(other.path().to_string_lossy().into_owned()),
+            device_name: "A".into(),
+            enabled: true,
+        },
+    )
+    .unwrap_err();
+    assert!(error
+        .message
+        .contains("doesn't hold this computer's sync library"));
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_library_folder_renamed_only_by_case_keeps_syncing() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    let renamed = folder.path().join("pipeline sync");
+    fs::rename(root(&a), &renamed).unwrap();
+    a.sql("UPDATE sessions SET title='Renamed folder' WHERE id='chat'");
+    a.run();
+    assert!(root(&a).ends_with("pipeline sync"));
+    let b = Device::new(folder.path(), "B");
+    b.run();
+    assert_eq!(b.title(), "Renamed folder");
+}
+
+#[test]
+fn merges_of_identical_heads_are_the_same_revision_on_every_device() {
+    let first = protocol::Version::new("sessions", "chat", vec![], json!(null), "a", "A").unwrap();
+    let second = protocol::Version::new("sessions", "chat", vec![], json!(null), "b", "B").unwrap();
+    let one = protocol::Version::merge(&[first.clone(), second.clone()]).unwrap();
+    let two = protocol::Version::merge(&[second, first]).unwrap();
+    assert_eq!(one.id, two.id);
+}
+
+#[test]
+fn exported_files_are_remembered_and_restored_to_dropbox_when_removed() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    let blob = a.store.root_path().join("blobs/document.txt");
+    fs::write(&blob, b"remembered").unwrap();
+    a.store.connection().unwrap().execute("INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES('artifact','project','hash','txt',10,'import',?1,'2026-12-01')",[blob.to_string_lossy().as_ref()]).unwrap();
+    a.run();
+    assert_eq!(count(&a, "SELECT COUNT(*) FROM sync_blob_exports"), 1);
+    let remote = root(&a).join("blobs").join(protocol::digest(b"remembered"));
+    fs::remove_file(&remote).unwrap();
+    a.run();
+    assert_eq!(fs::read(&remote).unwrap(), b"remembered");
+    let b = Device::new(folder.path(), "B");
+    b.run();
+    let local = text(&b, "SELECT storage_reference FROM artifacts");
+    assert!(local.ends_with(".txt"), "{local}");
+}
+
+#[test]
+fn the_same_document_imported_on_both_computers_syncs_without_a_stuck_record() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.run();
+    b.run();
+    let source = folder.path().join("paper.md");
+    fs::write(&source, "# Findings\n\nThe same bytes on both computers.").unwrap();
+    import(&a, &source, "manuscript", None);
+    import(&b, &source, "manuscript", None);
+    a.run();
+    let status = b.run();
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+    // B keeps its own copy of the content; A's id for it is known, not missing.
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM artifacts"), 1);
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM papers"), 2);
+    let status = a.run();
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+    assert_eq!(status.conflict_count, 0);
+    for device in [&b, &a] {
+        let status = device.run();
+        assert!(status.pending.is_empty(), "{:?}", status.pending);
+        assert_eq!(status.conflict_count, 0);
+        assert_eq!(status.received, 0);
+    }
+}
+
+#[test]
+fn a_deleted_conversation_is_one_review_item_and_keeping_it_restores_its_messages() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('binding','chat','claude','thread',1,'2026-12-01'); INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at,terminal_at) VALUES('turn','binding','submission','completed','2026-12-01','2026-12-01','2026-12-01'); INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('question','binding','turn','native-1','userMessage','{\"text\":\"Which estimate?\"}',1,'2026-12-01','2026-12-01'),('answer','binding','turn','native-2','agentMessage','{\"text\":\"The estimate is 0.5\"}',1,'2026-12-01','2026-12-01');");
+    a.run();
+    b.run();
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM transcript_items"), 2);
+    a.sql("DELETE FROM transcript_items; DELETE FROM turns; DELETE FROM session_bindings; DELETE FROM sessions WHERE id='chat';");
+    a.run();
+    let status = b.run();
+    assert_eq!(status.conflict_count, 1, "{:?}", status.conflicts);
+    let conflict = &status.conflicts[0];
+    assert_eq!(conflict.kind, "sessions");
+    cycle(
+        &b.store,
+        json!({}),
+        Some(ResolveRequest {
+            kind: conflict.kind.clone(),
+            entity_id: conflict.entity_id.clone(),
+            expected_heads: conflict.heads.clone(),
+            version_id: None,
+        }),
+    )
+    .unwrap();
+    a.run();
+    assert_eq!(
+        count(&a, "SELECT COUNT(*) FROM sessions WHERE id='chat'"),
+        1
+    );
+    assert_eq!(count(&a, "SELECT COUNT(*) FROM turns"), 1);
+    assert_eq!(count(&a, "SELECT COUNT(*) FROM transcript_items"), 2);
+    assert_eq!(b.run().conflict_count, 0);
+    assert_eq!(a.run().conflict_count, 0);
+}

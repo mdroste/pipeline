@@ -388,3 +388,55 @@ fn a_branch_tracking_another_name_is_not_published_onto_it() {
         sh(&c.mine, &["rev-parse", "HEAD"])
     );
 }
+
+#[test]
+fn discard_puts_the_working_copies_back_when_git_fails() {
+    let c = clones();
+    fs::write(c.mine.join("paper.tex"), "edited\n").unwrap();
+    fs::write(c.mine.join("new.txt"), "untracked\n").unwrap();
+    // Another program, such as an editor's Git integration, holds the index.
+    fs::write(c.mine.join(".git/index.lock"), "").unwrap();
+    let moved = Cell::new(0);
+    let trash = |path: &Path| {
+        moved.set(moved.get() + 1);
+        fs::remove_file(path).map_err(err)
+    };
+    let discard = || {
+        actions_outcome::run_action(
+            &c.mine,
+            Action::Discard {
+                paths: vec!["paper.tex".into(), "new.txt".into()],
+            },
+            &trash,
+        )
+    };
+    assert!(discard().is_err());
+    assert_eq!(moved.get(), 0);
+    assert_eq!(
+        fs::read_to_string(c.mine.join("paper.tex")).unwrap(),
+        "edited\n"
+    );
+    assert_eq!(
+        fs::read_to_string(c.mine.join("new.txt")).unwrap(),
+        "untracked\n"
+    );
+    let scratch = fs::read_dir(&c.mine)
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".pipeline-apply-")
+        });
+    assert!(!scratch, "the holding folders are gone");
+
+    fs::remove_file(c.mine.join(".git/index.lock")).unwrap();
+    discard().unwrap();
+    assert_eq!(moved.get(), 2);
+    assert_eq!(
+        fs::read_to_string(c.mine.join("paper.tex")).unwrap(),
+        "line one\nline two\n"
+    );
+    assert!(!c.mine.join("new.txt").exists());
+}

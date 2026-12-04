@@ -10,6 +10,16 @@ type CanonicalReportProblem =
 const APPARENT_REFUSAL_RE =
   /\bi(?:\s+(?:cannot|can't|am\s+unable\s+to|must\s+refuse\s+to|will\s+not|won't)|'m\s+unable\s+to)\s+(?:comply(?:\s+with\s+(?:this|the)\s+request)?|(?:provide|produce|write|generate|complete)\s+(?:(?:this|the|a)\s+)?(?:requested\s+)?(?:report|review|task|request)|(?:help|assist)\s+with\s+(?:this|that|the\s+request)|follow\s+(?:these|the)\s+instructions)\b/i;
 
+// A refusal sentence at the very start of the report, after an optional
+// apology. "I cannot complete the review of Appendix C" narrows the scope; it
+// is not a refusal of the whole review.
+const REFUSAL_OPENING_RE = new RegExp(
+  String.raw`^(?:(?:(?:I'm|I\s+am)\s+sorry|sorry|unfortunately|I\s+apologi[sz]e)[,.!]?\s+(?:but\s+)?)?` +
+    APPARENT_REFUSAL_RE.source +
+    String.raw`(?!\s+(?:of|for|in|on)\s+(?!(?:this|the|your)\s+(?:paper|manuscript|document|submission|article|work|request)\b))`,
+  "i",
+);
+
 export function reportTitle(
   report: PipelineReport | null,
   summary?: RunSummary | null,
@@ -141,9 +151,15 @@ export function canonicalReportProblem(
   const visible = markdown.trim();
   if (!visible) return "missing-content";
 
+  // Only a refusal that opens the report counts: a quoted refusal or a narrow
+  // limitation later in a short report is report content.
   if (visible.length <= 4_000) {
-    const prefix = visible.slice(0, 1_200).replace(/[’‘]/g, "'");
-    if (APPARENT_REFUSAL_RE.test(prefix)) return "apparent-refusal";
+    const opening = visible
+      .replace(/^(?:#{1,6}[^\n]*(?:\n|$)|\s+)+/, "")
+      .replace(/^[*_]+/, "")
+      .slice(0, 300)
+      .replace(/[’‘]/g, "'");
+    if (REFUSAL_OPENING_RE.test(opening)) return "apparent-refusal";
   }
 
   if (!report) return null;

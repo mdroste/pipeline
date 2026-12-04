@@ -201,3 +201,14 @@ pub fn check_transport_action(
 pub(crate) fn private_copy_parent(store: &Store, ws: &str) -> PathBuf {
     store.root_path().join("project-copies").join(ws)
 }
+
+/// A command may run in the project's folder or in one of its private task
+/// copies, which live in the research store rather than under the folder (a
+/// manuscript built in an edit conversation's copy, for example). Both paths
+/// are canonical. Profile validation, host-execution approval and manuscript
+/// input discovery all use this one rule.
+pub(crate) fn workspace_owns_cwd(store: &Store, ws: &str, root: &Path, cwd: &Path) -> bool {
+    cwd.starts_with(root)
+        || fs::canonicalize(private_copy_parent(store, ws))
+            .is_ok_and(|copies| cwd.starts_with(copies))
+}

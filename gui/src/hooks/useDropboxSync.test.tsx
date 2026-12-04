@@ -116,9 +116,33 @@ describe("Dropbox synchronization coordinator", () => {
       }),
     );
     const first = runDropboxSync();
-    await runDropboxSync();
+    await runDropboxSync(null, true);
     expect(mocks.sync).toHaveBeenCalledOnce();
     complete(enabled);
     await first;
+  });
+
+  it("runs a conflict choice made during a background pass once that pass ends", async () => {
+    let complete!: (value: typeof enabled) => void;
+    mocks.sync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const background = runDropboxSync(null, true);
+    const resolution = {
+      kind: "notes",
+      entityId: "n1",
+      expectedHeads: ["a"],
+      versionId: null,
+    };
+    const chosen = runDropboxSync(resolution);
+    await Promise.resolve();
+    expect(mocks.sync).toHaveBeenCalledOnce();
+    complete(enabled);
+    await background;
+    await chosen;
+    expect(mocks.sync).toHaveBeenCalledTimes(2);
+    expect(mocks.sync.mock.calls[1][1]).toBe(resolution);
   });
 });

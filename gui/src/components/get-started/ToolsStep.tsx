@@ -35,7 +35,7 @@ function Row({
         </p>
         <p className="text-ui-meta text-ink-muted">{detail}</p>
         {path && (
-          <p className="mt-0.5 break-all font-mono text-[0.6875rem] text-ink-muted">
+          <p className="mt-0.5 break-all font-mono text-ui-meta text-ink-muted">
             {path}
           </p>
         )}

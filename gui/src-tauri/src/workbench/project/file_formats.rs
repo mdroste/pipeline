@@ -101,6 +101,13 @@ fn sample(values: &DecodingResult, index: usize) -> Option<u8> {
     match values {
         DecodingResult::U8(data) => data.get(index).copied(),
         DecodingResult::U16(data) => data.get(index).map(|v| (v >> 8) as u8),
+        DecodingResult::U32(data) => data.get(index).map(|v| (v >> 24) as u8),
+        // Signed samples shift so the most negative value is black.
+        DecodingResult::I8(data) => data.get(index).map(|v| (*v as u8) ^ 0x80),
+        DecodingResult::I16(data) => data.get(index).map(|v| (((*v as u16) ^ 0x8000) >> 8) as u8),
+        DecodingResult::I32(data) => data
+            .get(index)
+            .map(|v| (((*v as u32) ^ 0x8000_0000) >> 24) as u8),
         DecodingResult::F32(data) => data
             .get(index)
             .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
@@ -138,6 +145,9 @@ fn encode_tiff(reader: impl Read + Seek) -> WorkbenchResult<ImagePreview> {
         return Err(unsupported(format!("{bits}-bit samples are not supported")));
     }
     let values = decoder.read_image().map_err(unsupported)?;
+    if sample(&values, 0).is_none() {
+        return Err(unsupported("its sample format is not supported"));
+    }
     let mut pages = 1;
     while pages < MAX_TIFF_PAGES && decoder.more_images() {
         if decoder.next_image().is_err() {
@@ -292,6 +302,40 @@ mod tests {
         assert_eq!(preview.source_width, 5000);
         let error = encode_tiff(Cursor::new(tiff(20_000, 20_000, 3, &[0; 16]))).unwrap_err();
         assert!(error.message.contains("100-megapixel"));
+    }
+
+    fn encoded<C: tiff::encoder::colortype::ColorType>(data: &[C::Inner]) -> Vec<u8>
+    where
+        [C::Inner]: tiff::encoder::TiffValue,
+    {
+        let mut out = Cursor::new(Vec::new());
+        tiff::encoder::TiffEncoder::new(&mut out)
+            .unwrap()
+            .write_image::<C>(2, 1, data)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn integer_and_signed_tiffs_become_pngs() {
+        use tiff::encoder::colortype::{Gray32, GrayI16, GrayI32, GrayI8};
+        for bytes in [
+            encoded::<Gray32>(&[0, u32::MAX]),
+            encoded::<GrayI8>(&[i8::MIN, i8::MAX]),
+            encoded::<GrayI16>(&[i16::MIN, i16::MAX]),
+            encoded::<GrayI32>(&[i32::MIN, i32::MAX]),
+        ] {
+            let preview = encode_tiff(Cursor::new(bytes)).unwrap();
+            assert_eq!((preview.width, preview.height), (2, 1));
+        }
+        assert_eq!(
+            sample(&DecodingResult::I16(vec![i16::MIN, 0, i16::MAX]), 0),
+            Some(0)
+        );
+        assert_eq!(sample(&DecodingResult::I16(vec![0]), 0), Some(128));
+        assert_eq!(sample(&DecodingResult::I8(vec![i8::MAX]), 0), Some(255));
+        assert_eq!(sample(&DecodingResult::U32(vec![u32::MAX]), 0), Some(255));
+        assert_eq!(sample(&DecodingResult::I32(vec![i32::MIN]), 0), Some(0));
     }
 
     #[test]

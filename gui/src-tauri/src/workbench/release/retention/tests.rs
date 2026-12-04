@@ -316,3 +316,18 @@ fn prune_preserves_referenced_evidence_and_is_recoverable() {
     assert!(list_trash(&store).unwrap().is_empty());
     assert!(referenced.exists());
 }
+
+#[test]
+fn files_that_vanish_during_the_walk_count_as_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let gone = temp.path().join("gone");
+    assert_eq!(tree_size(&gone, &mut Walk::new()).unwrap(), None);
+    assert!(children(&gone, &mut Walk::new(), None).unwrap().is_empty());
+    let mut digest = Sha256::new();
+    let mut budget = MAX_WALK_ENTRIES;
+    fingerprint_tree(&gone, &mut digest, &mut budget).unwrap();
+    let mut present = Sha256::new();
+    fs::write(&gone, "back").unwrap();
+    fingerprint_tree(&gone, &mut present, &mut budget).unwrap();
+    assert_ne!(digest.finalize(), present.finalize());
+}

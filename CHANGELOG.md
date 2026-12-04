@@ -3,6 +3,37 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## 1.7.1 — 2026-12-03
+
+- Review batches before queueing them, choose the model for AI comparisons,
+  and search older project conversations directly.
+- Make navigation, search, notifications, Activity, menus, and the console
+  consistent across the app, and let comparisons stack or sit side by side.
+- Fix Dropbox sync records that could stick, keep deleted conversations as one
+  review item, and restore their messages when kept.
+- Stop sending a follow-up twice or losing it when the send is refused, and
+  settle follow-ups that finished.
+- Price images and PDFs as providers bill them, keep usage from failed calls,
+  and return the allowance of a request that never reached the provider.
+- Ask the model for a final answer at the tool limit instead of discarding the
+  call, and treat refusals and context overflows as failures.
+- Keep typed text when changing an automation's starting point, a workflow's
+  extraction, or an assistant's settings, and keep stale file drafts visible.
+- Remember the PDF reading position across rebuilds, and keep the live console
+  on its current page when following stops.
+- Skip online-only cloud files in file search, and keep project text searches
+  and reviews from reading them.
+- Roll back a failed change acceptance at once, and name a file that another
+  program holds open.
+- Bound reference lists at appendix headings, read author-year lists
+  correctly, and match Paddle figure crops by name.
+- Leave a bad image out of a Word or PowerPoint file instead of failing it,
+  and keep Word table cells whole.
+- Resume paused GPU model downloads, reuse installed models that match their
+  pins, and fall back to the processor when the GPU runtime is outdated.
+- Fix many smaller errors in runs, exports, restores, imports, version
+  control, monitors, and the command line.
+
 ## 1.7.0 — 2026-12-01
 
 - Update cookie and URL dependencies to include their latest security fixes.

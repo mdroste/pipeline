@@ -367,9 +367,7 @@ describe("App launch", () => {
       }),
     );
     // Each document is its own queued review in Activity; the first opens.
-    expect(
-      await screen.findByRole("heading", { name: "a.pdf is queued" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "a.pdf" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: /^All activity/ }));
     expect(screen.getByRole("button", { name: /^b\.pdf/ })).toBeVisible();
     await user.keyboard("{Escape}");

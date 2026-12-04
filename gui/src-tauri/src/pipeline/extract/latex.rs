@@ -19,6 +19,13 @@ pub(crate) const TEX_GRAPHICS_PATTERN: &str =
 /// `\input name`, which TeX reads up to the next space.
 const BARE_INPUT_PATTERN: &str = r"\\input\s+([^\s{}%\\]+)";
 
+/// An include or graphics target as TeX reads it. pdflatex and xelatex accept
+/// `\input{"chapters/Chapter 1"}`, and the quotes are not part of the name.
+/// Staging, expansion and the bundle all key the capture map with this.
+pub(crate) fn tex_file_name(raw: &str) -> String {
+    raw.trim().replace('"', "")
+}
+
 pub(crate) fn latex_without_comments(content: &str) -> String {
     let mut visible = String::with_capacity(content.len());
     for line in content.split_inclusive('\n') {
@@ -68,7 +75,8 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
                 vec![value.as_str()]
             };
             output.extend(values.into_iter().filter_map(|value| {
-                let target = value.trim().trim_matches('"');
+                let target = tex_file_name(value);
+                let target = target.as_str();
                 if target.is_empty()
                     || target.contains('#')
                     || target.contains('\\')
@@ -123,14 +131,14 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
             Regex::new(r"\{([^{}]+)\}")
                 .expect("LaTeX graphicspath entry regex is invalid")
                 .captures_iter(capture.get(1).map(|value| value.as_str()).unwrap_or(""))
-                .filter_map(|entry| entry.get(1).map(|value| value.as_str().trim().to_string()))
+                .filter_map(|entry| entry.get(1).map(|value| tex_file_name(value.as_str())))
                 .collect::<Vec<_>>()
         })
         .filter(|path| !path.is_empty() && !path.contains('#') && !path.contains('\\'))
         .collect::<Vec<_>>();
     let graphics = Regex::new(TEX_GRAPHICS_PATTERN).expect("LaTeX graphics regex is invalid");
     for capture in graphics.captures_iter(&visible) {
-        let Some(target) = capture.get(1).map(|value| value.as_str().trim()) else {
+        let Some(target) = capture.get(1).map(|value| tex_file_name(value.as_str())) else {
             continue;
         };
         for directory in &graphics_paths {
@@ -150,10 +158,10 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
         Regex::new(r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}")
             .expect("LaTeX import regex is invalid");
     for capture in import.captures_iter(&visible) {
-        let Some(directory) = capture.get(1).map(|value| value.as_str().trim()) else {
+        let Some(directory) = capture.get(1).map(|value| tex_file_name(value.as_str())) else {
             continue;
         };
-        let Some(file) = capture.get(2).map(|value| value.as_str().trim()) else {
+        let Some(file) = capture.get(2).map(|value| tex_file_name(value.as_str())) else {
             continue;
         };
         if directory.contains('#')
@@ -697,15 +705,37 @@ pub(super) fn extract_latex(
     warnings: &mut Vec<String>,
 ) -> Result<String, String> {
     let mut stack = Vec::new();
-    let text = extract_latex_inner(path, root_dir, warnings, &mut stack)?;
+    let mut context = ExpandContext {
+        captured: staged::open(root_dir),
+        visits: 0,
+    };
+    let text = extract_latex_inner(path, root_dir, warnings, &mut stack, &mut context)?;
     Ok(crate::document_bundle::beamer::annotate(text, warnings))
 }
+
+/// Files one extraction may open through includes. A tree where each file
+/// includes the next several times would otherwise read exponentially many
+/// files while producing almost no text.
+const MAX_INCLUDE_VISITS: usize = MAX_SCOPED_SOURCE_FILES * 8;
+
+/// State shared by one `extract_latex` call: the capture map, read once, and
+/// the count of included files opened so far.
+struct ExpandContext {
+    captured: staged::Captured,
+    visits: usize,
+}
+
+static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"\\(?:input|include|subfile)\s*\{{([^}}]+)\}}|\\(?:import|subimport|inputfrom|includefrom)\s*\{{([^}}]+)\}}\s*\{{([^}}]+)\}}|{BARE_INPUT_PATTERN}"))
+        .expect("LaTeX include regex is invalid")
+});
 
 fn extract_latex_inner(
     path: &Path,
     root_dir: &Path,
     warnings: &mut Vec<String>,
     stack: &mut Vec<PathBuf>,
+    context: &mut ExpandContext,
 ) -> Result<String, String> {
     if stack.len() > 10 {
         push_warning(
@@ -725,7 +755,7 @@ fn extract_latex_inner(
     if let Some(opened) = &opened {
         stack.push(opened.clone());
     }
-    let result = expand_latex_includes(&content, path, root_dir, warnings, stack);
+    let result = expand_latex_includes(&content, path, root_dir, warnings, stack, context);
     if opened.is_some() {
         stack.pop();
     }
@@ -759,14 +789,13 @@ fn expand_latex_includes(
     root_dir: &Path,
     warnings: &mut Vec<String>,
     stack: &mut Vec<PathBuf>,
+    context: &mut ExpandContext,
 ) -> Result<String, String> {
     let parent = path.parent().unwrap_or(Path::new("."));
-    let re = Regex::new(&format!(r"\\(?:input|include|subfile)\s*\{{([^}}]+)\}}|\\(?:import|subimport|inputfrom|includefrom)\s*\{{([^}}]+)\}}\s*\{{([^}}]+)\}}|{BARE_INPUT_PATTERN}")).expect("LaTeX include regex is invalid");
-
     let mut result = String::new();
     let mut last_end = 0;
 
-    for cap in re.captures_iter(content) {
+    for cap in INCLUDE.captures_iter(content) {
         let full_match = cap.get(0).unwrap();
         // A commented-out \input{} is inert LaTeX: expanding it would splice
         // stale content mid-comment into the text every reviewer reads (or
@@ -776,11 +805,20 @@ fn expand_latex_includes(
             continue;
         }
         result.push_str(&content[last_end..full_match.start()]);
+        last_end = full_match.end();
+        if crate::cancellation::is_cancelled() {
+            return Err("Pipeline cancelled".into());
+        }
 
+        // Named the way staging recorded it in the capture map.
         let include_name = if let Some(name) = cap.get(1).or(cap.get(4)) {
-            name.as_str().trim().to_string()
+            tex_file_name(name.as_str())
         } else {
-            format!("{}/{}", cap[2].trim().trim_end_matches('/'), cap[3].trim())
+            format!(
+                "{}/{}",
+                tex_file_name(&cap[2]).trim_end_matches('/'),
+                tex_file_name(&cap[3]).trim_start_matches('/')
+            )
         };
         let include_name = include_name.as_str();
         let mut include_path = parent.join(include_name);
@@ -793,7 +831,7 @@ fn expand_latex_includes(
         // document explicitly references, which keeps traversal like
         // \input{../../../../etc/passwd} blocked while sibling-output layouts
         // (\input{../output/estimates/numbers.tex}) still resolve.
-        let canonical = match staged::reference(root_dir, parent, include_name) {
+        let canonical = match context.captured.reference(root_dir, parent, include_name) {
             Some(captured) => captured,
             None => include_path.canonicalize().ok(),
         };
@@ -814,7 +852,16 @@ fn expand_latex_includes(
                     format!("\\input{{{include_name}}} — circular include skipped."),
                 );
                 result.push_str(&content[full_match.start()..full_match.end()]);
+            } else if context.visits >= MAX_INCLUDE_VISITS {
+                push_warning(
+                    warnings,
+                    format!(
+                        "LaTeX include expansion stopped after {MAX_INCLUDE_VISITS} included files; the remaining includes are left unexpanded."
+                    ),
+                );
+                result.push_str(&content[full_match.start()..full_match.end()]);
             } else {
+                context.visits += 1;
                 if external {
                     push_warning(
                         warnings,
@@ -824,8 +871,11 @@ fn expand_latex_includes(
                         ),
                     );
                 }
-                match extract_latex_inner(resolved, root_dir, warnings, stack) {
+                match extract_latex_inner(resolved, root_dir, warnings, stack, context) {
                     Ok(included) => result.push_str(&included),
+                    Err(error) if crate::cancellation::is_pipeline_cancellation_error(&error) => {
+                        return Err(error);
+                    }
                     Err(error) => {
                         // Reviewers must know a referenced chapter is absent;
                         // the not-found and blocked paths already warn.
@@ -859,8 +909,6 @@ fn expand_latex_includes(
                 MAX_LATEX_SIZE
             ));
         }
-
-        last_end = full_match.end();
     }
 
     result.push_str(&content[last_end..]);
@@ -902,5 +950,59 @@ mod tests {
         assert!(staged.path().join("tables/t1.tex").is_file());
         assert!(staged.path().join("t2.tex").is_file());
         assert!(!staged.path().join("stale.tex").exists());
+    }
+
+    #[test]
+    fn a_quoted_include_is_expanded_from_the_captured_project() {
+        let project = tempfile::tempdir().unwrap();
+        fs::create_dir(project.path().join("chapters")).unwrap();
+        fs::write(
+            project.path().join("main.tex"),
+            "\\documentclass{article}\n\\input{\"chapters/Chapter 1\"}\n",
+        )
+        .unwrap();
+        fs::write(
+            project.path().join("chapters/Chapter 1.tex"),
+            "CHAPTER ONE TEXT\n",
+        )
+        .unwrap();
+        let captured = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        stage_latex_project(&root.join("main.tex"), &root, captured.path()).unwrap();
+        let captured = captured.path().canonicalize().unwrap();
+        let main = staged::main_file(&captured).unwrap().unwrap();
+        let mut warnings = Vec::new();
+        let text = extract_latex(&main, &captured, &mut warnings).unwrap();
+        assert!(text.contains("CHAPTER ONE TEXT"), "{text}");
+        assert!(
+            !warnings.iter().any(|warning| warning.contains("not found")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn include_fan_out_stops_at_the_visit_budget() {
+        let project = tempfile::tempdir().unwrap();
+        for level in 0..10 {
+            let include = format!("\\input{{f{}}}", level + 1);
+            fs::write(
+                project.path().join(format!("f{level}.tex")),
+                include.repeat(4),
+            )
+            .unwrap();
+        }
+        fs::write(project.path().join("f10.tex"), "leaf").unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let started = std::time::Instant::now();
+        let mut warnings = Vec::new();
+        let text = extract_latex(&root.join("f0.tex"), &root, &mut warnings).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        assert!(text.contains("leaf"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("stopped after 4096 included files")),
+            "{warnings:?}"
+        );
     }
 }

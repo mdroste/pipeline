@@ -523,8 +523,16 @@ fn is_openai_chat_model(id: &str) -> bool {
         "codex",
         "babbage",
         "davinci",
+        // Completions-only, such as gpt-3.5-turbo-instruct.
+        "instruct",
     ];
-    general_family && !specialty.iter().any(|word| id.contains(word))
+    // o1-pro, o3-pro and gpt-5*-pro work only on the Responses API.
+    let responses_only = id.split('-').any(|segment| segment == "pro");
+    general_family && !responses_only && !specialty.iter().any(|word| id.contains(word))
+}
+
+fn local_models_base(base_url: &str) -> &str {
+    base_url.trim().trim_end_matches('/')
 }
 
 /// A slow provider can't hold discovery open: the shared client limits only
@@ -626,7 +634,9 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
         }
         "local" => {
             crate::settings::validate_local_base_url(&settings.local_base_url)?;
-            let url = format!("{}/models", settings.local_base_url.trim_end_matches('/'));
+            // Trimmed like the chat endpoint, which a URL with a stray space
+            // also passes validation for.
+            let url = format!("{}/models", local_models_base(&settings.local_base_url));
             let mut request =
                 crate::agent_runtime::api::http::custom_endpoint_client(&settings.local_base_url)
                     .get(url)

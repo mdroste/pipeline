@@ -332,6 +332,30 @@ fn error_result_envelopes_are_rejected() {
 }
 
 #[test]
+fn error_result_envelopes_keep_their_usage_and_model() {
+    let envelope = claude_cli::parse_claude_envelope(
+        r#"{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,
+            "num_turns":4,"usage":{"input_tokens":10,"output_tokens":5},
+            "modelUsage":{"claude-opus-5-5":{"inputTokens":10,"outputTokens":5}}}"#,
+    )
+    .unwrap();
+    let error = envelope.outcome.unwrap_err();
+    assert!(error.starts_with("provider error: "), "{error}");
+    assert_eq!(
+        envelope.usage,
+        Some(crate::pipeline::logging::CallUsage {
+            input_tokens: 10,
+            output_tokens: 5,
+            model_round_trips: 4,
+            ..Default::default()
+        })
+    );
+    assert_eq!(envelope.model.as_deref(), Some("claude-opus-5-5"));
+    // Output that is not an envelope still has no usage to report.
+    assert!(claude_cli::parse_claude_envelope("plain text").is_err());
+}
+
+#[test]
 fn claude_auth_failures_get_one_actionable_console_hint() {
     for error in [
         "Authentication required",
@@ -406,6 +430,39 @@ fn invalid_write_workspace_fails_closed() {
     let error = plan_cli_workspace(Some("/safe/source"), &[], None, Some("relative/artifacts"))
         .unwrap_err();
     assert!(error.contains("working directory must be absolute"));
+}
+
+#[test]
+fn short_prompts_that_start_with_a_dash_are_not_read_as_options() {
+    for prompt in [
+        "- Focus on the identification strategy",
+        "---\ntitle: x\n---",
+    ] {
+        let prepared = prepare_cli_prompt(prompt).unwrap();
+        assert!(!prepared.argument.starts_with('-'), "{prompt}");
+        assert_eq!(prepared.argument.strip_prefix('\n'), Some(prompt));
+        assert!(prepared.path.is_none());
+    }
+    assert_eq!(prepare_cli_prompt("plain").unwrap().argument, "plain");
+    // The added byte keeps a direct prompt within the length bound.
+    let at_bound = format!("-{}", "x".repeat(MAX_DIRECT_PROMPT_LENGTH - 2));
+    assert!(prepare_cli_prompt(&at_bound).unwrap().argument.len() <= MAX_DIRECT_PROMPT_LENGTH);
+    assert!(prepare_cli_prompt(&"x".repeat(MAX_DIRECT_PROMPT_LENGTH))
+        .unwrap()
+        .path
+        .is_some());
+}
+
+#[test]
+fn the_commander_error_line_beats_trailing_prompt_text() {
+    let stderr = vec![
+        "error: unknown option '- Focus on the identification strategy".to_string(),
+        "and the exclusion restriction.'".to_string(),
+    ];
+    assert_eq!(
+        claude_failure_hint("", &stderr).as_deref(),
+        Some("error: unknown option '- Focus on the identification strategy")
+    );
 }
 
 #[test]

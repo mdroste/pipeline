@@ -22,7 +22,8 @@ fn profile_environment<'a>(profile: &'a ExecutionProfile, key: &str) -> Option<&
         .and_then(|(_, value)| value.as_str())
 }
 
-fn effective_path(profile: &ExecutionProfile) -> String {
+/// The PATH a host command runs with.
+pub(super) fn effective_path(profile: &ExecutionProfile) -> String {
     let path = profile_environment(profile, "PATH")
         .map(str::to_owned)
         .unwrap_or_else(crate::env::full_path);
@@ -37,6 +38,41 @@ fn effective_path(profile: &ExecutionProfile) -> String {
         }
     }
     path
+}
+
+/// Stands for Pipeline's own bundled Poppler folder in a fingerprinted PATH.
+const BUNDLED_POPPLER: &str = "<pipeline:poppler>";
+/// Stands for the mount folder of a running AppImage.
+const APP_IMAGE: &str = "<pipeline:appdir>";
+
+/// The PATH as authorized. Pipeline puts its bundled Poppler folder first,
+/// and an AppImage mounts at a new folder on every start, so those entries
+/// become fixed tokens. Otherwise every restart, or a moved app, would
+/// change the fingerprint of an unchanged command.
+pub(super) fn path_identity(path: &str) -> String {
+    let appdir = std::env::var_os("APPIMAGE")
+        .and(std::env::var_os("APPDIR"))
+        .map(PathBuf::from)
+        .and_then(|dir| fs::canonicalize(dir).ok());
+    normalized_path(path, crate::env::bundled_poppler_dir(), appdir.as_deref())
+}
+
+fn normalized_path(path: &str, bundled: Option<&Path>, appdir: Option<&Path>) -> String {
+    if bundled.is_none() && appdir.is_none() {
+        return path.to_string();
+    }
+    let entries = std::env::split_paths(path).map(|entry| {
+        if bundled.is_some_and(|bundled| entry == bundled) {
+            return PathBuf::from(BUNDLED_POPPLER);
+        }
+        match appdir.and_then(|root| entry.strip_prefix(root).ok()) {
+            Some(inside) => Path::new(APP_IMAGE).join(inside),
+            None => entry,
+        }
+    });
+    std::env::join_paths(entries)
+        .map(|joined| joined.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.to_string())
 }
 
 pub(crate) fn launch_manifest(profile: &ExecutionProfile) -> WorkbenchResult<Value> {
@@ -150,7 +186,7 @@ pub(crate) fn launch_manifest(profile: &ExecutionProfile) -> WorkbenchResult<Val
             }
         }
     }
-    let mut manifest = json!({"executable":executable,"invocationPath":invocation_path,"prefixArgs":prefix,"path":path,"pathExt":pathext.map(|s| s.to_string_lossy().into_owned()),"pythonEnvironment":python_environment,"hash":hash,"size":size,"shellStartupFiles":startup,"launchFiles":launch_files,"coverage":"executable, directly referenced launch scripts, known shell startup files and declared inputs; shell-string and transitive dependencies require explicit input declarations"});
+    let mut manifest = json!({"executable":executable,"invocationPath":invocation_path,"prefixArgs":prefix,"path":path_identity(&path),"pathExt":pathext.map(|s| s.to_string_lossy().into_owned()),"pythonEnvironment":python_environment,"hash":hash,"size":size,"shellStartupFiles":startup,"launchFiles":launch_files,"coverage":"executable, directly referenced launch scripts, known shell startup files and declared inputs; shell-string and transitive dependencies require explicit input declarations"});
     // Structured adapters add their environment files. Profiles without one
     // keep the exact launch identity they were authorized with.
     if let Some(names) = adapters::environment_files(&profile.adapter, &profile.argv) {
@@ -167,4 +203,29 @@ pub(crate) fn launch_manifest(profile: &ExecutionProfile) -> WorkbenchResult<Val
             super::toolchains::environment_identity(Path::new(&profile.cwd), names)?;
     }
     Ok(manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bundled_poppler_and_appimage_mount_do_not_change_the_path_identity() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let identity = |mount: &str| {
+            let root = PathBuf::from(format!("/tmp/.mount_{mount}"));
+            let poppler = root.join("usr/lib/Pipeline/resources/poppler");
+            let path = format!(
+                "{}{sep}{}{sep}/usr/bin",
+                poppler.display(),
+                root.join("usr/bin").display()
+            );
+            normalized_path(&path, Some(&poppler), Some(&root))
+        };
+        assert_eq!(identity("AbC123"), identity("XyZ789"));
+        assert!(identity("AbC123").starts_with(BUNDLED_POPPLER));
+        assert!(identity("AbC123").ends_with("/usr/bin"));
+        // Without a bundled folder or a mount, the PATH is the identity.
+        assert_eq!(normalized_path("/usr/bin", None, None), "/usr/bin");
+    }
 }

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { manageDraft, requireDraft, verifyTag, installerNames } from "./draft-release.mjs";
+import { buildCommitLine, manageDraft, requireCommit, requireDraft, verifyTag, installerNames } from "./draft-release.mjs";
 import { updatePackages, updateManifest, updaterPublicKey, verifyUpdateSignature } from "./update-manifest.mjs";
 import { gpuRuntimeManifest, gpuRuntimeName, gpuRuntimeManifestName } from "./gpu-runtime.mjs";
 
@@ -28,11 +28,16 @@ function updaterKeys() {
   };
 }
 
+// Every draft operation checks the draft was filled by this workflow commit.
+const BUILD_SHA = "a".repeat(40);
+process.env.GITHUB_SHA = BUILD_SHA;
+const draftBody = `Candidate installers.\n\n${buildCommitLine(BUILD_SHA)}`;
+
 // An in-memory draft with the `gh` commands manageDraft uses.
 function fakeDraft(assets = new Map()) {
   return args => {
     assert.ok(!args.includes("--clobber"));
-    if (args[1] === "view") return JSON.stringify({ isDraft: true, assets: [...assets.keys()].map(name => ({ name })) });
+    if (args[1] === "view") return JSON.stringify({ isDraft: true, body: draftBody, assets: [...assets.keys()].map(name => ({ name })) });
     if (args[1] === "upload") { assets.set(path.basename(args[3]), fs.readFileSync(args[3])); return ""; }
     if (args[1] === "download") {
       const name = args[args.indexOf("--pattern") + 1];
@@ -76,6 +81,33 @@ test("signed tag verification binds ref, tag object and checkout commit", () => 
   assert.throws(() => requireDraft({ isDraft: false }), /immutable/);
 });
 
+test("a draft only accepts work from the commit that created it", () => {
+  const other = "b".repeat(40);
+  requireCommit({ body: draftBody }, BUILD_SHA);
+  assert.throws(() => requireCommit({ body: draftBody }, other), /built from commit a+, not b+/);
+  assert.throws(() => requireCommit({ body: "Candidate installers." }, BUILD_SHA), /unrecorded commit/);
+  assert.throws(() => requireCommit({ body: draftBody }, undefined), /GITHUB_SHA/);
+
+  // Prepare records the commit in a new draft and refuses to reuse a draft from another commit.
+  let release = null;
+  const tag = sha => ({ sha: "tag-object", object: { type: "commit", sha }, verification: { verified: true, reason: "valid" } });
+  const gh = args => {
+    if (args[0] === "api") return JSON.stringify(args[1].includes("/git/ref/") ? { object: { type: "tag", sha: "tag-object" } } : tag(process.env.GITHUB_SHA));
+    if (args[1] === "view") { if (!release) throw new Error("release not found"); return JSON.stringify(release); }
+    if (args[1] === "create") { release = { isDraft: true, body: args[args.indexOf("--notes") + 1], assets: [] }; return ""; }
+    throw new Error("unexpected command");
+  };
+  manageDraft("prepare", "v1.2.3", undefined, gh);
+  assert.ok(release.body.endsWith(`\n\n${buildCommitLine(BUILD_SHA)}`));
+  manageDraft("prepare", "v1.2.3", undefined, gh);
+  process.env.GITHUB_SHA = other;
+  try {
+    assert.throws(() => manageDraft("prepare", "v1.2.3", undefined, gh), /Delete the draft/);
+    assert.throws(() => manageDraft("verify", "v1.2.3", undefined, fakeDraft()), /Delete the draft/);
+    assert.throws(() => manageDraft("manifest", "v1.2.3", undefined, fakeDraft()), /Delete the draft/);
+  } finally { process.env.GITHUB_SHA = BUILD_SHA; }
+});
+
 test("uploads are immutable, retries compare bytes, and public releases reject writes", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "draft-test-"));
   const file = path.join(root, installerNames("1.2.3")[0]);
@@ -83,7 +115,7 @@ test("uploads are immutable, retries compare bytes, and public releases reject w
   const assets = new Map(); let draft = true; let uploads = 0;
   const gh = args => {
     assert.ok(!args.includes("--clobber"));
-    if (args[1] === "view") return JSON.stringify({ isDraft: draft, assets: [...assets.keys()].map(name => ({ name })) });
+    if (args[1] === "view") return JSON.stringify({ isDraft: draft, body: draftBody, assets: [...assets.keys()].map(name => ({ name })) });
     if (args[1] === "upload") { uploads++; assets.set(path.basename(args[3]), fs.readFileSync(args[3])); return ""; }
     if (args[1] === "download") {
       const name = args[args.indexOf("--pattern") + 1];

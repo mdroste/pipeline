@@ -1,3 +1,5 @@
+import PaneHeader from "../src/ui/PaneHeader";
+import EmptyState from "../src/ui/EmptyState";
 /** Development specimen for shared chrome and native top-layer checks. No IPC. */
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,9 +44,10 @@ function Specimen() {
         title="UI foundation"
         description="Buttons, fields, status, and layers."
       />
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary">Primary</Button>
         <Button>Secondary</Button>
+        <Button variant="quiet">Quiet action</Button>
         <Button variant="danger">Remove</Button>
         <Button variant="link">Details</Button>
         <Button disabled>Unavailable</Button>
@@ -53,6 +56,65 @@ function Specimen() {
           Help stays inside the window and returns focus on Escape.
         </InfoButton>
       </div>
+      <section className="mt-6 grid gap-4" aria-label="Shell specimens">
+        {(["index", "setup", "workspace", "settings"] as const).map((shell) => (
+          <div
+            key={shell}
+            data-shell={shell}
+            className="border border-line ui-layout-workspace"
+          >
+            <PageHeader
+              variant="workspace"
+              title={`${shell[0].toUpperCase()}${shell.slice(1)} page with a long title that wraps`}
+              context="Context belongs below the title"
+              action={<Button>Page action</Button>}
+            />
+            <PaneHeader
+              title="Pane title"
+              actions={
+                <Button size="sm" variant="quiet">
+                  Pane action
+                </Button>
+              }
+            />
+          </div>
+        ))}
+        <EmptyState
+          title="No items yet"
+          description="Create an item to begin."
+          action={<Button variant="primary">Create item</Button>}
+        />
+        <div className="ui-page-row ui-selected">
+          Selected row · selection colors
+        </div>
+        <div className="ui-page-row hover:bg-sunken">
+          Unselected row · hover and focus colors
+        </div>
+        <table className="text-ui-label">
+          <caption className="text-left font-semibold">Control roles</caption>
+          <tbody>
+            {[
+              ["Primary", "One main action per section"],
+              ["Secondary", "Equivalent supporting actions"],
+              ["Quiet", "Local controls without a border"],
+              [
+                "Destructive",
+                "Explicit destructive label with danger treatment",
+              ],
+              ["Regular", "Forms and page actions follow global density"],
+              ["Small", "Dense toolbars and row actions"],
+              ["Fields", "Shared label, help and error roles"],
+              ["Rows", "Selection and hover use semantic colors"],
+              ["Empty", "Short statement and one useful starting action"],
+            ].map(([role, meaning]) => (
+              <tr key={role}>
+                <th className="p-2 text-left">{role}</th>
+                <td className="p-2">{meaning}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
       <section className="mt-6 flex flex-wrap gap-4">
         <label className="ui-field-label">
           Text

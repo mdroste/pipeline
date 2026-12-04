@@ -351,6 +351,7 @@ export default function PipelinePage({
               if (destination === "schema") setNavigatorView("schemas");
             }}
             warningTarget={view.warningTarget}
+            onWarningHandled={view.clearWarningTarget}
             onUpdate={updateStep}
             onPhaseChange={updateStepPhase}
             onOutputRoleChange={updateOutputRole}

@@ -16,6 +16,31 @@ export type WaveSelection =
   | "orientation"
   | "auto_adaptive_agents";
 
+/** The editor's pseudo-stages, which share the selection with step ids. */
+export const STAGE_SELECTIONS: ReadonlySet<string> = new Set([
+  "merge",
+  "pipeline_settings",
+  "extraction",
+  "orientation",
+  "auto_adaptive_agents",
+]);
+const STEP_PREFIX = "step:";
+
+/**
+ * How the editor selects a step. A step whose id is also a pseudo-stage's,
+ * from an older or imported design, gets a prefix step ids cannot contain.
+ */
+export function stepSelection(id: string): WaveSelection {
+  return STAGE_SELECTIONS.has(id) ? `${STEP_PREFIX}${id}` : id;
+}
+
+/** The step a selection names, or null for a pseudo-stage. */
+export function selectedStepId(selection: WaveSelection): string | null {
+  if (selection.startsWith(STEP_PREFIX))
+    return selection.slice(STEP_PREFIX.length);
+  return STAGE_SELECTIONS.has(selection) ? null : selection;
+}
+
 export interface OverviewNode {
   id: WaveSelection;
   label: string;
@@ -180,7 +205,7 @@ export function buildOverview({
     const analyzer = step.kind === "analyzer";
     const agents = analyzer ? [] : (step.agents ?? []);
     return {
-      id: step.id,
+      id: stepSelection(step.id),
       label: step.label,
       caption: analyzer ? "Pipeline check" : agents.map(agentName).join(" + "),
       agents,

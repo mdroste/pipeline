@@ -86,7 +86,7 @@ fn inspection_and_restore_report_case_conflicts_before_reading_content() {
     );
     assert!(!target.path().join("jobs/conversations").exists());
 }
-fn export(store: &Store, root: &Path) -> PathBuf {
+pub(super) fn export(store: &Store, root: &Path) -> PathBuf {
     let path = root.join("backup.pwrx");
     export_archive(
         store,
@@ -106,7 +106,7 @@ fn import(store: &Store, path: &Path) -> WorkbenchResult<ArchiveReport> {
         },
     )
 }
-fn rewrite_entries(path: &Path, mut rewrite: impl FnMut(&str, Vec<u8>) -> Vec<u8>) {
+pub(super) fn rewrite_entries(path: &Path, mut rewrite: impl FnMut(&str, Vec<u8>) -> Vec<u8>) {
     let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
     let mut entries = Vec::new();
     for i in 0..archive.len() {

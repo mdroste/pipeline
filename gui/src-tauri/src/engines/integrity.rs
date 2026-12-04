@@ -6,6 +6,17 @@ pub(super) const MAX_INTEGRITY_MANIFEST_BYTES: u64 = 32 * 1024 * 1024;
 pub(super) const MAX_INTEGRITY_FILE_BYTES: u64 = 2_000_000_000;
 pub(super) const MAX_INTEGRITY_TOTAL_BYTES: u64 = 8_000_000_000;
 
+/// Run work that hashes a managed tree (often several GB and thousands of
+/// files) on the blocking pool, so an install never stalls an async worker
+/// or its cancellation checks.
+pub(super) async fn off_async_worker<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| format!("Managed engine check failed: {error}"))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum IntegrityEntryKind {

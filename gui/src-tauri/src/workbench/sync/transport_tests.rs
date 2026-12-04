@@ -1,3 +1,4 @@
+use super::super::protocol::digest;
 use super::*;
 
 #[test]

@@ -59,6 +59,38 @@ pub(in crate::pipeline::extract) fn source_line(attach: bool, prompt_path: &str)
     }
 }
 
+/// A PDF holding only pages `start..=end` of `source`, written beside it, so
+/// a direct-API call sends the pages it transcribes rather than the whole
+/// document. None when the file can't be split (for example, encrypted);
+/// the caller then attaches the whole PDF.
+fn page_excerpt(source: &Path, start: u32, end: u32) -> Option<tempfile::TempPath> {
+    let mut document = lopdf::Document::load(source).ok()?;
+    if document.is_encrypted() {
+        return None;
+    }
+    let pages = document.get_pages();
+    if !(start..=end).all(|page| pages.contains_key(&page)) {
+        return None;
+    }
+    let outside = pages
+        .keys()
+        .copied()
+        .filter(|page| !(start..=end).contains(page))
+        .collect::<Vec<_>>();
+    document.delete_pages(&outside);
+    document.prune_objects();
+    document.compress();
+    let file = tempfile::Builder::new()
+        .prefix(&format!("pages_{start}_{end}_"))
+        .suffix(".pdf")
+        .tempfile_in(source.parent()?)
+        .ok()?;
+    let path = file.into_temp_path();
+    document.save(&path).ok()?;
+    let written = lopdf::Document::load(&path).ok()?.get_pages().len();
+    (written == (end - start + 1) as usize).then_some(path)
+}
+
 /// Request one bounded, explicit page range. Every requested page marker is
 /// mandatory, including blank/figure-only pages, because page completeness is
 /// a contract rather than a best-effort quality note.
@@ -74,14 +106,39 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
     read_dirs: Vec<String>,
     settings: std::sync::Arc<crate::settings::Settings>,
 ) -> Result<std::collections::BTreeMap<u32, String>, String> {
+    // Attach only this range's pages when the PDF can be split. The model
+    // then numbers the excerpt's pages from 1, and they are mapped back.
+    let excerpt = if attach && start > 0 && end >= start {
+        let source = path.clone();
+        crate::run_scope::spawn_blocking(move || page_excerpt(&source, start, end))
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    let offset = if excerpt.is_some() { start - 1 } else { 0 };
     let span = if start == end {
         format!("page {start}")
     } else {
         format!("pages {start} through {end}")
     };
+    let instruction = match &excerpt {
+        Some(_) => {
+            let count = end - start + 1;
+            format!(
+                "The attached PDF is an excerpt holding {span} of the document as its pages 1 to {count}. \
+                 Transcribe all {count} of its pages to well-formatted Markdown, numbering the page \
+                 markers by the excerpt's own pages, 1 to {count}."
+            )
+        }
+        None => format!(
+            "{} Transcribe ONLY {span} to well-formatted Markdown.",
+            source_line(attach, &prompt_path)
+        ),
+    };
     let prompt = format!(
-        "{} Transcribe ONLY {span} to well-formatted Markdown.\n\nRequirements:\n{}\n\n{}",
-        source_line(attach, &prompt_path),
+        "{instruction}\n\nRequirements:\n{}\n\n{}",
         extraction_requirements(),
         crate::output::text_artifact_output_format(None, "Markdown transcription")
     );
@@ -97,7 +154,12 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
         request.tools = vec!["Read".to_string()];
         request.read_dirs = read_dirs;
     }
-    request.pdf_attachment = attach.then_some(path);
+    request.pdf_attachment = attach.then(|| {
+        excerpt
+            .as_ref()
+            .map(|excerpt| excerpt.to_path_buf())
+            .unwrap_or(path)
+    });
     request.max_output_tokens = Some(EXTRACTION_MAX_OUTPUT_TOKENS);
     request.output_schema = Some(crate::output::text_artifact_schema());
     // Extraction runs on the default (review) model, at its thinking level.
@@ -105,9 +167,14 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
     request.effort = (!effort.trim().is_empty()).then(|| effort.to_string());
     request.settings = settings;
     let raw = crate::pipeline::call::execute_text(request).await?;
+    drop(excerpt);
     let text = crate::output::extract_text_artifact(&raw)?;
     let (_, sections) = parse_page_sections(&text)
         .ok_or_else(|| format!("LLM response for pages {start}-{end} contained no page markers"))?;
+    let sections = sections
+        .into_iter()
+        .map(|(page, content)| (page + offset, content))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let missing: Vec<u32> = (start..=end)
         .filter(|page| !sections.contains_key(page))
         .collect();
@@ -368,6 +435,69 @@ pub(in crate::pipeline::extract) async fn extract_llm(
 mod tests {
     use super::*;
     use crate::run_scope::fixtures::{hanging_provider, until_called};
+
+    /// A PDF whose page n shows the text "Page n".
+    fn numbered_pdf(pages: u32) -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut document = Document::with_version("1.5");
+        let pages_id = document.new_object_id();
+        let font = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let kids = (1..=pages)
+            .map(|page| {
+                let content = format!("BT /F1 18 Tf 72 720 Td (Page {page}) Tj ET");
+                let contents =
+                    document.add_object(Stream::new(dictionary! {}, content.into_bytes()));
+                Object::Reference(document.add_object(dictionary! {
+                    "Type" => "Page",
+                    "Parent" => pages_id,
+                    "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                    "Contents" => contents,
+                    "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+                }))
+            })
+            .collect::<Vec<_>>();
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => kids, "Count" => pages,
+            }),
+        );
+        let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        document.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_range_call_attaches_only_its_own_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("input.pdf");
+        std::fs::write(&source, numbered_pdf(20)).unwrap();
+        let excerpt = page_excerpt(&source, 9, 12).unwrap();
+        let mut document = lopdf::Document::load(&excerpt).unwrap();
+        document.decompress();
+        let pages = document.get_pages();
+        assert_eq!(pages.len(), 4);
+        let first = document.get_page_content(pages[&1]);
+        assert!(String::from_utf8_lossy(&first).contains("Page 9"));
+        let last = document.get_page_content(pages[&4]);
+        assert!(String::from_utf8_lossy(&last).contains("Page 12"));
+        assert!(
+            std::fs::metadata(&excerpt).unwrap().len() < std::fs::metadata(&source).unwrap().len()
+        );
+        // Ranges outside the document, and files that aren't PDFs, fall back
+        // to attaching the whole file.
+        assert!(page_excerpt(&source, 19, 21).is_none());
+        std::fs::write(&source, b"not a pdf").unwrap();
+        assert!(page_excerpt(&source, 1, 1).is_none());
+        // The excerpt is removed when the call is done with it.
+        let path = excerpt.to_path_buf();
+        drop(excerpt);
+        assert!(!path.exists());
+    }
 
     #[tokio::test]
     async fn range_limits_stop_new_chunks_and_allow_started_chunks_to_finish() {

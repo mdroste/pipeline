@@ -131,7 +131,9 @@ pub(super) fn stage_text(
 ) -> WorkbenchResult<()> {
     files::relative(path)?;
     let task_root = session_task_root(store, ws, cp)?;
-    research::jobs::ensure_paths_free(ws, &task_root, [path])?;
+    // Every caller captures the copy next, which refuses a copy with a job in
+    // it, so refuse before writing rather than leave a half-applied change.
+    research::jobs::ensure_copy_free(ws, &task_root)?;
     let safe = files::SafeRoot::open(&task_root)?;
     let mode = safe.executable(path)?;
     let claim = id("editor")?;
@@ -168,7 +170,14 @@ pub(super) fn save_build(
         files::relative(&config.directory)?;
         fs::canonicalize(base.join(&config.directory)).map_err(err)?
     };
-    if !cwd.starts_with(&base) {
+    // Compare canonical forms: a working copy's recorded root is not canonical,
+    // and on Windows only the canonical form carries the \\?\ prefix. The
+    // build keeps the root as recorded, which is how its copy finds it.
+    let canonical_base = fs::canonicalize(&base).map_err(err)?;
+    if !fs::canonicalize(&cwd)
+        .map_err(err)?
+        .starts_with(&canonical_base)
+    {
         return Err(WorkbenchError::invalid(
             "Build directory escapes the selected root",
         ));
@@ -356,8 +365,35 @@ pub fn parse_diagnostics(text: &str) -> Vec<BuildDiagnostic> {
     }
     messages
 }
+/// The saved configuration that owns a build profile. Looked up by key, not
+/// from a page of "build" records, which receipts would eventually fill.
+fn build_configuration(
+    store: &Store,
+    ws: &str,
+    profile_id: Option<&str>,
+) -> WorkbenchResult<Option<ProjectRecord>> {
+    let Some(profile_id) = profile_id else {
+        return Ok(None);
+    };
+    let owns = |r: &ProjectRecord| {
+        r.body["recordType"] == "configuration" && r.body["profile"]["id"] == profile_id
+    };
+    // save_build names every profile after its configuration.
+    if let Some(found) = profile_id
+        .strip_prefix("profile_")
+        .and_then(|id| record(store, ws, id, "build").ok())
+        .filter(owns)
+    {
+        return Ok(Some(found));
+    }
+    Ok(
+        records_with_values(store, ws, "build", "$.profile.id", &[profile_id])?
+            .into_iter()
+            .find(owns),
+    )
+}
 pub(super) fn inspect_build(store: &Store, ws: &str, execution_id: &str) -> WorkbenchResult<Value> {
-    let e = execution(store, ws, execution_id)?;
+    let e = execution_with_logs(store, ws, execution_id)?;
     if e.adapter != "latex" {
         return Err(WorkbenchError::invalid(
             "This execution is not a manuscript build",
@@ -375,12 +411,7 @@ pub(super) fn inspect_build(store: &Store, ws: &str, execution_id: &str) -> Work
         e.stdout.as_deref().unwrap_or(""),
         e.stderr.as_deref().unwrap_or("")
     ));
-    let document_id = records(store, ws, "build")?
-        .into_iter()
-        .find(|r| {
-            r.body["recordType"] == "configuration"
-                && r.body["profile"]["id"].as_str() == e.profile_id.as_deref()
-        })
+    let document_id = build_configuration(store, ws, e.profile_id.as_deref())?
         .and_then(|r| r.body["config"]["documentId"].as_str().map(str::to_owned));
     let document = document_id
         .as_deref()
@@ -566,46 +597,16 @@ pub fn synchronize(store: &Store, request: SyncRequest) -> WorkbenchResult<Value
     }
     // Environment variables can otherwise make this nominally read-only tool launch an editor/viewer.
     cmd.env_remove("SYNCTEX_VIEWER")
-        .env_remove("SYNCTEX_EDITOR")
-        .stdin(std::process::Stdio::null());
-    let stdout = tempfile::tempfile().map_err(err)?;
-    let stderr = tempfile::tempfile().map_err(err)?;
-    cmd.stdout(stdout.try_clone().map_err(err)?)
-        .stderr(stderr.try_clone().map_err(err)?);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    let mut child = cmd.spawn().map_err(err)?;
-    let pid = child.id();
-    crate::process_tree::register_independent_child_pid(pid);
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(err)? {
-            break Some(status);
-        }
-        if start.elapsed() > Duration::from_secs(3) {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    crate::process_tree::kill_independent_process(pid);
-    let _ = child.wait();
-    crate::process_tree::unregister_independent_child_pid(pid);
-    if !status.is_some_and(|s| s.success()) {
-        return Err(WorkbenchError::invalid(
-            "SyncTeX failed or timed out; use source/page navigation",
-        ));
-    }
-    use std::io::{Seek, SeekFrom};
-    let mut stdout = stdout;
-    stdout.seek(SeekFrom::Start(0)).map_err(err)?;
-    let mut text = String::new();
-    stdout
-        .take(64 * 1024)
-        .read_to_string(&mut text)
-        .map_err(err)?;
+        .env_remove("SYNCTEX_EDITOR");
+    // No console window, its own process tree, and a kill only on timeout.
+    let output =
+        crate::process::run_bounded_independent(&mut cmd, Duration::from_secs(3), 64 * 1024)
+            .ok()
+            .filter(|output| output.status.success())
+            .ok_or_else(|| {
+                WorkbenchError::invalid("SyncTeX failed or timed out; use source/page navigation")
+            })?;
+    let text = String::from_utf8_lossy(&output.stdout);
     let mut candidates = Vec::new();
     let mut candidate = serde_json::Map::new();
     for line in text.lines() {

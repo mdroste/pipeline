@@ -17,14 +17,16 @@ pub fn list_runs() -> Result<Vec<RunSummary>, String> {
 
 /// History is also a recovery point after cancellation. Hold the same process
 /// lock as startup recovery, but decode each manifest only once for both jobs.
+/// The lock is taken through this process's run lock, so a job that starts
+/// during the scan is told History is busy; while any job runs, or another
+/// process holds the lock, History lists without recovering.
 pub(super) fn list_with_recovery() -> Result<Vec<RunSummary>, String> {
     let root = runs_dir()?;
-    if crate::commands::pipeline_is_running() {
-        return list_runs_in(&root, listing_walk());
-    }
-    list_with_recovery_at(&root, &super::run_lock_path()?)
+    let maintenance = crate::commands::try_enter_maintenance();
+    list_runs_impl(&root, listing_walk(), maintenance.is_some())
 }
 
+#[cfg(test)]
 pub(super) fn list_with_recovery_at(
     root: &Path,
     lock_path: &Path,

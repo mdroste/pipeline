@@ -4,11 +4,66 @@
 //! app-owned; no App Server shape reaches the renderer through them.
 
 use super::{run_store, RuntimeCommandError};
-pub(crate) fn research_team_permit() -> Result<OwnedSemaphorePermit, String> {
-    turn_queue()
+
+/// An Automation's idea team holding the turn permit. It is reported as the
+/// active turn of its conversation, so a refused send names the Automation
+/// instead of a response that is nowhere to be seen.
+pub(crate) struct ResearchTeamPermit {
+    session_id: String,
+    app: Option<tauri::AppHandle>,
+}
+
+pub(crate) fn research_team_permit(
+    session_id: String,
+    app: Option<tauri::AppHandle>,
+) -> Result<ResearchTeamPermit, String> {
+    let permit = turn_queue()
         .clone()
         .try_acquire_owned()
-        .map_err(|_| "task_busy: Workspace is running another turn".into())
+        .map_err(|_| "task_busy: Workspace is running another turn".to_string())?;
+    {
+        let mut state = active_turn_state()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        // No native turn runs under this permit, so nothing sets an epoch,
+        // thread or setup flag that turn recovery would act on.
+        state.setup_in_progress = false;
+        state.epoch = None;
+        state.thread_id = None;
+        state.turn_id = None;
+        state.completion_during_setup = None;
+        state.connection_closed_during_setup = false;
+        state.permit = Some(permit);
+        state.owner = Some(TurnOwner {
+            session_id: session_id.clone(),
+            origin: TurnOrigin::Automation,
+        });
+    }
+    if let Some(app) = &app {
+        announce_active_turn(app, None);
+    }
+    Ok(ResearchTeamPermit { session_id, app })
+}
+
+impl Drop for ResearchTeamPermit {
+    fn drop(&mut self) {
+        {
+            let mut state = active_turn_state()
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let ours = state.epoch.is_none()
+                && state
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.session_id == self.session_id);
+            if ours {
+                *state = ActiveTurnState::default();
+            }
+        }
+        if let Some(app) = &self.app {
+            announce_active_turn(app, None);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -458,6 +513,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_idea_team_is_the_visible_automated_owner_of_the_permit() {
+        let _turn = exclusive_turn_state().await;
+        let store = disposable_workspace();
+        let team = conversation(&store, "Idea team", "");
+        let waiting = conversation(&store, "Waiting for the idea team", "");
+        let permit = research_team_permit(team.clone(), None).unwrap();
+        let turn = active_turn().await.unwrap();
+        assert_eq!(turn.session_id, team);
+        assert!(turn.automated && !turn.composer && !turn.setup);
+        assert_eq!(turn.turn_id, None);
+        assert!(!turn_setup_in_progress());
+        assert!(research_team_permit(team.clone(), None).is_err());
+        let refused = submit_turn(
+            None,
+            send(&waiting, "submission-during-team", "Question"),
+            None,
+            Default::default(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refused.code, "turn_busy");
+        drop(permit);
+        assert_eq!(active_turn().await, None);
+        assert_eq!(turn_queue().available_permits(), 1);
+    }
+
+    #[tokio::test]
     async fn a_send_is_refused_at_once_and_changes_nothing_while_the_permit_is_held() {
         let _turn = exclusive_turn_state().await;
         let store = disposable_workspace();
@@ -542,6 +624,31 @@ mod tests {
             store.session_snapshot(&waiting).unwrap().session.draft,
             "Second question"
         );
+        assert_eq!(active_turn().await, None);
+
+        // A follow-up whose binding went stale is refused before anything is
+        // written, so it is reported as definitely not sent.
+        let stale = Box::pin(submit_turn(
+            None,
+            send(&waiting, "submission-stale", "Scheduled question"),
+            Some(crate::workbench::tasks::TaskBinding {
+                session_id: waiting.clone(),
+                workspace_id: None,
+                cursor: "stale".into(),
+                harness_fingerprint: String::new(),
+                connection_id: None,
+                runtime_root: String::new(),
+                root_identity: String::new(),
+                permission_profile: None,
+                preset_id: None,
+                access: None,
+            }),
+            Default::default(),
+        ))
+        .await
+        .unwrap_err();
+        assert!(super::super::definitely_not_sent(&stale));
+        assert_eq!(stale.code, "turn_not_sent");
         assert_eq!(active_turn().await, None);
     }
 

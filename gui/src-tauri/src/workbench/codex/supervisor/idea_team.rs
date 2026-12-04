@@ -17,17 +17,19 @@ impl AppServerSupervisor {
         count: u8,
         progress: Option<tokio::sync::watch::Sender<crate::workbench::tasks::activity::Snapshot>>,
     ) -> Result<(String, Children), String> {
-        let (side, home) = self.isolated_process().await.map_err(|e| e.message)?;
-        let root = home.path().join("brief");
+        // The guard owns the home and stops the process before removing it.
+        let (side, mut lifetime) = self.isolated_process().await.map_err(|e| e.message)?;
+        let root = lifetime
+            .home
+            .as_ref()
+            .ok_or("The idea team has no temporary home")?
+            .path()
+            .join("brief");
+        lifetime.submitted = true;
         std::fs::create_dir(&root).map_err(|e| e.to_string())?;
         let cwd = root.to_string_lossy().into_owned();
-        let _lifetime = SideAccountUse {
-            permit: side.account_lease().await.map_err(|e| e.message)?,
-            native: side.native.clone(),
-            completed: false,
-            submitted: true,
-            home: Some(home),
-        };
+        lifetime.permit = side.account_lease().await.map_err(|e| e.message)?;
+        let _lifetime = lifetime;
         let mut events = side.native.client.subscribe();
         // Native forks need their parent's rollout. The temporary home owns it.
         let request = StartThreadRequest {

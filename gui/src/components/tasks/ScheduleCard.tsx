@@ -1,3 +1,5 @@
+import WorkspaceMenu from "../WorkspaceMenu";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { useEffect, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
@@ -109,21 +111,34 @@ export default function ScheduleCard({
             disabled={busy}
             onClick={() => void update(!schedule.enabled)}
           >
-            {schedule.enabled ? "Pause" : "Enable"}
+            {schedule.enabled ? "Pause" : "Resume"}
           </button>
-          <button onClick={() => setEditing((v) => !v)}>Edit timing</button>
-          {schedule.scope.sessionId && (
+          {!editing && (
             <button
               disabled={busy}
-              title="Later runs use the conversation's current permissions, folder, and reviews. A changed connection needs a new schedule."
-              onClick={() => void update(schedule.enabled, null, true)}
+              onClick={() => {
+                setTrigger(schedule.trigger);
+                setEditing(true);
+              }}
             >
-              Use current conversation settings
+              Edit timing
             </button>
           )}
-          <button disabled={busy} onClick={() => void remove()}>
-            Delete schedule
-          </button>
+          <WorkspaceMenu label={`Actions for ${schedule.name}`}>
+            {schedule.scope.sessionId && (
+              <MenuItem
+                disabled={busy}
+                description="Later runs use this conversation's current permissions, folder, and reviews. A changed connection needs a new schedule."
+                onSelect={() => void update(schedule.enabled, null, true)}
+              >
+                Use current conversation settings
+              </MenuItem>
+            )}
+            {schedule.scope.sessionId && <MenuSeparator />}
+            <MenuItem danger disabled={busy} onSelect={() => void remove()}>
+              Delete schedule
+            </MenuItem>
+          </WorkspaceMenu>
         </div>
       </div>
       {editing && (
@@ -135,6 +150,16 @@ export default function ScheduleCard({
             onClick={() => void update(schedule.enabled, trigger)}
           >
             Save schedule
+          </button>
+          <button
+            className="ui-button"
+            disabled={busy}
+            onClick={() => {
+              setTrigger(schedule.trigger);
+              setEditing(false);
+            }}
+          >
+            Cancel
           </button>
         </>
       )}

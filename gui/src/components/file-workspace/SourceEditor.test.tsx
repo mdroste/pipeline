@@ -285,6 +285,28 @@ it.each(["\n", "\r\n"])(
     expect(view.state.sliceDoc()).toBe(reloaded);
   },
 );
+it("gives each line of a file with mixed line endings its own editor line", () => {
+  const change = vi.fn();
+  const ref = createRef<SourceEditorHandle>();
+  const value = "first\r\nsecond\nthird\nfourth\r\nfifth";
+  render(
+    <SourceEditor ref={ref} path="mixed.do" value={value} onChange={change} />,
+  );
+  const view = EditorView.findFromDOM(
+    screen.getByRole("textbox", { name: "Source editor" }),
+  )!;
+  expect(view.state.doc.lines).toBe(5);
+  expect(view.state.doc.line(3).text).toBe("third");
+  act(() => ref.current!.goToLine(4));
+  expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe(
+    "fourth",
+  );
+  // Saving uses the file's first line break throughout.
+  act(() => view.dispatch({ changes: { from: 0, insert: "0 " } }));
+  expect(change).toHaveBeenLastCalledWith(
+    "0 first\r\nsecond\r\nthird\r\nfourth\r\nfifth",
+  );
+});
 it("gives CodeMirror the page's style nonce so the packaged app's CSP admits its layout", () => {
   // Tauri adds its per-load nonce to style-src only. A style-src-elem directive
   // would block CodeMirror's runtime styles and leave the text below the gutter.

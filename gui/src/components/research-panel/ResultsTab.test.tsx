@@ -57,11 +57,13 @@ function Tab({
   executions = [],
   script,
   onExecutionStarted,
+  target,
 }: {
   reviewing?: boolean;
   executions?: unknown[];
   script?: string;
   onExecutionStarted?: (run: ResearchExecution) => void;
+  target?: { id: string; request: number };
 }) {
   const [profileName, setProfileName] = useState("Research command");
   const [adapter, setAdapter] =
@@ -76,6 +78,8 @@ function Tab({
   return (
     <ResultsTab
       initialScript={initialScript}
+      executionTargetId={target?.id}
+      executionTargetRequest={target?.request}
       onExecutionStarted={onExecutionStarted}
       busy={false}
       act={async (fn) => {
@@ -220,4 +224,24 @@ it("does not colour a queued run as a failure", () => {
   expect(screen.getByText("Queued")).not.toHaveClass("text-danger");
   expect(screen.getByText("Timed out")).toHaveClass("text-danger");
   expect(screen.getAllByText(/Stata do-file/).length).toBeGreaterThan(0);
+});
+
+it("opens the same run again on a second request after it was closed", () => {
+  const run = {
+    id: "a",
+    outcome: "completed",
+    adapter: "command",
+    dependencyHash: "abc",
+    command: [],
+    inputManifest: {},
+    validation: {},
+  };
+  const view = render(
+    <Tab executions={[run]} target={{ id: "a", request: 1 }} />,
+  );
+  const row = screen.getByText("Completed").closest("details")!;
+  expect(row.open).toBe(true);
+  row.open = false;
+  view.rerender(<Tab executions={[run]} target={{ id: "a", request: 2 }} />);
+  expect(row.open).toBe(true);
 });

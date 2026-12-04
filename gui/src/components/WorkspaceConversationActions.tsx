@@ -145,7 +145,7 @@ export function MoveConversationDialog({
           with the conversation; select its document again afterward.
         </p>
         {targets.length ? (
-          <label className="mt-3 block text-xs font-medium">
+          <label className="mt-3 block text-ui-label font-medium">
             Destination
             <select
               aria-label="Destination project"
@@ -177,7 +177,7 @@ export function MoveConversationDialog({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="rounded-md border border-gray-300 px-3 py-1.5 text-xs dark:border-neutral-700"
+            className="rounded-md border border-gray-300 px-3 py-1.5 text-ui-label dark:border-neutral-700"
           >
             Cancel
           </button>

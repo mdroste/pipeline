@@ -231,7 +231,8 @@ fn generic_issue_aliases_and_duplicate_ids_match_run_annotations() {
         ("done".to_string(), "Fixed in the next revision".to_string()),
     )]);
 
-    let occurrences = extract_occurrences(&report, &manifest, &annotations);
+    let product = crate::findings::canonical_findings(&report).unwrap();
+    let occurrences = extract_occurrences(&product, &manifest, &annotations);
     assert_eq!(occurrences.len(), 2);
     assert_eq!(occurrences[0].title, "Retry loop has no bound");
     assert_eq!(occurrences[0].severity, "high");
@@ -249,4 +250,158 @@ fn generic_issue_aliases_and_duplicate_ids_match_run_annotations() {
     assert!(outside.source_path.is_empty());
     assert_eq!(occurrences[1].issue_id, "issue-1#2");
     assert_eq!(occurrences[1].annotation_status, "done");
+}
+
+fn issue_with(id: usize, archived: bool, note: &str, occurrences: usize) -> ProjectIssue {
+    let occurrences = (0..occurrences)
+        .map(|index| {
+            let mut occurrence = occurrence(
+                &format!("occ-{id}x{index}"),
+                "run_1",
+                "Issue",
+                "Section",
+                "document",
+            );
+            occurrence.observed_at = format!("2026-08-01T00:00:{:02}Z", index % 60);
+            occurrence
+        })
+        .collect();
+    ProjectIssue {
+        id: format!("issue-{id}"),
+        title: "Issue".to_string(),
+        severity: "high".to_string(),
+        section: "Section".to_string(),
+        status: "open".to_string(),
+        note: note.to_string(),
+        created: "2026-08-01T00:00:00Z".to_string(),
+        updated: "2026-08-01T00:00:00Z".to_string(),
+        decision_updated: String::new(),
+        archived,
+        occurrences,
+    }
+}
+
+#[test]
+fn refresh_drops_old_history_instead_of_exceeding_the_occurrence_limit() {
+    let mut issues = vec![
+        issue_with(1, true, "", 3),
+        issue_with(2, true, "Keep this note", 1),
+        issue_with(3, false, "", MAX_LEDGER_OCCURRENCES + 5),
+    ];
+    let mut warnings = Vec::new();
+    limits::fit_within_limits(&mut issues, &mut warnings);
+    let ids = issues
+        .iter()
+        .map(|issue| issue.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["issue-2", "issue-3"]);
+    let total = issues
+        .iter()
+        .map(|issue| issue.occurrences.len())
+        .sum::<usize>();
+    assert_eq!(total, MAX_LEDGER_OCCURRENCES);
+    assert_eq!(issues[0].occurrences.len(), 1);
+    assert_eq!(warnings.len(), 2);
+    let ledger = ProjectIssueLedger {
+        issues,
+        warnings,
+        ..empty_ledger("project")
+    };
+    validate_ledger(&ledger, "project").unwrap();
+}
+
+#[test]
+fn refresh_stops_adding_new_issues_at_the_issue_limit() {
+    let mut issues = (0..MAX_LEDGER_ISSUES + 2)
+        .map(|id| issue_with(id, false, "", 1))
+        .collect::<Vec<_>>();
+    let mut warnings = Vec::new();
+    limits::fit_within_limits(&mut issues, &mut warnings);
+    assert_eq!(issues.len(), MAX_LEDGER_ISSUES);
+    assert_eq!(
+        issues.last().map(|issue| issue.id.as_str()),
+        Some(format!("issue-{}", MAX_LEDGER_ISSUES - 1).as_str())
+    );
+    assert!(warnings[0].starts_with("2 issues were not added"));
+}
+
+#[test]
+fn an_unchanged_refresh_produces_an_identical_ledger() {
+    let observed = vec![
+        occurrence(
+            "occ-aaaaaaaa",
+            "run_1",
+            "Unbounded retry loop",
+            "worker.rs",
+            "folder",
+        ),
+        occurrence(
+            "occ-bbbbbbbb",
+            "run_22",
+            "Missing check",
+            "api.rs",
+            "folder",
+        ),
+    ];
+    let first = sync_ledger(
+        empty_ledger("project"),
+        "project",
+        observed.clone(),
+        Vec::new(),
+        &HashSet::new(),
+    );
+    let second = sync_ledger(
+        first.clone(),
+        "project",
+        observed,
+        Vec::new(),
+        &HashSet::new(),
+    );
+    assert_eq!(first.issues, second.issues);
+    assert_eq!(first.warnings, second.warnings);
+}
+
+#[test]
+fn invalid_evidence_is_dropped_instead_of_failing_the_ledger() {
+    let report: crate::models::PipelineReport = serde_json::from_value(serde_json::json!({
+        "step_outputs": [{
+            "step_id": "review",
+            "step_label": "Review",
+            "raw_text": r#"{"issues":[{"id":"a","title":"Claim is unsupported","body":"Details","evidence":[
+                {"source_path":"/Users/me/paper.pdf","page":2,"quote":"We show"},
+                {"source_path":"paper.md","page":9999},
+                {"source_path":"paper.md","line_start":4}
+            ]}]}"#
+        }]
+    }))
+    .unwrap();
+    let manifest: crate::runs::RunManifest = serde_json::from_value(serde_json::json!({
+        "run_id": "run_paper",
+        "created": "2026-08-10T00:00:00Z",
+        "input_path": "/work/paper.pdf",
+        "input_mode": "file",
+        "input_interpretation": "document",
+        "profile_id": "review",
+        "profile_name": "Review",
+        "provider": "claude",
+        "artifacts": []
+    }))
+    .unwrap();
+    let product = crate::findings::canonical_findings(&report).unwrap();
+    let occurrences = extract_occurrences(&product, &manifest, &HashMap::new());
+    let evidence = &occurrences[0].evidence;
+    assert!(evidence
+        .iter()
+        .all(|item| validate_evidence(item).is_ok() && item.page != Some(9999)));
+    assert!(evidence
+        .iter()
+        .any(|item| item.quote == "We show" && item.source_path.is_empty()));
+    let ledger = sync_ledger(
+        empty_ledger("project"),
+        "project",
+        occurrences,
+        Vec::new(),
+        &HashSet::new(),
+    );
+    validate_ledger(&ledger, "project").unwrap();
 }

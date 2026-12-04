@@ -675,13 +675,5 @@ const EVIDENCE_PREVIEW: usize = 128 * 1024;
 /// The readable start of a file. The cut may fall inside a character, which
 /// is no reason to withhold the text; a binary file has none to show.
 fn preview_text(bytes: &[u8]) -> Option<String> {
-    let cut = bytes.len() > EVIDENCE_PREVIEW;
-    let shown = &bytes[..bytes.len().min(EVIDENCE_PREVIEW)];
-    match std::str::from_utf8(shown) {
-        Ok(text) => Some(text.into()),
-        Err(error) if cut && error.error_len().is_none() => {
-            String::from_utf8(shown[..error.valid_up_to()].to_vec()).ok()
-        }
-        Err(_) => None,
-    }
+    super::utf8_prefix(bytes, EVIDENCE_PREVIEW).map(str::to_string)
 }

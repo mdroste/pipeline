@@ -266,9 +266,9 @@ pub(super) fn parse_cli(args: &[String]) -> Result<ParseAction, String> {
         return Ok(ParseAction::Help(MAIN_HELP));
     };
     match command {
-        "run" => parse_run(&args[1..]),
-        "check" => parse_check(&args[1..]),
-        "batch" => parse_batch(&args[1..]),
+        "run" => parse_run(&split_inline_values(&args[1..])),
+        "check" => parse_check(&split_inline_values(&args[1..])),
+        "batch" => parse_batch(&split_inline_values(&args[1..])),
         "workflow" => parse_workflow(&args[1..]),
         "profiles" => parse_profiles(&args[1..]),
         "engines" => parse_engines(&args[1..]),
@@ -627,11 +627,47 @@ fn normalize_engine_id(value: &str) -> Result<String, String> {
     }
 }
 
+/// Accepts `--flag=value` by splitting it into the flag and its value.
+fn split_inline_values(args: &[String]) -> Vec<String> {
+    let mut split = Vec::with_capacity(args.len());
+    for arg in args {
+        let inline = arg.strip_prefix("--").and_then(|rest| rest.split_once('='));
+        match inline {
+            Some((name, value))
+                if name.starts_with(|c: char| c.is_ascii_lowercase())
+                    && name.chars().all(|c| c.is_ascii_lowercase() || c == '-') =>
+            {
+                split.push(format!("--{name}"));
+                split.push(value.to_string());
+            }
+            _ => split.push(arg.clone()),
+        }
+    }
+    split
+}
+
+/// Whether a token is shaped like an option (`--name` or `-x`) rather than a
+/// value such as "- check the IV" or a file named "-draft.pdf".
+fn looks_like_flag(value: &str) -> bool {
+    match value.strip_prefix("--") {
+        Some(name) => {
+            name.starts_with(|c: char| c.is_ascii_alphabetic())
+                && !name.contains(char::is_whitespace)
+        }
+        None => {
+            let mut chars = value.chars();
+            chars.next() == Some('-')
+                && chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+                && chars.next().is_none()
+        }
+    }
+}
+
 fn next_value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
     *index += 1;
     let value = args
         .get(*index)
-        .filter(|value| !value.starts_with('-') || value.as_str() == "-")
+        .filter(|value| !looks_like_flag(value))
         .ok_or_else(|| format!("{flag} requires a value"))?;
     if value.is_empty() {
         return Err(format!("{flag} requires a non-empty value"));

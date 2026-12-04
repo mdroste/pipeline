@@ -102,14 +102,15 @@ fn cited_keys_ignore_style_commands_macro_parameters_and_comments() {
 #[test]
 fn numbered_bibliographies_split_at_markers() {
     let blocks = [
-        Block { node_id: "n1", text: "We cite [1] and [2]." },
-        Block { node_id: "n2", text: "References" },
+        Block { node_id: "n1", kind: "", text: "We cite [1] and [2]." },
+        Block { node_id: "n2", kind: "", text: "References" },
         Block {
             node_id: "n3",
+            kind: "",
             text: "[1] D. Card and A. B. Krueger. Minimum wages and employment. AER, 1994.\n[2] D. Neumark and W. Wascher. Minimum wages and employment. 2000.\n[3] D. Autor, D. Dorn, G. Hanson. The China syndrome. AER 2013. doi:10.1257/aer.103.6.2121.",
         },
-        Block { node_id: "n4", text: "Appendix" },
-        Block { node_id: "n5", text: "[4] Not a reference after the appendix heading at all." },
+        Block { node_id: "n4", kind: "", text: "Appendix" },
+        Block { node_id: "n5", kind: "", text: "[4] Not a reference after the appendix heading at all." },
     ];
     let entries = bibliography::entries(&blocks);
     assert_eq!(entries.len(), 3);
@@ -131,9 +132,14 @@ fn author_year_bibliographies_split_at_new_author_lines() {
     let blocks = [
         Block {
             node_id: "",
+            kind: "",
             text: "References",
         },
-        Block { node_id: "", text },
+        Block {
+            node_id: "",
+            kind: "",
+            text,
+        },
     ];
     let entries = bibliography::entries(&blocks);
     assert_eq!(entries.len(), 3, "{entries:#?}");
@@ -511,6 +517,50 @@ fn crossref_records_and_notices_parse() {
 }
 
 #[test]
+fn crossref_title_markup_and_empty_titles_do_not_cause_mismatches() {
+    assert_eq!(
+        crossref::plain_title(
+            "<scp>CO</scp><sub>2</sub> &amp; Growth: The <i>Role</i> of <mml:math xmlns:mml=\"http://www.w3.org/1998/Math/MathML\"><mml:mi>&#946;</mml:mi></mml:math>  Convergence, p &lt; 0.05"
+        ),
+        "CO2 & Growth: The Role of Convergence, p < 0.05"
+    );
+    // Text that only looks like markup is kept.
+    assert_eq!(
+        crossref::plain_title("Risk < Return > Zero & Co"),
+        "Risk < Return > Zero & Co"
+    );
+
+    let cited = "Smith, John, and Ann Lee. 2010. Scale Economies in Regional Banking Markets. Journal of Banking. doi:10.1/x";
+    let record = serde_json::json!({
+        "DOI": "10.1/X",
+        "title": ["<scp>Scale</scp> Economies in <i>Regional</i> Banking Markets"],
+        "author": [{"family": "Smith"}, {"family": "Lee"}],
+        "issued": {"date-parts": [[2010]]},
+        "container-title": ["Journal of <scp>Banking</scp>"],
+        "type": "journal-article"
+    });
+    let parsed = crossref::parse_work(&record);
+    assert_eq!(parsed.title, "Scale Economies in Regional Banking Markets");
+    assert_eq!(parsed.container, "Journal of Banking");
+    let mut item = reference(cited);
+    item.doi = Some("10.1/x".into());
+    classify(&mut item, &parsed, true);
+    assert_eq!(item.status, "matched");
+
+    // A DOI record with no title is judged by its authors and year.
+    let untitled = work("", &["Smith", "Lee"], 2010, "journal-article");
+    let mut item = reference(cited);
+    item.doi = Some("10.1/x".into());
+    classify(&mut item, &untitled, true);
+    assert_eq!(item.status, "matched");
+    let strangers = work("", &["Autor"], 2010, "journal-article");
+    let mut item = reference(cited);
+    item.doi = Some("10.1/x".into());
+    classify(&mut item, &strangers, true);
+    assert_eq!(item.status, "metadata_mismatch");
+}
+
+#[test]
 fn findings_order_by_severity_and_quote_the_reference() {
     let mut retracted =
         reference("Wakefield, A. 1998. Ileal-lymphoid-nodular hyperplasia. Lancet.");
@@ -563,6 +613,9 @@ mod sources;
 
 #[path = "tests/lookups.rs"]
 mod lookups;
+
+#[path = "tests/lists.rs"]
+mod lists;
 
 #[tokio::test]
 #[ignore = "contacts Crossref"]

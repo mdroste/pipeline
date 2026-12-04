@@ -6,6 +6,8 @@ import type { FileAdapter } from "../../lib/fileWorkspaceClient";
 import { isDirty, type Buffer } from "./useFileBuffers";
 
 const INTERVAL_MS = 2000;
+/** A clean buffer still showing text older than the disk; it must reload. */
+const outdated = (buffer: Buffer) => buffer.stale === true && !isDirty(buffer);
 const MAX_PATHS = 64;
 
 export default function useFileChanges({
@@ -55,6 +57,7 @@ export default function useFileChanges({
             buffer &&
             (unavailable ||
               buffer.missing ||
+              outdated(buffer) ||
               stamp !== buffer.file.stamp ||
               /^This file (is temporarily unavailable|could not be read consistently)/.test(
                 buffer.status ?? "",
@@ -93,7 +96,11 @@ export default function useFileChanges({
               continue;
             }
             // A file that returns can bring back the stamp it left with.
-            if (buffer.file.stamp === stamp && !buffer.missing) {
+            if (
+              buffer.file.stamp === stamp &&
+              !buffer.missing &&
+              !outdated(buffer)
+            ) {
               if (
                 /^This file (is temporarily unavailable|could not be read consistently)/.test(
                   buffer.status ?? "",
@@ -121,6 +128,7 @@ export default function useFileChanges({
                 ...old,
                 file: current,
                 missing: false,
+                stale: false,
                 status: old.missing ? "" : old.status,
               }));
             } else if (isDirty(now)) {
@@ -128,7 +136,10 @@ export default function useFileChanges({
               update(path, (old) => ({
                 ...old,
                 missing: false,
+                // The base keeps the draft's starting text; only the stamp
+                // moves on, so this change is not reported again.
                 file: { ...old.file, stamp: current.stamp },
+                stale: true,
                 status:
                   "The file changed on disk. Compare with the current file to keep your draft, or reload to discard it.",
               }));

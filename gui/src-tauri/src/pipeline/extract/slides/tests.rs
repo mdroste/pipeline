@@ -288,6 +288,7 @@ fn converter_stops_on_the_review_deadline_and_on_cancellation() {
             command,
             "test converter",
             output.path(),
+            0,
             started,
             &mut String::new(),
         )
@@ -303,10 +304,59 @@ fn converter_stops_on_the_review_deadline_and_on_cancellation() {
             StdCommand::new("not-a-real-executable"),
             "test converter",
             output.path(),
+            0,
             Instant::now(),
             &mut String::new(),
         )
         .unwrap_err();
         assert!(error.contains("cancelled"));
     });
+}
+
+/// A converter that runs long enough for the output scan to see the workspace.
+fn slow_converter() -> StdCommand {
+    #[cfg(windows)]
+    {
+        let mut command = StdCommand::new("ping");
+        command.args(["-n", "2", "127.0.0.1"]);
+        command
+    }
+    #[cfg(not(windows))]
+    {
+        let mut command = StdCommand::new("/bin/sh");
+        command.args(["-c", "sleep 1"]);
+        command
+    }
+}
+
+#[test]
+fn copied_inputs_do_not_count_as_converter_output() {
+    let workspace = tempfile::tempdir().unwrap();
+    // A large copied deck, sparse so the test writes nothing.
+    fs::File::create(workspace.path().join("deck.pptx"))
+        .unwrap()
+        .set_len(260_000_000)
+        .unwrap();
+    let inputs = input_bytes(workspace.path()).unwrap();
+    assert_eq!(inputs, 260_000_000);
+    let started = Instant::now();
+    run_converter(
+        slow_converter(),
+        "test converter",
+        workspace.path(),
+        inputs,
+        started,
+        &mut String::new(),
+    )
+    .unwrap();
+    let error = run_converter(
+        slow_converter(),
+        "test converter",
+        workspace.path(),
+        0,
+        started,
+        &mut String::new(),
+    )
+    .unwrap_err();
+    assert!(error.contains("generated 260000000 bytes"), "{error}");
 }

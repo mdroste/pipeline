@@ -1,5 +1,24 @@
 use super::*;
 
+/// Put an installed model that still matches its pin into the staging folder,
+/// as a hard link where the file system allows and a copy otherwise. A repair
+/// or a llama.cpp upgrade then never downloads unchanged multi-GB weights
+/// again. The staged install is verified against the pins before it is used.
+pub(super) fn reuse_installed_model(installed: &Path, staged: &Path, sha256: &str) -> bool {
+    if !sha256_regular_file(installed, MAX_PADDLE_MODEL_BYTES).is_ok_and(|digest| digest == sha256)
+    {
+        return false;
+    }
+    if std::fs::hard_link(installed, staged).is_ok() {
+        return true;
+    }
+    if std::fs::copy(installed, staged).is_ok() {
+        return true;
+    }
+    let _ = std::fs::remove_file(staged);
+    false
+}
+
 pub(super) async fn install_paddle_engine(
     app: &crate::emit::EventBus,
     spec: &EngineSpec,
@@ -79,6 +98,7 @@ pub(super) async fn install_paddle_engine(
     let model_dir = staging.path().join("models");
     std::fs::create_dir_all(&model_dir)
         .map_err(|error| format!("Failed to create model directory: {error}"))?;
+    let installed_models = paddle_root()?.join("models");
     for (filename, sha256, label) in [
         (
             PADDLE_MODEL_FILE,
@@ -91,10 +111,20 @@ pub(super) async fn install_paddle_engine(
             "PaddleOCR-VL vision projector",
         ),
     ] {
+        let installed = installed_models.join(filename);
+        let staged = model_dir.join(filename);
+        let reused = {
+            let staged = staged.clone();
+            off_async_worker(move || reuse_installed_model(&installed, &staged, sha256)).await?
+        };
+        if reused {
+            log(app, format!("Using the {label} already installed"));
+            continue;
+        }
         if let Err(error) = download_verified(
             app,
             &[paddle_model_url(filename)],
-            &model_dir.join(filename),
+            &staged,
             sha256,
             MAX_PADDLE_MODEL_BYTES,
             label,
@@ -107,7 +137,10 @@ pub(super) async fn install_paddle_engine(
     }
     emit_phase(app, spec.id, "models", "done");
 
-    let integrity_sha256 = write_install_integrity(staging.path(), &["runtime", "models"])?;
+    let stage_root = staging.path().to_path_buf();
+    let integrity_sha256 =
+        off_async_worker(move || write_install_integrity(&stage_root, &["runtime", "models"]))
+            .await??;
 
     let manifest = serde_json::json!({
         "engine": "paddleocr-vl",
@@ -128,7 +161,8 @@ pub(super) async fn install_paddle_engine(
             .map_err(|error| format!("Failed to serialize install manifest: {error}"))?,
     )
     .map_err(|error| format!("Failed to write install manifest: {error}"))?;
-    if paddle_paths_at(staging.path()).is_none() {
+    let stage_root = staging.path().to_path_buf();
+    if off_async_worker(move || paddle_paths_at(&stage_root).is_none()).await? {
         return Err("The staged PaddleOCR-VL installation is incomplete".to_string());
     }
     if INSTALL_CANCEL.load(Ordering::Acquire) {
@@ -158,7 +192,7 @@ pub(super) async fn install_paddle_engine(
     if backup.exists() {
         let _ = std::fs::remove_dir_all(&backup);
     }
-    let installed = paddle_engine_paths()?;
+    let installed = off_async_worker(paddle_engine_paths).await??;
     log(
         app,
         format!("{} installed at {}", spec.label, installed.server.display()),
@@ -176,7 +210,9 @@ pub(super) async fn install_paddle_full_parser(
 
     // With managed llama.cpp the parser is an add-on to the native Q8 stack.
     // Installing it is one user action even on a fresh machine.
-    if backend == RecognitionBackend::ManagedLlama && paddle_engine_paths().is_err() {
+    if backend == RecognitionBackend::ManagedLlama
+        && off_async_worker(|| paddle_engine_paths().is_err()).await?
+    {
         let base = engine("paddleocr-vl")?;
         log(
             app,
@@ -191,9 +227,11 @@ pub(super) async fn install_paddle_full_parser(
     emit_phase(app, spec.id, "recognition", "done");
 
     let parser_root = paddle_parser_root()?;
-    match refresh_paddle_parser_sidecar_locked(&parser_root) {
+    let refresh_root = parser_root.clone();
+    match off_async_worker(move || refresh_paddle_parser_sidecar_locked(&refresh_root)).await? {
         Ok(SidecarRefresh::Refreshed | SidecarRefresh::AlreadyCurrent) => {
-            match paddle_full_parser_paths_at(&parser_root) {
+            let check_root = parser_root.clone();
+            match off_async_worker(move || paddle_full_parser_paths_at(&check_root)).await? {
                 Some(installed) => {
                     for phase in ["runtime", "packages", "models"] {
                         emit_phase(app, spec.id, phase, "done");
@@ -413,17 +451,21 @@ Path(sys.argv[1]).write_text("\n".join(items) + "\n", encoding="utf-8")"#;
 
         // Bind every immutable interpreter, package, and model file into one
         // deterministic inventory. Mutable download/model caches are excluded.
-        let integrity_sha256 = write_install_integrity(
-            &target,
-            &[
-                "cpython",
-                "venv",
-                "models",
-                "packages.txt",
-                "pylock.toml",
-                "runtime-lock.json",
-            ],
-        )?;
+        let integrity_root = target.clone();
+        let integrity_sha256 = off_async_worker(move || {
+            write_install_integrity(
+                &integrity_root,
+                &[
+                    "cpython",
+                    "venv",
+                    "models",
+                    "packages.txt",
+                    "pylock.toml",
+                    "runtime-lock.json",
+                ],
+            )
+        })
+        .await??;
 
         let manifest = serde_json::json!({
             "engine": "paddleocr-vl-parser",
@@ -454,7 +496,9 @@ Path(sys.argv[1]).write_text("\n".join(items) + "\n", encoding="utf-8")"#;
                 .map_err(|error| format!("Failed to serialize parser manifest: {error}"))?,
         )
         .map_err(|error| format!("Failed to write parser manifest: {error}"))?;
-        paddle_full_parser_paths_at(&parser_root)
+        let check_root = parser_root.clone();
+        off_async_worker(move || paddle_full_parser_paths_at(&check_root))
+            .await?
             .ok_or("The managed full-parser installation is incomplete")?;
         Ok(())
     }
@@ -481,11 +525,36 @@ Path(sys.argv[1]).write_text("\n".join(items) + "\n", encoding="utf-8")"#;
             );
         }
     }
-    let installed = paddle_full_parser_paths_at(&parser_root)
+    let installed = off_async_worker(move || paddle_full_parser_paths_at(&parser_root))
+        .await?
         .ok_or("The managed full-parser installation is incomplete")?;
     log(
         app,
         format!("{} installed at {}", spec.label, installed.script.display()),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_installed_model_that_matches_its_pin_is_reused_instead_of_downloaded() {
+        let root = tempfile::tempdir().unwrap();
+        let installed = root.path().join("installed.gguf");
+        std::fs::write(&installed, b"model weights").unwrap();
+        let pin = format!("{:x}", Sha256::digest(b"model weights"));
+
+        let staged = root.path().join("staged.gguf");
+        assert!(reuse_installed_model(&installed, &staged, &pin));
+        assert_eq!(std::fs::read(&staged).unwrap(), b"model weights");
+
+        let other = root.path().join("other.gguf");
+        assert!(!reuse_installed_model(&installed, &other, &"0".repeat(64)));
+        assert!(!other.exists());
+        let missing = root.path().join("missing.gguf");
+        assert!(!reuse_installed_model(&missing, &other, &pin));
+        assert!(!other.exists());
+    }
 }

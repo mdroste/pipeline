@@ -277,6 +277,34 @@ it("drafts a workflow only from completed steps and saves it as a file", async (
   );
 });
 
+it("drops step choices from another conversation before drafting a review", async () => {
+  mocks.listRecipeRuns.mockImplementation(async (sessionId: string) =>
+    sessionId === "s1"
+      ? [{ id: "r1", status: "completed", recipe: { name: "Step from A" } }]
+      : [],
+  );
+  mocks.draftWorkflow.mockResolvedValue({
+    name: "Research follow-up",
+    canonicalJson: "{}",
+    fingerprint: "sha256:abcdefabcdefabcdef",
+    steps: [],
+    unsupported: [],
+    notes: [],
+  });
+  const view = render(<WorkspaceExchangePanel {...props()} />);
+  fireEvent.click(await screen.findByLabelText("Step from A"));
+  fireEvent.click(screen.getByLabelText("Done task"));
+  view.rerender(<WorkspaceExchangePanel {...props()} sessionId="s2" />);
+  await waitFor(() => expect(mocks.listRecipeRuns).toHaveBeenCalledWith("s2"));
+  await waitFor(() => expect(screen.queryByText("Step from A")).toBeNull());
+  fireEvent.click(screen.getByText("Draft review"));
+  await waitFor(() =>
+    expect(mocks.draftWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ recipeRunIds: [], taskIds: ["t1"] }),
+    ),
+  );
+});
+
 it("invalidates changed prune categories and sends the reviewed token on apply", async () => {
   mocks.storageReport.mockResolvedValue({
     root: "/r",

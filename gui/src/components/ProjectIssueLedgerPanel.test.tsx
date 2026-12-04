@@ -388,6 +388,38 @@ describe("ProjectIssueLedgerPanel", () => {
     expect(screen.queryByText(/No structured findings/)).toBeNull();
   });
 
+  it("keeps an unsaved note draft when a report joins the collection", async () => {
+    const user = userEvent.setup();
+    const view = (run_ids: string[]) => (
+      <ProjectIssueLedgerPanel
+        project={{ ...project, run_ids }}
+        runs={runs}
+        onOpenRun={() => {}}
+      />
+    );
+    const page = render(view(["run_paper"]));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Review Identification assumption is unstated",
+      }),
+    );
+    await user.type(
+      screen.getByRole("textbox", {
+        name: "Collection note or decision rationale",
+      }),
+      "Check the appendix.",
+    );
+
+    page.rerender(view(["run_paper", "run_code"]));
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByRole("textbox", {
+        name: "Collection note or decision rationale",
+      }),
+    ).toHaveValue("Check the appendix.");
+    expect(screen.getByRole("button", { name: "Save note" })).toBeEnabled();
+  });
+
   it("starts each collection with every filter cleared", async () => {
     const user = userEvent.setup();
     const view = (id: string) => (

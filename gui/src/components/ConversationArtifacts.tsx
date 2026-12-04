@@ -1,7 +1,7 @@
 // The file workspace is mounted on demand. Private chats can browse their
 // working folder. In projects the list comes from assistant messages, so a
 // large shared folder is never scanned to find a conversation's files.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
@@ -87,16 +87,29 @@ export default function ConversationArtifacts({
     next: TranscriptCursor | null;
   } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const scan = useRef(0);
+  const [opened, setOpened] = useState<FileLocation | null>(initial);
+  useEffect(
+    () => () => {
+      scan.current++;
+    },
+    [sessionId],
+  );
   const [error, setError] = useState("");
+  // The file list's own failure, which the next good load clears. An earlier-
+  // message search keeps its error in `error`.
+  const [scopeError, setScopeError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     void conversationClient.listConversationFiles(sessionId).then(
       (result) => {
-        if (current) setScope(result);
+        if (!current) return;
+        setScope(result);
+        setScopeError("");
       },
       (cause) => {
-        if (current) setError(workbenchErrorMessage(cause));
+        if (current) setScopeError(workbenchErrorMessage(cause));
       },
     );
     return () => {
@@ -173,35 +186,70 @@ export default function ConversationArtifacts({
   };
   const loadOlder = async () => {
     if (!before || !root || loadingOlder) return;
+    const generation = ++scan.current;
     setLoadingOlder(true);
     setError("");
+    let cursor: TranscriptCursor | null = before;
+    const visited = new Set<string>();
     try {
-      const page = await conversationClient.transcriptPage(sessionId, before);
-      const paths = linkedPaths(page.items, root);
-      setHistory((previous) => ({
-        paths: [...new Set([...(previous?.paths ?? []), ...paths])],
-        next: page.nextCursor,
-      }));
+      while (cursor && scan.current === generation) {
+        const key = JSON.stringify(cursor);
+        if (visited.has(key))
+          throw new Error("Earlier history did not advance. Try again.");
+        visited.add(key);
+        const page = await conversationClient.transcriptPage(sessionId, cursor);
+        if (scan.current !== generation) return;
+        const found = linkedPaths(page.items, root);
+        setHistory((previous) => ({
+          paths: [...new Set([...(previous?.paths ?? []), ...found])],
+          next: page.nextCursor,
+        }));
+        cursor = page.nextCursor;
+      }
     } catch (cause) {
-      setError(workbenchErrorMessage(cause));
+      if (scan.current === generation) setError(workbenchErrorMessage(cause));
     } finally {
-      setLoadingOlder(false);
+      if (scan.current === generation) setLoadingOlder(false);
+    }
+  };
+  const openProjectFiles = () => {
+    if (!projectId) return;
+    const selected = opened ?? location;
+    if (selected) openInFiles(selected);
+    else {
+      onClose();
+      appEvents.emit("workspace-destination", {
+        workspaceId: projectId,
+        tab: "files",
+      });
     }
   };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {error && (
+      {(scopeError || error) && (
         <p className="file-error" role="alert">
-          {error}
+          {scopeError || error}
         </p>
       )}
       {scope ? (
         <>
-          {!privateFolder && !paths.length && (
-            <p className="shrink-0 border-b border-line px-4 py-2 text-ui-meta text-ink-muted">
-              File links from the assistant appear here.
-            </p>
-          )}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-ui-meta text-ink-muted">
+            <span>
+              {privateFolder ? "Working folder" : "Linked in this conversation"}
+              {!privateFolder &&
+                (before
+                  ? " · Earlier messages not fully searched"
+                  : " · All messages searched")}
+            </span>
+            {projectId && (
+              <button
+                className="ui-button ui-button--quiet ui-button--sm"
+                onClick={openProjectFiles}
+              >
+                Open project files
+              </button>
+            )}
+          </div>
           <div className="min-h-0 flex-1">
             <FileWorkspace
               key={adapter.id}
@@ -212,6 +260,7 @@ export default function ConversationArtifacts({
               allowSplit={false}
               editOnDemand
               onOpenInFiles={projectId ? openInFiles : undefined}
+              onNavigate={setOpened}
               fileListLabel={
                 privateFolder || paths.length ? "Files" : undefined
               }
@@ -224,14 +273,24 @@ export default function ConversationArtifacts({
                   ? "Finding files…"
                   : "Find files in earlier messages"}
               </Button>
+              {loadingOlder && (
+                <Button
+                  onClick={() => {
+                    scan.current++;
+                    setLoadingOlder(false);
+                  }}
+                >
+                  Stop searching
+                </Button>
+              )}
             </div>
           )}
         </>
-      ) : error ? (
+      ) : scopeError ? (
         <div className="px-4 py-2">
           <Button
             onClick={() => {
-              setError("");
+              setScopeError("");
               setAttempt((value) => value + 1);
             }}
           >

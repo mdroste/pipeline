@@ -67,7 +67,7 @@ describe("Dropbox sync settings", () => {
   it("enables the chosen folder with a device name and performs the first sync", async () => {
     mocks.open.mockResolvedValue("/Dropbox");
     const user = userEvent.setup();
-    render(<DropboxSyncSettings onSavingChange={() => {}} />);
+    render(<DropboxSyncSettings />);
     expect(
       screen.getByRole("button", { name: "Enable Dropbox sync…" }),
     ).toBeDisabled();
@@ -89,7 +89,7 @@ describe("Dropbox sync settings", () => {
   it("cancelling folder selection does not enable sync", async () => {
     mocks.open.mockResolvedValue(null);
     const user = userEvent.setup();
-    render(<DropboxSyncSettings onSavingChange={() => {}} />);
+    render(<DropboxSyncSettings />);
     await user.type(screen.getByRole("textbox"), "Office");
     await user.click(
       screen.getByRole("button", { name: "Enable Dropbox sync…" }),
@@ -100,7 +100,7 @@ describe("Dropbox sync settings", () => {
   it("pauses without starting a synchronization pass", async () => {
     mocks.state.status = { ...empty, config: enabled };
     const user = userEvent.setup();
-    render(<DropboxSyncSettings onSavingChange={() => {}} />);
+    render(<DropboxSyncSettings />);
     await user.click(screen.getByRole("button", { name: "Pause sync" }));
     expect(mocks.configure).toHaveBeenCalledWith({
       folder: null,
@@ -129,7 +129,7 @@ describe("Dropbox sync settings", () => {
       "pipeline.workspace.sessionId": "chat",
     });
     const user = userEvent.setup();
-    render(<DropboxSyncSettings onSavingChange={() => {}} />);
+    render(<DropboxSyncSettings />);
     await user.click(screen.getByRole("button", { name: "Resume workspace" }));
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith({
@@ -146,6 +146,53 @@ describe("Dropbox sync settings", () => {
     expect(
       screen.getByRole("button", { name: "Undo workspace resume" }),
     ).toBeVisible();
+  });
+
+  it("reconnects a moved Dropbox folder and syncs from it", async () => {
+    mocks.state.status = { ...empty, config: enabled };
+    mocks.open.mockResolvedValue("/New Dropbox");
+    const user = userEvent.setup();
+    render(<DropboxSyncSettings />);
+    await user.click(screen.getByRole("button", { name: "Reconnect folder…" }));
+    expect(mocks.configure).toHaveBeenCalledWith({
+      folder: "/New Dropbox",
+      deviceName: "Laptop",
+      enabled: true,
+    });
+    expect(mocks.run).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the workspace alone if Settings closes while a layout loads", async () => {
+    localStorage.setItem("pipeline.workspace.workspaceId", "before");
+    mocks.state.status = {
+      ...empty,
+      config: enabled,
+      devices: [
+        {
+          deviceId: "other",
+          deviceName: "Desktop",
+          versionId: "revision",
+          createdAt: "2026-12-01",
+        },
+      ],
+    };
+    let deliver!: (value: unknown) => void;
+    mocks.version.mockReturnValue(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const { unmount } = render(<DropboxSyncSettings />);
+    await user.click(screen.getByRole("button", { name: "Resume workspace" }));
+    await waitFor(() => expect(mocks.version).toHaveBeenCalledOnce());
+    unmount();
+    deliver({ "pipeline.workspace.workspaceId": "after" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(localStorage.getItem("pipeline.workspace.workspaceId")).toBe(
+      "before",
+    );
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it("sends the reviewed heads and selected version when resolving a conflict", async () => {
@@ -173,7 +220,7 @@ describe("Dropbox sync settings", () => {
       ],
     };
     const user = userEvent.setup();
-    render(<DropboxSyncSettings onSavingChange={() => {}} />);
+    render(<DropboxSyncSettings />);
     await user.click(screen.getByText("Analysis"));
     await user.click(
       screen.getByRole("button", { name: "Use version from Desktop" }),

@@ -142,10 +142,12 @@ function AppShell() {
     setMatchWriting,
     matchWritingAvailable,
     parallelOverrides,
+    parallelOverridesSeed,
     selectionKey,
     setPaperPath,
     setInputSelection,
     setParallelOverrides,
+    setParallelOverridesSeed,
     handleProfileChange,
     loadRunSetup,
     setConfigVersion,
@@ -211,11 +213,23 @@ function AppShell() {
   } = reviewView;
   useAppNotifications(runQueue.runs);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchKind, setSearchKind] = useState("All types");
+  useEffect(
+    () =>
+      appEvents.on("open-search", ({ kind }) => {
+        setSearchKind(kind ?? "All types");
+        setSearchOpen(true);
+      }),
+    [],
+  );
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      // Shift+Mod+K is the editor's delete-line, and a handled key is not ours.
       if (
         !(event.metaKey || event.ctrlKey) ||
         event.altKey ||
+        event.shiftKey ||
+        event.defaultPrevented ||
         event.key.toLowerCase() !== "k"
       )
         return;
@@ -226,6 +240,7 @@ function AppShell() {
       )
         return;
       event.preventDefault();
+      setSearchKind("All types");
       setSearchOpen((open) => !open);
     };
     window.addEventListener("keydown", shortcut);
@@ -314,6 +329,7 @@ function AppShell() {
       {searchOpen && (
         <Suspense fallback={null}>
           <AppSearch
+            initialKind={searchKind}
             onClose={() => setSearchOpen(false)}
             onOpenConversation={openConversation}
             onOpenRun={(id) => void openHistoryRun(id, null)}
@@ -442,7 +458,10 @@ function AppShell() {
           onOpenRun={(key) => void openRun(key)}
           onCancelRun={(run) => void cancelReview(run)}
           onDismissRuns={dismissReviews}
-          onSearch={() => setSearchOpen(true)}
+          onSearch={() => {
+            setSearchKind("All types");
+            setSearchOpen(true);
+          }}
           onNewConversation={newConversation}
           onNewProject={() => void createWorkspaceProject()}
           onOpenConversations={() =>
@@ -645,9 +664,11 @@ function AppShell() {
                     showBack={false}
                     theme={theme}
                     onThemeChange={handleThemeChange}
-                    onSystemChange={() => {
+                    onSystemChange={(change) => {
                       setConfigVersion((version) => version + 1);
-                      void checkDependencies();
+                      // Tuning and limits leave readiness as it was; the check
+                      // starts several CLI processes.
+                      if (change?.readiness !== false) void checkDependencies();
                     }}
                     onOpenDiagnostics={() => {
                       setDepsScope("system");
@@ -768,6 +789,7 @@ function AppShell() {
                     paperPath={paperPath}
                     preparingRun={preparingRun}
                     parallelOverrides={parallelOverrides}
+                    parallelOverridesSeed={parallelOverridesSeed}
                     selectionKey={selectionKey}
                     runActivity={runActivity}
                     onConfigureWorkflow={(stageId) =>
@@ -798,6 +820,7 @@ function AppShell() {
                       void openHelp("privacy");
                     }}
                     onParallelOverridesChange={setParallelOverrides}
+                    onParallelOverridesSeed={setParallelOverridesSeed}
                     onProfileChange={handleProfileChange}
                     onRetryConfig={() => void loadRunSetup()}
                     onRetryDependencies={() => void checkDependencies()}

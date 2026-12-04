@@ -80,7 +80,7 @@ export default function ArtifactExplorer({
           <button
             type="button"
             onClick={retryManifest}
-            className="mt-2 rounded border border-danger px-2 py-1 text-xs hover:bg-danger-soft"
+            className="mt-2 rounded border border-danger px-2 py-1 text-ui-label hover:bg-danger-soft"
           >
             Retry
           </button>

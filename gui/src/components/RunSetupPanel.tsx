@@ -42,6 +42,8 @@ interface Props {
   preparingRun: boolean;
   /** This review's model choices; null follows Settings and the workflow. */
   parallelOverrides: RunModelOverrides | null;
+  /** The Settings default model last copied into parallelOverrides. */
+  parallelOverridesSeed?: string | null;
   selectionKey: number;
   /** Reviews already queued or running, and how many may run at once. */
   runActivity?: { running: number; queued: number; limit: number };
@@ -52,6 +54,7 @@ interface Props {
   onInputSelectionChange: (selection: PrimaryInputSelection | null) => void;
   onPrivacyDetails: () => void;
   onParallelOverridesChange: (overrides: RunModelOverrides | null) => void;
+  onParallelOverridesSeed?: (seed: string | null) => void;
   onProfileChange: (config?: PipelineConfig) => void;
   onRetryConfig: () => void;
   onRetryDependencies: () => void;
@@ -77,6 +80,7 @@ export default function RunSetupPanel({
   paperPath,
   preparingRun,
   parallelOverrides,
+  parallelOverridesSeed = null,
   selectionKey,
   runActivity,
   onConfigureWorkflow,
@@ -86,6 +90,7 @@ export default function RunSetupPanel({
   onInputSelectionChange,
   onPrivacyDetails,
   onParallelOverridesChange,
+  onParallelOverridesSeed,
   onProfileChange,
   onRetryConfig,
   onRetryDependencies,
@@ -127,10 +132,10 @@ export default function RunSetupPanel({
   };
   return (
     <div
-      className="ui-page ui-page--setup review-setup"
+      className="ui-page ui-layout-workspace review-setup"
       data-testid="run-setup-panel"
     >
-      <PageHeader variant="standard" title="New review" />
+      <PageHeader variant="workspace" title="New review" />
       <div className="review-setup-grid">
         <div className="review-setup-column">
           <section
@@ -220,6 +225,8 @@ export default function RunSetupPanel({
             localLlmActive={localLlmActive}
             refreshKey={configVersion}
             onChange={onParallelOverridesChange}
+            seed={parallelOverridesSeed}
+            onSeed={onParallelOverridesSeed}
             onConnectModel={onConnectModel}
             workflowSteps={
               <ReviewWorkflowSteps

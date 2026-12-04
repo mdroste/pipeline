@@ -60,7 +60,7 @@ pub use artifacts::{
     open_artifact_stream, openable_artifact_path, read_artifact, read_page_artifact,
     read_pdf_artifact_bytes, read_pdf_artifact_page, stored_artifact_path,
 };
-pub use compaction::{compact_finished_runs, schedule_compaction};
+pub use compaction::{compact_finished_runs, enable_background_compaction, schedule_compaction};
 pub(crate) use history::load_latest_report_for_lineage;
 pub use history::{created_before, list_runs, load_latest_report_for_input, update_run_meta};
 pub use identity::{

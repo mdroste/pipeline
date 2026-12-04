@@ -50,8 +50,8 @@ pub(super) fn fixture_broker(parent: &Handle, nonce: &str) -> Result<Option<Brok
             }
         }
     };
-    let broker = Broker { pipe, process };
-    broker.rpc(Request::Hello { version: 1 })?;
+    let broker = Broker::new(pipe, process);
+    broker.rpc(Request::Hello { version: 2 })?;
     Ok(Some(broker))
 }
 
@@ -228,11 +228,49 @@ fn broker_rejects_unsandboxed_and_unrelated_processes() {
             id: "unregistered".into()
         })
         .is_err());
-    let Broker { pipe, process } = broker;
+    let Broker { pipe, process, .. } = broker;
     drop(pipe);
     assert_eq!(
         unsafe { WaitForSingleObject(process.0, 5000) },
         windows_sys::Win32::Foundation::WAIT_OBJECT_0,
         "Guard outlived its client connection"
     );
+}
+
+#[test]
+fn a_late_reply_to_an_earlier_call_is_not_taken_for_the_current_one() {
+    let frame = |seq: u64, result: Result<&str, &str>| {
+        serde_json::to_vec(&Reply {
+            seq,
+            result: result.map(str::to_owned).map_err(str::to_owned),
+        })
+        .unwrap()
+    };
+    let mut frames = vec![
+        frame(3, Ok("lease-for-call-3")),
+        frame(4, Ok("lease-for-call-4")),
+    ]
+    .into_iter();
+    let deadline = Instant::now() + RPC;
+    assert_eq!(
+        take_reply(4, deadline, |_| frames.next().ok_or("no reply".into())),
+        Ok("lease-for-call-4".into())
+    );
+    // Only stale replies before the deadline: the call fails, it never
+    // returns another call's answer.
+    let mut stale = vec![frame(1, Ok("old"))].into_iter();
+    assert!(take_reply(2, deadline, |_| stale
+        .next()
+        .ok_or("Firewall guard did not respond".into()))
+    .is_err());
+}
+
+#[test]
+fn only_expired_leases_end() {
+    let now = Instant::now();
+    let active = BTreeMap::from([
+        ("old".to_string(), now - Duration::from_secs(200)),
+        ("new".to_string(), now),
+    ]);
+    assert_eq!(expired_leases(&active, |since| *since, LEASE), vec!["old"]);
 }

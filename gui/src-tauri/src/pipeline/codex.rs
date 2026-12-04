@@ -49,6 +49,33 @@ fn is_session_resume_error(error: &str) -> bool {
     .any(|needle| error.contains(needle))
 }
 
+/// Errors that show the installed CLI cannot share a session: only these
+/// disable forking for the rest of the run.
+fn is_codex_session_capability_error(error: &str) -> bool {
+    is_session_resume_error(error) || error.contains("did not report a reusable thread id")
+}
+
+/// Cache a warm-up failure only when it shows a missing CLI capability. A
+/// transient failure (a 429, a timeout, a cancellation) leaves the slot empty
+/// so a later unit can warm the shared session again.
+fn remember_codex_warmup_failure(base: &mut Option<String>, error: &str) {
+    if !crate::cancellation::is_pipeline_cancellation_error(error)
+        && is_codex_session_capability_error(error)
+    {
+        *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+    }
+}
+
+/// Whether a failed shared-context call must end here instead of sending a
+/// self-contained fallback: a cancellation, an exhausted plan, a
+/// non-retryable failure, or a spent call deadline would fail it the same way.
+fn shared_failure_ends_call(error: &str) -> bool {
+    crate::cancellation::is_pipeline_cancellation_error(error)
+        || crate::pipeline::provider_error::is_usage_limit_error(error)
+        || crate::pipeline::provider_error::is_non_retryable_error(error)
+        || super::cli_process::elapsed_call_deadline().is_some()
+}
+
 /// Call `codex exec` and return the text output.
 /// Streams stderr and stdout back to the frontend as `pipeline:log` events.
 #[allow(clippy::too_many_arguments)]
@@ -128,12 +155,7 @@ pub async fn call_codex(
                     }
                 },
                 Err(error) => {
-                    // A cancelled warm-up says nothing about the CLI's
-                    // session support; leave the slot empty so a later unit
-                    // can warm the shared session again.
-                    if !crate::cancellation::is_pipeline_cancellation_error(&error) {
-                        *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
-                    }
+                    remember_codex_warmup_failure(&mut base, &error);
                     Err(error)
                 }
             }
@@ -160,11 +182,14 @@ pub async fn call_codex(
         },
         model: (!model.is_empty()).then_some(model),
     };
+    // A fork failure says the CLI broke the fork contract; a warm-up failure
+    // has already been classified above.
     let branch_result = match base_result {
         Ok(base_id) => fork_codex_thread(&base_id, &fork_spec)
             .await
-            .map(|id| (base_id, id)),
-        Err(error) => Err(error),
+            .map(|id| (base_id, id))
+            .map_err(|error| (error, true)),
+        Err(error) => Err((error, false)),
     };
 
     match branch_result {
@@ -217,16 +242,19 @@ pub async fn call_codex(
                 Err(error) => Err(error),
             }
         }
-        Err(error) => {
-            // A cancelled warm-up or fork must not disable caching for the
-            // remaining units, and dispatching a fallback call mid-cancel
-            // would spawn a fresh Codex process; propagate it instead.
-            if crate::cancellation::is_pipeline_cancellation_error(&error) {
+        Err((error, from_fork)) => {
+            // A cancelled, exhausted or timed-out warm-up or fork must not
+            // disable caching for the remaining units, and a fallback call
+            // would launch a full-context Codex process only to fail the
+            // same way; propagate it instead.
+            if shared_failure_ends_call(&error) {
                 return Err(error);
             }
-            let mut base = slot.lock().await;
-            *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
-            drop(base);
+            if from_fork || is_codex_session_capability_error(&error) {
+                let mut base = slot.lock().await;
+                *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+                drop(base);
+            }
             log(
                 app,
                 format!(

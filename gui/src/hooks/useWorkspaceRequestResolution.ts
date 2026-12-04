@@ -6,6 +6,7 @@ import { reportProblem } from "./workspace/reportProblem";
 
 export default function useWorkspaceRequestResolution(
   setRequests: Dispatch<SetStateAction<WorkbenchEvent[]>>,
+  refreshRequests: () => Promise<WorkbenchEvent[]>,
   problems: Parameters<typeof reportProblem>[0],
 ) {
   const resolving = useRef(new Set<string>());
@@ -27,8 +28,7 @@ export default function useWorkspaceRequestResolution(
       // An earlier acknowledgement may have been lost. Confirm that the
       // original request is still pending before permitting another decision.
       if (uncertain.current.has(key)) {
-        const pending = await runtimeClient.pendingRequests();
-        setRequests(pending);
+        const pending = await refreshRequests();
         uncertain.current.delete(key);
         if (!pending.some(matches)) return;
       }
@@ -44,8 +44,7 @@ export default function useWorkspaceRequestResolution(
       uncertain.current.add(key);
       report(workbenchErrorMessage(cause));
       try {
-        const pending = await runtimeClient.pendingRequests();
-        setRequests(pending);
+        await refreshRequests();
         uncertain.current.delete(key);
       } catch {
         report(

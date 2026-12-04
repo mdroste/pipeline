@@ -587,27 +587,83 @@ fn commit(
     Ok(Outcome::default())
 }
 
-/// Moves a working copy to the Trash, and says whether there was one.
-fn keep_copy(
-    context: &Context<'_>,
-    path: &str,
-    trash: &dyn Fn(&Path) -> WorkbenchResult<()>,
-) -> WorkbenchResult<bool> {
-    let target = context.git.root.join(path);
-    if fs::symlink_metadata(&target).is_err() {
-        return Ok(false);
+/// Working copies moved into hidden folders beside them while Git runs. If Git
+/// fails they go back where they were; only once it succeeds do they go to the
+/// Trash, under their own names.
+#[derive(Default)]
+struct SetAside(Vec<(PathBuf, PathBuf)>);
+
+impl SetAside {
+    /// Moves a working copy aside, and says whether there was one.
+    fn keep(&mut self, context: &Context<'_>, path: &str) -> WorkbenchResult<bool> {
+        let target = context.git.root.join(path);
+        if fs::symlink_metadata(&target).is_err() {
+            return Ok(false);
+        }
+        let root = context.git.root.canonicalize().map_err(err)?;
+        let parent = target.parent().unwrap_or(&target);
+        if !parent.canonicalize().map_err(err)?.starts_with(&root) {
+            return Err(WorkbenchError::invalid("This file left the project folder"));
+        }
+        let name = target
+            .file_name()
+            .ok_or_else(|| WorkbenchError::invalid("This file left the project folder"))?;
+        // Git's exclude file and the file list both skip this name.
+        let folder = parent.join(format!(".pipeline-apply-{}", id("discard")?));
+        fs::create_dir(&folder).map_err(err)?;
+        if let Err(error) = fs::rename(&target, folder.join(name)) {
+            let _ = fs::remove_dir(&folder);
+            return Err(err(error));
+        }
+        self.0.push((target, folder));
+        Ok(true)
     }
-    let root = context.git.root.canonicalize().map_err(err)?;
-    let parent = target.parent().unwrap_or(&target);
-    if !parent.canonicalize().map_err(err)?.starts_with(&root) {
-        return Err(WorkbenchError::invalid("This file left the project folder"));
+
+    fn held(original: &Path, folder: &Path) -> PathBuf {
+        folder.join(original.file_name().unwrap_or_default())
     }
-    trash(&target)?;
-    Ok(true)
+
+    /// Puts every copy back after a Git step failed, and adds to the error
+    /// any copy that could not go back.
+    fn put_back(self, mut error: WorkbenchError) -> WorkbenchError {
+        for (original, folder) in self.0.into_iter().rev() {
+            let back = fs::rename(Self::held(&original, &folder), &original);
+            if back.is_ok() {
+                let _ = fs::remove_dir(&folder);
+            } else {
+                error.message = format!(
+                    "{} Your copy of {} could not be put back. It is in {}.",
+                    error.message,
+                    original.display(),
+                    folder.display()
+                );
+            }
+        }
+        error
+    }
+
+    /// Sends the copies to the Trash, and says whether there were any.
+    fn trash(self, trash: &dyn Fn(&Path) -> WorkbenchResult<()>) -> WorkbenchResult<bool> {
+        let moved = !self.0.is_empty();
+        for (original, folder) in self.0 {
+            trash(&Self::held(&original, &folder)).map_err(|mut error| {
+                error.message = format!(
+                    "{} Git restored the files, but your copy of {} is still in {}.",
+                    error.message,
+                    original.display(),
+                    folder.display()
+                );
+                error
+            })?;
+            let _ = fs::remove_dir(&folder);
+        }
+        Ok(moved)
+    }
 }
 
-/// Moves the working copies to the Trash, then returns the files to their last
-/// committed state. New files are simply gone from the folder.
+/// Moves the working copies aside, returns the files to their last committed
+/// state, then moves the copies to the Trash. New files are simply gone from
+/// the folder. If Git fails, the copies go back where they were.
 fn discard(
     context: &Context<'_>,
     paths: &[String],
@@ -634,37 +690,43 @@ fn discard(
     {
         return Err(WorkbenchError::invalid("There is no commit to go back to."));
     }
-    let mut unstage = Vec::new();
-    let mut restore = Vec::new();
-    let mut moved = false;
-    for row in &chosen {
-        moved |= keep_copy(context, &row.path, trash)?;
-        match row.status.as_str() {
-            "untracked" => {}
-            "added" | "copied" => unstage.push(row.path.as_str()),
-            "renamed" => {
-                unstage.push(row.path.as_str());
-                if let Some(old) = &row.old_path {
-                    // New work may already sit at the old name.
-                    moved |= keep_copy(context, old, trash)?;
-                    restore.push(old.as_str());
+    let mut aside = SetAside::default();
+    let restored = (|| {
+        let mut unstage = Vec::new();
+        let mut restore = Vec::new();
+        for row in &chosen {
+            aside.keep(context, &row.path)?;
+            match row.status.as_str() {
+                "untracked" => {}
+                "added" | "copied" => unstage.push(row.path.as_str()),
+                "renamed" => {
+                    unstage.push(row.path.as_str());
+                    if let Some(old) = &row.old_path {
+                        // New work may already sit at the old name.
+                        aside.keep(context, old)?;
+                        restore.push(old.as_str());
+                    }
                 }
+                _ => restore.push(row.path.as_str()),
             }
-            _ => restore.push(row.path.as_str()),
         }
-    }
-    if !unstage.is_empty() {
-        with_paths(context, &["reset", "--quiet"], &unstage)?;
-    }
-    if !restore.is_empty() {
-        with_paths(
-            context,
-            &["restore", "--source=HEAD", "--staged", "--worktree"],
-            &restore,
-        )?;
+        if !unstage.is_empty() {
+            with_paths(context, &["reset", "--quiet"], &unstage)?;
+        }
+        if !restore.is_empty() {
+            with_paths(
+                context,
+                &["restore", "--source=HEAD", "--staged", "--worktree"],
+                &restore,
+            )?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = restored {
+        return Err(aside.put_back(error));
     }
     // A deleted file has no working copy, so discarding it only brings it back.
-    Ok(if moved {
+    Ok(if aside.trash(trash)? {
         Outcome::notice("Moved to the Trash.")
     } else {
         Outcome::default()
@@ -672,19 +734,30 @@ fn discard(
 }
 
 /// A `.gitignore` line matching exactly this path from the project folder.
-fn ignore_pattern(path: &str) -> String {
+fn ignore_pattern(path: &str) -> WorkbenchResult<String> {
+    if path.contains(['\n', '\r']) {
+        return Err(WorkbenchError::invalid(
+            "This name has a line break, which a .gitignore line can't hold. Rename the file, then try again.",
+        ));
+    }
+    let kept = path.trim_end_matches(' ');
     let mut pattern = String::from("/");
-    for character in path.chars() {
+    for character in kept.chars() {
         if matches!(character, '\\' | '*' | '?' | '[' | '!' | '#') {
             pattern.push('\\');
         }
         pattern.push(character);
     }
-    pattern
+    // Git drops unescaped spaces at the end of a line.
+    for _ in kept.len()..path.len() {
+        pattern.push_str("\\ ");
+    }
+    Ok(pattern)
 }
 
 fn ignore(context: &Context<'_>, path: &str) -> WorkbenchResult<Outcome> {
     let path = checked_path(path)?;
+    let pattern = ignore_pattern(path)?;
     let committed = context.status.as_ref().is_some_and(|s| s.head.is_some())
         && !context
             .git
@@ -702,7 +775,7 @@ fn ignore(context: &Context<'_>, path: &str) -> WorkbenchResult<Outcome> {
     if fs::symlink_metadata(&file).is_ok_and(|meta| !meta.is_file()) {
         return Err(WorkbenchError::invalid(".gitignore is not a regular file."));
     }
-    append_lines(&file, &format!("{}\n", ignore_pattern(path)))?;
+    append_lines(&file, &format!("{pattern}\n"))?;
     Ok(Outcome::notice(format!("Added {path} to .gitignore.")))
 }
 
@@ -738,6 +811,15 @@ fn checked_branch<'a>(context: &Context<'_>, name: &'a str) -> WorkbenchResult<&
 
 fn switch_branch(context: &Context<'_>, name: &str) -> WorkbenchResult<Outcome> {
     let name = checked_branch(context, name)?;
+    let local = format!("refs/heads/{name}");
+    if context
+        .git
+        .read(&["rev-parse", "--verify", "--quiet", &local])
+        .is_ok()
+    {
+        context.local(&["switch", "--quiet", name])?;
+        return Ok(Outcome::default());
+    }
     let branch = status::branches(context.git)
         .into_iter()
         .find(|branch| branch.name == name)
@@ -941,14 +1023,21 @@ fn resolve(
             // folder here is a submodule, which checkout leaves as it is.
             let folder =
                 fs::symlink_metadata(context.git.root.join(path)).is_ok_and(|meta| meta.is_dir());
-            let kept = !(exists && folder) && keep_copy(context, path, trash)?;
-            if exists {
-                context.local(&["checkout", flag, "--", path])?;
-                context.local(&["add", "-u", "--", path])?;
-            } else {
-                context.local(&["rm", "--quiet", "--force", "--", path])?;
+            let mut aside = SetAside::default();
+            if !(exists && folder) {
+                aside.keep(context, path)?;
             }
-            if kept {
+            let chosen = if exists {
+                context
+                    .local(&["checkout", flag, "--", path])
+                    .and_then(|_| context.local(&["add", "-u", "--", path]))
+            } else {
+                context.local(&["rm", "--quiet", "--force", "--", path])
+            };
+            if let Err(error) = chosen {
+                return Err(aside.put_back(error));
+            }
+            if aside.trash(trash)? {
                 return Ok(Outcome::notice("Your previous copy is in the Trash."));
             }
         }
@@ -1019,8 +1108,12 @@ mod parse_tests {
 
     #[test]
     fn ignore_lines_match_only_the_literal_path() {
-        assert_eq!(ignore_pattern("data/raw.csv"), "/data/raw.csv");
-        assert_eq!(ignore_pattern("a[1]*.dta"), "/a\\[1]\\*.dta");
+        assert_eq!(ignore_pattern("data/raw.csv").unwrap(), "/data/raw.csv");
+        assert_eq!(ignore_pattern("a[1]*.dta").unwrap(), "/a\\[1]\\*.dta");
+        assert_eq!(ignore_pattern("draft  ").unwrap(), "/draft\\ \\ ");
+        assert_eq!(ignore_pattern("a b.txt").unwrap(), "/a b.txt");
+        assert!(ignore_pattern("a\nb").is_err());
+        assert!(ignore_pattern("a\rb").is_err());
     }
 
     #[test]

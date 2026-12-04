@@ -110,11 +110,24 @@ describe("findUnknownPlaceholders", () => {
     expect(hits).toHaveLength(0);
   });
 
+  it("does not warn about TeX command arguments and scripts", () => {
+    const hits = findUnknownPlaceholders(
+      String.raw`Write \frac{a}{b}, \cite{smith2020}, \cite[p. 3]{jones}, \emph{note}, \textbf{bold}, x^{n} and y_{i}; avoid {typo}.`,
+      { kind: "merge" },
+    );
+    expect(hits.map((hit) => hit.match)).toEqual(["{typo}"]);
+  });
+
   it("reports 1-based line numbers", () => {
     const hits = findUnknownPlaceholders("line one\nline {nope} two", {
       kind: "orientation",
     });
     expect(hits[0].line).toBe(2);
+    expect(
+      findUnknownPlaceholders("{a}\n\n{b} {c}\n{d}", { kind: "merge" }).map(
+        (hit) => hit.line,
+      ),
+    ).toEqual([1, 3, 3, 4]);
   });
 
   it("recognizes live catalog placeholders only for Auto Review orientation prompts", () => {

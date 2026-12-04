@@ -32,7 +32,7 @@ export default function ReviewHistoryTrash({
         </span>
         <button
           onClick={refresh}
-          className="ml-auto text-xs text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
+          className="ml-auto text-ui-label text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
         >
           Refresh Trash
         </button>
@@ -62,13 +62,13 @@ export default function ReviewHistoryTrash({
               </div>
               <button
                 onClick={() => restore(run)}
-                className="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                className="px-2 py-1 text-ui-label rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
               >
                 Restore
               </button>
               <button
                 onClick={() => remove(run)}
-                className="px-2 py-1 text-xs rounded text-danger hover:text-danger"
+                className="px-2 py-1 text-ui-label rounded text-danger hover:text-danger"
               >
                 Delete forever
               </button>

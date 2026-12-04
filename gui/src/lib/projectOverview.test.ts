@@ -379,6 +379,14 @@ describe("out of sync", () => {
     data.settings.body.manuscriptRevisionId = "old";
     expect(row(syncBlock(data), "superseded")).toBeDefined();
   });
+
+  it("does not report an earlier version when no primary is chosen but the reference is current", () => {
+    const data = home({ papers: [paper("rev", "2026-09-20T10:00:00Z")] });
+    data.settings.body.manuscriptRevisionId = "rev";
+    data.settings.body.primaryDocumentId = null;
+    expect(currentManuscript(data).superseded).toBe(false);
+    expect(row(syncBlock(data), "superseded")).toBeUndefined();
+  });
 });
 
 describe("revision round", () => {

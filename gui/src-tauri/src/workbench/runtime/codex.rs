@@ -132,10 +132,59 @@ pub(crate) async fn codex_reconcile_session(
     } else {
         reconcile_codex_thread(&app, &session_id).await
     };
-    if settle_abandoned_turns(&app, session_id).await? {
+    // Reconciliation has re-projected each native turn onto the current
+    // binding by now, so what still lies open on a retired one is an orphan.
+    let retired = reconciled.is_ok() && close_retired_turns(session_id.clone()).await?;
+    if settle_abandoned_turns(&app, session_id).await? || retired {
         return Ok(true);
     }
     reconciled
+}
+
+/// Marks interrupted the open turns left on this conversation's retired Codex
+/// bindings. A new App Server connection binds the thread afresh and leaves
+/// the old binding's open turns behind, and nothing else ever closes them.
+async fn close_retired_turns(session_id: String) -> Result<bool, RuntimeCommandError> {
+    Ok(run_store(move |store| {
+        let mut closed = false;
+        for (binding, namespace, thread) in store.retired_bindings_with_open_turns(&session_id)? {
+            if matches!(
+                namespace.as_str(),
+                crate::workbench::api::NAMESPACE | crate::workbench::claude::NAMESPACE
+            ) {
+                continue;
+            }
+            for turn in store.open_provider_turns(&binding)? {
+                if turn_is_abandoned(&thread, &turn) {
+                    project_interrupted(&store, &binding, &thread, turn)?;
+                    closed = true;
+                }
+            }
+        }
+        Ok(closed)
+    })
+    .await?)
+}
+
+fn project_interrupted(
+    store: &crate::workbench::store::Store,
+    binding: &str,
+    thread: &str,
+    turn: String,
+) -> WorkbenchResult<()> {
+    let event = crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
+        epoch: crate::workbench::api::next_epoch(),
+        thread_id: thread.to_string(),
+        turn: json!({
+            "id": turn,
+            "status": "interrupted",
+            "error": {"message": "The connection ended; this turn was not replayed."}
+        }),
+        turn_id: turn,
+        status: "interrupted".into(),
+    };
+    store.project_codex_event(binding, &event)?;
+    Ok(())
 }
 
 /// Closes open turns on the conversation's Codex binding that nothing owns, as
@@ -198,18 +247,7 @@ pub(crate) async fn close_abandoned_turns(
             if !turn_is_abandoned(&thread, &turn) {
                 continue;
             }
-            let event = crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
-                epoch: crate::workbench::api::next_epoch(),
-                thread_id: thread.clone(),
-                turn: json!({
-                    "id": turn,
-                    "status": "interrupted",
-                    "error": {"message": "The connection ended; this turn was not replayed."}
-                }),
-                turn_id: turn,
-                status: "interrupted".into(),
-            };
-            store.project_codex_event(&binding, &event)?;
+            project_interrupted(&store, &binding, &thread, turn)?;
         }
         Ok(())
     })

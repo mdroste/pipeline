@@ -127,6 +127,7 @@ it("titles the page without repeating the product name", async () => {
 it("prepares a concrete scope before starting work", async () => {
   render(<TasksPage initialSessionId="session" />);
   await screen.findByRole("option", { name: "Research idea" });
+  fireEvent.click(screen.getByRole("button", { name: "Change type" }));
   fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "Continue the idea" },
@@ -191,6 +192,31 @@ it("handles task errors emitted by the native coordinator", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Another instance owns task execution",
   );
+});
+it("keeps a coordinator error through later refreshes until it is dismissed", async () => {
+  render(<TasksPage />);
+  await screen.findByText("No active automations.");
+  act(() =>
+    mocks.listeners.get("tasks:error")?.({
+      payload: "Completion publish failed; retrying",
+    }),
+  );
+  await screen.findByRole("alert");
+  const lists = () =>
+    mocks.invoke.mock.calls.filter(([command]) => command === "automation_list")
+      .length;
+  const before = lists();
+  act(() => mocks.listeners.get("tasks:changed")?.({ payload: null }));
+  await waitFor(() => expect(lists()).toBeGreaterThan(before));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenLastCalledWith("task_storage_issues"),
+  );
+  await act(async () => {});
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Completion publish failed; retrying",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("inspects the retained operation for a prior attempt after retry", async () => {
@@ -326,6 +352,7 @@ it("reloads repeated task links and reports unsaved builder edits", async () => 
     />,
   );
   await screen.findByRole("option", { name: "Research idea" });
+  fireEvent.click(screen.getByRole("button", { name: "Change type" }));
   fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "Keep this draft" },
@@ -351,46 +378,30 @@ it("reloads repeated task links and reports unsaved builder edits", async () => 
   expect(dirty).toHaveBeenLastCalledWith(false);
 });
 
-it("asks before an in-page action discards an unsaved automation draft", async () => {
-  const summary = {
-    kind: "task",
-    id: "test-run",
-    name: "Workspace follow-up",
-    state: "draft",
-    reason: null,
-    dueAt: null,
-  };
-  const implementation = mocks.invoke.getMockImplementation()!;
-  mocks.invoke.mockImplementation((command, ...args) =>
-    command === "automation_list"
-      ? Promise.resolve([summary])
-      : implementation(command, ...args),
-  );
+it("retains drafts when changing type or closing setup and discards only explicitly", async () => {
   render(<TasksPage initialSessionId="session" />);
   await screen.findByRole("option", { name: "Research idea" });
   fireEvent.change(screen.getByLabelText("Idea or instructions"), {
     target: { value: "Keep this draft" },
   });
-
-  mocks.confirmDialog.mockResolvedValue(false);
-  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
-  await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole("button", { name: "Change type" }));
-  await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole("tab", { name: "History" }));
-  await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(3));
-  expect(screen.getByLabelText("Idea or instructions")).toHaveValue(
+  fireEvent.click(screen.getByRole("button", { name: "Review and revise" }));
+  expect(await screen.findByLabelText("Idea or instructions")).toHaveValue(
     "Keep this draft",
   );
-  expect(mocks.invoke).not.toHaveBeenCalledWith("task_get", expect.anything());
-
-  mocks.confirmDialog.mockResolvedValue(true);
   fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
   fireEvent.click(
-    await screen.findByRole("button", { name: /Workspace follow-up/ }),
+    await screen.findByRole("button", { name: "+ New automation" }),
   );
-  await screen.findByRole("region", { name: "Automation details" });
-  expect(screen.queryByLabelText("Idea or instructions")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Review and revise" }));
+  expect(await screen.findByLabelText("Idea or instructions")).toHaveValue(
+    "Keep this draft",
+  );
+  expect(mocks.confirmDialog).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+  expect(
+    localStorage.getItem("pipeline.automation.review.draft.v1"),
+  ).toBeNull();
 });
 
 it("offers the full action limit the automation validator accepts", async () => {
@@ -698,4 +709,42 @@ it("opens the prepared research scope from the shared chooser before starting", 
       ([name]) => name === "mission_control" || name === "task_control",
     ),
   ).toBe(false);
+});
+
+it("clears incompatible type and status filters when switching to schedules", async () => {
+  render(<TasksPage />);
+  await screen.findByRole("combobox", { name: "Automation type" });
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Search automations" }),
+    { target: { value: "Follow-up" } },
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Automation type" }), {
+    target: { value: "research" },
+  });
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Automation status" }),
+    { target: { value: "running" } },
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Automation status" }),
+    ).toHaveValue(""),
+  );
+  expect(
+    screen.getByRole("textbox", { name: "Search automations" }),
+  ).toHaveValue("Follow-up");
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Automation status" }),
+    { target: { value: "enabled" } },
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Active" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Automation type" }),
+    ).toHaveValue(""),
+  );
+  expect(
+    screen.getByRole("combobox", { name: "Automation status" }),
+  ).toHaveValue("");
 });

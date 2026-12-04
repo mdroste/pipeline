@@ -279,13 +279,26 @@ pub fn propose_evidence(
         .transpose()?
         .map(|(_, encoded)| encoded);
     let mut connection = open_connection(store)?;
+    // The target is read in the same transaction as the insert, so a paper
+    // revision selected in between cannot leave the link's freshness wrong.
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| WorkbenchError::storage("Failed to start evidence proposal", error))?;
     let dependency_hash = target_hash(
-        &connection,
+        &transaction,
         &request.workspace_id,
         &request.target_type,
         &request.target_id,
     )?;
-    let claim_exists: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM claim_versions v JOIN claims c ON c.id = v.claim_id WHERE v.id = ?1 AND c.workspace_id = ?2)", params![request.claim_version_id, request.workspace_id], |row| row.get(0)).map_err(|error| WorkbenchError::storage("Failed to validate evidence claim", error))?;
+    let superseded = request.target_type == "paper_revision"
+        && transaction
+            .query_row(
+                "SELECT p.current_revision_id IS NOT NULL AND p.current_revision_id <> pr.id FROM paper_revisions pr JOIN papers p ON p.id = pr.paper_id WHERE pr.id = ?1 AND p.workspace_id = ?2",
+                params![request.target_id, request.workspace_id],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(|error| WorkbenchError::storage("Failed to read the selected paper revision", error))?;
+    let claim_exists: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM claim_versions v JOIN claims c ON c.id = v.claim_id WHERE v.id = ?1 AND c.workspace_id = ?2)", params![request.claim_version_id, request.workspace_id], |row| row.get(0)).map_err(|error| WorkbenchError::storage("Failed to validate evidence claim", error))?;
     if !claim_exists {
         return Err(WorkbenchError::invalid(
             "Claim version was not found in this workspace",
@@ -293,20 +306,19 @@ pub fn propose_evidence(
     }
     let id = new_id("evidence")?;
     let timestamp = now();
-    let transaction = connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| WorkbenchError::storage("Failed to start evidence proposal", error))?;
     let assessment = if model_origin {
         "model_assessed"
     } else {
         "not_checked"
     };
-    let freshness = if dependency_hash.is_some() {
-        "current"
-    } else {
-        "unknown"
+    // Links to a revision other than the selected one were marked stale when
+    // that one was selected, so a new link to it starts stale too.
+    let (freshness, stale_reason) = match (&dependency_hash, superseded) {
+        (None, _) => ("unknown", None),
+        (Some(_), true) => ("stale", Some("Another paper revision was selected")),
+        (Some(_), false) => ("current", None),
     };
-    transaction.execute("INSERT INTO evidence_links (id, workspace_id, claim_version_id, target_type, target_id, locator_json, relation, assessment, assessor, dependency_hash, freshness, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)", params![id, request.workspace_id, request.claim_version_id, request.target_type, request.target_id, locator, request.relation, assessment, assessor, dependency_hash, freshness, timestamp]).map_err(|error| WorkbenchError::storage("Failed to create evidence proposal", error))?;
+    transaction.execute("INSERT INTO evidence_links (id, workspace_id, claim_version_id, target_type, target_id, locator_json, relation, assessment, assessor, dependency_hash, freshness, stale_reason, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)", params![id, request.workspace_id, request.claim_version_id, request.target_type, request.target_id, locator, request.relation, assessment, assessor, dependency_hash, freshness, stale_reason, timestamp]).map_err(|error| WorkbenchError::storage("Failed to create evidence proposal", error))?;
     append_change(
         &transaction,
         &request.operation_id,

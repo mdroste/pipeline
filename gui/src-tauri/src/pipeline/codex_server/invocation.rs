@@ -44,11 +44,101 @@ impl Attempt {
             &serde_json::to_vec_pretty(&self.record).map_err(|e| e.to_string())?,
         )
     }
+
+    /// Settle the call from its finished turn in one receipt write: outcome,
+    /// usage and report or native error. Then delete the native thread.
+    async fn finish(
+        &mut self,
+        state: &str,
+        native_error: Option<Value>,
+        result: Result<String, String>,
+        usage: Option<logging::CallUsage>,
+    ) -> Result<String, String> {
+        self.terminal = true;
+        self.record["state"] = json!(state);
+        self.record["usage"] = usage.map_or(Value::Null, |usage| json!(usage));
+        self.record["finished_at"] = json!(chrono::Utc::now().to_rfc3339());
+        if let Some(error) = native_error {
+            self.record["native_error"] = error;
+        }
+        if let Ok(output) = &result {
+            self.record["output"] = json!(output);
+        }
+        self.save()?;
+        self.forget_thread().await;
+        result
+    }
+
+    /// Delete the native thread of a settled call and note it in the receipt.
+    /// Only for receipts that will never need `thread/read` again.
+    async fn forget_thread(&mut self) {
+        let Some(thread) = self.thread.clone() else {
+            return;
+        };
+        let deleted = delete_thread(&self.connection, &thread).await.is_ok();
+        self.record["native_thread_deleted"] = json!(deleted);
+        let _ = self.save();
+        if !deleted {
+            let _ = self
+                .connection
+                .native
+                .client
+                .request(
+                    "thread/unsubscribe",
+                    json!({"threadId":thread}),
+                    Duration::from_secs(3),
+                )
+                .await;
+        }
+    }
+}
+
+/// Codex keeps every non-ephemeral thread on disk (a rollout with the whole
+/// prompt, tool results and output, plus index rows). A settled call's
+/// receipt never needs the thread again, so delete it rather than let the
+/// review Codex home grow without limit.
+pub(super) async fn delete_thread(
+    c: &Connection,
+    thread: &str,
+) -> Result<Value, crate::agent_runtime::codex::RequestError> {
+    c.native
+        .client
+        .request(
+            "thread/delete",
+            json!({"threadId":thread}),
+            Duration::from_secs(3),
+        )
+        .await
+}
+
+/// [`Attempt::forget_thread`] for the cleanup task, which owns a copy of the
+/// receipt instead of the guard.
+async fn forget_settled_thread(
+    c: &Connection,
+    thread: &str,
+    path: &std::path::Path,
+    record: &mut Value,
+) {
+    record["native_thread_deleted"] = json!(delete_thread(c, thread).await.is_ok());
+    let _ = private_write(path, &serde_json::to_vec_pretty(record).unwrap_or_default());
 }
 
 impl Drop for Attempt {
     fn drop(&mut self) {
         if self.terminal {
+            // A settled call cut short before its thread was deleted (a failed
+            // receipt write, say) still releases the thread now rather than
+            // leave it loaded until the next startup.
+            if self.record.get("native_thread_deleted").is_none() {
+                if let Some(thread) = self.thread.clone() {
+                    let c = self.connection.clone();
+                    let path = self.path.clone();
+                    let mut record = self.record.clone();
+                    tokio::spawn(async move {
+                        forget_settled_thread(&c, &thread, &path, &mut record).await;
+                    });
+                }
+            }
             return;
         }
         let c = self.connection.clone();
@@ -68,77 +158,90 @@ impl Drop for Attempt {
                 &path,
                 &serde_json::to_vec_pretty(&record).unwrap_or_default(),
             );
-            if let (Some(thread), Some(turn)) = (thread, turn) {
-                let mut events = c.native.client.subscribe();
-                let interrupted = c
-                    .native
-                    .client
-                    .request(
-                        "turn/interrupt",
-                        json!({"threadId":thread,"turnId":turn}),
-                        Duration::from_secs(3),
-                    )
-                    .await;
-                if interrupted.is_ok() {
-                    let terminal = tokio::time::timeout(Duration::from_secs(3), async {
-                        loop {
-                            match events.recv().await {
-                                Ok(NormalizedEvent::TurnCompleted {
-                                    thread_id, turn_id, ..
-                                }) if thread_id == thread && turn_id == turn => return true,
-                                Ok(NormalizedEvent::ConnectionClosed { .. }) | Err(_) => {
-                                    return false
+            match (thread.as_deref(), turn.as_deref()) {
+                (Some(thread), Some(turn)) => {
+                    let mut events = c.native.client.subscribe();
+                    let interrupted = c
+                        .native
+                        .client
+                        .request(
+                            "turn/interrupt",
+                            json!({"threadId":thread,"turnId":turn}),
+                            Duration::from_secs(3),
+                        )
+                        .await;
+                    if interrupted.is_ok() {
+                        let terminal = tokio::time::timeout(Duration::from_secs(3), async {
+                            loop {
+                                match events.recv().await {
+                                    Ok(NormalizedEvent::TurnCompleted {
+                                        thread_id,
+                                        turn_id,
+                                        ..
+                                    }) if thread_id == thread && turn_id == turn => return true,
+                                    Ok(NormalizedEvent::ConnectionClosed { .. }) | Err(_) => {
+                                        return false
+                                    }
+                                    _ => {}
                                 }
-                                _ => {}
                             }
-                        }
-                    })
-                    .await
-                    .unwrap_or(false);
-                    if terminal {
-                        record["cleanup"] = json!("interrupted_terminal_observed");
-                        let _ = private_write(
-                            &path,
-                            &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-                        );
-                        return;
-                    }
-                }
-                // Completion can precede subscription or an interrupt response.
-                if let Ok(snapshot) = c
-                    .native
-                    .client
-                    .request(
-                        "thread/read",
-                        json!({"threadId":thread,"includeTurns":true}),
-                        Duration::from_secs(3),
-                    )
-                    .await
-                {
-                    if snapshot["thread"]["turns"].as_array().is_some_and(|turns| {
-                        turns.iter().any(|t| {
-                            t["id"] == turn
-                                && matches!(
-                                    t["status"].as_str(),
-                                    Some("completed" | "failed" | "interrupted")
-                                )
                         })
-                    }) {
-                        record["cleanup"] = json!("terminal_reconciled");
-                        let _ = private_write(
-                            &path,
-                            &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-                        );
-                        return;
+                        .await
+                        .unwrap_or(false);
+                        if terminal {
+                            record["cleanup"] = json!("interrupted_terminal_observed");
+                            let _ = private_write(
+                                &path,
+                                &serde_json::to_vec_pretty(&record).unwrap_or_default(),
+                            );
+                            forget_settled_thread(&c, thread, &path, &mut record).await;
+                            return;
+                        }
+                    }
+                    // Completion can precede subscription or an interrupt response.
+                    if let Ok(snapshot) = c
+                        .native
+                        .client
+                        .request(
+                            "thread/read",
+                            json!({"threadId":thread,"includeTurns":true}),
+                            Duration::from_secs(3),
+                        )
+                        .await
+                    {
+                        if snapshot["thread"]["turns"].as_array().is_some_and(|turns| {
+                            turns.iter().any(|t| {
+                                t["id"] == turn
+                                    && matches!(
+                                        t["status"].as_str(),
+                                        Some("completed" | "failed" | "interrupted")
+                                    )
+                            })
+                        }) {
+                            record["cleanup"] = json!("terminal_reconciled");
+                            let _ = private_write(
+                                &path,
+                                &serde_json::to_vec_pretty(&record).unwrap_or_default(),
+                            );
+                            forget_settled_thread(&c, thread, &path, &mut record).await;
+                            return;
+                        }
                     }
                 }
-            } else if record["state_before_drop"] == "prepared" {
-                record["state"] = json!("not_submitted");
-                let _ = private_write(
-                    &path,
-                    &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-                );
-                return;
+                // Nothing was submitted. A thread started for the call (one that
+                // then failed validation) is settled too, so delete it.
+                (thread, None) if record["state_before_drop"] == "prepared" => {
+                    record["state"] = json!("not_submitted");
+                    let _ = private_write(
+                        &path,
+                        &serde_json::to_vec_pretty(&record).unwrap_or_default(),
+                    );
+                    if let Some(thread) = thread {
+                        forget_settled_thread(&c, thread, &path, &mut record).await;
+                    }
+                    return;
+                }
+                _ => {}
             }
             c.native.terminate().await;
         });
@@ -293,11 +396,14 @@ pub(super) async fn run_connected(
         service_name: "pipeline_workflows",
         config: Some(json!({"web_search":if allowed_tools.contains(&"WebSearch") {"live"} else {"disabled"}})),
     }).await.map_err(|e| format!("[codex-capability] Cannot start Workflow thread: {e}"))?;
-    validate_thread(&start, &c.cwd, model)?;
     let thread = start["thread"]["id"]
         .as_str()
         .ok_or("[codex-capability] Missing thread identity")?
         .to_string();
+    // Known before validation, so a thread that fails it is still deleted.
+    attempt.thread = Some(thread.clone());
+    attempt.record["thread_id"] = json!(thread);
+    validate_thread(&start, &c.cwd, model)?;
     // Tool calls must never be lost to event-queue lag: take them through the
     // thread's lossless request channel for the life of this call.
     let mut requests = c.native.client.server_request_sink(&thread);
@@ -307,8 +413,6 @@ pub(super) async fn run_connected(
         .validate_model_selection(effective_model, effort)
         .await
         .map_err(|e| format!("[codex-capability] {e}"))?;
-    attempt.thread = Some(thread.clone());
-    attempt.record["thread_id"] = json!(thread);
     attempt.record["model_reported"] = json!(effective_model);
     attempt.record["state"] = json!("submitting");
     attempt.record["state_before_drop"] = json!("submitting");
@@ -336,6 +440,7 @@ pub(super) async fn run_connected(
             attempt.terminal = true;
             attempt.record["state"] = json!("rejected");
             attempt.save()?;
+            attempt.forget_thread().await;
             return Err(format!("[codex-rejected] {}", error.message));
         }
         Err(error) => return Err(format!("{UNKNOWN} {error}")),
@@ -352,6 +457,9 @@ pub(super) async fn run_connected(
     let mut output_bytes = 0usize;
     let mut lagged = false;
     let mut response_preview = logging::ResponsePreview::default();
+    // Every exit from the turn, including the early failures below, reports
+    // the tokens the turn has used so far, exactly once.
+    let result: Result<String, String> = async {
     loop {
         let next = tokio::select! {
             biased;
@@ -434,12 +542,13 @@ pub(super) async fn run_connected(
                         return Err("[codex-capability] Workflow tool budget exhausted".into());
                     }
                     let name = params["tool"].as_str().unwrap_or_default();
-                    attempt.record["pending_tool"] = json!({"call_id":call_id,"tool":name,"arguments_sha256":hash(&params["arguments"].to_string())});
-                    attempt.save()?;
                     let result = tools.execute(app, name, &params["arguments"]).await;
-                    attempt.record["pending_tool"] = Value::Null;
-                    attempt.save()?;
                     tool_results.insert(call_id, (fingerprint, result.clone()));
+                    // Kept in memory and written with the next state change:
+                    // rewriting the whole receipt around every tool call cost
+                    // two full writes each.
+                    attempt.record["tool_calls"] = json!(tool_results.len());
+                    attempt.record["last_tool"] = json!(name);
                     result
                 };
                 c.native
@@ -463,54 +572,34 @@ pub(super) async fn run_connected(
                 turn: terminal,
                 ..
             }) if thread_id == thread && turn_id == turn => {
-                attempt.terminal = true;
-                attempt.record["state"] = json!(status);
-                attempt.record["usage"] = if usage_available {
-                    json!(usage)
-                } else {
-                    Value::Null
-                };
-                attempt.record["finished_at"] = json!(chrono::Utc::now().to_rfc3339());
-                attempt.save()?;
-                logging::emit_usage(app, usage);
-                let result = if status != "completed" {
-                    attempt.record["native_error"] = terminal["error"].clone();
-                    Err(native_error(
-                        terminal.get("error").filter(|e| !e.is_null()),
-                        &status,
-                    ))
-                } else if lagged {
-                    // Item events may have been skipped; the thread is the
-                    // source of truth for the finished turn's items.
-                    attempt.record["state"] = json!("completed_reconciled");
-                    match read_turn(&c, &thread, &turn).await {
-                        Ok(snapshot) => snapshot["items"]
-                            .as_array()
-                            .ok_or_else(|| format!("{UNKNOWN} Reconciliation omitted items"))
-                            .and_then(|values| final_answer(values.iter())),
-                        Err(error) => Err(error),
-                    }
-                } else {
-                    final_answer(items.values())
-                };
-                if let Ok(output) = &result {
-                    attempt.record["output"] = json!(output);
+                let usage = usage_available.then_some(usage);
+                if status != "completed" {
+                    let message =
+                        native_error(terminal.get("error").filter(|e| !e.is_null()), &status);
+                    return attempt
+                        .finish(&status, Some(terminal["error"].clone()), Err(message), usage)
+                        .await;
                 }
+                if !lagged {
+                    return attempt
+                        .finish("completed", None, final_answer(items.values()), usage)
+                        .await;
+                }
+                // Item events may have been skipped; the thread is the source
+                // of truth for the finished turn's items. Record the outcome
+                // first, so a failed read leaves a settled receipt.
+                attempt.terminal = true;
+                attempt.record["state"] = json!("completed");
                 attempt.save()?;
-                let _ = c
-                    .native
-                    .client
-                    .request(
-                        "thread/unsubscribe",
-                        json!({"threadId":thread}),
-                        Duration::from_secs(3),
-                    )
+                let result = read_turn(&c, &thread, &turn)
+                    .await
+                    .and_then(|snapshot| turn_answer(&snapshot));
+                return attempt
+                    .finish("completed_reconciled", None, result, usage)
                     .await;
-                return result;
             }
             Ok(NormalizedEvent::ConnectionClosed { .. })
             | Err(broadcast::error::RecvError::Closed) => {
-                logging::emit_usage(app, usage);
                 return Err(format!("{UNKNOWN} Workflow App Server disconnected after submission; inspect attempt {id}"));
             }
             Err(broadcast::error::RecvError::Lagged(skipped)) => {
@@ -521,32 +610,49 @@ pub(super) async fn run_connected(
                     format!("[App Server] {label}: event stream lagged by {skipped}; reconciling from the thread"),
                 );
                 let terminal = read_turn(&c, &thread, &turn).await?;
-                if terminal["status"] == "completed" {
-                    let values = terminal["items"]
-                        .as_array()
-                        .ok_or_else(|| format!("{UNKNOWN} Reconciliation omitted items"))?;
-                    let result = final_answer(values.iter())?;
-                    attempt.terminal = true;
-                    attempt.record["state"] = json!("completed_reconciled");
-                    attempt.record["output"] = json!(result);
-                    attempt.record["usage"] = if usage_available {
-                        json!(usage)
-                    } else {
-                        Value::Null
-                    };
-                    attempt.save()?;
-                    logging::emit_usage(app, usage);
-                    return Ok(result);
+                let usage_so_far = usage_available.then_some(usage);
+                match terminal["status"].as_str() {
+                    // The turn is still running: tool requests arrive through
+                    // the lossless sink, so keep waiting and reconcile items at
+                    // the end.
+                    Some("inProgress") | None => {
+                        lagged = true;
+                        attempt.record["lagged"] = json!(true);
+                        attempt.save()?;
+                    }
+                    // The skipped events may have held this turn's own
+                    // turn/completed, which will never arrive now.
+                    Some("completed") => {
+                        return attempt
+                            .finish(
+                                "completed_reconciled",
+                                None,
+                                turn_answer(&terminal),
+                                usage_so_far,
+                            )
+                            .await;
+                    }
+                    Some(status) => {
+                        let message =
+                            native_error(terminal.get("error").filter(|e| !e.is_null()), status);
+                        return attempt
+                            .finish(
+                                status,
+                                Some(terminal["error"].clone()),
+                                Err(message),
+                                usage_so_far,
+                            )
+                            .await;
+                    }
                 }
-                // The turn is still running: tool requests arrive through the
-                // lossless sink, so keep waiting and reconcile items at the end.
-                lagged = true;
-                attempt.record["lagged"] = json!(true);
-                attempt.save()?;
             }
             _ => {}
         }
     }
+    }
+    .await;
+    logging::emit_usage(app, usage);
+    result
 }
 
 /// The submitted turn as the App Server records it (thread/read), used to
@@ -593,6 +699,14 @@ pub(super) fn validate_thread(
     } else {
         Err("[codex-capability] App Server did not honor the Workflow provider, instruction, model or filesystem contract".into())
     }
+}
+
+/// The report in a turn read back from the thread.
+fn turn_answer(turn: &Value) -> Result<String, String> {
+    turn["items"]
+        .as_array()
+        .ok_or_else(|| format!("{UNKNOWN} Reconciliation omitted items"))
+        .and_then(|values| final_answer(values.iter()))
 }
 
 fn final_answer<'a>(items: impl Iterator<Item = &'a Value>) -> Result<String, String> {

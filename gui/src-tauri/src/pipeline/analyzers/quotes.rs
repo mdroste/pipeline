@@ -9,12 +9,14 @@
 //!   whitespace is collapsed (extraction line breaks are not differences).
 //! - `verified_with_normalization`: it occurs there only after typographic
 //!   folding (see `fold.rs`), after LaTeX markup is removed, as ordered
-//!   segments around an ellipsis, or without a leading or trailing ellipsis.
+//!   segments around an ellipsis that lie close together, or without a
+//!   leading or trailing ellipsis.
 //! - `partially_verified`: it occurs elsewhere in the document
 //!   (`locator_mismatch`), its cited node does not exist (`locator_unknown`),
 //!   or only a close paraphrase was found (`paraphrase_suspected`).
 //! - `not_found`; `not_checkable` when there is no quote, the locator is
-//!   external, or the cited file was not captured. A quote missing from the
+//!   external, or the cited file was not captured (`source_not_captured`) or
+//!   is binary (`source_not_text`). A quote missing from the
 //!   document is external when its evidence also names a URL or DOI, because
 //!   `findings-v1` has no URL field and its evidence can only say so in the
 //!   description.
@@ -23,6 +25,7 @@ use super::fold::{fold, tokens, Fold};
 use crate::document_bundle::DocumentBundle;
 use crate::models::{FindingEvidence, NamedRunProduct, RunProducts};
 use serde::Serialize;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 
 pub const VERIFIER_VERSION: &str = "evidence-verify-1";
@@ -55,11 +58,25 @@ struct Piece<'a> {
     text: &'a str,
 }
 
+/// Largest gap of folded text allowed between consecutive ellipsis segments,
+/// so phrases stitched from distant sections do not verify.
+const MAX_ELLIPSIS_GAP_BYTES: usize = 1_500;
+/// Occurrences of one quote examined when looking for one at its cited line.
+const MAX_OCCURRENCES: usize = 10_000;
+/// Position of the typographic level in `modes()`, used for paraphrase overlap.
+const TYPOGRAPHIC: usize = 1;
+/// Captured source files kept folded at once while verifying one run.
+const MAX_CACHED_SOURCES: usize = 8;
+
 /// Pieces folded at one level and joined by single spaces. `starts[i]` is
 /// where piece `i` begins, so a match is attributed without a per-byte map.
+/// A piece's folded-to-original map is built the first time a match lands
+/// in it and then reused.
 struct Scope {
     text: String,
     starts: Vec<usize>,
+    mode: Fold,
+    maps: Vec<OnceCell<Vec<usize>>>,
 }
 
 impl Scope {
@@ -73,13 +90,79 @@ impl Scope {
             starts.push(text.len());
             text.push_str(&fold(piece.text, mode).text);
         }
-        Self { text, starts }
+        Self {
+            text,
+            starts,
+            mode,
+            maps: pieces.iter().map(|_| OnceCell::new()).collect(),
+        }
     }
 
     fn piece_at(&self, offset: usize) -> usize {
         self.starts
             .partition_point(|start| *start <= offset)
             .saturating_sub(1)
+    }
+
+    fn map(&self, pieces: &[Piece<'_>], index: usize) -> &[usize] {
+        self.maps[index].get_or_init(|| fold(pieces[index].text, self.mode).map)
+    }
+}
+
+/// Unbuilt scopes, one per folding level in `modes()` order.
+fn lazy_scopes(count: usize) -> Vec<OnceCell<Scope>> {
+    (0..count).map(|_| OnceCell::new()).collect()
+}
+
+/// A captured source file, folded on first use and shared by every evidence
+/// item that cites it.
+struct SourceText {
+    text: String,
+    /// Byte offsets of each line feed, for line numbers by binary search.
+    newlines: Vec<usize>,
+    binary: bool,
+    /// One per level of `modes(true)`; `modes(false)` is a prefix of it.
+    scopes: Vec<OnceCell<Scope>>,
+}
+
+impl SourceText {
+    fn new(text: String) -> Self {
+        Self {
+            newlines: text.match_indices('\n').map(|(at, _)| at).collect(),
+            binary: text.contains('\0'),
+            scopes: lazy_scopes(modes(true).len()),
+            text,
+        }
+    }
+
+    fn line_of(&self, offset: usize) -> u32 {
+        self.newlines.partition_point(|at| *at < offset) as u32 + 1
+    }
+}
+
+/// Reads each cited source file once per run, keeping a few folded at a time.
+struct Sources<'r> {
+    read: &'r mut dyn FnMut(&str) -> Option<String>,
+    cache: HashMap<String, Option<SourceText>>,
+}
+
+impl<'r> Sources<'r> {
+    fn new(read: &'r mut dyn FnMut(&str) -> Option<String>) -> Self {
+        Self {
+            read,
+            cache: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, path: &str) -> Option<&SourceText> {
+        if !self.cache.contains_key(path) {
+            if self.cache.len() >= MAX_CACHED_SOURCES {
+                self.cache.clear();
+            }
+            let text = (self.read)(path).map(SourceText::new);
+            self.cache.insert(path.to_string(), text);
+        }
+        self.cache.get(path).and_then(Option::as_ref)
     }
 }
 
@@ -147,7 +230,8 @@ pub struct DocumentIndex<'a> {
     node_positions: HashMap<&'a str, usize>,
     latex: bool,
     too_large: bool,
-    document: Vec<Scope>,
+    /// Whole-document scopes in `modes()` order, folded on first use.
+    document: Vec<OnceCell<Scope>>,
 }
 
 impl<'a> DocumentIndex<'a> {
@@ -190,14 +274,7 @@ impl<'a> DocumentIndex<'a> {
             .filter(|(_, piece)| !piece.node_id.is_empty())
             .map(|(index, piece)| (piece.node_id, index))
             .collect();
-        let document = if too_large {
-            Vec::new()
-        } else {
-            modes(latex)
-                .into_iter()
-                .map(|(mode, _, _)| Scope::new(&pieces, mode))
-                .collect()
-        };
+        let document = lazy_scopes(modes(latex).len());
         Self {
             pieces,
             node_positions,
@@ -282,40 +359,64 @@ fn ellipsis_segments(quote: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Finds the folded quote, or all its ellipsis segments in order.
-fn find_folded(haystack: &str, needle: &str, segments: &[String]) -> Option<(usize, usize, bool)> {
+/// Every occurrence of the folded quote in document order or, when it does
+/// not occur whole, every run of its ellipsis segments in order with at most
+/// `MAX_ELLIPSIS_GAP_BYTES` between consecutive segments.
+fn find_folded<'h>(
+    haystack: &'h str,
+    needle: &'h str,
+    segments: &'h [String],
+) -> Box<dyn Iterator<Item = (usize, usize, bool)> + 'h> {
     if needle.is_empty() {
-        return None;
+        return Box::new(std::iter::empty());
     }
-    if let Some(start) = haystack.find(needle) {
-        return Some((start, start + needle.len(), false));
+    let mut whole = haystack
+        .match_indices(needle)
+        .map(move |(start, _)| (start, start + needle.len(), false))
+        .peekable();
+    if whole.peek().is_some() {
+        return Box::new(whole);
     }
     if segments.len() < 2
         || segments
             .iter()
             .any(|segment| segment.chars().count() < MIN_SEGMENT_CHARS)
     {
-        return None;
+        return Box::new(std::iter::empty());
     }
-    let first = haystack.find(segments[0].as_str())?;
-    let mut cursor = first + segments[0].len();
-    for segment in &segments[1..] {
-        cursor += haystack[cursor..].find(segment.as_str())? + segment.len();
+    Box::new(
+        haystack
+            .match_indices(segments[0].as_str())
+            .filter_map(move |(first, _)| {
+                let mut cursor = first + segments[0].len();
+                for segment in &segments[1..] {
+                    let limit =
+                        char_floor(haystack, cursor + MAX_ELLIPSIS_GAP_BYTES + segment.len());
+                    cursor += haystack[cursor..limit].find(segment.as_str())? + segment.len();
+                }
+                Some((first, cursor, true))
+            }),
+    )
+}
+
+/// The largest char boundary of `text` at or before `at`.
+fn char_floor(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
     }
-    Some((first, cursor, true))
+    at
 }
 
 /// Original byte offset of the character behind folded byte `at` (start) or
 /// just after the character behind folded byte `at - 1` (end).
-fn original_offset(piece: &str, mode: Fold, at: usize, end: bool) -> usize {
-    let folded = fold(piece, mode);
+fn original_offset(piece: &str, map: &[usize], at: usize, end: bool) -> usize {
     if end {
         if at == 0 {
             return 0;
         }
-        return folded
-            .map
-            .get(at.min(folded.map.len()) - 1)
+        return map
+            .get(at.min(map.len()).saturating_sub(1))
             .map(|offset| {
                 offset
                     + piece[*offset..]
@@ -326,21 +427,29 @@ fn original_offset(piece: &str, mode: Fold, at: usize, end: bool) -> usize {
             })
             .unwrap_or(piece.len());
     }
-    folded.map.get(at).copied().unwrap_or(piece.len())
+    map.get(at).copied().unwrap_or(piece.len())
 }
 
 fn locate(
     pieces: &[Piece<'_>],
     scope: &Scope,
-    mode: Fold,
     (start, end): (usize, usize),
     label: &'static str,
 ) -> MatchLocation {
     let first = scope.piece_at(start);
     let last = scope.piece_at(end.saturating_sub(1)).max(first);
-    let start_offset =
-        original_offset(pieces[first].text, mode, start - scope.starts[first], false);
-    let end_offset = original_offset(pieces[last].text, mode, end - scope.starts[last], true);
+    let start_offset = original_offset(
+        pieces[first].text,
+        scope.map(pieces, first),
+        start - scope.starts[first],
+        false,
+    );
+    let end_offset = original_offset(
+        pieces[last].text,
+        scope.map(pieces, last),
+        end - scope.starts[last],
+        true,
+    );
     MatchLocation {
         scope: label,
         node_id: pieces[first].node_id.to_string(),
@@ -360,31 +469,41 @@ fn locate(
     }
 }
 
-/// Searches pieces at each folding level, cheapest first. `prebuilt` holds
-/// already-folded scopes in the same order as `modes`.
+/// The scope of `pieces` at level `index` of `modes`, folded on first use.
+fn scope_at<'s>(
+    scopes: &'s [OnceCell<Scope>],
+    pieces: &[Piece<'_>],
+    modes: &[Mode],
+    index: usize,
+) -> &'s Scope {
+    scopes[index].get_or_init(|| Scope::new(pieces, modes[index].0))
+}
+
+/// Searches pieces at each folding level, cheapest first. `scopes` holds the
+/// pieces' scopes in the same order as `modes`. At the first level where the
+/// quote occurs, the first occurrence `accept` takes wins, or else the first
+/// occurrence.
 fn search(
     pieces: &[Piece<'_>],
     modes: &[Mode],
-    prebuilt: &[Scope],
+    scopes: &[OnceCell<Scope>],
     quote: &str,
     label: &'static str,
+    accept: Option<&dyn Fn(&MatchLocation) -> bool>,
 ) -> Option<Outcome> {
+    let raw_segments = ellipsis_segments(quote);
     for (index, (mode, status, method)) in modes.iter().enumerate() {
         let needle = fold(quote, *mode).text;
-        let segments: Vec<String> = ellipsis_segments(quote)
-            .into_iter()
+        let segments: Vec<String> = raw_segments
+            .iter()
             .map(|segment| fold(segment, *mode).text)
             .collect();
-        let built;
-        let scope = match prebuilt.get(index) {
-            Some(scope) => scope,
-            None => {
-                built = Scope::new(pieces, *mode);
-                &built
-            }
-        };
-        if let Some((start, end, by_segments)) = find_folded(&scope.text, &needle, &segments) {
-            return Some(Outcome {
+        let scope = scope_at(scopes, pieces, modes, index);
+        let mut first = None;
+        for (start, end, by_segments) in
+            find_folded(&scope.text, &needle, &segments).take(MAX_OCCURRENCES)
+        {
+            let outcome = Outcome {
                 status: if by_segments {
                     VERIFIED_NORMALIZED
                 } else {
@@ -392,22 +511,34 @@ fn search(
                 },
                 method: if by_segments { "ellipsis" } else { method },
                 reason: "",
-                matched: Some(locate(pieces, scope, *mode, (start, end), label)),
-            });
+                matched: Some(locate(pieces, scope, (start, end), label)),
+            };
+            if accept.is_none_or(|accept| outcome.matched.as_ref().is_some_and(accept)) {
+                return Some(outcome);
+            }
+            first.get_or_insert(outcome);
+        }
+        if first.is_some() {
+            return first;
         }
     }
     None
 }
 
 /// The best window of scope words sharing at least 80% of the quote's words.
-fn overlap(pieces: &[Piece<'_>], quote: &str, label: &'static str) -> Option<Outcome> {
+/// `scope` is the pieces' typographic scope.
+fn overlap(
+    pieces: &[Piece<'_>],
+    scope: &Scope,
+    quote: &str,
+    label: &'static str,
+) -> Option<Outcome> {
     let folded_quote = fold(quote, Fold::Typographic).text;
     let wanted_tokens = tokens(&folded_quote);
     let width = wanted_tokens.len();
     if width < MIN_OVERLAP_TOKENS {
         return None;
     }
-    let scope = Scope::new(pieces, Fold::Typographic);
     let words = tokens(&scope.text);
     if words.len() < width {
         return None;
@@ -448,8 +579,7 @@ fn overlap(pieces: &[Piece<'_>], quote: &str, label: &'static str) -> Option<Out
         reason: "paraphrase_suspected",
         matched: Some(locate(
             pieces,
-            &scope,
-            Fold::Typographic,
+            scope,
             (start, last_start + last_word.len()),
             label,
         )),
@@ -475,8 +605,9 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
                 .map(|pieces| (pieces, "page"))
         };
 
+    let cited_scopes = lazy_scopes(modes.len());
     if let Some((pieces, label)) = &cited {
-        if let Some(mut outcome) = search(pieces, &modes, &[], quote, label) {
+        if let Some(mut outcome) = search(pieces, &modes, &cited_scopes, quote, label, None) {
             if node_unknown {
                 outcome.status = PARTIAL;
                 outcome.reason = "locator_unknown";
@@ -484,7 +615,14 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
             return outcome;
         }
     }
-    if let Some(mut outcome) = search(&index.pieces, &modes, &index.document, quote, "document") {
+    if let Some(mut outcome) = search(
+        &index.pieces,
+        &modes,
+        &index.document,
+        quote,
+        "document",
+        None,
+    ) {
         if node_unknown {
             outcome.status = PARTIAL;
             outcome.reason = "locator_unknown";
@@ -495,35 +633,57 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
         return outcome;
     }
     if let Some((pieces, label)) = &cited {
-        if let Some(outcome) = overlap(pieces, quote, label) {
+        let scope = scope_at(&cited_scopes, pieces, &modes, TYPOGRAPHIC);
+        if let Some(outcome) = overlap(pieces, scope, quote, label) {
             return outcome;
         }
     }
-    overlap(&index.pieces, quote, "document").unwrap_or_else(|| Outcome::plain(NOT_FOUND, ""))
+    let scope = scope_at(&index.document, &index.pieces, &modes, TYPOGRAPHIC);
+    overlap(&index.pieces, scope, quote, "document")
+        .unwrap_or_else(|| Outcome::plain(NOT_FOUND, ""))
 }
 
-fn verify_source(text: &str, path: &str, evidence: &FindingEvidence, quote: &str) -> Outcome {
+fn verify_source(
+    source: &SourceText,
+    path: &str,
+    evidence: &FindingEvidence,
+    quote: &str,
+) -> Outcome {
     let lower = path.to_ascii_lowercase();
     let pieces = [Piece {
         node_id: "",
         page: None,
-        text,
+        text: &source.text,
     }];
     let modes = modes(lower.ends_with(".tex") || lower.ends_with(".bib"));
-    let mut outcome = search(&pieces, &modes, &[], quote, "source")
-        .or_else(|| overlap(&pieces, quote, "source"))
-        .unwrap_or_else(|| Outcome::plain(NOT_FOUND, ""));
+    let cited = evidence
+        .line_start
+        .map(|start| (start, evidence.line_end.unwrap_or(start).max(start)));
+    let near = |matched: &MatchLocation| {
+        cited.is_none_or(|(start, end)| {
+            let line = source.line_of(matched.start);
+            line.saturating_add(LINE_SLACK) >= start && line <= end.saturating_add(LINE_SLACK)
+        })
+    };
+    // A line that repeats in the file verifies at whichever occurrence is cited.
+    let mut outcome = search(
+        &pieces,
+        &modes,
+        &source.scopes,
+        quote,
+        "source",
+        Some(&near),
+    )
+    .or_else(|| {
+        let scope = scope_at(&source.scopes, &pieces, &modes, TYPOGRAPHIC);
+        overlap(&pieces, scope, quote, "source")
+    })
+    .unwrap_or_else(|| Outcome::plain(NOT_FOUND, ""));
     if let Some(matched) = outcome.matched.as_mut() {
-        let start = matched.start.min(text.len());
-        let line = text[..start].bytes().filter(|byte| *byte == b'\n').count() as u32 + 1;
-        matched.line = Some(line);
-        if let Some(cited) = evidence.line_start {
-            let cited_end = evidence.line_end.unwrap_or(cited).max(cited);
-            let near = line + LINE_SLACK >= cited && line <= cited_end + LINE_SLACK;
-            if !near && outcome.status != PARTIAL {
-                outcome.status = PARTIAL;
-                outcome.reason = "locator_mismatch";
-            }
+        matched.line = Some(source.line_of(matched.start));
+        if !near(matched) && outcome.status != PARTIAL {
+            outcome.status = PARTIAL;
+            outcome.reason = "locator_mismatch";
         }
     }
     outcome
@@ -535,6 +695,14 @@ pub fn verify_evidence(
     index: &DocumentIndex<'_>,
     evidence: &FindingEvidence,
     read_source: &mut dyn FnMut(&str) -> Option<String>,
+) -> Outcome {
+    verify_item(index, evidence, &mut Sources::new(read_source))
+}
+
+fn verify_item(
+    index: &DocumentIndex<'_>,
+    evidence: &FindingEvidence,
+    sources: &mut Sources<'_>,
 ) -> Outcome {
     let (quote, elided) = trimmed_quote(&evidence.quote);
     if quote.is_empty() {
@@ -548,9 +716,10 @@ pub fn verify_evidence(
         if evidence.artifact_path.is_empty() {
             return Outcome::plain(NOT_CHECKABLE, "source_not_captured");
         }
-        return match read_source(&evidence.artifact_path) {
-            Some(text) => mark_elided(
-                verify_source(&text, &evidence.source_path, evidence, quote),
+        return match sources.get(&evidence.artifact_path) {
+            Some(source) if source.binary => Outcome::plain(NOT_CHECKABLE, "source_not_text"),
+            Some(source) => mark_elided(
+                verify_source(source, &evidence.source_path, evidence, quote),
                 elided,
             ),
             None => Outcome::plain(NOT_CHECKABLE, "source_not_captured"),
@@ -597,6 +766,7 @@ pub fn verify_products(
     let Some(findings) = products.findings.as_mut() else {
         return;
     };
+    let mut sources = Sources::new(read_source);
     let mut records = Vec::new();
     let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut checked = 0usize;
@@ -608,7 +778,7 @@ pub fn verify_products(
                 continue;
             }
             checked += 1;
-            let outcome = verify_evidence(index, evidence, read_source);
+            let outcome = verify_item(index, evidence, &mut sources);
             evidence.verification_status = outcome.status.to_string();
             *counts.entry(outcome.status).or_default() += 1;
             records.push(Record {
@@ -643,7 +813,8 @@ pub fn verify_products(
 
 /// Reads a captured source file by its run-relative path. Only regular files
 /// inside the run directory are read; links, special files, and oversized
-/// files are treated as not captured.
+/// files are treated as not captured. Files that are not UTF-8 are read as
+/// Latin-1, as the reference check reads them, so their quotes still verify.
 fn read_captured(run_dir: &std::path::Path, relative: &str) -> Option<String> {
     let relative = std::path::Path::new(relative);
     if relative.is_absolute()
@@ -662,7 +833,9 @@ fn read_captured(run_dir: &std::path::Path, relative: &str) -> Option<String> {
     if !path.canonicalize().ok()?.starts_with(&root) {
         return None;
     }
-    String::from_utf8(std::fs::read(&path).ok()?).ok()
+    Some(super::references::decode_bibliography(
+        std::fs::read(&path).ok()?,
+    ))
 }
 
 /// Verifies a finished run's evidence against its DocumentBundle, or its

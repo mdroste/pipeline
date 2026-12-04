@@ -12,6 +12,21 @@ pub(super) struct AnalyzerInputs<'a> {
     pub crossref_api: &'a str,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// A local Crossref stand-in for scheduler tests.
+    pub(super) static TEST_CROSSREF_API: String;
+}
+
+/// Where the reference check looks works up.
+pub(super) fn crossref_api() -> String {
+    #[cfg(test)]
+    if let Ok(api) = TEST_CROSSREF_API.try_with(Clone::clone) {
+        return api;
+    }
+    crate::pipeline::analyzers::references::CROSSREF_API.to_string()
+}
+
 pub(super) async fn run_analyzer_step(
     app: &crate::emit::EventBus,
     step: &StepConfig,

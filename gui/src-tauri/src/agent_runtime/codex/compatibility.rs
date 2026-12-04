@@ -50,6 +50,30 @@ fn numeric_version(value: &str) -> Result<[u64; 3], String> {
         .map_err(|_| format!("Invalid Codex CLI version: {value:?}"))
 }
 
+/// Splits semver build metadata and a prerelease tag from the version core.
+/// Both must be non-empty dot-separated identifiers of `[0-9A-Za-z-]`.
+fn version_core(value: &str) -> Result<(&str, Option<&str>), String> {
+    let invalid = || format!("Invalid Codex CLI version: {value:?}");
+    let identifiers = |text: &str| {
+        text.split('.').all(|part| {
+            !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+    };
+    let (rest, build) = value
+        .split_once('+')
+        .map_or((value, None), |(a, b)| (a, Some(b)));
+    if build.is_some_and(|build| !identifiers(build)) {
+        return Err(invalid());
+    }
+    let (core, pre) = rest
+        .split_once('-')
+        .map_or((rest, None), |(a, b)| (a, Some(b)));
+    if pre.is_some_and(|pre| !identifiers(pre)) {
+        return Err(invalid());
+    }
+    Ok((core, pre))
+}
+
 /// Parse the documented `codex --version` response. Version establishes only
 /// the minimum runtime version; the launched server must still satisfy
 /// the live handshake and every operation's response invariants.
@@ -63,13 +87,15 @@ pub fn detected_version(reported: &str) -> Result<DetectedCodexVersion, String> 
             "Unsupported Codex version response: {reported:?}; expected `codex-cli <version>`"
         ));
     }
-    let parsed = numeric_version(version)?;
+    let (core, prerelease) = version_core(version)?;
+    let parsed = numeric_version(core)?;
     let minimum = numeric_version(MINIMUM_CODEX_VERSION)
         .expect("minimum Codex version constant must be numeric semver");
     Ok(DetectedCodexVersion {
         reported: reported.to_string(),
         version: version.to_string(),
-        meets_minimum: parsed >= minimum,
+        // Semver orders a prerelease of the minimum before the release itself.
+        meets_minimum: parsed > minimum || (parsed == minimum && prerelease.is_none()),
         matches_reference_schema: version == SCHEMA_REFERENCE_CODEX_VERSION,
     })
 }
@@ -103,6 +129,33 @@ mod tests {
         let reference = detected_version("codex-cli 0.147.0").unwrap();
         assert!(!reference.meets_minimum);
         assert!(reference.matches_reference_schema);
+    }
+
+    #[test]
+    fn prerelease_and_build_suffixes_are_ordered_by_semver() {
+        for admitted in [
+            "codex-cli 0.166.0-alpha.2",
+            "codex-cli 0.175.0-alpha.13",
+            "codex-cli 0.165.0+abc",
+            "codex-cli 0.166.0-rc.1+build.7",
+        ] {
+            let detected = detected_version(admitted).unwrap();
+            assert!(detected.meets_minimum, "{admitted}");
+            assert_eq!(detected.reported, admitted);
+        }
+        let prerelease = detected_version("codex-cli 0.165.0-alpha.1.1").unwrap();
+        assert!(!prerelease.meets_minimum);
+        assert_eq!(prerelease.version, "0.165.0-alpha.1.1");
+        for rejected in [
+            "codex-cli 0.166.0-",
+            "codex-cli 0.166.0-a..b",
+            "codex-cli 0.166.0-alpha extra",
+            "codex-cli 0.166.0+",
+            "codex-cli 0.166.0-alpha_1",
+            "codex-cli 0.166-alpha.1",
+        ] {
+            assert!(detected_version(rejected).is_err(), "{rejected}");
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Console from "./Console";
@@ -75,7 +75,11 @@ function scrollTo(element: Element, top: number) {
 }
 
 describe("Console", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("PointerEvent", MouseEvent);
+  });
+  afterEach(() => vi.unstubAllGlobals());
   it("keeps output accessible when its active run reaches a terminal state", () => {
     const { rerender } = render(
       <Console logs={[log("done")]} usage={EMPTY_USAGE} active />,
@@ -195,7 +199,7 @@ describe("Console", () => {
         usage={EMPTY_USAGE}
       />,
     );
-    await user.click(screen.getByTitle("Errors only"));
+    await user.click(screen.getByRole("radio", { name: "Errors" }));
     expect(screen.queryByText("info line")).not.toBeInTheDocument();
     expect(screen.queryByText("WARNING: w")).not.toBeInTheDocument();
     expect(screen.getByText("ERROR: e")).toBeInTheDocument();
@@ -216,6 +220,21 @@ describe("Console", () => {
     expect(screen.getByTitle("Scroll to the first error")).toHaveTextContent(
       "2 errors",
     );
+  });
+
+  it("clears a filter that hides every error when asked for the first error", async () => {
+    const user = userEvent.setup();
+    render(
+      <Console
+        logs={[log("banana split"), log("ERROR: one", "error")]}
+        usage={EMPTY_USAGE}
+      />,
+    );
+    await user.type(screen.getByPlaceholderText("Search…"), "banana");
+    expect(screen.queryByText("ERROR: one")).not.toBeInTheDocument();
+    await user.click(screen.getByTitle("Scroll to the first error"));
+    expect(screen.getByText("ERROR: one")).toBeVisible();
+    expect(screen.getByPlaceholderText("Search…")).toHaveValue("");
   });
 
   it("bounds live DOM rows while preserving counts and error navigation", async () => {
@@ -364,9 +383,9 @@ describe("Console", () => {
     const handle = screen.getByRole("separator", { name: "Resize console" });
     const consoleElement = handle.parentElement;
 
-    fireEvent.mouseDown(handle, { button: 0, clientY: 300 });
-    fireEvent.mouseMove(document, { clientY: 200 });
-    fireEvent.mouseUp(document);
+    fireEvent.pointerDown(handle, { button: 0, clientY: 300 });
+    fireEvent.pointerMove(document, { clientY: 200 });
+    fireEvent.pointerUp(document);
 
     expect(consoleElement).toHaveStyle({ height: "340px" });
     expect(document.body.style.cursor).toBe("");
@@ -379,7 +398,7 @@ describe("Console", () => {
     const consoleElement = handle.parentElement;
 
     fireEvent.keyDown(handle, { key: "ArrowUp" });
-    expect(consoleElement).toHaveStyle({ height: "256px" });
+    expect(consoleElement).toHaveStyle({ height: "248px" });
     fireEvent.keyDown(handle, { key: "Home" });
     expect(consoleElement).toHaveStyle({ height: "160px" });
   });
@@ -635,6 +654,7 @@ describe("Console", () => {
         configurable: true,
         value: 1000,
       });
+      fireEvent(window, new Event("resize"));
       fireEvent.keyDown(handle, { key: "End" });
       expect(panel.style.height).toBe("904px");
 
@@ -658,4 +678,22 @@ describe("Console", () => {
       });
     }
   });
+});
+
+it("uses named tooltip controls for timestamps and copying a line", async () => {
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  render(<Console logs={[log("A line to copy")]} usage={EMPTY_USAGE} />);
+  const timestamps = screen.getByRole("button", {
+    name: "Show console timestamps",
+  });
+  await user.hover(timestamps);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    "Show console timestamps",
+  );
+  expect(timestamps).toHaveAttribute("aria-pressed", "false");
+  await user.click(timestamps);
+  expect(timestamps).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "Copy this line" }));
+  expect(copy).toHaveBeenCalledWith("A line to copy");
 });

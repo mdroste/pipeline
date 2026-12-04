@@ -2,6 +2,7 @@ import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
 import { useState, useEffect } from "react";
 import { appClient } from "../lib/appClient";
+import { isCancellationMessage } from "../lib/runViews";
 import type {
   PipelineState,
   PassStatus,
@@ -334,8 +335,11 @@ export default function PipelineProgress({
   reviewRouting,
 }: Props) {
   const isError = state.kind === "error";
+  // Only a stop the researcher asked for reads "cancelled"; a failure whose
+  // text mentions the word is still a failure.
   const isCancelled =
-    isError && state.message?.toLowerCase().includes("cancelled");
+    isError &&
+    (state.cancelled === true || isCancellationMessage(state.message));
   const failedAtKey = isError ? (state.failedAt ?? "done") : state.kind;
 
   // Tick once a second while the run is active so elapsed clocks update live.
@@ -631,7 +635,7 @@ export default function PipelineProgress({
       </p>
       {reviewRouting && (
         <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 dark:border-blue-900 dark:bg-blue-950/30">
-          <p className="text-[0.625rem] font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
+          <p className="text-ui-meta font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
             Auto-detected review
           </p>
           <p className="mt-0.5 text-xs font-medium text-blue-950 dark:text-blue-100">
@@ -640,19 +644,19 @@ export default function PipelineProgress({
               .join(" · ")}
           </p>
           {(reviewRouting.subjectLabels?.length ?? 0) > 0 && (
-            <p className="mt-1 text-[0.6875rem] leading-4 text-blue-800 dark:text-blue-300">
+            <p className="mt-1 text-ui-meta leading-4 text-blue-800 dark:text-blue-300">
               <span className="font-medium">Subject:</span>{" "}
               {reviewRouting.subjectLabels?.join(", ")}
             </p>
           )}
           {(reviewRouting.methodLabels?.length ?? 0) > 0 && (
-            <p className="text-[0.6875rem] leading-4 text-blue-800 dark:text-blue-300">
+            <p className="text-ui-meta leading-4 text-blue-800 dark:text-blue-300">
               <span className="font-medium">Methods:</span>{" "}
               {reviewRouting.methodLabels?.join(", ")}
             </p>
           )}
           {!reviewRouting.subjectLabels && (
-            <p className="mt-1 text-[0.6875rem] leading-4 text-blue-800 dark:text-blue-300">
+            <p className="mt-1 text-ui-meta leading-4 text-blue-800 dark:text-blue-300">
               {reviewRouting.specialistLabels.join(", ")}
             </p>
           )}

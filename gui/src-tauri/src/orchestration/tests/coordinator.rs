@@ -89,6 +89,33 @@ async fn a_busy_attempt_keeps_its_directory_owned_until_retention() {
         .unwrap();
     let mut run = m.store.get(&run.id).unwrap();
     assert!(run.progress.receipts.is_empty());
+    // The bounce reads back like any retry and never counts as a retried action.
+    let events = m.store.events(&run.id, 0).unwrap();
+    let busy = events.iter().find(|e| e.kind == "retry").unwrap();
+    assert_eq!(busy.detail, "Waiting for an execution slot: active turn");
+    assert_eq!(busy.attempts.len(), 1);
+    assert!(m.store.retried_addresses(&run.id).unwrap().is_empty());
+    // Bounces 1.7.0 journaled with "reason", and any unparsable detail, stay readable.
+    let legacy = json!({"reason": "task_busy: old", "attempts": [busy.attempts[0].clone()]});
+    m.store
+        .save(&mut run, "retry", &legacy.to_string())
+        .unwrap();
+    m.store.save(&mut run, "retry", "{not json").unwrap();
+    let events = m.store.events(&run.id, 0).unwrap();
+    let details: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == "retry")
+        .map(|e| e.detail.as_str())
+        .collect();
+    assert_eq!(
+        details,
+        [
+            "Waiting for an execution slot: active turn",
+            "task_busy: old",
+            "{not json"
+        ]
+    );
+    assert!(m.store.retried_addresses(&run.id).unwrap().is_empty());
     run.state = "cancelled".into();
     run.due_at = None;
     m.store.save(&mut run, "cancelled", "Cancelled").unwrap();
@@ -737,4 +764,26 @@ async fn resuming_a_started_run_goes_back_to_what_it_was_waiting_for() {
     let resumed = m.store.get(&run.id).unwrap();
     assert_eq!(resumed.state, "waiting");
     assert_eq!(resumed.due_at, Some(wake));
+}
+
+#[tokio::test]
+async fn a_coordinator_that_is_stopping_dispatches_nothing() {
+    let (_temp, m) = coordinator_fixture();
+    let run = m
+        .store
+        .create(
+            "late",
+            chain(vec![delay("step")]),
+            Scope::default(),
+            json!({}),
+            now(),
+            true,
+        )
+        .unwrap();
+    m.stopping.store(true, Ordering::Release);
+    m.tick().await.unwrap();
+    assert!(m.store.get(&run.id).unwrap().progress.receipts.is_empty());
+    m.stopping.store(false, Ordering::Release);
+    m.tick().await.unwrap();
+    assert!(!m.store.get(&run.id).unwrap().progress.receipts.is_empty());
 }

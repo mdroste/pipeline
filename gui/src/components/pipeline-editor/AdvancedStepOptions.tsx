@@ -87,6 +87,7 @@ function AdvancedStepOptions({
   surveyEnabled,
   conditionStepIds,
   section = "all",
+  modelFields = true,
   onChange,
 }: {
   step: StepConfig;
@@ -97,6 +98,10 @@ function AdvancedStepOptions({
   surveyEnabled: boolean;
   conditionStepIds: string[];
   section?: "all" | "inputs" | "execution";
+  /** False for steps that make no model call (pipeline checks): the backend
+   *  rejects system instructions and fan-out on them. A value already set
+   *  stays visible so it can be cleared. */
+  modelFields?: boolean;
   onChange: (patch: Partial<StepConfig>) => void;
 }) {
   const hasAny = !!(
@@ -150,12 +155,12 @@ function AdvancedStepOptions({
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className="text-[0.6875rem] text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
+          className="text-ui-label text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
         >
           <span>{open ? "▾" : "▸"}</span>
           <span>Files, inputs & run conditions</span>
           {hasAny && !open && (
-            <span className="text-[0.625rem] text-gray-600 dark:text-gray-400 ml-1">
+            <span className="text-ui-meta text-gray-600 dark:text-gray-400 ml-1">
               set
             </span>
           )}
@@ -183,36 +188,38 @@ function AdvancedStepOptions({
 
           {section !== "inputs" && (
             <>
-              <div>
-                <label
-                  className="block text-xs font-medium mb-1"
-                  htmlFor={`system-prompt-${step.id}`}
-                >
-                  Reviewer instructions
-                </label>
-                <textarea
-                  id={`system-prompt-${step.id}`}
-                  rows={5}
-                  className={inputClass}
-                  value={step.system_prompt ?? ""}
-                  onChange={(event) =>
-                    onChange({ system_prompt: event.target.value })
-                  }
-                  placeholder="Optional role, evidence standards, and writing instructions"
-                />
-                <p className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400">
-                  Trusted instructions supplied separately from the task. Codex
-                  App Server uses developer instructions. Text is literal;
-                  variables are not expanded.
-                </p>
-              </div>
+              {(modelFields || !!step.system_prompt) && (
+                <div>
+                  <label
+                    className="block text-ui-label font-medium mb-1"
+                    htmlFor={`system-prompt-${step.id}`}
+                  >
+                    Reviewer instructions
+                  </label>
+                  <textarea
+                    id={`system-prompt-${step.id}`}
+                    rows={5}
+                    className={inputClass}
+                    value={step.system_prompt ?? ""}
+                    onChange={(event) =>
+                      onChange({ system_prompt: event.target.value })
+                    }
+                    placeholder="Optional role, evidence standards, and writing instructions"
+                  />
+                  <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
+                    Trusted instructions supplied separately from the task.
+                    Codex App Server uses developer instructions. Text is
+                    literal; variables are not expanded.
+                  </p>
+                </div>
+              )}
 
               {/* Order-only dependencies */}
               <div>
-                <label className="block text-[0.625rem] font-medium text-gray-500 mb-0.5">
+                <label className="block text-ui-label font-medium text-gray-500 mb-0.5">
                   Wait for (order only)
                 </label>
-                <p className="text-[0.625rem] text-gray-600 dark:text-gray-400 mb-1">
+                <p className="text-ui-meta text-gray-600 dark:text-gray-400 mb-1">
                   Wait for selected steps to finish without giving this step
                   access to their files.
                 </p>
@@ -223,7 +230,7 @@ function AdvancedStepOptions({
                       return (
                         <label
                           key={producer.id}
-                          className={`flex items-center gap-1 text-[0.625rem] px-2 py-1 rounded-md border cursor-pointer ${
+                          className={`flex items-center gap-1 text-ui-label px-2 py-1 rounded-md border cursor-pointer ${
                             checked
                               ? "border-gray-500 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200"
                               : "border-gray-200 dark:border-gray-700 text-gray-500"
@@ -249,7 +256,7 @@ function AdvancedStepOptions({
                     })}
                   </div>
                 ) : (
-                  <p className="text-[0.625rem] text-gray-600 dark:text-gray-400">
+                  <p className="text-ui-meta text-gray-600 dark:text-gray-400">
                     No other steps.
                   </p>
                 )}
@@ -257,7 +264,7 @@ function AdvancedStepOptions({
 
               {/* run_if condition */}
               <div>
-                <label className="block text-[0.625rem] font-medium text-gray-500 mb-0.5">
+                <label className="block text-ui-label font-medium text-gray-500 mb-0.5">
                   Run only if…
                 </label>
                 <select
@@ -279,7 +286,7 @@ function AdvancedStepOptions({
                 </select>
                 {cond?.kind === "output_matches" && (
                   <div className="mt-1.5 space-y-1.5">
-                    <p className="text-[0.6875rem] italic text-gray-600 dark:text-gray-400">
+                    <p className="text-ui-meta italic text-gray-600 dark:text-gray-400">
                       Runs only when the report from “{stepLabel(cond.step)}”{" "}
                       {cond.negate ? "does not " : ""}
                       {textMode
@@ -362,7 +369,7 @@ function AdvancedStepOptions({
                         className={inputClass}
                       />
                     </div>
-                    <label className="flex items-center gap-1.5 text-[0.625rem] text-gray-500">
+                    <label className="flex items-center gap-1.5 text-ui-label text-gray-500">
                       <input
                         type="checkbox"
                         checked={!!cond.negate}
@@ -430,7 +437,7 @@ function AdvancedStepOptions({
                       placeholder='array contains (optional), e.g. "formal_proofs"'
                       className={inputClass}
                     />
-                    <p className="text-[0.625rem] text-gray-600 dark:text-gray-400">
+                    <p className="text-ui-meta text-gray-600 dark:text-gray-400">
                       Set either an exact value or an array member. Leave both
                       blank to require only that the pointer exists.
                     </p>
@@ -439,158 +446,161 @@ function AdvancedStepOptions({
               </div>
 
               {/* Fan-out (map) */}
-              <div>
-                <label className="flex items-center gap-1.5 text-[0.625rem] font-medium text-gray-500 mb-1">
-                  <input
-                    type="checkbox"
-                    checked={!!step.for_each}
-                    disabled={step.phase === "sequential" && !step.for_each}
-                    onChange={(e) =>
-                      onChange({
-                        for_each: e.target.checked
-                          ? { glob: "*", max: 20 }
-                          : null,
-                      })
-                    }
-                  />
-                  Run once for each item
-                </label>
-                {step.phase === "sequential" && (
-                  <p className="pl-4 text-[0.625rem] text-gray-600 dark:text-gray-400">
-                    Only a step that runs independently can repeat for each
-                    item.
-                  </p>
-                )}
-                {step.for_each && (
-                  <div className="space-y-1.5 pl-4">
-                    <select
-                      aria-label="Fan-out source type"
-                      value={step.for_each.artifact ? "artifact" : "files"}
+              {(modelFields || !!step.for_each) && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-ui-label font-medium text-gray-500 mb-1">
+                    <input
+                      type="checkbox"
+                      checked={!!step.for_each}
+                      disabled={step.phase === "sequential" && !step.for_each}
                       onChange={(e) =>
                         onChange({
-                          for_each:
-                            e.target.value === "artifact"
-                              ? {
-                                  glob: "",
-                                  max: step.for_each!.max,
-                                  artifact: {
-                                    step: otherSteps[0]?.id ?? "",
-                                    pointer: "",
-                                  },
-                                }
-                              : {
-                                  glob: "*",
-                                  max: step.for_each!.max,
-                                  artifact: null,
-                                },
+                          for_each: e.target.checked
+                            ? { glob: "*", max: 20 }
+                            : null,
                         })
                       }
-                      className={inputClass}
-                    >
-                      <option value="files">Matching files</option>
-                      <option
-                        value="artifact"
-                        disabled={otherSteps.length === 0}
-                      >
-                        Upstream JSON array
-                      </option>
-                    </select>
-                    {step.for_each.artifact ? (
-                      <>
-                        <select
-                          aria-label="Result containing the items"
-                          value={step.for_each.artifact.step}
-                          onChange={(e) =>
-                            onChange({
-                              for_each: {
-                                ...step.for_each!,
-                                glob: "",
-                                artifact: {
-                                  ...step.for_each!.artifact!,
-                                  step: e.target.value,
-                                },
-                              },
-                            })
-                          }
-                          className={inputClass}
-                        >
-                          {!otherSteps.some(
-                            ({ id }) => id === step.for_each!.artifact!.step,
-                          ) && (
-                            <option
-                              value={step.for_each.artifact.step}
-                              disabled
-                            >
-                              {step.for_each.artifact.step} (unavailable)
-                            </option>
-                          )}
-                          {otherSteps.map(({ id, label }) => (
-                            <option key={id} value={id}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          aria-label="Fan-out JSON pointer"
-                          value={step.for_each.artifact.pointer ?? ""}
-                          onChange={(e) =>
-                            onChange({
-                              for_each: {
-                                ...step.for_each!,
-                                glob: "",
-                                artifact: {
-                                  ...step.for_each!.artifact!,
-                                  pointer: e.target.value,
-                                },
-                              },
-                            })
-                          }
-                          placeholder="JSON pointer, e.g. /findings"
-                          className={inputClass}
-                        />
-                      </>
-                    ) : (
-                      <input
-                        type="text"
-                        aria-label="Files to repeat this step over"
-                        value={step.for_each.glob}
+                    />
+                    Run once for each item
+                  </label>
+                  {step.phase === "sequential" && (
+                    <p className="pl-4 text-ui-meta text-gray-600 dark:text-gray-400">
+                      Only a step that runs independently can repeat for each
+                      item.
+                    </p>
+                  )}
+                  {step.for_each && (
+                    <div className="space-y-1.5 pl-4">
+                      <select
+                        aria-label="Fan-out source type"
+                        value={step.for_each.artifact ? "artifact" : "files"}
                         onChange={(e) =>
                           onChange({
-                            for_each: {
-                              ...step.for_each!,
-                              glob: e.target.value,
-                              artifact: null,
-                            },
+                            for_each:
+                              e.target.value === "artifact"
+                                ? {
+                                    glob: "",
+                                    max: step.for_each!.max,
+                                    artifact: {
+                                      step: otherSteps[0]?.id ?? "",
+                                      pointer: "",
+                                    },
+                                  }
+                                : {
+                                    glob: "*",
+                                    max: step.for_each!.max,
+                                    artifact: null,
+                                  },
                           })
                         }
-                        placeholder="glob, e.g. chapters/*.tex or **/*.py"
                         className={inputClass}
-                      />
-                    )}
-                    <label className="flex items-center gap-2 text-[0.625rem] text-gray-500">
-                      {step.for_each.artifact ? "Max items" : "Max files"}
-                      <MaxItemsField
-                        value={step.for_each.max}
-                        onCommit={(max) =>
-                          onChange({ for_each: { ...step.for_each!, max } })
-                        }
-                        className={`${inputClass} w-20`}
-                      />
-                    </label>
-                    <p className="text-[0.625rem] text-gray-600 dark:text-gray-400">
-                      Bind <code className="font-mono">{"{item}"}</code> in the
-                      prompt to each{" "}
-                      {step.for_each.artifact ? "array item" : "file"}. Outputs
-                      are merged (enable merge) or read together downstream via{" "}
-                      <code className="font-mono">
-                        {"{step:" + step.id + "}"}
-                      </code>
-                      .
-                    </p>
-                  </div>
-                )}
-              </div>
+                      >
+                        <option value="files">Matching files</option>
+                        <option
+                          value="artifact"
+                          disabled={otherSteps.length === 0}
+                        >
+                          Upstream JSON array
+                        </option>
+                      </select>
+                      {step.for_each.artifact ? (
+                        <>
+                          <select
+                            aria-label="Result containing the items"
+                            value={step.for_each.artifact.step}
+                            onChange={(e) =>
+                              onChange({
+                                for_each: {
+                                  ...step.for_each!,
+                                  glob: "",
+                                  artifact: {
+                                    ...step.for_each!.artifact!,
+                                    step: e.target.value,
+                                  },
+                                },
+                              })
+                            }
+                            className={inputClass}
+                          >
+                            {!otherSteps.some(
+                              ({ id }) => id === step.for_each!.artifact!.step,
+                            ) && (
+                              <option
+                                value={step.for_each.artifact.step}
+                                disabled
+                              >
+                                {step.for_each.artifact.step} (unavailable)
+                              </option>
+                            )}
+                            {otherSteps.map(({ id, label }) => (
+                              <option key={id} value={id}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            aria-label="Fan-out JSON pointer"
+                            value={step.for_each.artifact.pointer ?? ""}
+                            onChange={(e) =>
+                              onChange({
+                                for_each: {
+                                  ...step.for_each!,
+                                  glob: "",
+                                  artifact: {
+                                    ...step.for_each!.artifact!,
+                                    pointer: e.target.value,
+                                  },
+                                },
+                              })
+                            }
+                            placeholder="JSON pointer, e.g. /findings"
+                            className={inputClass}
+                          />
+                        </>
+                      ) : (
+                        <input
+                          type="text"
+                          aria-label="Files to repeat this step over"
+                          value={step.for_each.glob}
+                          onChange={(e) =>
+                            onChange({
+                              for_each: {
+                                ...step.for_each!,
+                                glob: e.target.value,
+                                artifact: null,
+                              },
+                            })
+                          }
+                          placeholder="glob, e.g. chapters/*.tex or **/*.py"
+                          className={inputClass}
+                        />
+                      )}
+                      <label className="flex items-center gap-2 text-ui-label text-gray-500">
+                        {step.for_each.artifact ? "Max items" : "Max files"}
+                        <MaxItemsField
+                          value={step.for_each.max}
+                          onCommit={(max) =>
+                            onChange({ for_each: { ...step.for_each!, max } })
+                          }
+                          className={`${inputClass} w-20`}
+                        />
+                      </label>
+                      <p className="text-ui-meta text-gray-600 dark:text-gray-400">
+                        Bind <code className="font-mono">{"{item}"}</code> in
+                        the prompt to each{" "}
+                        {step.for_each.artifact ? "array item" : "file"}.
+                        Outputs are merged (enable merge) or read together
+                        downstream via{" "}
+                        <code className="font-mono">
+                          {"{step:" + step.id + "}"}
+                        </code>
+                        .
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

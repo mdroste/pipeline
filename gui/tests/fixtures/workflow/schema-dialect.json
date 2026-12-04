@@ -257,9 +257,631 @@
       ],
       "x-pipeline-preserve-findings-from": "grant_synthesis",
       "x-pipeline-schema": "findings-v2-validation"
+    },
+    "declaude_referee": {
+      "properties": {
+        "coverage": {
+          "properties": {
+            "incomplete": {
+              "type": "boolean"
+            },
+            "limitations": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "reviewed": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "incomplete",
+            "limitations",
+            "reviewed"
+          ],
+          "type": "object"
+        },
+        "edits": {
+          "description": "A ceiling, not a target. Zero edits is valid.",
+          "items": {
+            "properties": {
+              "anchor": {
+                "properties": {
+                  "original": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "description": "Exact text immediately before original; empty if original is unique.",
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "description": "Exact text immediately after original; enough context to select one occurrence.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "original",
+                  "prefix",
+                  "suffix"
+                ],
+                "type": "object"
+              },
+              "deletion_basis": {
+                "enum": [
+                  "not_deletion",
+                  "empty_framing",
+                  "redundant"
+                ],
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "location": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "meaning": {
+                "items": {
+                  "properties": {
+                    "preserved_as": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_claim": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "preserved_as",
+                    "source_claim"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 60,
+                "minItems": 1,
+                "type": "array"
+              },
+              "operation": {
+                "enum": [
+                  "replace",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "priority": {
+                "enum": [
+                  "recommended",
+                  "optional"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "referee_ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "replacement": {
+                "type": "string"
+              },
+              "requires": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 60,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "retained_at": {
+                "items": {
+                  "properties": {
+                    "original": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "prefix": {
+                      "description": "Exact text immediately before original; empty if original is unique.",
+                      "type": "string"
+                    },
+                    "suffix": {
+                      "description": "Exact text immediately after original; enough context to select one occurrence.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "original",
+                    "prefix",
+                    "suffix"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              "source_ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 180,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "anchor",
+              "deletion_basis",
+              "id",
+              "location",
+              "meaning",
+              "operation",
+              "priority",
+              "reason",
+              "referee_ids",
+              "replacement",
+              "requires",
+              "retained_at",
+              "source_ids"
+            ],
+            "type": "object"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "source_hash": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "candidates-v1"
+          ],
+          "type": "string"
+        },
+        "unresolved": {
+          "items": {
+            "properties": {
+              "issue": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "location": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "original": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "location",
+              "original"
+            ],
+            "type": "object"
+          },
+          "maxItems": 60,
+          "type": "array"
+        }
+      },
+      "required": [
+        "coverage",
+        "edits",
+        "source_hash",
+        "stage",
+        "unresolved"
+      ],
+      "type": "object",
+      "x-pipeline-editorial-stage": "candidates-v1"
+    },
+    "declaude_editor": {
+      "properties": {
+        "coverage": {
+          "properties": {
+            "incomplete": {
+              "type": "boolean"
+            },
+            "limitations": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "reviewed": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "incomplete",
+            "limitations",
+            "reviewed"
+          ],
+          "type": "object"
+        },
+        "edits": {
+          "description": "A ceiling, not a target. Zero edits is valid.",
+          "items": {
+            "properties": {
+              "anchor": {
+                "properties": {
+                  "original": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "description": "Exact text immediately before original; empty if original is unique.",
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "description": "Exact text immediately after original; enough context to select one occurrence.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "original",
+                  "prefix",
+                  "suffix"
+                ],
+                "type": "object"
+              },
+              "deletion_basis": {
+                "enum": [
+                  "not_deletion",
+                  "empty_framing",
+                  "redundant"
+                ],
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "location": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "meaning": {
+                "items": {
+                  "properties": {
+                    "preserved_as": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_claim": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "preserved_as",
+                    "source_claim"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 60,
+                "minItems": 1,
+                "type": "array"
+              },
+              "operation": {
+                "enum": [
+                  "replace",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "priority": {
+                "enum": [
+                  "recommended",
+                  "optional"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "referee_ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "replacement": {
+                "type": "string"
+              },
+              "requires": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 60,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "retained_at": {
+                "items": {
+                  "properties": {
+                    "original": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "prefix": {
+                      "description": "Exact text immediately before original; empty if original is unique.",
+                      "type": "string"
+                    },
+                    "suffix": {
+                      "description": "Exact text immediately after original; enough context to select one occurrence.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "original",
+                    "prefix",
+                    "suffix"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              "source_ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 180,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "anchor",
+              "deletion_basis",
+              "id",
+              "location",
+              "meaning",
+              "operation",
+              "priority",
+              "reason",
+              "referee_ids",
+              "replacement",
+              "requires",
+              "retained_at",
+              "source_ids"
+            ],
+            "type": "object"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "source_hash": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "consolidated-v1"
+          ],
+          "type": "string"
+        },
+        "unresolved": {
+          "items": {
+            "properties": {
+              "issue": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "location": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "original": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "location",
+              "original"
+            ],
+            "type": "object"
+          },
+          "maxItems": 60,
+          "type": "array"
+        }
+      },
+      "required": [
+        "coverage",
+        "edits",
+        "source_hash",
+        "stage",
+        "unresolved"
+      ],
+      "type": "object",
+      "x-pipeline-editorial-stage": "consolidated-v1"
+    },
+    "declaude_report": {
+      "properties": {
+        "coverage": {
+          "properties": {
+            "incomplete": {
+              "type": "boolean"
+            },
+            "limitations": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "reviewed": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "incomplete",
+            "limitations",
+            "reviewed"
+          ],
+          "type": "object"
+        },
+        "decisions": {
+          "items": {
+            "properties": {
+              "candidate_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "decision": {
+                "enum": [
+                  "accept",
+                  "reject"
+                ],
+                "type": "string"
+              },
+              "interaction_check": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "meaning": {
+                "items": {
+                  "properties": {
+                    "preserved_as": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_claim": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "preserved_as",
+                    "source_claim"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 60,
+                "minItems": 1,
+                "type": "array"
+              },
+              "reason": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "candidate_id",
+              "decision",
+              "interaction_check",
+              "meaning",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "source_hash": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "verified-v1"
+          ],
+          "type": "string"
+        },
+        "unresolved": {
+          "items": {
+            "properties": {
+              "issue": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "location": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "original": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "location",
+              "original"
+            ],
+            "type": "object"
+          },
+          "maxItems": 60,
+          "type": "array"
+        }
+      },
+      "required": [
+        "coverage",
+        "decisions",
+        "source_hash",
+        "stage",
+        "unresolved"
+      ],
+      "type": "object",
+      "x-pipeline-editorial-stage": "verified-v1"
     }
   },
   "accepted": [
+    {
+      "name": "root editorial stage",
+      "schema": {
+        "type": "object",
+        "x-pipeline-editorial-stage": "verified-v1"
+      }
+    },
     {
       "name": "findings v1 reference",
       "schema": {
@@ -308,6 +930,25 @@
     }
   ],
   "refused": [
+    {
+      "name": "unknown editorial stage",
+      "schema": {
+        "type": "object",
+        "x-pipeline-editorial-stage": "verified-v99"
+      }
+    },
+    {
+      "name": "nested editorial stage",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "nested": {
+            "type": "object",
+            "x-pipeline-editorial-stage": "candidates-v1"
+          }
+        }
+      }
+    },
     {
       "name": "unknown keyword",
       "schema": {

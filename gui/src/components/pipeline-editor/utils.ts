@@ -155,6 +155,13 @@ const OUTPUT_SCHEMA_KEYWORDS = new Set([
   "x-pipeline-validation-ledger",
   "x-pipeline-preserve-findings-from",
   "x-pipeline-schema",
+  "x-pipeline-editorial-stage",
+]);
+/** Declaude's host-owned editorial stages (`editorial::STAGES` in Rust). */
+const EDITORIAL_STAGES = new Set([
+  "candidates-v1",
+  "consolidated-v1",
+  "verified-v1",
 ]);
 const OUTPUT_SCHEMA_REFERENCES = new Set([
   "findings-v1",
@@ -226,6 +233,13 @@ export function outputSchemaError(
     if (object[keyword] !== undefined && typeof object[keyword] !== "string") {
       return `${path}.${keyword}: expected a string`;
     }
+  }
+  const editorialStage = object["x-pipeline-editorial-stage"];
+  if (
+    editorialStage !== undefined &&
+    (depth > 0 || !EDITORIAL_STAGES.has(editorialStage as string))
+  ) {
+    return `${path}: unsupported or nested editorial contract stage`;
   }
   if (
     object["x-pipeline-contract"] !== undefined &&

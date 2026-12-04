@@ -7,6 +7,7 @@
 //! already hold as terminal.
 
 use super::{NormalizedEvent, RequestError, DEFAULT_REQUEST_TIMEOUT};
+use crate::agent_runtime::codex::transport::FRAME_TOO_LARGE;
 use crate::workbench::codex::AppServerClient;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,14 @@ const MAX_STATUS_PAGES: usize = 50;
 fn absent_turns() -> &'static Mutex<HashSet<(String, String)>> {
     static ABSENT: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
     ABSENT.get_or_init(Default::default)
+}
+
+/// Turns, by thread and turn id, whose full read-back exceeded the transport
+/// frame limit. They are read without items from then on, so one oversized
+/// turn neither fails every reconciliation nor is fetched in full again.
+fn oversized_turns() -> &'static Mutex<HashSet<(String, String)>> {
+    static OVERSIZED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
+    OVERSIZED.get_or_init(Default::default)
 }
 
 /// A turn seen by a status walk: the cursor that requested its page (`None`
@@ -223,7 +232,9 @@ async fn walk_statuses(
 }
 
 /// Fetches located turns, given in walk order, with full items, one turn per
-/// request. A turn that is no longer at its walked position is left out.
+/// request. A turn that is no longer at its walked position is left out. A
+/// turn too large to read back with its items is returned without them, so
+/// its status still reaches the store.
 async fn fetch_full(
     client: &AppServerClient,
     thread_id: &str,
@@ -246,7 +257,25 @@ async fn fetch_full(
                 None => continue,
             }
         }
-        let page = list(client, thread_id, cursor.as_deref(), 1, "full").await?;
+        let key = (thread_id.to_string(), target.id.clone());
+        let known_oversized = oversized_turns()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains(&key);
+        let view = if known_oversized { "notLoaded" } else { "full" };
+        let page = match list(client, thread_id, cursor.as_deref(), 1, view).await {
+            Err(error) if error.code == FRAME_TOO_LARGE => {
+                client.warn(
+                    "Workbench could not read back the items of a turn larger than the transport limit; only its status was updated",
+                );
+                oversized_turns()
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .insert(key);
+                list(client, thread_id, cursor.as_deref(), 1, "notLoaded").await?
+            }
+            page => page?,
+        };
         let next = next_cursor(&page);
         match page_turns(page)?.into_iter().next() {
             Some(turn) if turn_id(&turn) == Some(target.id.as_str()) => {
@@ -420,6 +449,15 @@ mod tests {
         history: Vec<Value>,
         max_page: usize,
     ) -> (AppServerClient, tokio::task::JoinHandle<Vec<Value>>) {
+        serve_limited(history, max_page, None)
+    }
+
+    /// `serve`, with the client reading frames of at most `frame_limit` bytes.
+    fn serve_limited(
+        history: Vec<Value>,
+        max_page: usize,
+        frame_limit: Option<usize>,
+    ) -> (AppServerClient, tokio::task::JoinHandle<Vec<Value>>) {
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let (client_reader, client_writer) = tokio::io::split(client_io);
         let (server_reader, mut server_writer) = tokio::io::split(server_io);
@@ -460,10 +498,13 @@ mod tests {
             }
             requests
         });
-        (
-            AppServerClient::from_io(3, client_reader, client_writer),
-            server,
-        )
+        let client = match frame_limit {
+            Some(limit) => {
+                AppServerClient::from_io_with_limit(3, client_reader, client_writer, limit)
+            }
+            None => AppServerClient::from_io(3, client_reader, client_writer),
+        };
+        (client, server)
     }
 
     fn turn(id: &str, status: &str) -> Value {
@@ -599,6 +640,43 @@ mod tests {
                 .lock()
                 .unwrap()
                 .contains(&(thread.to_string(), "turn-lost".to_string())));
+        });
+    }
+
+    #[test]
+    fn a_turn_too_large_to_read_back_still_gets_its_status() {
+        runtime().block_on(async {
+            let mut large = turn("turn-3", "completed");
+            large["items"][0]["text"] = json!("x".repeat(8192));
+            let history = vec![
+                large,
+                turn("turn-2", "completed"),
+                turn("turn-1", "completed"),
+            ];
+            let (client, server) = serve_limited(history, 100, Some(2048));
+            let projected = states(&[("turn-1", true), ("turn-2", false), ("turn-3", false)]);
+            let thread = "thread-oversized-turn";
+            let located = unreconciled(&client, thread, &projected).await.unwrap();
+            let pending = fetch_full(&client, thread, &located).await.unwrap();
+            // A later pass reads the oversized turn without items straight away.
+            let again = fetch_full(&client, thread, &located[..1]).await.unwrap();
+            assert!(!client.is_closed());
+            client.close_writer().await.unwrap();
+            let requests = server.await.unwrap();
+
+            assert_eq!(ids(&pending), [json!("turn-3"), json!("turn-2")]);
+            assert_eq!(pending[0]["status"], "completed");
+            assert_eq!(pending[0]["items"], json!([]));
+            assert_eq!(pending[1]["items"][0]["text"], "Result");
+            assert_eq!(ids(&again), [json!("turn-3")]);
+            let views: Vec<_> = requests
+                .iter()
+                .map(|request| request["params"]["itemsView"].as_str().unwrap().to_string())
+                .collect();
+            assert_eq!(
+                views,
+                ["notLoaded", "full", "notLoaded", "full", "notLoaded"]
+            );
         });
     }
 

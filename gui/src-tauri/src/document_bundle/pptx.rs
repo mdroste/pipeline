@@ -4,7 +4,11 @@
 use super::*;
 use quick_xml::{events::Event, Reader};
 
-const MAX_XML_BYTES: u64 = 32 * 1024 * 1024;
+/// All XML parts of one deck together. Parts are read and parsed one at a
+/// time, so this bounds work rather than memory, and it leaves room for
+/// `MAX_SLIDES` slides with notes.
+const MAX_XML_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_XML_PART_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_SLIDES: usize = 2_000;
 
 type Archive = zip::ZipArchive<std::fs::File>;
@@ -22,8 +26,13 @@ fn xml(archive: &mut Archive, name: &str, remaining: &mut u64) -> Result<String,
     let mut entry = archive
         .by_name(name)
         .map_err(|e| format!("Missing PowerPoint part {name}: {e}"))?;
-    let bytes =
-        adapters::read_docx_entry_limited(&mut entry, (*remaining).min(8 * 1024 * 1024), name)?;
+    let bytes = adapters::read_docx_entry_limited(&mut entry, MAX_XML_PART_BYTES, name)?;
+    if bytes.len() as u64 > *remaining {
+        return Err(format!(
+            "PowerPoint XML exceeds the {} MB total for one deck at {name}",
+            MAX_XML_BYTES >> 20
+        ));
+    }
     *remaining -= bytes.len() as u64;
     String::from_utf8(bytes).map_err(|e| format!("Invalid PowerPoint XML encoding: {e}"))
 }
@@ -152,7 +161,11 @@ fn text(source: &str) -> Result<String, String> {
             Event::End(e) if e.local_name().as_ref() == b"t" => in_text = false,
             Event::End(e) if e.local_name().as_ref() == b"p" => result.push('\n'),
             Event::End(e) if e.local_name().as_ref() == b"tc" => result.push('\t'),
-            Event::Empty(e) if e.local_name().as_ref() == b"br" => result.push('\n'),
+            // PowerPoint writes a soft line break as `<a:br><a:rPr/></a:br>`,
+            // so the Start form counts as a break as well as the empty one.
+            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == b"br" => {
+                result.push('\n')
+            }
             Event::Text(e) if in_text => result.push_str(&e.decode().map_err(|e| e.to_string())?),
             Event::CData(e) if in_text => result.push_str(&e.decode().map_err(|e| e.to_string())?),
             Event::GeneralRef(e) if in_text => {
@@ -256,6 +269,8 @@ pub(super) fn add_media(
     let mut remaining = MAX_DOCX_TOTAL_MEDIA_BYTES;
     let mut artifacts = Vec::new();
     let mut copied = HashMap::<String, String>::new();
+    let mut left_out = HashSet::<String>::new();
+    let mut skipped = adapters::SkippedMedia::default();
     for (index, slide) in slides.into_iter().enumerate() {
         for name in slide.media.into_iter().collect::<BTreeSet<_>>() {
             let extension = Path::new(&name)
@@ -266,20 +281,43 @@ pub(super) fn add_media(
             if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
                 continue;
             }
+            if left_out.contains(&name) {
+                continue;
+            }
             let rel = if let Some(rel) = copied.get(&name) {
                 rel.clone()
             } else {
+                // A limit costs the images past it, never the slides' text.
                 if copied.len() >= MAX_DOCX_MEDIA_FILES {
-                    return Err("PowerPoint has too many images".into());
+                    skipped.too_many += 1;
+                    left_out.insert(name);
+                    continue;
                 }
-                let mut entry = archive
-                    .by_name(&name)
-                    .map_err(|e| format!("Missing PowerPoint image: {e}"))?;
-                let bytes = adapters::read_docx_entry_limited(
-                    &mut entry,
-                    remaining.min(MAX_DOCX_MEDIA_BYTES),
-                    &name,
-                )?;
+                let Ok(mut entry) = archive.by_name(&name) else {
+                    skipped.missing.push(name.clone());
+                    left_out.insert(name);
+                    continue;
+                };
+                let bytes = if entry.size() > MAX_DOCX_MEDIA_BYTES {
+                    None
+                } else if entry.size() > remaining {
+                    skipped.over_total += 1;
+                    left_out.insert(name);
+                    continue;
+                } else {
+                    // Fails only when the entry's recorded size understated it.
+                    adapters::read_docx_entry_limited(
+                        &mut entry,
+                        remaining.min(MAX_DOCX_MEDIA_BYTES),
+                        &name,
+                    )
+                    .ok()
+                };
+                let Some(bytes) = bytes else {
+                    skipped.oversized.push(name.clone());
+                    left_out.insert(name);
+                    continue;
+                };
                 remaining -= bytes.len() as u64;
                 let rel = format!(
                     "artifacts/document/figures/pptx-{}.{}",
@@ -313,6 +351,19 @@ pub(super) fn add_media(
             }
         }
     }
+    let notes = skipped.notes(
+        "PowerPoint",
+        MAX_DOCX_MEDIA_BYTES,
+        MAX_DOCX_TOTAL_MEDIA_BYTES,
+        MAX_DOCX_MEDIA_FILES,
+    );
+    bundle
+        .quality
+        .extend(notes.into_iter().map(|message| DocumentQualityNote {
+            severity: "warning".to_string(),
+            scope: "extraction".to_string(),
+            message,
+        }));
     if !artifacts.is_empty() {
         let relative = "artifacts/document/figures";
         let destination = run_dir.join(relative);

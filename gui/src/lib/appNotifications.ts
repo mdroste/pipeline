@@ -64,15 +64,33 @@ export function notifyConversationProblem(sessionId: string, message: string) {
   });
 }
 
+/** `WAITING_FOR_CHANGE` in orchestration/missions/planning.rs. */
+const MISSION_WAITING_FOR_CHANGE = "Waiting for a tracked project change";
+
+/** The `<source>:notice` payload. Missions add what a wait is for. */
+export interface AutomationNoticePayload {
+  id: string;
+  state: string;
+  reason?: string | null;
+  revision?: number;
+  waitingFor?: "input" | "change" | null;
+}
+
 export function automationNotice(
   source: string,
-  value: {
-    id: string;
-    state: string;
-    reason?: string | null;
-    revision?: number;
-  },
+  value: AutomationNoticePayload,
 ): AppNotice | null {
+  // An investigation idles between rounds until a tracked project changes;
+  // that routine wait needs nothing from the researcher. Notices from older
+  // builds carry no `waitingFor`, so the reason text is the fallback.
+  if (
+    source === "missions" &&
+    value.state === "waiting" &&
+    (value.waitingFor
+      ? value.waitingFor === "change"
+      : value.reason === MISSION_WAITING_FOR_CHANGE)
+  )
+    return null;
   const kind: NoticeKind | null = [
     "completed",
     "finished",

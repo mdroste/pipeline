@@ -14,6 +14,7 @@ export interface ResearchObject {
   access: string;
   completeness: string;
   truncated: boolean;
+  capturedAt?: string | null;
 }
 export interface DeskRecord<T = Record<string, unknown>> {
   id: string;

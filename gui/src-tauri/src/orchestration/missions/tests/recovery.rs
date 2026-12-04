@@ -257,6 +257,7 @@ async fn resuming_an_unanswered_wait_waits_again_and_spends_nothing() {
     assert_eq!(m.state, "waiting");
     assert_eq!(m.reason, reason);
     assert_eq!(m.due_at, None);
+    assert_eq!(super::super::planning::waiting_for(&m), Some("input"));
     storage::save(&s, &mut m, "resume", "Resumed").unwrap();
 
     advance(&c, &mut m).await.unwrap();
@@ -288,6 +289,8 @@ async fn a_change_wait_resumes_waiting_only_if_no_change_ended_it() {
     let c = coordinator(s.clone());
     commands::resume(&c, &mut m).await.unwrap();
     assert_eq!(m.state, "waiting");
+    // A wait for a change is routine, so its notice is no call for attention.
+    assert_eq!(super::super::planning::waiting_for(&m), Some("change"));
     // Due at once, so the first check reads what changed during the pause.
     assert!(m.due_at.is_some_and(|due| due <= now()));
 

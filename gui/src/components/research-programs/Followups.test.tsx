@@ -127,6 +127,46 @@ it("uses the reviewed fingerprint once despite a double click", async () => {
   await waitFor(() => expect(props.onRefresh).toHaveBeenCalled());
 });
 
+it("reads the queue again when a run is refused", async () => {
+  const queued = {
+    id: "q",
+    position: 1,
+    revision: 1,
+    request: {
+      text: "Queued question",
+      context: { items: [] },
+      turnBudget: 1,
+    },
+    state: "queued",
+    fingerprint: "exact",
+    result: null,
+  };
+  let lists = 0;
+  mocks.queue.mockImplementation(async (_id, a) => {
+    if (a.action === "run")
+      throw new Error("The follow-up was not sent and is back in the queue.");
+    lists += 1;
+    return lists === 1
+      ? [queued]
+      : [{ ...queued, revision: 2, fingerprint: "requeued" }];
+  });
+  const onError = vi.fn();
+  render(<Followups {...props} active={false} onError={onError} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run next" }));
+  await waitFor(() => expect(lists).toBe(2));
+  expect(onError).toHaveBeenCalledWith(
+    expect.stringContaining("back in the queue"),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Run next" }));
+  await waitFor(() =>
+    expect(mocks.queue).toHaveBeenCalledWith("session", {
+      action: "run",
+      id: "q",
+      fingerprint: "requeued",
+    }),
+  );
+});
+
 it("pages terminal history while keeping the queued request accessible", async () => {
   const pending = {
     id: "pending",
@@ -193,6 +233,8 @@ it("reviews and refreshes a queued message without sending, then uses its new fi
         workspaceName: "Paper",
         conversationChanged: true,
         settingsChanged: false,
+        modelReset: false,
+        previousModel: null,
         settings: {
           preset: "Research",
           permissions: "read-only",

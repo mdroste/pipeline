@@ -25,7 +25,17 @@ pub async fn extract(
         cfg_method
     };
     let effective_method = crate::settings::resolve_pdf_extractor(configured_method).to_string();
-    if ext_eq(&path, "pdf") || (path.is_dir() && find_main_tex(&path).is_none()) {
+    // Find the main LaTeX file once, off the async workers: a captured
+    // project's search reads and parses its whole source map.
+    let main_tex = if path.is_dir() {
+        let directory = path.clone();
+        crate::run_scope::spawn_blocking(move || find_main_tex(&directory))
+            .await
+            .map_err(|error| format!("LaTeX project search failed: {error}"))?
+    } else {
+        None
+    };
+    if ext_eq(&path, "pdf") || (path.is_dir() && main_tex.is_none()) {
         let source = if cfg_method.is_empty() || cfg_method == "auto" {
             "global setting"
         } else {
@@ -43,7 +53,7 @@ pub async fn extract(
 
     if use_paddle_full {
         let pdf_path = if path.is_dir() {
-            if find_main_tex(&path).is_some() {
+            if main_tex.is_some() {
                 None
             } else {
                 find_pdf_in_dir(&path)
@@ -63,7 +73,8 @@ pub async fn extract(
             // The sidecar's bounded subprocess runner owns the wall-clock
             // timeout. Avoid dropping its blocking task one instant earlier
             // than its process-tree cleanup.
-            return extract_paddle_full(app, &pdf, &hash, &settings).await;
+            let automatic = configured_method == "auto";
+            return extract_paddle_full(app, &pdf, &hash, &settings, automatic).await;
         }
     }
 
@@ -71,7 +82,7 @@ pub async fn extract(
     if use_llm {
         let pdf_path = if path.is_dir() {
             // Check for LaTeX first — always prefer native extraction
-            if find_main_tex(&path).is_some() {
+            if main_tex.is_some() {
                 None // will fall through to blocking LaTeX extraction
             } else {
                 find_pdf_in_dir(&path)
@@ -108,7 +119,7 @@ pub async fn extract(
     // Non-LLM paths: run blocking I/O on a separate thread
     let native_result = crate::run_scope::spawn_blocking(move || {
         if path.is_dir() {
-            if let Some(tex_path) = find_main_tex(&path) {
+            if let Some(tex_path) = main_tex {
                 // Must be canonical: extract_latex compares it against canonicalized
                 // include paths via starts_with. A non-canonical root silently defeats
                 // the path-traversal check.

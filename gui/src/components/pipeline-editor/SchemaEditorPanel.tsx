@@ -43,6 +43,10 @@ const DIALECT_KEYWORDS: [string, string][] = [
     "x-pipeline-preserve-findings-from",
     "root-only: the response must keep the named step's finding ids, in order",
   ],
+  [
+    "x-pipeline-editorial-stage",
+    "root-only: marks a Declaude editorial step (candidates-v1, consolidated-v1, or verified-v1); removing it turns the step into a plain structured step",
+  ],
 ];
 
 // UI rendering of crate::output::text_artifact_schema(). Runtime validation
@@ -406,7 +410,7 @@ export default function SchemaEditorPanel({
             <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
               {target.step.label} result
             </h2>
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[0.625rem] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
               Pipeline writes this result
             </span>
           </div>
@@ -426,7 +430,7 @@ export default function SchemaEditorPanel({
             {title}
           </h2>
           <span
-            className={`rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${
+            className={`rounded-full px-2 py-0.5 text-ui-meta font-medium ${
               configuredSchema
                 ? "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
                 : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
@@ -441,12 +445,12 @@ export default function SchemaEditorPanel({
                 : "Managed Markdown"}
           </span>
           {target.kind === "step" && !target.step.enabled && (
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[0.625rem] text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta text-gray-500 dark:bg-gray-800 dark:text-gray-400">
               Step disabled
             </span>
           )}
           {target.kind === "step" && target.publishesFindings && (
-            <span className="rounded-full bg-success-soft px-2 py-0.5 text-[0.625rem] text-success dark:bg-gray-800 dark:text-gray-300">
+            <span className="rounded-full bg-success-soft px-2 py-0.5 text-ui-meta text-success dark:bg-gray-800 dark:text-gray-300">
               Published findings
             </span>
           )}
@@ -470,7 +474,7 @@ export default function SchemaEditorPanel({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                   Effective provider schema
                 </h3>
-                <span className="text-[0.625rem] text-gray-500 dark:text-gray-400">
+                <span className="text-ui-meta text-gray-500 dark:text-gray-400">
                   Managed by Pipeline
                 </span>
               </div>
@@ -522,14 +526,14 @@ export default function SchemaEditorPanel({
                     <button
                       type="button"
                       onClick={() => void insertFindingsSchema()}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                     >
                       Use findings schema
                     </button>
                     <button
                       type="button"
                       onClick={() => applyConfiguredSchema(ISSUES_SCHEMA)}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                     >
                       Use legacy issues schema
                     </button>
@@ -557,7 +561,7 @@ export default function SchemaEditorPanel({
                       <button
                         type="button"
                         onClick={() => onBrowseCatalog("subjects")}
-                        className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-xs font-medium text-violet-800 hover:bg-violet-50 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
+                        className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-ui-label font-medium text-violet-800 hover:bg-violet-50 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
                       >
                         Browse catalog
                       </button>
@@ -577,7 +581,7 @@ export default function SchemaEditorPanel({
                   </div>
                 </div>
                 {catalog && (
-                  <div className="mt-3 flex flex-wrap gap-2 text-[0.6875rem] text-violet-800 dark:text-violet-200">
+                  <div className="mt-3 flex flex-wrap gap-2 text-ui-meta text-violet-800 dark:text-violet-200">
                     <span className="rounded-full bg-white px-2.5 py-1 dark:bg-violet-950/60">
                       {catalog.subjectCount} subject roles
                     </span>
@@ -587,7 +591,7 @@ export default function SchemaEditorPanel({
                     <span className="rounded-full bg-white px-2.5 py-1 dark:bg-violet-950/60">
                       {catalog.genreCount} document genres
                     </span>
-                    <span className="rounded-full bg-white px-2.5 py-1 font-mono text-[0.625rem] dark:bg-violet-950/60">
+                    <span className="rounded-full bg-white px-2.5 py-1 font-mono text-ui-meta dark:bg-violet-950/60">
                       {catalog.revision.slice(0, 19)}…
                     </span>
                   </div>
@@ -620,7 +624,7 @@ export default function SchemaEditorPanel({
                     Structure
                   </h3>
                   {!structureSchema && (
-                    <span className="text-[0.6875rem] text-gray-500 dark:text-gray-400">
+                    <span className="text-ui-meta text-gray-500 dark:text-gray-400">
                       Showing the last valid version
                     </span>
                   )}
@@ -632,11 +636,11 @@ export default function SchemaEditorPanel({
               <div>
                 <label
                   htmlFor="artifact-schema-editor"
-                  className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                  className="text-ui-label font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
                 >
                   Portable JSON Schema
                 </label>
-                <p className="mt-1 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
                   Fix the schema errors before saving.
                 </p>
               </div>
@@ -645,7 +649,7 @@ export default function SchemaEditorPanel({
                   <button
                     type="button"
                     onClick={() => void insertFindingsSchema()}
-                    className="text-xs font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    className="text-ui-label font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
                   >
                     Use findings schema
                   </button>
@@ -654,7 +658,7 @@ export default function SchemaEditorPanel({
                   <button
                     type="button"
                     onClick={() => applyConfiguredSchema(ISSUES_SCHEMA)}
-                    className="text-xs font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    className="text-ui-label font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
                   >
                     Use legacy issues schema
                   </button>
@@ -663,7 +667,7 @@ export default function SchemaEditorPanel({
                   <button
                     type="button"
                     onClick={() => applyConfiguredSchema(null)}
-                    className="text-xs font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    className="text-ui-label font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
                   >
                     {target.kind === "orientation"
                       ? "Use Pipeline default"
@@ -682,7 +686,7 @@ export default function SchemaEditorPanel({
               value={draft}
               onChange={(event) => changeDraft(event.target.value)}
               spellCheck={false}
-              className="min-h-[26rem] w-full resize-y rounded-xl border border-gray-300 bg-white p-4 font-mono text-xs leading-relaxed text-gray-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+              className="min-h-[26rem] w-full resize-y rounded-xl border border-gray-300 bg-white p-4 font-mono text-ui-label leading-relaxed text-gray-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
             />
             {error ? (
               <p role="alert" className="mt-2 text-xs text-danger">
@@ -699,7 +703,7 @@ export default function SchemaEditorPanel({
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                     Resolved provider schema
                   </h3>
-                  <span className="text-[0.625rem] text-gray-500 dark:text-gray-400">
+                  <span className="text-ui-meta text-gray-500 dark:text-gray-400">
                     Generated for the current catalog
                   </span>
                 </div>
@@ -734,7 +738,7 @@ export default function SchemaEditorPanel({
                   type="button"
                   disabled={previewingProvider || !!error}
                   onClick={() => void toggleProviderPreview()}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                 >
                   {previewingProvider
                     ? "Previewing…"
@@ -751,7 +755,7 @@ export default function SchemaEditorPanel({
               )}
               {providerPreview && (
                 <div className="mt-3 space-y-3">
-                  <div className="flex flex-wrap items-center gap-2 text-[0.6875rem]">
+                  <div className="flex flex-wrap items-center gap-2 text-ui-meta">
                     <span
                       className={`rounded-full px-2.5 py-1 font-medium ${
                         providerPreview.bytes <= providerPreview.limit

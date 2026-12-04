@@ -3,7 +3,6 @@ import {
   readOptionalPreference,
   writeOptionalPreference,
 } from "../../lib/optionalPreference";
-import { notify } from "../../components/DialogService";
 import {
   useCallback,
   useEffect,
@@ -28,6 +27,7 @@ export function useWorkspaceChrome(
     "settings" | "outline" | "context" | "activity" | null
   >(null);
   const [projectRequest, setProjectRequest] = useState(0);
+  const [navigationError, setNavigationError] = useState<string | null>(null);
   const resetRequest = 0;
   const [destinationState, setDestinationState] = useState<{
     workspaceId: string | null;
@@ -68,9 +68,12 @@ export function useWorkspaceChrome(
     try {
       flushDrafts();
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error));
+      setNavigationError(
+        error instanceof Error ? error.message : String(error),
+      );
       return;
     }
+    setNavigationError(null);
     recordDestination(tab);
     setSurface("project");
     // Re-selecting the current destination also leaves an opened object view.
@@ -94,6 +97,8 @@ export function useWorkspaceChrome(
       requestAnimationFrame(() => inspectorTriggerRef.current?.focus());
   };
   return {
+    navigationError,
+    setNavigationError,
     inspector,
     setInspector,
     projectRequest,

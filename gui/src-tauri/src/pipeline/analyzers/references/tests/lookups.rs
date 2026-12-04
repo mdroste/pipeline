@@ -629,3 +629,51 @@ async fn offline_runs_report_malformed_dois_in_a_bib_file() {
     .unwrap();
     assert!(whole_report(&output).contains("Reference 1 (a)"));
 }
+
+#[tokio::test]
+async fn text_that_is_not_an_entry_never_reaches_a_search() {
+    let queries = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = queries.clone();
+    let api = fake_crossref(move |target| {
+        seen.lock().unwrap().push(target.to_string());
+        if target.contains("filter=updates") {
+            (200, json!({"message": {"items": []}}))
+        } else {
+            (
+                200,
+                json!({"message": {"items": [record("10.1/real", TITLE, "Rivera", 2013, "journal-article")]}}),
+            )
+        }
+    });
+    let mut appendix = listed(
+        "However, the unpublished estimator is consistent for the sample of 2019 under the stated conditions.",
+        None,
+    );
+    appendix.index = 2;
+    let output = report(
+        vec![listed(CITED, None), appendix],
+        LocalChecks::default(),
+        &options(10),
+        &api,
+    )
+    .await
+    .unwrap();
+    let queries = queries.lock().unwrap();
+    assert!(queries.iter().any(|query| query.contains("Rivera")));
+    assert!(
+        queries.iter().all(|query| !query.contains("unpublished")),
+        "{queries:?}"
+    );
+    assert_eq!(output["summary"]["matched"], 1);
+    assert_eq!(output["summary"]["not_checked"], 1);
+    assert_eq!(
+        output["references"][1]["reason"],
+        super::super::lookups::NOT_ENTRY_SHAPED
+    );
+    let text = whole_report(&output);
+    assert!(
+        text.contains("1 of 2 references were not sent to Crossref"),
+        "{text}"
+    );
+    assert!(!text.contains("lookups failed"), "{text}");
+}

@@ -198,19 +198,36 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
         // handle was opened with FILE_FLAG_OPEN_REPARSE_POINT — precisely the
         // flag that tells the cloud filter NOT to hydrate — so reads of an
         // online-only file would fail. Reopen without the flag and let the
-        // filter recall the content like any ordinary application. The
-        // post-reopen type check keeps the anti-symlink property for the
-        // reopened handle.
+        // filter recall the content like any ordinary application. Reopening
+        // the checked handle, not the path, means a symlink swapped in at the
+        // path between the two opens is never followed.
         use std::os::windows::fs::MetadataExt as _;
+        use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            ReOpenFile, FILE_GENERIC_READ, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            drop(file);
-            let reopened = fs::OpenOptions::new().read(true).open(path).map_err(|error| {
-                format!(
-                    "Failed to open {} (a cloud-placeholder file that could not be hydrated): {error}",
-                    path.display()
+            // SAFETY: `file` owns a valid handle for the length of this call.
+            let handle = unsafe {
+                ReOpenFile(
+                    file.as_raw_handle(),
+                    FILE_GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    0,
                 )
-            })?;
+            };
+            if handle == INVALID_HANDLE_VALUE {
+                return Err(format!(
+                    "Failed to open {} (a cloud-placeholder file that could not be hydrated): {}",
+                    path.display(),
+                    std::io::Error::last_os_error()
+                ));
+            }
+            drop(file);
+            // SAFETY: ReOpenFile returned a new handle that nothing else owns.
+            let reopened = unsafe { fs::File::from_raw_handle(handle) };
             let metadata = reopened
                 .metadata()
                 .map_err(|error| format!("Failed to inspect {}: {error}", path.display()))?;

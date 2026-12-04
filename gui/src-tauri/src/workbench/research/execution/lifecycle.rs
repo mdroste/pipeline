@@ -1,6 +1,6 @@
 //! Execution preparation, waiting, finalization, and cancellation ownership.
 
-use super::authorization::preview_host_execution;
+use super::authorization::preview_for_profile;
 use super::file_identity::SNAPSHOT_BUDGET;
 use super::outputs::{adopt_execution_outputs, observed_dependencies, snapshot_execution_inputs};
 use super::profiles::get_execution_profile;
@@ -18,9 +18,10 @@ use crate::workbench::research::{
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 pub(crate) struct PreparedExecution {
     pub store: Store,
@@ -58,10 +59,27 @@ pub(crate) enum PreparedOrExisting {
     Existing(Box<ResearchExecution>),
 }
 
+/// The queue's ownership row for a job, written with its receipt so a
+/// receipt is never left 'queued' without a job that owns it.
+pub(crate) struct JobOwnership<'a> {
+    pub request_hash: &'a str,
+    pub owner: &'a str,
+}
+
+#[cfg(test)]
 pub(crate) fn prepare_execution(
     store: &Store,
     request: RunExecutionRequest,
     tool_origin: Option<(&str, &str, &str)>,
+) -> WorkbenchResult<PreparedOrExisting> {
+    prepare_owned_execution(store, request, tool_origin, None)
+}
+
+pub(crate) fn prepare_owned_execution(
+    store: &Store,
+    request: RunExecutionRequest,
+    tool_origin: Option<(&str, &str, &str)>,
+    job: Option<JobOwnership<'_>>,
 ) -> WorkbenchResult<PreparedOrExisting> {
     validate_id("execution profile id", &request.profile_id)?;
     let mut profile = get_execution_profile(store, &request.profile_id)?;
@@ -73,7 +91,9 @@ pub(crate) fn prepare_execution(
         ));
     }
     let mut authorization = if request.plan_id.is_none() {
-        Some(preview_host_execution(store, &profile.id)?)
+        // The profile read above is the revision that runs, so the preview
+        // must cover that revision rather than read the profile again.
+        Some(preview_for_profile(store, &profile)?)
     } else {
         None
     };
@@ -148,7 +168,19 @@ pub(crate) fn prepare_execution(
         );
         (manifest, dependency, "uncertain".to_string())
     } else {
-        input_manifest(&profile)?
+        // The preview already hashed every declared input, and those are the
+        // bytes the authorization covers. Hashing again under the project
+        // lock doubles the work and could record bytes nobody authorized.
+        let inputs = authorization
+            .as_ref()
+            .map(|preview| preview.inputs.clone())
+            .ok_or_else(|| WorkbenchError::invalid("Missing execution authorization"))?;
+        let dependency = hash_bytes(
+            &serde_json::to_vec(&json!({"profile": profile, "manifest": inputs})).map_err(|e| {
+                WorkbenchError::storage("Failed to encode execution dependency manifest", e)
+            })?,
+        );
+        (inputs, dependency, "uncertain".to_string())
     };
     let authorization =
         authorization.ok_or_else(|| WorkbenchError::invalid("Missing execution authorization"))?;
@@ -198,6 +230,21 @@ pub(crate) fn prepare_execution(
         "queued",
         &json!({"profileId":profile.id,"testOnly":request.test_only,"request":request}),
     )?;
+    if let Some(job) = job {
+        queue
+            .execute(
+                "INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at,cancel_requested) VALUES(?1,?2,?3,?4,?5,?6,0)",
+                params![
+                    execution_id,
+                    request.operation_id,
+                    job.request_hash,
+                    job.owner,
+                    crate::workbench::research::jobs::process_instance(),
+                    created
+                ],
+            )
+            .map_err(|e| WorkbenchError::storage("Failed to record job ownership", e))?;
+    }
     queue.commit().map_err(|error| {
         WorkbenchError::storage("Failed to commit research execution receipt", error)
     })?;
@@ -213,6 +260,23 @@ pub(crate) fn prepare_execution(
         }),
         guard,
     ))
+}
+
+impl ExecutionOutput {
+    /// A job stopped before it was ever listed to run: no process started.
+    pub(crate) fn stopped_unstarted(message: &str) -> Self {
+        Self {
+            outcome: "interrupted".into(),
+            status: None,
+            stdout: Vec::new(),
+            stderr: message.as_bytes().to_vec(),
+            stdout_truncated: false,
+            stderr_truncated: false,
+            wrapper_completed_after_stop: true,
+            process_started: false,
+            refused_before_launch: true,
+        }
+    }
 }
 
 pub(crate) fn start_execution(store: &Store, execution_id: &str) -> WorkbenchResult<()> {
@@ -234,6 +298,7 @@ pub(crate) fn wait_execution(prepared: &PreparedExecution) -> ExecutionOutput {
             stderr_truncated: false,
             wrapper_completed_after_stop: true,
             process_started: false,
+            refused_before_launch: true,
         };
     }
     let _slot = match crate::workbench::project::job_slot(
@@ -251,6 +316,7 @@ pub(crate) fn wait_execution(prepared: &PreparedExecution) -> ExecutionOutput {
                 stderr_truncated: false,
                 wrapper_completed_after_stop: false,
                 process_started: false,
+                refused_before_launch: true,
             }
         }
     };
@@ -258,7 +324,7 @@ pub(crate) fn wait_execution(prepared: &PreparedExecution) -> ExecutionOutput {
         .map(|(m, _, _)| m["files"] != prepared.manifest["files"])
         .unwrap_or(true)
     {
-        return ExecutionOutput { outcome:"failed".into(),status:None,stdout:vec![],stderr:b"Declared inputs changed while queued; no command was launched. Review and authorize current inputs.".to_vec(),stdout_truncated:false,stderr_truncated:false,wrapper_completed_after_stop:false,process_started:false };
+        return ExecutionOutput { outcome:"failed".into(),status:None,stdout:vec![],stderr:b"Declared inputs changed while queued; no command was launched. Review and authorize current inputs.".to_vec(),stdout_truncated:false,stderr_truncated:false,wrapper_completed_after_stop:false,process_started:false,refused_before_launch:true };
     }
     run_profile_process(
         &prepared.execution_id,
@@ -275,6 +341,7 @@ pub(crate) fn wait_execution(prepared: &PreparedExecution) -> ExecutionOutput {
         stderr_truncated: false,
         wrapper_completed_after_stop: false,
         process_started: false,
+        refused_before_launch: false,
     })
 }
 /// Tools such as latexmk rightly leave outputs alone when nothing changed. That
@@ -400,7 +467,7 @@ pub(crate) fn finalize_execution(
     } else {
         Value::Null
     };
-    let validation = json!({"observedDependencies":observed,"adapter":validation,"stdoutTruncated":output.stdout_truncated,"stderrTruncated":output.stderr_truncated,"executionBoundary":"explicitly_authorized_host","executionContainment":"host_access","capturedInputIdentity":manifest["snapshotConsistency"],"planId":request.plan_id,"authorizationFingerprint":authorization.fingerprint,"authorizedLaunch":authorization.launch,"dependencyCoverage":"declared_only","inputsChanged":inputs_changed,"unchangedPreexistingOutputs":stale_outputs,"upToDateOutputs":up_to_date_outputs,"stataWrapperReturnedAfterStop":output.wrapper_completed_after_stop,"processStarted":output.process_started,"stataLaunchMode":adapters::stata_mode_label(&profile.adapter, &profile.argv),"stataCleanupRequired":waits_for_launcher && output.process_started && outcome!="completed" && !output.wrapper_completed_after_stop,"runtimeIdentity":runtime_identity});
+    let validation = json!({"observedDependencies":observed,"adapter":validation,"stdoutTruncated":output.stdout_truncated,"stderrTruncated":output.stderr_truncated,"executionBoundary":"explicitly_authorized_host","executionContainment":"host_access","capturedInputIdentity":manifest["snapshotConsistency"],"planId":request.plan_id,"authorizationFingerprint":authorization.fingerprint,"authorizedLaunch":authorization.launch,"dependencyCoverage":"declared_only","inputsChanged":inputs_changed,"unchangedPreexistingOutputs":stale_outputs,"upToDateOutputs":up_to_date_outputs,"stataWrapperReturnedAfterStop":output.wrapper_completed_after_stop,"processStarted":output.process_started,"refusedBeforeLaunch":output.refused_before_launch,"stataLaunchMode":adapters::stata_mode_label(&profile.adapter, &profile.argv),"stataCleanupRequired":waits_for_launcher && output.process_started && outcome!="completed" && !output.wrapper_completed_after_stop,"runtimeIdentity":runtime_identity});
     let ended = now();
     let journal = json!({"outcome":outcome,"endedAt":ended,"exitStatus":output.status,"stdout":stdout,"stderr":stderr,"outputs":outputs,"validation":validation,"testOnly":request.test_only,"profileId":profile.id,"profileRevision":profile.revision});
     open_connection(store)?
@@ -429,6 +496,24 @@ pub fn run_execution(
     }
 }
 
+/// Turns whose host work has been stopped, newest last. A turn-owned job can
+/// still be preparing when its turn stops; the queue checks this list after
+/// the job's receipt is committed, and the stop marks the turn before it looks
+/// for receipts, so one of the two always sees the other.
+fn stopped_turns() -> &'static Mutex<VecDeque<(String, String)>> {
+    static STOPPED: OnceLock<Mutex<VecDeque<(String, String)>>> = OnceLock::new();
+    STOPPED.get_or_init(Mutex::default)
+}
+const STOPPED_TURNS_KEPT: usize = 512;
+
+pub(crate) fn turn_stopped(provider_thread_id: &str, provider_turn_id: &str) -> bool {
+    stopped_turns()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(thread, turn)| thread == provider_thread_id && turn == provider_turn_id)
+}
+
 pub fn cancel_executions_for_provider_turn(
     store: &Store,
     provider_thread_id: &str,
@@ -436,6 +521,16 @@ pub fn cancel_executions_for_provider_turn(
 ) -> WorkbenchResult<usize> {
     provider_identifier("provider thread id", provider_thread_id)?;
     provider_identifier("provider turn id", provider_turn_id)?;
+    {
+        let mut stopped = stopped_turns().lock().unwrap_or_else(|e| e.into_inner());
+        let key = (provider_thread_id.to_owned(), provider_turn_id.to_owned());
+        if !stopped.contains(&key) {
+            if stopped.len() >= STOPPED_TURNS_KEPT {
+                stopped.pop_front();
+            }
+            stopped.push_back(key);
+        }
+    }
     let connection = open_connection(store)?;
     let mut statement = connection.prepare("SELECT e.id FROM research_executions e JOIN session_bindings b ON b.id=e.binding_id WHERE b.provider_thread_id=?1 AND e.provider_turn_id=?2 AND e.outcome IN ('queued','running')").map_err(|error| WorkbenchError::storage("Failed to prepare turn execution cancellation", error))?;
     let ids = statement
@@ -459,16 +554,25 @@ pub fn cancel_executions_for_provider_turn(
 pub fn cancel_execution(store: &Store, request: CancelExecutionRequest) -> WorkbenchResult<()> {
     validate_id("execution id", &request.execution_id)?;
     let active = get_execution(store, &request.execution_id)?;
-    let changed = usize::from(matches!(active.outcome.as_str(), "queued" | "running"));
+    if !matches!(active.outcome.as_str(), "queued" | "running") {
+        return Err(WorkbenchError::invalid("Research execution is not active"));
+    }
+    // The owner polls only its own process's stop set, so a stop recorded
+    // here for another open Pipeline's job would never reach it and would
+    // leave the job shown as stopping while it keeps running.
+    if !crate::workbench::research::jobs::execution_active(&request.execution_id)
+        && crate::workbench::research::jobs::execution_live(store, &request.execution_id)?
+    {
+        return Err(WorkbenchError::conflict(
+            "This job runs in another Pipeline window. Stop it there.",
+        ));
+    }
     open_connection(store)?
         .execute(
             "UPDATE execution_jobs SET cancel_requested=1 WHERE execution_id=?1",
             [&request.execution_id],
         )
         .map_err(|e| WorkbenchError::storage("Failed to request cancellation", e))?;
-    if changed == 0 {
-        return Err(WorkbenchError::invalid("Research execution is not active"));
-    }
     cancelled_executions()
         .lock()
         .unwrap_or_else(|error| error.into_inner())

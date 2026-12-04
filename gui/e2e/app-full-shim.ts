@@ -482,7 +482,12 @@ const commandData: Record<string, unknown> = {
     base64: null, mime: "text/plain", editable: true, truncated: false,
     externalPath: null, kind: "text",
   }),
-  workbench_project_tasks: [],
+  workbench_project_tasks: { records: [], nextCursor: null },
+  workbench_document_versions: [{...manuscript.revision}, {...manuscript.revision, id:"rev-v7", capturedAt:"2026-08-29T15:00:00Z"}],
+  workbench_document_read: (args: {revisionId:string; start:number}) => {
+    const text = "Minimum wages and county-pair employment\n\nWe compare adjacent counties across state borders to estimate employment effects.\n\nTable 4 reports the event-study coefficients and confidence intervals. We investigate spillovers and changes in commuting patterns.";
+    return {revision:{...manuscript.revision, id:args.revisionId}, title:manuscript.paper.title, text, start:args.start, end:text.length, totalBytes:text.length, pageCount:null, imageUrl:null, page:null};
+  },
   workbench_file_list: ({ request }: { request: { directory: string } }) => ({
     directory: request.directory, truncated: false,
     entries: request.directory ? [] : [
@@ -495,7 +500,14 @@ const commandData: Record<string, unknown> = {
       })) : []),
     ],
   }),
-  workbench_project_mutate: {},
+  workbench_project_mutate: ({request}: {request: {action:string; settings:typeof projectHome.settings.body}}) => {
+    if (request.action === "saveHome") {
+      projectHome.settings.body = request.settings;
+      projectHome.settings.revision++;
+      return projectHome.settings;
+    }
+    return {};
+  },
   workbench_project_capabilities: { fileAcceptance: false, hostExecution: false },
   workbench_list_papers: projectKind === "rich" ? [
     manuscript,

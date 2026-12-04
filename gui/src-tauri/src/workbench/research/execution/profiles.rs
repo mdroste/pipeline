@@ -133,23 +133,7 @@ fn validate_profile_request(
     Ok((cwd, environment, environment_json, name))
 }
 
-/// A command may run in the project's folder or in one of its private task
-/// copies, which live in the research store rather than under the folder (a
-/// manuscript built in an edit conversation's copy, for example). Both paths
-/// are canonical.
-pub(super) fn workspace_owns_cwd(
-    store: &Store,
-    workspace_id: &str,
-    root: &Path,
-    cwd: &Path,
-) -> bool {
-    cwd.starts_with(root)
-        || fs::canonicalize(crate::workbench::project::connections::private_copy_parent(
-            store,
-            workspace_id,
-        ))
-        .is_ok_and(|copies| cwd.starts_with(copies))
-}
+pub(super) use crate::workbench::project::connections::workspace_owns_cwd;
 
 fn profile_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExecutionProfile> {
     let argv: String = row.get(4)?;

@@ -172,18 +172,48 @@ pub fn prepare_review_handoff(
             "Paper revision is outside the Workspace immutable blob store",
         ));
     }
+    // Sending the same revision again reuses its intact copy. Each copy keeps
+    // its own folder, which a review run and a data-folder move both rely on.
+    let earlier: Option<ReviewHandoff> = connection
+        .prepare("SELECT version,id,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,metadata_json,input_interpretation,external_reference,created_at,linked_at FROM review_handoffs WHERE workspace_id=?1 AND paper_id=?2 AND revision_id=?3 AND content_hash=?4 AND session_id IS ?5 AND metadata_json=?6 ORDER BY created_at DESC, id DESC")
+        .and_then(|mut statement| {
+            statement
+                .query_map(
+                    params![
+                        request.workspace_id,
+                        request.paper_id,
+                        revision_id,
+                        hash,
+                        request.session_id,
+                        request.metadata.to_string()
+                    ],
+                    handoff_from_row,
+                )?
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .map_err(|error| WorkbenchError::storage("Failed to check earlier Review handoffs", error))?
+        .into_iter()
+        .find(|handoff| Path::new(&handoff.staged_path).exists());
+    if let Some(earlier) = earlier {
+        return Ok(earlier);
+    }
     let id = new_id("review_handoff")?;
-    let destination = store
-        .root_path()
-        .join("handoffs")
-        .join(&id)
-        .join(source.file_name().unwrap_or_default());
-    let mut count = 0;
-    let mut bytes = 0;
-    copy_tree(&source, &destination, &mut count, &mut bytes)?;
-    let interpretation = folder_interpretation(&destination);
-    let timestamp = now();
-    connection.execute("INSERT INTO review_handoffs (id,operation_id,version,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,input_interpretation,metadata_json,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)", params![id,request.operation_id,HANDOFF_VERSION,request.workspace_id,request.session_id,request.paper_id,revision_id,hash,kind,destination.to_string_lossy(),interpretation,request.metadata.to_string(),timestamp]).map_err(|error| WorkbenchError::storage("Failed to record Review handoff", error))?;
+    let folder = store.root_path().join("handoffs").join(&id);
+    let destination = folder.join(source.file_name().unwrap_or_default());
+    let staged = (|| {
+        let mut count = 0;
+        let mut bytes = 0;
+        copy_tree(&source, &destination, &mut count, &mut bytes)?;
+        let interpretation = folder_interpretation(&destination);
+        let timestamp = now();
+        connection.execute("INSERT INTO review_handoffs (id,operation_id,version,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,input_interpretation,metadata_json,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)", params![id,request.operation_id,HANDOFF_VERSION,request.workspace_id,request.session_id,request.paper_id,revision_id,hash,kind,destination.to_string_lossy(),interpretation,request.metadata.to_string(),timestamp]).map_err(|error| WorkbenchError::storage("Failed to record Review handoff", error))?;
+        Ok(())
+    })();
+    if let Err(error) = staged {
+        // A partial copy with no record would only take up space.
+        let _ = fs::remove_dir_all(&folder);
+        return Err(error);
+    }
     connection.query_row("SELECT version,id,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,metadata_json,input_interpretation,external_reference,created_at,linked_at FROM review_handoffs WHERE id=?1", [id], handoff_from_row).map_err(|error| WorkbenchError::storage("Failed to read Review handoff", error))
 }
 

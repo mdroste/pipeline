@@ -53,6 +53,7 @@ const run: TaskRun = {
   progress: { actions: 0, receipts: {}, outputs: {}, limitReached: false },
 };
 beforeEach(() => {
+  localStorage.clear();
   mocks.invoke.mockReset();
   mocks.open.mockReset();
   mocks.invoke.mockImplementation(async (command, args) => {
@@ -105,6 +106,7 @@ it("restores edited structures, names, quick fields, and timing per template", a
   const limit = screen.getByLabelText("Action limit");
   fireEvent.change(limit, { target: { value: "80" } });
   fireEvent.blur(limit);
+  fireEvent.click(screen.getByText("Change type", { selector: "summary" }));
   fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "My follow-up" },
@@ -124,7 +126,7 @@ it("restores edited structures, names, quick fields, and timing per template", a
     "My follow-up",
   );
 });
-it("keeps My templates in Steps & limits and preserves saved-template edits", async () => {
+it("keeps My templates outside Steps & limits and preserves saved-template edits", async () => {
   render(
     <Builder
       initialSessionId="chat-id"
@@ -135,7 +137,8 @@ it("keeps My templates in Steps & limits and preserves saved-template edits", as
   fireEvent.click(screen.getByRole("tab", { name: "Steps & limits" }));
   await screen.findByRole("option", { name: savedChain.name });
   const picker = screen.getByLabelText("My templates");
-  expect(picker.closest("details")).toBeNull();
+  expect(picker.closest("details")).not.toBeNull();
+  expect(picker.closest("[role=tabpanel]")).toBeNull();
   fireEvent.change(picker, { target: { value: "saved" } });
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "My saved version" },
@@ -408,4 +411,32 @@ it("applies calendar presets and converts interval units", async () => {
   expect(changed).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "interval", seconds: 86400 }),
   );
+});
+
+it("explains a blocked preview and reveals and focuses the invalid field", async () => {
+  render(
+    <Builder
+      initialSessionId="chat-id"
+      onPrepared={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await screen.findByRole("option", { name: "Automatic Paper Review" });
+  fireEvent.change(screen.getByLabelText("Automation name"), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "Steps & limits" }));
+  const preview = screen.getByRole("button", { name: "Preview automation →" });
+  expect(preview).toHaveAccessibleDescription("Name the automation.");
+  fireEvent.click(preview);
+  await waitFor(() =>
+    expect(screen.getByLabelText("Automation name")).toHaveFocus(),
+  );
+  expect(screen.getByRole("tab", { name: "Setup & schedule" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "task_prepare"),
+  ).toBe(false);
 });

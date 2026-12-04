@@ -22,6 +22,21 @@ impl Store {
         palette: bool,
         cursor: Option<&IndexCursor>,
     ) -> WorkbenchResult<Value> {
+        self.scoped_conversation_index(archived, unfiled, query, palette, cursor, None)
+    }
+
+    pub fn scoped_conversation_index(
+        &self,
+        archived: bool,
+        unfiled: bool,
+        query: &str,
+        palette: bool,
+        cursor: Option<&IndexCursor>,
+        workspace_id: Option<&str>,
+    ) -> WorkbenchResult<Value> {
+        if let Some(id) = workspace_id {
+            validate_id("workspace id", id)?;
+        }
         let c = self.connection()?;
         let mut sql = String::from(
             "SELECT s.id,s.workspace_id,s.title,s.archived_at,s.updated_at,w.name,
@@ -29,12 +44,13 @@ impl Store {
             FROM sessions s LEFT JOIN workspaces w ON w.id=s.workspace_id
             WHERE w.archived_at IS NULL AND (s.archived_at IS NOT NULL)=?1
             AND (?2=0 OR s.workspace_id IS NULL)
+            AND (?3 IS NULL OR s.workspace_id=?3)
             AND NOT EXISTS(SELECT 1 FROM discovery_roles d WHERE d.session_id=s.id)",
         );
         if cursor.is_some() {
             sql.push_str(
-                " AND (s.updated_at < ?3 OR (s.updated_at=?3 AND
-                (project_time < ?4 OR (project_time=?4 AND (project_key,s.id)>(?5,?6)))))",
+                " AND (s.updated_at < ?4 OR (s.updated_at=?4 AND
+                (project_time < ?5 OR (project_time=?5 AND (project_key,s.id)>(?6,?7)))))",
             );
         }
         sql.push_str(" ORDER BY s.updated_at DESC,project_time DESC,project_key,s.id");
@@ -43,13 +59,14 @@ impl Store {
             stmt.query(params![
                 archived,
                 unfiled,
+                workspace_id,
                 after.updated_at,
                 after.project_updated_at,
                 after.workspace_id,
                 after.id
             ])
         } else {
-            stmt.query(params![archived, unfiled])
+            stmt.query(params![archived, unfiled, workspace_id])
         }
         .map_err(index_error)?;
         let query = query.trim().to_lowercase();
@@ -550,6 +567,51 @@ fn index_error(e: rusqlite::Error) -> WorkbenchError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_index_searches_older_metadata_and_preserves_archive_scope() {
+        let temporary = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temporary.path().join("store")).unwrap();
+        let ws = store
+            .create_legacy_workspace(CreateWorkspaceRequest {
+                name: "Scope".into(),
+                root: None,
+                operation_id: "scope-project".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let c = store.connection().unwrap();
+        for i in 0..205 {
+            c.execute("INSERT INTO sessions(id,workspace_id,title,overrides_json,draft,revision,created_at,updated_at) VALUES(?1,?2,?3,'{}','',1,?4,?4)",params![format!("scope-{i:04}"),ws,if i==0 {"Needle older"} else {"Recent"},format!("{i:04}")]).unwrap();
+        }
+        c.execute("INSERT INTO sessions(id,title,overrides_json,draft,revision,created_at,updated_at) VALUES('outside','Needle outside','{}','',1,'new','new')",[]).unwrap();
+        let found = store
+            .scoped_conversation_index(false, false, "needle", false, None, Some(&ws))
+            .unwrap();
+        assert_eq!(found["items"].as_array().unwrap().len(), 1);
+        assert_eq!(found["items"][0]["session"]["id"], "scope-0000");
+        c.execute(
+            "UPDATE sessions SET archived_at='now' WHERE id='scope-0000'",
+            [],
+        )
+        .unwrap();
+        assert!(store
+            .scoped_conversation_index(false, false, "needle", false, None, Some(&ws))
+            .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store
+                .scoped_conversation_index(true, false, "needle", false, None, Some(&ws))
+                .unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
 
     #[test]
     fn list_sessions_returns_the_newest_rows_past_its_cap() {

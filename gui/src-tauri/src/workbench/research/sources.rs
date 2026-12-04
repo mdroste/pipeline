@@ -71,15 +71,15 @@ pub fn source_read(
         WorkbenchError::invalid("This source version has no captured readable text")
     })?;
     let path = PathBuf::from(reference);
-    if !path.starts_with(store.root_path().join("blobs")) {
+    // A lexical prefix check would accept `<blobs>/../x` from a tampered archive.
+    if !crate::workbench::store::is_immutable_blob(store.root_path(), &path) {
         return Err(outside_folder_error(
             "This source's text",
             &path,
             "Source text reference escaped Workspace storage",
         ));
     }
-    let text = fs::read_to_string(path)
-        .map_err(|error| WorkbenchError::storage("Failed to read captured source text", error))?;
+    let text = super::papers::read_stored_text(&path, "source")?;
     let start = start.min(text.len());
     if !text.is_char_boundary(start) {
         return Err(WorkbenchError::invalid(
@@ -101,6 +101,51 @@ pub fn source_read(
         end,
         text: text[start..end].to_string(),
     })
+}
+
+/// The identifiers that name one work. Year, authors, Zotero versions and
+/// library fields are shared by unrelated works, so they never match alone;
+/// a Zotero key counts only together with its library and server.
+fn identity_keys(identifiers: &Value) -> Vec<String> {
+    let text = |key: &str| {
+        identifiers
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let mut keys = Vec::new();
+    if let Some(doi) = text("doi") {
+        let doi = doi.to_ascii_lowercase();
+        let doi = [
+            "https://doi.org/",
+            "http://doi.org/",
+            "http://dx.doi.org/",
+            "https://dx.doi.org/",
+            "doi:",
+        ]
+        .iter()
+        .fold(doi.as_str(), |doi, prefix| {
+            doi.strip_prefix(prefix).unwrap_or(doi)
+        })
+        .trim();
+        if !doi.is_empty() {
+            keys.push(format!("doi:{doi}"));
+        }
+    }
+    for key in ["isbn", "arxivId", "pmid", "canonicalUrl", "bibtexEntryHash"] {
+        if let Some(value) = text(key) {
+            keys.push(format!("{key}:{value}"));
+        }
+    }
+    let library = identifiers.get("library").filter(|value| !value.is_null());
+    if let (Some(item), Some(library)) = (text("zoteroKey"), library) {
+        keys.push(format!(
+            "zotero:{}:{library}:{item}",
+            text("serverId").unwrap_or_default()
+        ));
+    }
+    keys
 }
 
 fn source_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceRecord> {
@@ -226,15 +271,14 @@ pub fn import_source(
     }
     let existing = list_sources(store, &request.workspace_id)?;
     let normalized_title = title.to_lowercase();
+    let keys = identity_keys(&identifiers);
     let duplicate_candidates = existing
         .into_iter()
         .filter(|candidate| {
             candidate.title.to_lowercase() == normalized_title
-                || candidate.identifiers.as_object().is_some_and(|old| {
-                    identifiers.as_object().is_some_and(|new| {
-                        old.iter().any(|(key, value)| new.get(key) == Some(value))
-                    })
-                })
+                || identity_keys(&candidate.identifiers)
+                    .iter()
+                    .any(|key| keys.contains(key))
         })
         .collect::<Vec<_>>();
     let source_id = new_id("source")?;

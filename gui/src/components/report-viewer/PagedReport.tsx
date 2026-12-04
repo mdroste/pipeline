@@ -91,16 +91,18 @@ export default function PagedReport({
     setQuery("");
     setTarget(undefined);
   }, [markdown]);
+  // Keyed on the request's values: a parent that rebuilds the same request
+  // on every render must not pull the reader back to its part.
+  const requestKey = scrollRequest?.key;
+  const requestHeading = scrollRequest?.heading;
   useEffect(() => {
-    if (!scrollRequest) return;
-    const match = contents.find(
-      ({ entry }) => entry.text === scrollRequest.heading,
-    );
+    if (requestKey === undefined || requestHeading === undefined) return;
+    const match = contents.find(({ entry }) => entry.text === requestHeading);
     if (match) {
       setPage(match.page);
-      setTarget(scrollRequest);
+      setTarget({ key: requestKey, heading: requestHeading });
     }
-  }, [scrollRequest, contents]);
+  }, [requestKey, requestHeading, contents]);
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -126,9 +128,24 @@ export default function PagedReport({
         } catch {
           return;
         }
-        const match = contents.find(
-          ({ entry }) => id === entry.id || id.endsWith("-" + entry.id),
-        );
+        // Heading ids repeat across parts, so a target in this part wins.
+        const root = event.currentTarget;
+        if (
+          Array.from(root.querySelectorAll("[id]")).some(
+            (element) => element.id === id,
+          )
+        )
+          return;
+        const match =
+          contents.find(({ entry }) => id === entry.id) ??
+          contents.reduce<(typeof contents)[number] | undefined>(
+            (best, item) =>
+              id.endsWith("-" + item.entry.id) &&
+              (!best || item.entry.id.length > best.entry.id.length)
+                ? item
+                : best,
+            undefined,
+          );
         if (match && match.page !== selected) {
           event.preventDefault();
           event.stopPropagation();

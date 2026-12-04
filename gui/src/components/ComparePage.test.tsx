@@ -1,3 +1,4 @@
+import { makeSettings } from "../test/settingsFixtures";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -50,6 +51,28 @@ describe("ComparePage", () => {
 
   it("labels older/newer provenance, summarizes changes, and exports the diff", async () => {
     invoke.mockImplementation((command: string, args?: { runId?: string }) => {
+      if (command === "get_settings")
+        return Promise.resolve({
+          settings: {
+            ...makeSettings(),
+            preferred_provider: "claude",
+            default_model: "opus",
+          },
+        });
+      if (command === "get_model_catalog")
+        return Promise.resolve({
+          provider: "claude",
+          models: [
+            {
+              id: "opus",
+              display_name: "Opus",
+              deprecated: false,
+              supported_efforts: [],
+            },
+          ],
+          roles: [],
+          default_model: "opus",
+        });
       if (command === "get_run_report")
         return Promise.resolve(
           report(args?.runId === "older" ? "before" : "after"),
@@ -73,7 +96,19 @@ describe("ComparePage", () => {
     expect(
       screen.getByText(/1 changed · 0 added · 0 removed · 0 unchanged/),
     ).toBeVisible();
-    expect(screen.getByText(/AI comparison sends both reports/)).toBeVisible();
+    expect(screen.getByText(/Sends both reports/)).toBeVisible();
+    const disclosure = screen.getByRole("button", { name: "Review · Changed" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    const panel = document.getElementById(
+      disclosure.getAttribute("aria-controls")!,
+    );
+    expect(panel).not.toBeVisible();
+    disclosure.focus();
+    await user.keyboard("{Enter}");
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toBeVisible();
+    await user.keyboard(" ");
+    expect(panel).not.toBeVisible();
     await user.click(screen.getByRole("button", { name: "Export diff…" }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_text_file", {
@@ -85,6 +120,28 @@ describe("ComparePage", () => {
 
   const backend = (reportFor: (runId?: string) => unknown) =>
     invoke.mockImplementation((command: string, args?: { runId?: string }) => {
+      if (command === "get_settings")
+        return Promise.resolve({
+          settings: {
+            ...makeSettings(),
+            preferred_provider: "claude",
+            default_model: "opus",
+          },
+        });
+      if (command === "get_model_catalog")
+        return Promise.resolve({
+          provider: "claude",
+          models: [
+            {
+              id: "opus",
+              display_name: "Opus",
+              deprecated: false,
+              supported_efforts: [],
+            },
+          ],
+          roles: [],
+          default_model: "opus",
+        });
       if (command === "get_run_report") return reportFor(args?.runId);
       if (command === "get_run_manifest")
         return Promise.resolve(
@@ -169,6 +226,28 @@ describe("ComparePage", () => {
 
   it("keeps a wide table in the AI comparison inside its card", async () => {
     invoke.mockImplementation((command: string, args?: { runId?: string }) => {
+      if (command === "get_settings")
+        return Promise.resolve({
+          settings: {
+            ...makeSettings(),
+            preferred_provider: "claude",
+            default_model: "opus",
+          },
+        });
+      if (command === "get_model_catalog")
+        return Promise.resolve({
+          provider: "claude",
+          models: [
+            {
+              id: "opus",
+              display_name: "Opus",
+              deprecated: false,
+              supported_efforts: [],
+            },
+          ],
+          roles: [],
+          default_model: "opus",
+        });
       if (command === "get_run_report") return Promise.resolve(report("text"));
       if (command === "get_run_manifest")
         return Promise.resolve(
@@ -196,6 +275,28 @@ describe("ComparePage", () => {
 
   it("renders math in the AI comparison as the Report tab does", async () => {
     invoke.mockImplementation((command: string, args?: { runId?: string }) => {
+      if (command === "get_settings")
+        return Promise.resolve({
+          settings: {
+            ...makeSettings(),
+            preferred_provider: "claude",
+            default_model: "opus",
+          },
+        });
+      if (command === "get_model_catalog")
+        return Promise.resolve({
+          provider: "claude",
+          models: [
+            {
+              id: "opus",
+              display_name: "Opus",
+              deprecated: false,
+              supported_efforts: [],
+            },
+          ],
+          roles: [],
+          default_model: "opus",
+        });
       if (command === "get_run_report") return Promise.resolve(report("text"));
       if (command === "get_run_manifest")
         return Promise.resolve(

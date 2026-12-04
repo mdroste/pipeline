@@ -156,6 +156,7 @@ pub(in crate::workbench::project) fn apply(
         c.limitations.push("Only selected files were accepted. Prior task checks do not certify the assembled project.".into());
     }
     put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
+    super::settle_automatic_task(store, ws, &c);
     Ok(result)
 }
 /// Accept part of one file's changes. `content` is the file with the selected
@@ -249,6 +250,7 @@ pub(in crate::workbench::project) fn accept_changes(
         c.limitations.push(LIMITATION.into());
     }
     put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
+    super::settle_automatic_task(store, ws, &c);
     Ok(result)
 }
 /// Project files reach or leave the project only here, so this is where an
@@ -269,6 +271,11 @@ fn run_application(
 ) -> WorkbenchResult<ProjectRecord> {
     let source = original(store, ws, &application.root_identity)?;
     ensure_job_free(store, ws, &application)?;
+    // A file another program holds open is the usual reason a replacement
+    // fails. Refuse it before the journal exists, so nothing needs recovery.
+    for f in application.files.iter().filter(|f| f.before.is_some()) {
+        source.ensure_not_open(&f.path)?;
+    }
     let mut saved = put(store, ws, app_id, "application", revision, &application)?;
     for n in 0..application.files.len() {
         let f = &application.files[n];
@@ -285,9 +292,10 @@ fn run_application(
             f.after_executable,
             &f.claim,
         ) {
+            let path = f.path.clone();
             application.state = "recovery_required".into();
-            application.error = Some(error.message);
-            put(
+            application.error = Some(error.message.clone());
+            saved = put(
                 store,
                 ws,
                 app_id,
@@ -295,6 +303,29 @@ fn run_application(
                 saved.revision,
                 &application,
             )?;
+            // Roll back at once: often nothing changed yet, and the researcher
+            // then learns the real cause instead of being asked to recover. The
+            // edit was never accepted, so its state stays as it is.
+            let rolled_back =
+                restore_files(store, ws, app_id, &source, &mut application).and_then(|()| {
+                    application.state = "rolled_back".into();
+                    application.error = None;
+                    put(
+                        store,
+                        ws,
+                        app_id,
+                        "application",
+                        saved.revision,
+                        &application,
+                    )
+                });
+            if rolled_back.is_ok() {
+                let mut error = error;
+                if !error.message.contains(path.as_str()) {
+                    error.message = format!("Could not accept {path}: {}", error.message);
+                }
+                return Err(error);
+            }
             return Err(WorkbenchError::conflict(format!("Application {app_id} needs recovery. Existing edits and original snapshots are retained.")));
         }
         application.files[n].state = "applied".into();
@@ -347,6 +378,47 @@ pub(in crate::workbench::project) fn recover(
     }
     let source = original(store, ws, &a.root_identity)?;
     ensure_job_free(store, ws, &a)?;
+    restore_files(store, ws, application_id, &source, &mut a)?;
+    a.state = "rolled_back".into();
+    a.error = None;
+    let result = put(store, ws, application_id, "application", r.revision, &a)?;
+    let checkpoint = record(store, ws, &a.checkpoint_id, "checkpoint")?;
+    let mut c: Checkpoint = decode(&checkpoint)?;
+    if a.direction == ACCEPT_CHANGES {
+        // Their project files are back, so the edit's base must follow, or the
+        // next acceptance would read them as an external change.
+        for f in &a.files {
+            if let (Some(entry), Some(before)) = (c.base.get_mut(&f.path), &f.before) {
+                entry.size = blob_read(store, ws, before)?.len() as u64;
+                entry.hash = Some(before.clone());
+            }
+        }
+        if c.state == "accepted" && ensure_no_application(store, ws, &a.checkpoint_id).is_ok() {
+            c.state = state_after_undo(store, ws, &a.checkpoint_id, &c).into();
+        }
+    } else {
+        c.state = state_after_undo(store, ws, &a.checkpoint_id, &c).into();
+    }
+    put(
+        store,
+        ws,
+        &checkpoint.id,
+        "checkpoint",
+        checkpoint.revision,
+        &c,
+    )?;
+    super::settle_automatic_task(store, ws, &c);
+    Ok(result)
+}
+/// Puts back each file an application replaced, last first, and marks it
+/// restored. Saving the application is left to the caller.
+fn restore_files(
+    store: &Store,
+    ws: &str,
+    application_id: &str,
+    source: &files::SafeRoot,
+    a: &mut Application,
+) -> WorkbenchResult<()> {
     for (n, f) in a.files.iter_mut().enumerate().rev() {
         if source.recover_claim(&f.path, &f.claim)? {
             f.state = "restored".into();
@@ -383,35 +455,7 @@ pub(in crate::workbench::project) fn recover(
         source.clear_claim(&f.path, &f.claim)?;
         f.state = "restored".into();
     }
-    a.state = "rolled_back".into();
-    a.error = None;
-    let result = put(store, ws, application_id, "application", r.revision, &a)?;
-    let checkpoint = record(store, ws, &a.checkpoint_id, "checkpoint")?;
-    let mut c: Checkpoint = decode(&checkpoint)?;
-    if a.direction == ACCEPT_CHANGES {
-        // Their project files are back, so the edit's base must follow, or the
-        // next acceptance would read them as an external change.
-        for f in &a.files {
-            if let (Some(entry), Some(before)) = (c.base.get_mut(&f.path), &f.before) {
-                entry.size = blob_read(store, ws, before)?.len() as u64;
-                entry.hash = Some(before.clone());
-            }
-        }
-        if c.state == "accepted" && ensure_no_application(store, ws, &a.checkpoint_id).is_ok() {
-            c.state = state_after_undo(store, ws, &a.checkpoint_id, &c).into();
-        }
-    } else {
-        c.state = state_after_undo(store, ws, &a.checkpoint_id, &c).into();
-    }
-    put(
-        store,
-        ws,
-        &checkpoint.id,
-        "checkpoint",
-        checkpoint.revision,
-        &c,
-    )?;
-    Ok(result)
+    Ok(())
 }
 pub(in crate::workbench::project) fn undo(
     store: &Store,
@@ -440,4 +484,110 @@ pub(in crate::workbench::project) fn undo(
     a.state = "recovery_required".into();
     put(store, ws, application_id, "application", r.revision, &a)?;
     recover(store, ws, application_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::project::test_support::{copy, fixture};
+    use std::fs;
+
+    #[test]
+    fn a_failed_acceptance_rolls_back_and_reports_its_cause() {
+        let f = fixture();
+        for name in ["a.md", "b.md"] {
+            fs::write(f.root.join(name), "original").unwrap();
+        }
+        let c = copy(&f, &["a.md", "b.md"]);
+        let body: Checkpoint = decode(&c).unwrap();
+        let after = blob(&f.store, &f.ws, b"proposal", "test").unwrap();
+        let file = |path: &str, claim: &str| AppliedFile {
+            path: path.into(),
+            before: body.base[path].hash.clone(),
+            after: Some(after.clone()),
+            before_executable: false,
+            after_executable: false,
+            claim: claim.into(),
+            state: "pending".into(),
+        };
+        // A leftover claim makes the second replacement fail after the first
+        // file has already changed.
+        fs::write(f.root.join(".pipeline-apply-failed-1"), "leftover").unwrap();
+        let application = Application {
+            checkpoint_id: c.id.clone(),
+            root_identity: body.root_identity.clone(),
+            state: "applying".into(),
+            files: vec![file("a.md", "failed-0"), file("b.md", "failed-1")],
+            direction: "accept".into(),
+            error: None,
+            checks_valid: false,
+        };
+        let error = run_application(&f.store, &f.ws, "failed", application, 0).unwrap_err();
+        assert!(error.message.contains("b.md"), "{error:?}");
+        assert!(!error.message.contains("needs recovery"), "{error:?}");
+        for name in ["a.md", "b.md"] {
+            assert_eq!(fs::read_to_string(f.root.join(name)).unwrap(), "original");
+        }
+        assert!(!f.root.join(".pipeline-apply-failed-0").exists());
+        let saved: Application =
+            decode(&record(&f.store, &f.ws, "failed", "application").unwrap()).unwrap();
+        assert_eq!(saved.state, "rolled_back");
+        // Nothing blocks accepting the edit again.
+        ensure_no_application(&f.store, &f.ws, &c.id).unwrap();
+        let checkpoint: Checkpoint =
+            decode(&record(&f.store, &f.ws, &c.id, "checkpoint").unwrap()).unwrap();
+        assert_eq!(checkpoint.state, body.state);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_open_in_another_program_is_named_and_journals_nothing() {
+        use crate::workbench::project::test_support::capture;
+        let f = fixture();
+        fs::write(f.root.join("results.csv"), "original").unwrap();
+        let c = copy(&f, &["results.csv"]);
+        let body: Checkpoint = decode(&c).unwrap();
+        fs::write(
+            std::path::Path::new(&body.task_root).join("results.csv"),
+            "proposal",
+        )
+        .unwrap();
+        let c = capture(&f, &c);
+        let writer = fs::OpenOptions::new()
+            .write(true)
+            .open(f.root.join("results.csv"))
+            .unwrap();
+        let error = apply(
+            &f.store,
+            &f.ws,
+            &c.id,
+            vec!["results.csv".into()],
+            c.revision,
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("results.csv is open in another program"),
+            "{error:?}"
+        );
+        assert!(
+            crate::workbench::project::records(&f.store, &f.ws, "application")
+                .unwrap()
+                .is_empty()
+        );
+        drop(writer);
+        apply(
+            &f.store,
+            &f.ws,
+            &c.id,
+            vec!["results.csv".into()],
+            c.revision,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(f.root.join("results.csv")).unwrap(),
+            "proposal"
+        );
+    }
 }

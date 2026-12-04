@@ -16,7 +16,8 @@ import {
 
 import { confirmDialog, notify } from "../DialogService";
 
-import { uniqueStepId } from "./editorState";
+import { reservedStepIds, uniqueStepId } from "./editorState";
+import { stepSelection } from "../../lib/workflowOverview";
 import { normalizeConfig } from "./utils";
 
 import type { WorkflowEditor } from "./useWorkflowEditor";
@@ -356,8 +357,12 @@ export function useProfileOperations(
     }
   };
 
-  const persistCurrentConfig = async (): Promise<boolean> => {
-    if (!config) return false;
+  /** "changed" means the save succeeded but the design was edited, or
+   *  another profile opened, while it was in flight. */
+  const persistCurrentConfig = async (): Promise<
+    "saved" | "changed" | "failed"
+  > => {
+    if (!config) return "failed";
     const configToSave = config;
     const profileToSave = activeProfile;
     const savedSnapshot = JSON.stringify(configToSave);
@@ -368,22 +373,24 @@ export function useProfileOperations(
         config: configToSave,
         profileId: profileToSave,
       });
+      const sameProfile = activeProfileRef.current === profileToSave;
       const isCurrentVersion =
-        activeProfileRef.current === profileToSave &&
-        JSON.stringify(configRef.current) === savedSnapshot;
+        sameProfile && JSON.stringify(configRef.current) === savedSnapshot;
       setSaved(isCurrentVersion);
-      if (isCurrentVersion) {
+      if (sameProfile) {
+        // The profile now holds configToSave even if editing continued, so
+        // undo must measure dirtiness against it, not the older baseline.
         savedConfigRef.current = configToSave;
-        setDirty(false);
+        setDirty(!isCurrentVersion);
       }
       await refreshProfiles();
       onProfileChange?.(
         activeProfileRef.current === profileToSave ? configToSave : undefined,
       );
-      return isCurrentVersion;
+      return isCurrentVersion ? "saved" : "changed";
     } catch (e) {
       notify(`Failed to save: ${e instanceof Error ? e.message : String(e)}`);
-      return false;
+      return "failed";
     } finally {
       setSaving(false);
     }
@@ -402,14 +409,15 @@ export function useProfileOperations(
     ) {
       return false;
     }
-    const currentSaved = await persistCurrentConfig();
-    if (!currentSaved) {
+    const result = await persistCurrentConfig();
+    // A failed save has already said why; only explain the other cancel.
+    if (result === "changed") {
       notify(
         "Export cancelled because the design changed while it was being saved.",
         "info",
       );
     }
-    return currentSaved;
+    return result === "saved";
   };
 
   const handleReset = async () => {
@@ -532,12 +540,16 @@ export function useProfileOperations(
             ))
           )
             return;
-          const id = uniqueStepId(step.id, config.steps);
+          const id = uniqueStepId(
+            step.id,
+            config.steps,
+            await reservedStepIds(config),
+          );
           setConfig({
             ...config,
             steps: [...config.steps, { ...step, id }],
           });
-          setEditing(id);
+          setEditing(stepSelection(id));
           setDirty(true);
           break;
         }

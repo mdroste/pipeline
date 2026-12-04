@@ -35,9 +35,7 @@ describe("ReviewRunView", () => {
     ];
     const props = renderView({ run: runs[2], runs });
 
-    expect(
-      screen.getByRole("heading", { name: "draft.pdf is queued" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "draft.pdf" })).toBeVisible();
     expect(
       screen.getByText(/one of the 2 running reviews finishes/),
     ).toBeVisible();

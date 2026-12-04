@@ -11,7 +11,7 @@ import { initialBuild } from "./ManuscriptBuildSheet";
 import type { StudioProps, useAction } from "./shared";
 type Options = Pick<
   StudioProps,
-  "workspaceId" | "documentId" | "data" | "onRefresh"
+  "workspaceId" | "documentId" | "data" | "onRefresh" | "active"
 > &
   Pick<ReturnType<typeof useAction>, "setError"> & { reopened: number };
 export function useManuscriptBuilds({
@@ -21,6 +21,7 @@ export function useManuscriptBuilds({
   onRefresh,
   setError,
   reopened,
+  active,
 }: Options) {
   const draftStorage = manuscriptDraftStorage(workspaceId, documentId);
   const [builds, setBuilds] = useState<
@@ -30,7 +31,10 @@ export function useManuscriptBuilds({
   const [config, setConfig] = useState(initialBuild);
   const [profiles, setProfiles] = useState<ExecutionProfile[]>([]);
   const [configId, selectConfigId] = useState("");
+  /** Counts choices, so a load that began before one cannot undo it. */
+  const choices = useRef(0);
   const setConfigId = (id: string) => {
+    choices.current++;
     selectConfigId(id);
     try {
       draftStorage.saveBuild(id);
@@ -41,17 +45,54 @@ export function useManuscriptBuilds({
   const [advanced, setAdvanced] = useState("");
   const [selectedBuild, setSelectedBuild] = useState("");
   const [compareBuild, setCompareBuild] = useState("");
-  const refresh = async () =>
-    setBuilds(await studioClient.records(workspaceId, "build"));
+  const belongsToDocument = (id?: string | null) =>
+    documentId ? id === documentId : !id;
+  /**
+   * Shows loaded records. A chosen configuration that is no longer saved is
+   * let go, so saving makes a new one instead of failing as a conflict.
+   */
+  const show = (
+    records: ProjectRecord<BuildRecord | BuildReceipt>[],
+    choice: number,
+  ) => {
+    setBuilds(records);
+    if (choice !== choices.current) return;
+    selectConfigId((id) =>
+      id &&
+      !records.some(
+        (r) =>
+          r.id === id &&
+          r.body.recordType === "configuration" &&
+          belongsToDocument(r.body.config.documentId),
+      )
+        ? ""
+        : id,
+    );
+  };
+  const refresh = async () => {
+    const choice = choices.current;
+    show(await studioClient.records(workspaceId, "build"), choice);
+  };
+  const shown = useRef(active);
+  shown.current = active;
+  // Only a LaTeX run can add a build record; other runs and refreshes of the
+  // project do not read the records again.
+  const latexRuns = data.executions
+    .filter((e) => e.adapter === "latex")
+    .map((e) => `${e.id}:${e.outcome}`)
+    .join("|");
   useEffect(() => {
+    // A hidden Write view reads again when it returns (`reopened`).
+    if (shown.current === false) return;
     let stopped = false;
+    const choice = choices.current;
     void Promise.all([
       studioClient.records(workspaceId, "build"),
       executionClient.listExecutionProfiles(workspaceId),
     ])
       .then(([v, p]) => {
         if (!stopped) {
-          setBuilds(v);
+          show(v, choice);
           setProfiles(p);
           setBuildsLoaded(true);
         }
@@ -62,9 +103,7 @@ export function useManuscriptBuilds({
     return () => {
       stopped = true;
     };
-  }, [workspaceId, data.executions, setError, reopened]);
-  const belongsToDocument = (id?: string | null) =>
-    documentId ? id === documentId : !id;
+  }, [workspaceId, latexRuns, setError, reopened]);
   const configs = builds.filter(
     (r): r is ProjectRecord<BuildRecord> =>
       r.body.recordType === "configuration" &&

@@ -162,9 +162,15 @@ export default function useFullTextSearch(
               }).search!(phrase);
               if (!current) return;
               next.files += found.searchedFiles;
-              if (found.skippedFiles)
+              // Online-only files are counted among the skipped ones too.
+              const unread = found.skippedFiles - found.onlineOnlyFiles;
+              if (unread > 0)
                 next.notices.push(
-                  `${project.name}: ${found.skippedFiles} file entries could not be searched (size, encoding, or access).`,
+                  `${project.name}: ${unread} file entries could not be searched (size, encoding, or access).`,
+                );
+              if (found.onlineOnlyFiles)
+                next.notices.push(
+                  `${project.name}: ${found.onlineOnlyFiles} online-only ${found.onlineOnlyFiles === 1 ? "file was" : "files were"} not searched; make ${found.onlineOnlyFiles === 1 ? "it" : "them"} available offline to include ${found.onlineOnlyFiles === 1 ? "it" : "them"}.`,
                 );
               if (found.truncated)
                 next.notices.push(

@@ -89,6 +89,11 @@ pub(crate) struct ExecutionOutput {
     pub(super) stderr_truncated: bool,
     pub(super) wrapper_completed_after_stop: bool,
     pub(super) process_started: bool,
+    /// Turned away before any launch was tried: stopped while waiting, the
+    /// project busy in another window, or inputs changed while queued. Such a
+    /// run says nothing about whether the command works.
+    #[serde(default)]
+    pub(super) refused_before_launch: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

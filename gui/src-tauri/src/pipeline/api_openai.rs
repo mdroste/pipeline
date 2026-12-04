@@ -208,7 +208,7 @@ async fn warm_shared_context(
     context: &super::context_cache::PreparedContext,
     system_prompt: Option<&str>,
     pdf_attachment: Option<&std::path::Path>,
-    timeout_secs: u64,
+    clock: StepClock,
     label: &str,
     access: &ToolAccess,
 ) -> Result<Usage, String> {
@@ -218,7 +218,10 @@ async fn warm_shared_context(
         .clone()
         .unwrap_or_else(|| context.key().to_string());
     let slot = context.slot(cache_key).await;
-    let mut state = slot.lock().await;
+    let Some(mut state) = clock.lock_slot(&slot).await else {
+        log_slot_wait_skipped(app, label);
+        return Ok(warm_usage);
+    };
     if state.is_none() {
         let mut warm_request = request.clone();
         warm_request.messages = build_messages(
@@ -229,9 +232,10 @@ async fn warm_shared_context(
         )?;
         warm_request.max_completion_tokens = Some(32);
         // Reasoning would spend the small cap. It is not part of the cached
-        // prefix, so the real request still reads what this one writes.
+        // prefix, so the real request still reads what this one writes. The
+        // response format stays: OpenAI places its schema ahead of the
+        // messages, so dropping it would warm a prefix no real request uses.
         warm_request.reasoning_effort = None;
-        warm_request.response_format = None;
         let warm_label = format!("{label} · cache warm-up");
         match openai_tool_loop(
             app,
@@ -240,7 +244,7 @@ async fn warm_shared_context(
             api_key,
             "OpenAI",
             warm_request,
-            timeout_secs,
+            clock.capped(WARM_UP_MAX),
             &warm_label,
             false,
             true,
@@ -286,6 +290,7 @@ pub async fn call_openai_api(
     overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
     let start = Instant::now();
+    let clock = StepClock::new(start, timeout_secs);
     let model = resolve_model(settings, overrides.model);
     let endpoint = crate::connections::ApiProvider::OpenAi.endpoint(settings, &model)?;
     let base_url = endpoint.trim_end_matches("/chat/completions");
@@ -336,6 +341,9 @@ pub async fn call_openai_api(
         .pdf_attachment
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let response_format = structured_response_format(overrides.output_schema)?;
+    // Steps with different output schemas have different cached prefixes.
+    let format_key = serde_json::to_string(&response_format).unwrap_or_default();
     let prompt_cache_key = shared_context.map(|context| {
         context.compatibility_key(
             "openai-api",
@@ -345,6 +353,7 @@ pub async fn call_openai_api(
                 system_prompt.unwrap_or(""),
                 tools_key.as_str(),
                 attachment_key.as_str(),
+                format_key.as_str(),
             ],
         )
     });
@@ -356,7 +365,7 @@ pub async fn call_openai_api(
         reasoning_effort,
         max_completion_tokens: overrides.max_output_tokens,
         prompt_cache_key,
-        response_format: structured_response_format(overrides.output_schema)?,
+        response_format,
     };
 
     let mut warm_usage = Usage::default();
@@ -370,7 +379,7 @@ pub async fn call_openai_api(
             context,
             system_prompt,
             overrides.pdf_attachment,
-            timeout_secs,
+            clock,
             label,
             &access,
         )
@@ -384,7 +393,7 @@ pub async fn call_openai_api(
         crate::connections::ApiProvider::OpenAi.key(settings)?,
         "OpenAI",
         request,
-        timeout_secs,
+        clock,
         label,
         false,
         false,
@@ -489,7 +498,7 @@ pub async fn call_local_api(
         crate::connections::ApiProvider::Local.key(settings)?,
         "Local server",
         request,
-        timeout_secs,
+        StepClock::new(start, timeout_secs),
         label,
         true,
         false,
@@ -556,7 +565,7 @@ mod tests {
                 &context,
                 None,
                 None,
-                120,
+                StepClock::starting_now(120),
                 "fixture",
                 &ToolAccess::default(),
             ),
@@ -581,7 +590,7 @@ mod tests {
         assert_eq!(usage.input_tokens, 900);
         assert_eq!(sent["max_completion_tokens"], 32);
         assert!(sent.get("reasoning_effort").is_none());
-        assert!(sent.get("response_format").is_none());
+        assert_eq!(sent["response_format"]["type"], "json_object");
     }
 
     #[tokio::test]
