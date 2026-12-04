@@ -41,9 +41,10 @@ pub(super) fn effective_path(profile: &ExecutionProfile) -> String {
 }
 
 /// Stands for Pipeline's own bundled Poppler folder in a fingerprinted PATH.
-const BUNDLED_POPPLER: &str = "<pipeline:poppler>";
+/// Neither token may hold a PATH separator, or joining the entries fails.
+const BUNDLED_POPPLER: &str = "<pipeline-poppler>";
 /// Stands for the mount folder of a running AppImage.
-const APP_IMAGE: &str = "<pipeline:appdir>";
+const APP_IMAGE: &str = "<pipeline-appdir>";
 
 /// The PATH as authorized. Pipeline puts its bundled Poppler folder first,
 /// and an AppImage mounts at a new folder on every start, so those entries

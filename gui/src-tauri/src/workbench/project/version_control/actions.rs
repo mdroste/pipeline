@@ -661,6 +661,26 @@ impl SetAside {
     }
 }
 
+/// Sends a working copy inside the project folder to the Trash, and says
+/// whether there was one.
+fn trash_copy(
+    context: &Context<'_>,
+    path: &str,
+    trash: &dyn Fn(&Path) -> WorkbenchResult<()>,
+) -> WorkbenchResult<bool> {
+    let target = context.git.root.join(path);
+    if fs::symlink_metadata(&target).is_err() {
+        return Ok(false);
+    }
+    let root = context.git.root.canonicalize().map_err(err)?;
+    let parent = target.parent().unwrap_or(&target);
+    if !parent.canonicalize().map_err(err)?.starts_with(&root) {
+        return Err(WorkbenchError::invalid("This file left the project folder"));
+    }
+    trash(&target)?;
+    Ok(true)
+}
+
 /// Moves the working copies aside, returns the files to their last committed
 /// state, then moves the copies to the Trash. New files are simply gone from
 /// the folder. If Git fails, the copies go back where they were.
@@ -1023,10 +1043,9 @@ fn resolve(
             // folder here is a submodule, which checkout leaves as it is.
             let folder =
                 fs::symlink_metadata(context.git.root.join(path)).is_ok_and(|meta| meta.is_dir());
-            let mut aside = SetAside::default();
-            if !(exists && folder) {
-                aside.keep(context, path)?;
-            }
+            // The Trash goes first: if it refuses the copy, the file and the
+            // conflict stay exactly as they were.
+            let kept = !(exists && folder) && trash_copy(context, path, trash)?;
             let chosen = if exists {
                 context
                     .local(&["checkout", flag, "--", path])
@@ -1034,10 +1053,14 @@ fn resolve(
             } else {
                 context.local(&["rm", "--quiet", "--force", "--", path])
             };
-            if let Err(error) = chosen {
-                return Err(aside.put_back(error));
+            if let Err(mut error) = chosen {
+                if kept {
+                    error.message =
+                        format!("{} Your previous copy is in the Trash.", error.message);
+                }
+                return Err(error);
             }
-            if aside.trash(trash)? {
+            if kept {
                 return Ok(Outcome::notice("Your previous copy is in the Trash."));
             }
         }
