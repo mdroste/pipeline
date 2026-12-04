@@ -13,10 +13,16 @@ import {
   MathErrorBoundary,
 } from "./report-viewer/RenderBoundaries";
 import ReportContents from "./report-viewer/ReportContents";
-import { useAppPreferences } from "../lib/appPreferences";
+import {
+  ReaderSettingsContext,
+  ReaderSettingsControls,
+  useReaderSettingsState,
+} from "./report-viewer/ReaderSettings";
+import { stripLeadingReportHeading } from "../lib/reportPresentation";
 import useContainerWidth from "../hooks/useContainerWidth";
 import React, {
   memo,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -50,6 +56,9 @@ interface Props {
   /** Says what to do when `markdown` was already cut before it got here. */
   truncationNotice?: string;
   findRequest?: { key: number; query: string };
+  /** Leave out the report's own title and status line, which the page's
+   *  header already shows. Exports keep them. */
+  hideLeadingTitle?: boolean;
 }
 
 /**
@@ -216,11 +225,12 @@ function ReportViewerContent({
     requestAnimationFrame(() => contentsToggle.current?.focus());
   };
   const outlineId = `${instanceId}-contents`;
-  const { reportScale } = useAppPreferences();
-  const [fontOverride, setFontScale] = useState<number | null>(null);
-  const fontScale = fontOverride ?? reportScale;
-  const [wideReading, setWideReading] = useState(false);
-  const [relaxedLeading, setRelaxedLeading] = useState(true);
+  // A host that draws the reading controls itself shares its settings;
+  // otherwise this reader keeps its own and shows its own toolbar.
+  const localSettings = useReaderSettingsState();
+  const sharedSettings = useContext(ReaderSettingsContext);
+  const { fontScale, wideReading, relaxedLeading } =
+    sharedSettings ?? localSettings;
   const [contentsWidth, setContentsWidth] = usePersistentPanelWidth(
     "pipeline.ui.reportContentsWidth",
     240,
@@ -259,6 +269,14 @@ function ReportViewerContent({
       find.setQuery(findRequest.query);
     }
   }, [findRequest, find.setOpen, find.setQuery]);
+  // Only a new request opens the find bar, not one made before this mounted.
+  const hostFindRequest = sharedSettings?.findRequest ?? 0;
+  const seenHostFind = useRef(hostFindRequest);
+  useEffect(() => {
+    if (hostFindRequest === seenHostFind.current) return;
+    seenHostFind.current = hostFindRequest;
+    find.setOpen(true);
+  }, [hostFindRequest, find.setOpen]);
 
   const navigationIndex = useMemo(
     () => buildNavigationIndex(normalizedMarkdown),
@@ -402,47 +420,12 @@ function ReportViewerContent({
 
       {/* Report content */}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="sticky right-3 top-2 z-10 ml-auto mr-3 flex max-w-full flex-wrap w-fit items-center gap-1 rounded-lg border border-gray-200 bg-white/95 p-1 text-xs shadow-sm backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
-          <button
-            aria-label="Decrease report text size"
-            onClick={() =>
-              setFontScale((value) => Math.max(85, (value ?? reportScale) - 5))
-            }
-            className="rounded px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800"
-          >
-            A−
-          </button>
-          <button
-            aria-label="Reset report text size"
-            onClick={() => setFontScale(null)}
-            className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-          >
-            {fontScale}%
-          </button>
-          <button
-            aria-label="Increase report text size"
-            onClick={() =>
-              setFontScale((value) => Math.min(150, (value ?? reportScale) + 5))
-            }
-            className="rounded px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800"
-          >
-            A+
-          </button>
-          <button
-            aria-pressed={wideReading}
-            onClick={() => setWideReading((value) => !value)}
-            className="rounded border-l border-gray-200 px-2 py-1 text-gray-500 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
-          >
-            {wideReading ? "Comfort width" : "Wide text"}
-          </button>
-          <button
-            aria-pressed={relaxedLeading}
-            onClick={() => setRelaxedLeading((value) => !value)}
-            className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-          >
-            {relaxedLeading ? "Compact lines" : "Relaxed lines"}
-          </button>
-        </div>
+        {!sharedSettings && (
+          <ReaderSettingsControls
+            settings={localSettings}
+            className="sticky right-3 top-2 z-10 ml-auto mr-3 w-fit rounded-lg border border-gray-200 bg-white/95 p-1 shadow-sm backdrop-blur dark:border-gray-700 dark:bg-gray-900/95"
+          />
+        )}
         {/* A new key remounts this subtree after a find-bar mutation; see
             contentKey above. */}
         <div
@@ -474,7 +457,15 @@ function ReportViewerContent({
   );
 }
 
-function ReportViewer(props: Props) {
+function ReportViewer({ hideLeadingTitle, ...rest }: Props) {
+  const markdown = useMemo(
+    () =>
+      hideLeadingTitle
+        ? stripLeadingReportHeading(rest.markdown)
+        : rest.markdown,
+    [hideLeadingTitle, rest.markdown],
+  );
+  const props = { ...rest, markdown };
   return (
     <ReportRenderErrorBoundary markdown={props.markdown}>
       {props.markdown.length > REPORT_CHUNK_CHARS ? (

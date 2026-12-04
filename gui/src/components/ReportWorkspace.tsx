@@ -18,6 +18,11 @@ import type { WorkspaceTab, OutputView } from "./report-workspace/types";
 import useTabList from "../hooks/useTabList";
 import RunMarkdown from "./file-workspace/RunMarkdown";
 import {
+  ReaderSettingsButtons,
+  ReaderSettingsContext,
+  useReaderSettingsState,
+} from "./report-viewer/ReaderSettings";
+import {
   Fragment,
   lazy,
   useCallback,
@@ -141,6 +146,7 @@ export default function ReportWorkspace({
     );
 
   const [outputView, setOutputView] = useState<OutputView>("clean");
+  const readerSettings = useReaderSettingsState();
   const {
     report,
     markdown,
@@ -308,7 +314,17 @@ export default function ReportWorkspace({
     setPanels({ ...panels, visited: [...panels.visited, activeTab] });
   }
 
-  const reportViewer = <ReportViewer markdown={visibleMarkdown} />;
+  const reportViewer = (
+    <ReaderSettingsContext.Provider value={readerSettings}>
+      <ReportViewer
+        markdown={visibleMarkdown}
+        hideLeadingTitle={outputView === "clean"}
+      />
+    </ReaderSettingsContext.Provider>
+  );
+  // Find and the reading settings sit in the tab row, so they appear only
+  // while a report is on screen to apply them to.
+  const readableReport = !reportProblem && !!markdown.trim();
   const panelContent = (id: WorkspaceTab) => {
     if (id === "issues")
       return (
@@ -607,6 +623,9 @@ export default function ReportWorkspace({
               ? runFacts.join(" · ")
               : "Report details unavailable · saved outputs are still accessible"}
           </span>
+          {activeTab === "report" && readableReport && (
+            <ReaderSettingsButtons settings={readerSettings} />
+          )}
         </div>
       </div>
 

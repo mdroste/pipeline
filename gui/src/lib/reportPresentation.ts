@@ -298,6 +298,22 @@ export function runFinished(status: string): boolean {
   return listedRunStatus(status) === "done";
 }
 
+/**
+ * A rendered report opens with "# Referee Report" and a "> **Status:**" line.
+ * Where the page header shows the title and status, the reader leaves out
+ * that pair and the rule after it. Anything else, such as the incomplete
+ * report warning, stays. Exports read the markdown itself and keep them.
+ */
+export function stripLeadingReportHeading(markdown: string): string {
+  const lead = markdown.match(
+    /^\s*#[ \t]+[^\n]+\n(?:[ \t]*\n)*>[ \t]*\*\*Status:\*\*[^\n]*(?:\n|$)(?:[ \t]*\n)*/,
+  );
+  if (!lead) return markdown;
+  return markdown
+    .slice(lead[0].length)
+    .replace(/^---[ \t]*(?:\n[ \t]*)*(?:\n|$)/, "");
+}
+
 /** Remove Pipeline's private markdown boundary tokens before presentation. */
 export function stripInternalReportMarkers(markdown: string): string {
   return markdown.replace(

@@ -481,20 +481,24 @@ describe("ReportWorkspace", () => {
       />,
     );
 
-    const larger = await screen.findByRole(
-      "button",
-      { name: "Increase report text size" },
-      lazyPanelWait,
+    const body = await screen.findByText("Body.", undefined, lazyPanelWait);
+    await user.click(screen.getByRole("button", { name: "Reading settings" }));
+    await user.click(
+      screen.getByRole("button", { name: "Increase report text size" }),
     );
-    await user.click(larger);
     const size = screen.getByRole("button", {
       name: "Reset report text size",
     }).textContent;
-    const scroller = larger.closest(".overflow-y-auto") as HTMLElement;
+    await user.keyboard("{Escape}");
+    const scroller = body.closest(".overflow-y-auto") as HTMLElement;
     scroller.scrollTop = 320;
     fireEvent.scroll(scroller);
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
+    // Find and the reading settings belong to the report.
+    expect(
+      screen.queryByRole("button", { name: "Reading settings" }),
+    ).not.toBeInTheDocument();
     // Browsers drop the offset of content hidden with display:none.
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
@@ -505,15 +509,65 @@ describe("ReportWorkspace", () => {
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Report" }));
+    await user.click(screen.getByRole("button", { name: "Reading settings" }));
     expect(
       screen.getByRole("button", { name: "Reset report text size" }),
     ).toHaveTextContent(size ?? "");
     expect(scroller).toBe(
-      screen
-        .getByRole("button", { name: "Increase report text size" })
-        .closest(".overflow-y-auto"),
+      screen.getByText("Body.").closest(".overflow-y-auto"),
     );
     expect(scroller.scrollTop).toBe(320);
+  });
+
+  it("draws the reading controls in the tab row, not over the report", async () => {
+    const user = userEvent.setup();
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={makeReport()}
+      />,
+    );
+
+    const body = await screen.findByText("Body.", undefined, lazyPanelWait);
+    const content = body.closest(".report-content") as HTMLElement;
+    expect(
+      screen.queryByRole("button", { name: "Increase report text size" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reading settings" }));
+    await user.click(screen.getByRole("button", { name: "Wide text" }));
+    expect(content.style.maxWidth).toBe("68em");
+
+    await user.click(screen.getByRole("button", { name: "Find in report" }));
+    expect(
+      await screen.findByRole("textbox", { name: "Find in report" }),
+    ).toHaveFocus();
+  });
+
+  it("leaves out the report's own title and status line, which the header shows", async () => {
+    render(
+      <ReportWorkspace
+        markdown={
+          "# Referee Report\n\n> **Status:** Completed. Coverage and limitations are reported below.\n\n> **Incomplete report.** Technical failed.\n\n---\n\n## Review team\n\nText."
+        }
+        report={makeReport()}
+      />,
+    );
+
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: "Review team" },
+        lazyPanelWait,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Referee Report" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Coverage and limitations/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Technical failed/)).toBeVisible();
   });
 
   it("loads a historical report into the same workspace", async () => {
