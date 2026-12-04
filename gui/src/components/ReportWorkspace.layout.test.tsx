@@ -1,0 +1,274 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import ReportWorkspace from "./ReportWorkspace";
+import type { PipelineReport } from "../lib/reviewTypes";
+import { router } from "../lib/router";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+// Lazy workspace panels can take longer than Testing Library's one-second
+// default to import on busy CI runners.
+const lazyPanelWait = { timeout: 5_000 };
+
+function makeReport(): PipelineReport {
+  return {
+    orientation: {
+      metadata: {
+        title: "Monetary Policy and Networks",
+        authors: [],
+        date: "",
+        paper_type: "theory",
+      },
+      sections: [],
+      formal_results: [],
+      tables_figures: [],
+      notation: [],
+      stated_contribution: "",
+      key_references: [],
+      extraction_quality_notes: [],
+    },
+    step_outputs: [
+      {
+        step_id: "technical",
+        step_label: "Technical",
+        phase: "parallel",
+        agent: "codex",
+        provider: "codex",
+        model: "gpt-5.6-sol",
+        input_tokens: 1_200,
+        output_tokens: 180,
+        cached_input_tokens: 900,
+        raw_text: "Technical output.",
+      },
+    ],
+    failed_steps: [],
+    report_date: "2026-07-23T19:00:00Z",
+    paper_hash: "abcdef1234567890",
+  };
+}
+
+describe("the one-row report header", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    router.init({ page: "home" });
+  });
+
+  it("opens the report's limitations from a header chip instead of a band", async () => {
+    const user = userEvent.setup();
+    const report = {
+      ...makeReport(),
+      quality: {
+        schema_version: 2,
+        status: "degraded",
+        partially_verified_evidence: 1,
+        unverified_evidence: 1,
+        limitations: ["Pipeline could not automatically check 1 citation."],
+      },
+    } as unknown as PipelineReport;
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={report}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("region", { name: "Report notices" }),
+    ).not.toBeInTheDocument();
+    const chip = screen.getByRole("button", { name: /2 quotes need checking/ });
+    expect(chip).toHaveAttribute("aria-expanded", "false");
+    await user.click(chip);
+    const notices = screen.getByRole("dialog", { name: "Report limitations" });
+    expect(notices).toHaveTextContent(
+      "Pipeline could not automatically check 1 citation.",
+    );
+    expect(chip).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps an incomplete report's notices in view as a band", async () => {
+    const report = makeReport();
+    report.failed_steps = [
+      {
+        step_id: "technical",
+        step_label: "Technical",
+        error: "The provider timed out.",
+      } as NonNullable<PipelineReport["failed_steps"]>[number],
+    ];
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={report}
+      />,
+    );
+
+    const band = screen.getByRole("region", { name: "Report notices" });
+    expect(band).toHaveTextContent("Report limitations");
+    expect(band).toHaveTextContent("Technical did not complete.");
+  });
+
+  it("keeps run details in the tab row and the title in one header row", async () => {
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={makeReport()}
+      />,
+    );
+
+    const header = screen.getByRole("banner");
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Monetary Policy and Networks",
+      }),
+    ).toHaveAttribute("title", "Monetary Policy and Networks");
+    expect(header).toHaveTextContent("Completed report");
+    expect(header).not.toHaveTextContent("gpt-5.6-sol");
+    const tabRow = screen.getByRole("tablist", { name: "Report workspace" });
+    expect(tabRow).toHaveTextContent("gpt-5.6-sol");
+  });
+
+  it("offers Automate follow-up from the more actions menu", async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "get_run_manifest")
+        return {
+          run_id: "r",
+          input_path: "/papers/networks.pdf",
+          artifacts: [],
+        };
+      if (command === "get_run_report") return makeReport();
+      return null;
+    });
+    render(
+      <ReportWorkspace
+        runId="r"
+        report={makeReport()}
+        markdown={"# Referee Report\n\nBody."}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "More report actions" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: /Automate follow-up/ }),
+    );
+    expect(router.route).toEqual({
+      page: "tasks",
+      automatePath: "/papers/networks.pdf",
+    });
+  });
+});
+
+describe("the Run log tab", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    router.init({ page: "home" });
+  });
+
+  const tabNames = () =>
+    screen.getAllByRole("tab").map((tab) => tab.textContent);
+
+  it("is missing when there is no log to show", () => {
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={makeReport()}
+      />,
+    );
+    expect(tabNames()).toEqual(["Report", "Sources", "Details"]);
+  });
+
+  it("comes last for a saved run whose manifest lists its log", async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation(
+      async (command: string, args?: { relPath?: string }) => {
+        if (command === "get_run_manifest")
+          return {
+            run_id: "r",
+            artifacts: [
+              {
+                rel_path: "logs/run.log",
+                label: "Console log",
+                kind: "text",
+                group: "context",
+              },
+            ],
+          };
+        if (command === "get_run_report") return makeReport();
+        if (command === "read_artifact" && args?.relPath === "logs/run.log")
+          return {
+            kind: "text",
+            bytes: 40,
+            text: "[10:00:00] [info] [1:Step: Technical] Saved line\n",
+            base64: null,
+            truncated: false,
+            abs_path: "",
+          };
+        return null;
+      },
+    );
+    render(
+      <ReportWorkspace
+        runId="r"
+        report={makeReport()}
+        markdown={"# Referee Report\n\nBody."}
+      />,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "Run log" }));
+    expect(tabNames()).toEqual(["Report", "Sources", "Details", "Run log"]);
+    expect(
+      await screen.findByText("Saved line", undefined, lazyPanelWait),
+    ).toBeVisible();
+  });
+
+  it("shows the live log of the run that just finished", async () => {
+    const user = userEvent.setup();
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={makeReport()}
+        liveLog={{
+          logs: [
+            {
+              line: "Live line",
+              session: 1,
+              label: "Step: Technical",
+              level: "info",
+              t: 0,
+            },
+          ],
+          usage: {
+            total: {
+              input: 0,
+              output: 0,
+              cached: 0,
+              cacheWrite: 0,
+              modelRoundTrips: 0,
+              toolCalls: {
+                text_file: 0,
+                image: 0,
+                web: 0,
+                shell_or_other: 0,
+                unknown: 0,
+              },
+            },
+            bySession: {},
+          },
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "Run log" }));
+    expect(
+      await screen.findByText("Live line", undefined, lazyPanelWait),
+    ).toBeVisible();
+    // Find and the reading settings belong to the report.
+    expect(
+      screen.queryByRole("button", { name: "Reading settings" }),
+    ).not.toBeInTheDocument();
+  });
+});

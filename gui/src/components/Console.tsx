@@ -3,21 +3,23 @@ import ResizeHandle from "./ResizeHandle";
 import SegmentedControl from "../ui/SegmentedControl";
 import { Icon } from "../ui/icons";
 import {
+  filterLogs,
   fmtTokens,
-  fmtClock,
   isError,
-  isWarn,
-  logLineClass,
   hasTokenUsage,
+  logText,
   sessionName,
   summarizeLogs,
   usageDescription,
+  type LogLevelFilter,
 } from "../lib/consolePresentation";
+import { CLIPBOARD_FAILED, copyToClipboard } from "../lib/clipboard";
 import useConsoleSize from "./console/useConsoleSize";
 import { ConsoleDockControls } from "./console/ConsoleWorkspace";
 import SessionOutput from "./console/SessionOutput";
 import RequestDetails from "./console/RequestDetails";
 import TokenUsage from "./console/TokenUsage";
+import LogLines from "./console/LogLines";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { LogEntry, UsageState } from "../lib/reviewRuntimeTypes";
 import ReportIssueLink from "./ReportIssueLink";
@@ -30,8 +32,6 @@ interface Props {
   runId?: string | null;
   initialView?: "activity" | "output";
 }
-
-type LevelFilter = "all" | "warn" | "error";
 
 /** The first rendered line while paused, under the filter it was taken with. */
 interface WindowAnchor {
@@ -59,7 +59,7 @@ export default function Console({
     "master",
   );
   const [search, setSearch] = useState("");
-  const [level, setLevel] = useState<LevelFilter>("all");
+  const [level, setLevel] = useState<LogLevelFilter>("all");
   const [showTimestamps, setShowTimestamps] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -100,16 +100,10 @@ export default function Console({
         : activeUsage;
 
   const needle = search.trim().toLowerCase();
-  const visibleLogs = useMemo(() => {
-    return logs.filter((e) => {
-      if (activeSession !== "master" && e.session !== activeSession)
-        return false;
-      if (level === "error" && !isError(e)) return false;
-      if (level === "warn" && !isError(e) && !isWarn(e)) return false;
-      if (needle && !e.line.toLowerCase().includes(needle)) return false;
-      return true;
-    });
-  }, [logs, activeSession, level, needle]);
+  const visibleLogs = useMemo(
+    () => filterLogs(logs, activeSession, level, needle),
+    [logs, activeSession, level, needle],
+  );
 
   // Following shows the newest lines. Paused, the window stays at its anchor;
   // a filter change re-anchors at the new tail.
@@ -194,42 +188,14 @@ export default function Console({
   }, [visibleLogs, logs, filterKey]);
 
   const visibleText = useCallback(
-    () =>
-      visibleLogs
-        .map((e) => (showTimestamps ? `[${fmtClock(e.t)}] ${e.line}` : e.line))
-        .join("\n"),
+    () => logText(visibleLogs, showTimestamps),
     [visibleLogs, showTimestamps],
   );
 
   const copyText = useCallback(async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyError(null);
-      return true;
-    } catch {
-      // Fallback for webviews without async clipboard access.
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      let copied = false;
-      try {
-        copied = document.execCommand("copy");
-      } catch {
-        copied = false;
-      }
-      document.body.removeChild(ta);
-      if (!copied) {
-        setCopyError(
-          "Clipboard access failed. Select the text and copy it manually.",
-        );
-        return false;
-      }
-      setCopyError(null);
-      return true;
-    }
+    const copied = await copyToClipboard(text);
+    setCopyError(copied ? null : CLIPBOARD_FAILED);
+    return copied;
   }, []);
 
   const copyAll = useCallback(async () => {
@@ -459,31 +425,14 @@ export default function Console({
               lines. Copy includes all.
             </div>
           )}
-          <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap">
-            {renderedLogs.map((entry, i) => (
-              <span
-                key={windowStart + i}
-                data-error={isError(entry) ? "1" : undefined}
-                className={`group flex gap-2 ${logLineClass(entry)}`}
-              >
-                {showTimestamps && (
-                  <span className="shrink-0 select-none text-gray-400 dark:text-gray-600">
-                    {fmtClock(entry.t)}
-                  </span>
-                )}
-                <span className="flex-1 min-w-0">{entry.line}</span>
-                <IconButton
-                  label="Copy this line"
-                  size="sm"
-                  onClick={() => void copyText(entry.line)}
-                  className="opacity-0 focus:opacity-100 group-hover:opacity-100"
-                >
-                  <Icon name="copy" className="h-3.5 w-3.5" />
-                </IconButton>
-              </span>
-            ))}
+          <LogLines
+            lines={renderedLogs}
+            firstKey={windowStart}
+            timestamps={showTimestamps}
+            copyText={copyText}
+          >
             <span ref={endRef} className="block" />
-          </pre>
+          </LogLines>
           {!follow && (
             <button
               onClick={resumeFollowing}

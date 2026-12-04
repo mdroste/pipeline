@@ -23,11 +23,14 @@ selector offers the same choices without dragging. Resize the dividing edge
 with the mouse or focus it and use the arrow keys. Placement and size are
 remembered; narrow windows place the console below the document.
 
-The console stays open when a review finishes. **Saved responses** reads the
-retained model outputs, including rejected attempts, one at a time. Live
-previews have a size limit; large responses use pages, and truncated saved previews
-provide **Open full response**. Older reviews may only have their report and
-activity log available in Review history.
+When the report opens, the console closes. Its log moves to the report's
+**Run log** tab, which also shows how long each step took and the tokens it
+used. Saved responses, including rejected attempts, are in **Sources**. A
+review that fails or is cancelled keeps its console, where **Saved responses**
+reads the retained model outputs one at a time. Live previews have a size
+limit; large responses use pages, and truncated saved previews provide
+**Open full response**. Older reviews that saved no log have no **Run log**
+tab.
 
 ## Choose an input
 
@@ -354,6 +357,14 @@ response and the source material to see where a comment came from. When a
 review produces findings, you can accept, reject, or annotate each one. A
 decision applied to several selected findings adds its rationale after any
 note already there, and changes only the findings your filters are showing.
+
+The header shows the report's status. When there is something to check, such
+as quotes that need checking, a chip beside the status lists it. A report with
+a step that didn't complete keeps these notes in view above the tabs.
+**Details** lists the models, usage, and quality checks. **Run log** shows what
+each step did and how long it took, and filters the log by step, level, or
+text. Find and **Aa** at the end of the tab row search the report and change
+its text size, width, and line spacing.
 
 The reader typesets equations and recognizes common Greek letters, accents,
 and subscripts in older reports. Ambiguous notation stays as written. Saved

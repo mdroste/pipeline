@@ -14,7 +14,12 @@ import LocalSources, { hasPageHeadings } from "./report-workspace/LocalSources";
 import ReportHeader from "./report-workspace/ReportHeader";
 import KeptTabPanel from "./report-workspace/KeptTabPanel";
 import useReportResources from "./report-workspace/useReportResources";
-import type { WorkspaceTab, OutputView } from "./report-workspace/types";
+import {
+  RUN_LOG_PATH,
+  type LiveRunLog,
+  type OutputView,
+  type WorkspaceTab,
+} from "./report-workspace/types";
 import useTabList from "../hooks/useTabList";
 import RunMarkdown from "./file-workspace/RunMarkdown";
 import {
@@ -49,6 +54,7 @@ const loadArtifactExplorer = () => import("./ArtifactExplorer");
 const ArtifactExplorer = lazy(loadArtifactExplorer);
 const IssuesTable = lazy(() => import("./IssuesTable"));
 const ReportViewer = lazy(() => import("./ReportViewer"));
+const RunLogPanel = lazy(() => import("./report-workspace/RunLogPanel"));
 
 interface Props {
   runId?: string | null;
@@ -67,6 +73,8 @@ interface Props {
   onTabChange?: (tab: WorkspaceTab) => void;
   /** Embedded examples can keep all file operations unavailable. */
   exportEnabled?: boolean;
+  /** The log the console followed, when this run just finished here. */
+  liveLog?: LiveRunLog | null;
 }
 
 const TAB_LABELS = Object.fromEntries(
@@ -120,6 +128,7 @@ export default function ReportWorkspace({
   selectedTab,
   onTabChange,
   exportEnabled = true,
+  liveLog = null,
 }: Props) {
   const location = useRouteSnapshot();
   const origin =
@@ -246,11 +255,16 @@ export default function ReportWorkspace({
     runManifest?.status ||
     (report?.failed_steps?.length || loadProblem ? "partial" : "done");
   const status = statusWithReportProblem(reportedStatus, reportProblem);
+  const savedLog = !!runManifest?.artifacts.some(
+    (artifact) => artifact.rel_path === RUN_LOG_PATH,
+  );
+  const hasRunLog = (liveLog?.logs.length ?? 0) > 0 || (!!runId && savedLog);
   const availableTabs: WorkspaceTab[] = [
     "report",
     ...(issues && issues.length > 0 ? ["issues" as const] : []),
     "sources",
     ...(provenance ? ["provenance" as const] : []),
+    ...(hasRunLog ? ["runlog" as const] : []),
   ];
   const openAgentReports = () => {
     const first = runManifest?.artifacts.find(
@@ -353,6 +367,23 @@ export default function ReportWorkspace({
             />
           </div>
         )
+      );
+    if (id === "runlog")
+      return (
+        <div className="h-full">
+          <RunLogPanel
+            runId={runId}
+            live={liveLog}
+            savedLog={savedLog}
+            provenance={provenance}
+            report={report}
+            runManifest={runManifest}
+            onOpenSource={(relPath) => {
+              setSourceRequest({ key: Date.now(), relPath });
+              setTab("sources");
+            }}
+          />
+        </div>
       );
     if (id === "sources")
       return (
@@ -604,6 +635,13 @@ export default function ReportWorkspace({
             active={tab === "provenance"}
             tabProps={tabList.tabProps("provenance")}
             label={TAB_LABELS.provenance}
+          />
+        )}
+        {hasRunLog && (
+          <TabButton
+            active={tab === "runlog"}
+            tabProps={tabList.tabProps("runlog")}
+            label={TAB_LABELS.runlog}
           />
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1 pl-4 text-ui-meta text-ink-muted">

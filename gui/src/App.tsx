@@ -549,7 +549,10 @@ function AppShell() {
           )}
           <ConsoleWorkspace
             console={
-              page === "main" && (logs.length > 0 || selectedRun?.runId) ? (
+              // A finished report has its own Run log and Sources tabs.
+              page === "main" &&
+              state.kind !== "done" &&
+              (logs.length > 0 || selectedRun?.runId) ? (
                 <Console
                   key={selectedRun?.key ?? "review"}
                   logs={logs}
@@ -724,6 +727,7 @@ function AppShell() {
                       markdown={state.markdown}
                       report={state.report}
                       extractedText={state.extractedText}
+                      liveLog={logs.length > 0 ? { logs, usage } : null}
                       durationSecs={
                         selectedRun?.startedAt && selectedRun.finishedAt
                           ? (selectedRun.finishedAt - selectedRun.startedAt) /

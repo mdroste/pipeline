@@ -23,4 +23,10 @@ export const REPORT_WORKSPACE_TABS = [
     label: "Details",
     description: "The models, usage, and quality checks for this review.",
   },
+  {
+    id: "runlog",
+    label: "Run log",
+    description:
+      "What each step did and how long it took. Appears when the review saved its log.",
+  },
 ] as const;

@@ -124,6 +124,108 @@ export function requestText(request: LlmRequestDetails): string {
   return parts.join("\n\n" + "=".repeat(72) + "\n\n");
 }
 
+export type LogLevelFilter = "all" | "warn" | "error";
+
+/** The lines a log view shows for one session, level and search. */
+export function filterLogs(
+  logs: LogEntry[],
+  session: number | "master",
+  level: LogLevelFilter,
+  search: string,
+): LogEntry[] {
+  const needle = search.trim().toLowerCase();
+  return logs.filter((e) => {
+    if (session !== "master" && e.session !== session) return false;
+    if (level === "error" && !isError(e)) return false;
+    if (level === "warn" && !isError(e) && !isWarn(e)) return false;
+    if (needle && !e.line.toLowerCase().includes(needle)) return false;
+    return true;
+  });
+}
+
+/** Log lines as text for the clipboard. */
+export function logText(logs: LogEntry[], timestamps: boolean): string {
+  return logs
+    .map((e) => (timestamps ? `[${fmtClock(e.t)}] ${e.line}` : e.line))
+    .join("\n");
+}
+
+const RUN_LOG_LINE = /^\[(\d{2}):(\d{2}):(\d{2})\] \[([a-z]+)\]/;
+const DAY_MS = 86_400_000;
+
+/**
+ * The end of a bracketed tag that opens `text`, or -1. Session labels can hold
+ * brackets of their own, as in "Step: Technical [Section 2 · Codex]".
+ */
+function closingBracket(text: string): number {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "[") depth++;
+    else if (text[i] === "]" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Read a saved `logs/run.log`. Each line is written as
+ * `[HH:MM:SS] [level] [session:label] text`, the tag being `[session]` or
+ * absent (pipeline/logging.rs, `write_to_sink`). A line that does not start
+ * that way continues the line before it. Times are local clock times on
+ * `day`, moving to the next day when the clock wraps past midnight.
+ */
+export function parseRunLog(text: string, day: Date = new Date()): LogEntry[] {
+  const midnight = new Date(day);
+  midnight.setHours(0, 0, 0, 0);
+  const base = midnight.getTime();
+  const entries: LogEntry[] = [];
+  let dayOffset = 0;
+  let lastSeconds = -1;
+  const lines = text.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  for (const raw of lines) {
+    const head = RUN_LOG_LINE.exec(raw);
+    if (!head) {
+      const previous = entries[entries.length - 1];
+      if (previous) previous.line += `\n${raw}`;
+      else
+        entries.push({
+          line: raw,
+          session: null,
+          label: null,
+          level: "info",
+          t: base,
+        });
+      continue;
+    }
+    const seconds = +head[1] * 3600 + +head[2] * 60 + +head[3];
+    // Lines are written in order, so a clock that runs back by more than
+    // half a day has passed midnight.
+    if (lastSeconds >= 0 && seconds + 43_200 < lastSeconds) dayOffset++;
+    lastSeconds = seconds;
+    let rest = raw.slice(head[0].length);
+    let session: number | null = null;
+    let label: string | null = null;
+    if (rest.startsWith(" [")) {
+      const end = closingBracket(rest.slice(1));
+      const tag = end > 0 ? rest.slice(2, end + 1) : "";
+      const match = /^(\d+)(?::([\s\S]*))?$/.exec(tag);
+      if (match) {
+        session = Number(match[1]);
+        label = match[2] ?? null;
+        rest = rest.slice(end + 2);
+      }
+    }
+    entries.push({
+      line: rest.startsWith(" ") ? rest.slice(1) : rest,
+      session,
+      label,
+      level: head[4],
+      t: base + dayOffset * DAY_MS + seconds * 1000,
+    });
+  }
+  return entries;
+}
+
 export function summarizeLogs(logs: LogEntry[]) {
   const map = new Map<
     number,

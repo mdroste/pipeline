@@ -58,9 +58,20 @@ vi.mock("./hooks/usePipeline", () => ({
 }));
 vi.mock("./lib/platform", () => ({ isMac: false, isWindows: false }));
 vi.mock("./components/ReportWorkspace", () => ({
-  default: ({ runId }: { runId: string }) => {
+  default: ({
+    runId,
+    liveLog,
+  }: {
+    runId: string;
+    liveLog?: { logs: unknown[] } | null;
+  }) => {
     if (runId === "run-a") throw new Error("The report could not be drawn.");
-    return <p>Report {runId}</p>;
+    return (
+      <p>
+        Report {runId}
+        {liveLog ? ` · ${liveLog.logs.length} log lines` : ""}
+      </p>
+    );
   },
 }));
 
@@ -91,6 +102,41 @@ it("opens the next finished report after another one crashed", async () => {
     expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
   } finally {
     consoleError.mockRestore();
+    localStorage.clear();
+  }
+});
+
+it("closes the console once the report opens and hands it the log", async () => {
+  const logs = [
+    {
+      line: "Sent to Codex",
+      session: 1,
+      label: "Step: A",
+      level: "info",
+      t: 0,
+    },
+  ];
+  mocks.runQueue.runs = [
+    queuedRun("b", "done", { runId: "run-b" }),
+    queuedRun("c", "running", { runId: "run-c" }),
+  ];
+  mocks.views = {
+    b: { ...done("run-b"), logs },
+    c: { state: { kind: "extracting" }, logs },
+  };
+  try {
+    router.init({ page: "main", runKey: "b" });
+    localStorage.setItem("pipeline.ui.route", "#/reviews/run/b");
+    render(<App />);
+    expect(await screen.findByText("Report run-b · 1 log lines")).toBeVisible();
+    expect(screen.queryByTestId("console-panel")).not.toBeInTheDocument();
+
+    // A review still running keeps the console.
+    await act(async () => {
+      await router.navigate({ page: "main", runKey: "c" });
+    });
+    expect(await screen.findByTestId("console-panel")).toBeVisible();
+  } finally {
     localStorage.clear();
   }
 });
