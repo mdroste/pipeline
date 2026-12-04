@@ -256,7 +256,7 @@ Extraction and Pipeline checks do not use the note.
 
 The launch preview shows the exact note and lets you return to edit it. For a
 batch, the same note applies to every document. Once queued, the note is fixed
-for that run. Find it later in **Report details** or **Sources → Context → Note
+for that run. Find it later in **Details** or **Sources → Context → Note
 from the author**. Resume and Regenerate reuse the saved note. To change it,
 start a new review; new reviews start with an empty note. Notes are saved with
 runs and sent to their review providers, but are not part of exported workflows.

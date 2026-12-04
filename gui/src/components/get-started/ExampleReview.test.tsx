@@ -116,7 +116,7 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
     ),
   ).toBeVisible();
 
-  await user.click(within(dialog).getByRole("tab", { name: "Report details" }));
+  await user.click(within(dialog).getByRole("tab", { name: "Details" }));
   expect(
     await within(dialog).findByText("Recorded limitations", { selector: "p" }),
   ).toBeVisible();

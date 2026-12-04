@@ -211,7 +211,9 @@ describe("AboutPage", () => {
   it("lists each report tab with a plain description", () => {
     render(<AboutPage onClose={() => undefined} />);
 
-    expect(screen.getByText("Report details")).toBeInTheDocument();
+    expect(
+      screen.getByText(/The models, usage, and quality checks/i),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Findings you can accept, reject, or annotate/i),
     ).toBeInTheDocument();

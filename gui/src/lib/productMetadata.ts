@@ -7,11 +7,6 @@ export const REPORT_WORKSPACE_TABS = [
     description: "The combined write-up from all the reviewers.",
   },
   {
-    id: "provenance",
-    label: "Report details",
-    description: "The models, usage, and quality checks for this review.",
-  },
-  {
     id: "issues",
     label: "Findings",
     description:
@@ -22,5 +17,10 @@ export const REPORT_WORKSPACE_TABS = [
     label: "Sources",
     description:
       "The extracted text, page images, and each reviewer's full response.",
+  },
+  {
+    id: "provenance",
+    label: "Details",
+    description: "The models, usage, and quality checks for this review.",
   },
 ] as const;

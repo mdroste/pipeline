@@ -135,7 +135,7 @@ describe("ReportWorkspace", () => {
         markdown="# Review\n\nText."
       />,
     );
-    await user.click(screen.getByRole("tab", { name: "Report details" }));
+    await user.click(screen.getByRole("tab", { name: "Details" }));
     expect((await screen.findByText(/Model assumptions/)).textContent).toBe(
       note,
     );
@@ -146,7 +146,7 @@ describe("ReportWorkspace", () => {
         markdown="# Review\n\nText."
       />,
     );
-    await user.click(screen.getByRole("tab", { name: "Report details" }));
+    await user.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.queryByText(/Model assumptions/)).not.toBeInTheDocument();
   });
 
@@ -181,19 +181,19 @@ describe("ReportWorkspace", () => {
       await screen.findByRole("tabpanel", { name: "Report" }, lazyPanelWait),
     ).toHaveAttribute("aria-labelledby", expect.stringMatching(/-tab-report$/));
     expect(screen.getByText("Monetary Policy and Networks")).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Report details" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute(
       "aria-selected",
       "false",
     );
     expect(
       screen.queryByRole("region", { name: "Report details" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("gpt-5.6-sol")).toBeVisible();
+    expect(screen.getByText(/gpt-5\.6-sol/)).toBeVisible();
     expect(
       await screen.findByRole("heading", { name: "Referee Report" }),
     ).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: "Report details" }));
+    await user.click(screen.getByRole("tab", { name: "Details" }));
     expect(
       await screen.findByRole("region", { name: "Report details" }),
     ).toBeVisible();
@@ -214,7 +214,7 @@ describe("ReportWorkspace", () => {
       />,
     );
 
-    await user.click(screen.getByRole("tab", { name: "Report details" }));
+    await user.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getAllByText("2m 0s")[0]).toBeVisible();
     expect(screen.queryByText("1m 60s")).not.toBeInTheDocument();
   });
@@ -244,7 +244,7 @@ describe("ReportWorkspace", () => {
       />,
     );
 
-    await user.click(screen.getByRole("tab", { name: "Report details" }));
+    await user.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getAllByRole("cell", { name: "Technical" })).toHaveLength(2);
     expect(screen.getByRole("cell", { name: "gpt-5.6-sol" })).toBeVisible();
     expect(screen.getByRole("cell", { name: "claude-opus-4-8" })).toBeVisible();
@@ -334,9 +334,7 @@ describe("ReportWorkspace", () => {
   it("labels the run's recorded time as its start", async () => {
     const user = userEvent.setup();
     render(<ReportWorkspace markdown="# Report" report={makeReport()} />);
-    await user.click(
-      await screen.findByRole("tab", { name: "Report details" }),
-    );
+    await user.click(await screen.findByRole("tab", { name: "Details" }));
     expect(await screen.findByText("Started")).toBeVisible();
   });
 
@@ -399,13 +397,9 @@ describe("ReportWorkspace", () => {
     );
 
     const reportTab = screen.getByRole("tab", { name: "Report" });
-    const provenanceTab = screen.getByRole("tab", { name: "Report details" });
+    const provenanceTab = screen.getByRole("tab", { name: "Details" });
     const sourcesTab = screen.getByRole("tab", { name: "Sources" });
     reportTab.focus();
-
-    await user.keyboard("{ArrowRight}");
-    expect(provenanceTab).toHaveFocus();
-    expect(provenanceTab).toHaveAttribute("aria-selected", "true");
 
     await user.keyboard("{ArrowRight}");
     expect(sourcesTab).toHaveFocus();
@@ -416,15 +410,18 @@ describe("ReportWorkspace", () => {
       await screen.findByRole("tabpanel", { name: "Sources" }, lazyPanelWait),
     ).toHaveAttribute("id", expect.stringMatching(/-panel-sources$/));
 
-    await user.keyboard("{ArrowLeft}");
+    await user.keyboard("{ArrowRight}");
     expect(provenanceTab).toHaveFocus();
     expect(provenanceTab).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowLeft}");
+    expect(sourcesTab).toHaveFocus();
 
     await user.keyboard("{ArrowLeft}");
     expect(reportTab).toHaveFocus();
 
     await user.keyboard("{End}");
-    expect(sourcesTab).toHaveFocus();
+    expect(provenanceTab).toHaveFocus();
     await user.keyboard("{Home}");
     expect(reportTab).toHaveFocus();
   });
@@ -443,7 +440,7 @@ describe("ReportWorkspace", () => {
     );
 
     const reportTab = screen.getByRole("tab", { name: "Report" });
-    const provenanceTab = screen.getByRole("tab", { name: "Report details" });
+    const provenanceTab = screen.getByRole("tab", { name: "Details" });
     const issuesTab = screen.getByRole("tab", { name: /Findings/ });
     const sourcesTab = screen.getByRole("tab", { name: "Sources" });
     expect(issuesTab).toHaveAttribute(
@@ -457,10 +454,6 @@ describe("ReportWorkspace", () => {
 
     reportTab.focus();
     await user.keyboard("{ArrowRight}");
-    expect(provenanceTab).toHaveFocus();
-    expect(provenanceTab).toHaveAttribute("aria-selected", "true");
-
-    await user.keyboard("{ArrowRight}");
     expect(issuesTab).toHaveFocus();
     expect(issuesTab).toHaveAttribute("aria-selected", "true");
     expect(
@@ -469,8 +462,13 @@ describe("ReportWorkspace", () => {
 
     await user.keyboard("{ArrowRight}");
     expect(sourcesTab).toHaveFocus();
+
+    await user.keyboard("{ArrowRight}");
+    expect(provenanceTab).toHaveFocus();
+    expect(provenanceTab).toHaveAttribute("aria-selected", "true");
+
     await user.keyboard("{ArrowLeft}");
-    expect(issuesTab).toHaveFocus();
+    expect(sourcesTab).toHaveFocus();
   });
 
   it("keeps a visited tab mounted so its reading position and settings survive tab switches", async () => {
@@ -496,7 +494,7 @@ describe("ReportWorkspace", () => {
     scroller.scrollTop = 320;
     fireEvent.scroll(scroller);
 
-    await user.click(screen.getByRole("tab", { name: "Report details" }));
+    await user.click(screen.getByRole("tab", { name: "Details" }));
     // Browsers drop the offset of content hidden with display:none.
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
@@ -882,7 +880,7 @@ describe("a report with no final text", () => {
       expect(screen.queryByText("Completed report")).not.toBeInTheDocument();
       expect(screen.getByRole("banner")).toHaveTextContent("partial report");
 
-      await user.click(screen.getByRole("tab", { name: "Report details" }));
+      await user.click(screen.getByRole("tab", { name: "Details" }));
       const details = await screen.findByRole("region", {
         name: "Report details",
       });
@@ -1025,5 +1023,118 @@ describe("canonicalReportProblem", () => {
         "# Report\n\nI cannot verify the standard errors from the supplied appendix.",
       ),
     ).toBeNull();
+  });
+});
+
+describe("the one-row report header", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    router.init({ page: "home" });
+  });
+
+  it("opens the report's limitations from a header chip instead of a band", async () => {
+    const user = userEvent.setup();
+    const report = {
+      ...makeReport(),
+      quality: {
+        schema_version: 2,
+        status: "degraded",
+        partially_verified_evidence: 1,
+        unverified_evidence: 1,
+        limitations: ["Pipeline could not automatically check 1 citation."],
+      },
+    } as unknown as PipelineReport;
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={report}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("region", { name: "Report notices" }),
+    ).not.toBeInTheDocument();
+    const chip = screen.getByRole("button", { name: /2 quotes need checking/ });
+    expect(chip).toHaveAttribute("aria-expanded", "false");
+    await user.click(chip);
+    const notices = screen.getByRole("dialog", { name: "Report limitations" });
+    expect(notices).toHaveTextContent(
+      "Pipeline could not automatically check 1 citation.",
+    );
+    expect(chip).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps an incomplete report's notices in view as a band", async () => {
+    const report = makeReport();
+    report.failed_steps = [
+      {
+        step_id: "technical",
+        step_label: "Technical",
+        error: "The provider timed out.",
+      } as NonNullable<PipelineReport["failed_steps"]>[number],
+    ];
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={report}
+      />,
+    );
+
+    const band = screen.getByRole("region", { name: "Report notices" });
+    expect(band).toHaveTextContent("Report limitations");
+    expect(band).toHaveTextContent("Technical did not complete.");
+  });
+
+  it("keeps run details in the tab row and the title in one header row", async () => {
+    render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={makeReport()}
+      />,
+    );
+
+    const header = screen.getByRole("banner");
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Monetary Policy and Networks",
+      }),
+    ).toHaveAttribute("title", "Monetary Policy and Networks");
+    expect(header).toHaveTextContent("Completed report");
+    expect(header).not.toHaveTextContent("gpt-5.6-sol");
+    const tabRow = screen.getByRole("tablist", { name: "Report workspace" });
+    expect(tabRow).toHaveTextContent("gpt-5.6-sol");
+  });
+
+  it("offers Automate follow-up from the more actions menu", async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "get_run_manifest")
+        return {
+          run_id: "r",
+          input_path: "/papers/networks.pdf",
+          artifacts: [],
+        };
+      if (command === "get_run_report") return makeReport();
+      return null;
+    });
+    render(
+      <ReportWorkspace
+        runId="r"
+        report={makeReport()}
+        markdown={"# Referee Report\n\nBody."}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "More report actions" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: /Automate follow-up/ }),
+    );
+    expect(router.route).toEqual({
+      page: "tasks",
+      automatePath: "/papers/networks.pdf",
+    });
   });
 });

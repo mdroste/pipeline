@@ -28,7 +28,7 @@ import {
 } from "react";
 import { detectReportIssues, type IssueEvidence } from "../lib/issues";
 import { reportExportClient } from "../lib/reportExportClient";
-import { buildRunProvenance } from "../lib/runProvenance";
+import { buildRunProvenance, formatRunDuration } from "../lib/runProvenance";
 import { isPaperOrientation } from "../lib/reviewOrientation";
 import type { PipelineReport, RunSummary } from "../lib/reviewTypes";
 import { REPORT_WORKSPACE_TABS } from "../lib/productMetadata";
@@ -82,7 +82,7 @@ function TabButton({
   return (
     <button
       {...tabProps}
-      className={`relative h-11 px-1 text-sm font-medium transition-colors focus-visible:outline-none
+      className={`relative h-10 px-1 text-sm font-medium transition-colors focus-visible:outline-none
                   focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-400 ${
                     active
                       ? "text-gray-950 dark:text-gray-50"
@@ -242,9 +242,9 @@ export default function ReportWorkspace({
   const status = statusWithReportProblem(reportedStatus, reportProblem);
   const availableTabs: WorkspaceTab[] = [
     "report",
-    ...(provenance ? ["provenance" as const] : []),
     ...(issues && issues.length > 0 ? ["issues" as const] : []),
     "sources",
+    ...(provenance ? ["provenance" as const] : []),
   ];
   const openAgentReports = () => {
     const first = runManifest?.artifacts.find(
@@ -255,6 +255,38 @@ export default function ReportWorkspace({
     }
     setTab("sources");
   };
+  const noticeNotes = Array.from(
+    new Set([
+      ...(loadProblem ? ["The report is incomplete. " + loadProblem] : []),
+      ...(report?.failed_steps ?? []).map(
+        (failure) => failure.step_label + " did not complete. " + failure.error,
+      ),
+      ...(report?.quality?.limitations ?? []),
+      ...(report?.quality?.coverage_notes ?? []),
+      ...(report?.quality?.extraction_notes ?? []),
+    ]),
+  );
+  // An incomplete report keeps its notices in view; the rest open from the
+  // header so the report itself starts higher.
+  const incomplete = Boolean(loadProblem || report?.failed_steps?.length);
+  const headerNotices = {
+    notes: noticeNotes,
+    critical: Boolean(report?.quality?.limitations?.length),
+    onSources: runId ? openAgentReports : undefined,
+  };
+  const runFacts = provenance
+    ? [
+        provenance.model_summary,
+        formatRunDuration(provenance.duration_secs),
+        provenance.started
+          ? new Date(provenance.started).toLocaleDateString(undefined, {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })
+          : "",
+      ].filter((fact) => fact && fact !== "—" && fact !== "Invalid Date")
+    : [];
   const tabList = useTabList(availableTabs, tab, setTab);
   const activeTab = availableTabs.includes(tab) ? tab : "report";
   // Tabs opened since this report loaded. Their panels stay mounted; a newly
@@ -498,6 +530,7 @@ export default function ReportWorkspace({
         )}
       {notice?.(activeTab)}
       <ReportHeader
+        notices={incomplete ? null : headerNotices}
         exportEnabled={exportEnabled}
         onBack={onBack}
         status={status}
@@ -512,48 +545,26 @@ export default function ReportWorkspace({
         extractedText={extractedText}
       />
 
-      <ReportNotices
-        key={runId ?? title}
-        notes={Array.from(
-          new Set([
-            ...(loadProblem
-              ? ["The report is incomplete. " + loadProblem]
-              : []),
-            ...(report?.failed_steps ?? []).map(
-              (failure) =>
-                failure.step_label + " did not complete. " + failure.error,
-            ),
-            ...(report?.quality?.limitations ?? []),
-            ...(report?.quality?.coverage_notes ?? []),
-            ...(report?.quality?.extraction_notes ?? []),
-          ]),
-        )}
-        reportKey={runId ?? title}
-        critical={Boolean(
-          loadProblem ||
-          report?.failed_steps?.length ||
-          report?.quality?.limitations?.length,
-        )}
-        onSources={runId ? openAgentReports : undefined}
-      />
+      {incomplete && (
+        <ReportNotices
+          key={runId ?? title}
+          notes={noticeNotes}
+          reportKey={runId ?? title}
+          critical
+          onSources={runId ? openAgentReports : undefined}
+        />
+      )}
       <div
         role="tablist"
         aria-label="Report workspace"
         data-review-tour="report-tabs"
-        className="flex min-h-11 shrink-0 items-stretch gap-4 overflow-x-auto border-b border-line bg-surface px-[var(--ui-page-gutter)]"
+        className="flex min-h-10 shrink-0 items-stretch gap-4 overflow-x-auto border-b border-line bg-surface px-[var(--ui-page-gutter)]"
       >
         <TabButton
           active={tab === "report"}
           tabProps={tabList.tabProps("report")}
           label={TAB_LABELS.report}
         />
-        {provenance && (
-          <TabButton
-            active={tab === "provenance"}
-            tabProps={tabList.tabProps("provenance")}
-            label={TAB_LABELS.provenance}
-          />
-        )}
         {issues && issues.length > 0 && (
           <TabButton
             active={tab === "issues"}
@@ -572,6 +583,31 @@ export default function ReportWorkspace({
           tabProps={tabList.tabProps("sources")}
           label={TAB_LABELS.sources}
         />
+        {provenance && (
+          <TabButton
+            active={tab === "provenance"}
+            tabProps={tabList.tabProps("provenance")}
+            label={TAB_LABELS.provenance}
+          />
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1 pl-4 text-ui-meta text-ink-muted">
+          <span
+            className="whitespace-nowrap"
+            title={
+              provenance
+                ? [
+                    provenance.workflow,
+                    provenance.provider_summary,
+                    provenance.model_summary,
+                  ].join(" · ")
+                : undefined
+            }
+          >
+            {provenance
+              ? runFacts.join(" · ")
+              : "Report details unavailable · saved outputs are still accessible"}
+          </span>
+        </div>
       </div>
 
       <Fragment key={panels.generation}>
