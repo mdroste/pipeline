@@ -1,8 +1,16 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AboutPage from "./AboutPage";
 import { version as appVersion } from "../../package.json";
+import { onGetStartedRequest } from "../lib/getStarted";
+import { router } from "../lib/router";
 import {
   FLAPPY_HIGH_SCORE_KEY,
   persistFlappyHighScore,
@@ -39,7 +47,7 @@ describe("AboutPage", () => {
     expect(container.querySelector(".ui-page .ui-page-header")).toBeTruthy();
     expect(container.querySelector(".ui-page-description")).toBeNull();
     expect(
-      screen.getByRole("heading", { level: 2, name: "Set up" }),
+      screen.getByRole("heading", { level: 2, name: "Start here" }),
     ).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(close).toHaveBeenCalledOnce();
@@ -53,6 +61,7 @@ describe("AboutPage", () => {
       beginPath: vi.fn(),
       bezierCurveTo: vi.fn(),
       clearRect: vi.fn(),
+      clip: vi.fn(),
       closePath: vi.fn(),
       createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
       ellipse: vi.fn(),
@@ -60,6 +69,7 @@ describe("AboutPage", () => {
       fillRect: vi.fn(),
       fillText: vi.fn(),
       lineTo: vi.fn(),
+      measureText: vi.fn(() => ({ width: 0 })),
       moveTo: vi.fn(),
       quadraticCurveTo: vi.fn(),
       restore: vi.fn(),
@@ -69,6 +79,7 @@ describe("AboutPage", () => {
       setTransform: vi.fn(),
       stroke: vi.fn(),
       strokeRect: vi.fn(),
+      strokeText: vi.fn(),
       translate: vi.fn(),
     };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -146,69 +157,64 @@ describe("AboutPage", () => {
     expect(readFlappyHighScore()).toBe(7);
   });
 
-  it("explains the product areas, built-in reviews, and provider data sharing", () => {
+  it("walks through Pipeline in six steps, from setup to automation", () => {
     render(<AboutPage onClose={() => undefined} />);
 
     expect(
-      screen.getByText(/Chat with an AI\s+assistant, keep each paper/i),
+      screen.getByText(/reviews your drafts, helps you work on papers/i),
     ).toBeInTheDocument();
+    const steps = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(steps.slice(0, 6)).toEqual([
+      "Connect a model",
+      "Review a draft",
+      "Read the report",
+      "Organize a project",
+      "Work with the assistant",
+      "Automate repeated work",
+    ]);
     expect(
-      screen.getByText(/A conversation is a chat with the AI assistant/i),
+      screen.getByRole("button", { name: /Next\s*Review a draft/ }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Automations" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("~/.pipeline/workbench/")).toBeInTheDocument();
-    expect(
-      screen.getByText(/don't depend on each other run at the same time/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/sends its prompt and the material it can read/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/plan and data-use terms/i)).toBeInTheDocument();
-    expect(
-      screen.getByText("Reviews", { selector: "summary" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Paper Review")).toBeInTheDocument();
-    expect(screen.getByText("Paper Review (Fast)")).toBeInTheDocument();
-    expect(screen.getByText("Slide Review")).toBeInTheDocument();
-    expect(screen.getByText("Grant Proposal Review")).toBeInTheDocument();
-    expect(screen.getByText("Declaude")).toBeInTheDocument();
-    expect(screen.queryByText("Codebase Review")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Replication Package Audit"),
-    ).not.toBeInTheDocument();
-    // Once in setup (highly recommended) and once under How Pipeline reads documents.
-    expect(screen.getAllByText("PaddleOCR-VL Full Parser")).toHaveLength(2);
-    expect(screen.getByText("Highly recommended")).toBeInTheDocument();
-    expect(screen.queryByText("PaddleOCR-VL Fast")).not.toBeInTheDocument();
-    // Researchers see "review design"; workflow and profile are internal names.
-    expect(screen.queryByText(/workflow/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/profile/i)).not.toBeInTheDocument();
+    // The reference topics are listed after the guide.
+    for (const title of [
+      "Customize a review",
+      "How Pipeline reads documents",
+      "Search and shortcuts",
+      "Back up and share",
+      "Data & privacy",
+      "Troubleshooting",
+    ])
+      expect(
+        screen.getByRole("heading", { level: 3, name: title }),
+      ).toBeInTheDocument();
   });
 
-  it("describes each built-in review by what it does", () => {
+  it("lists the built-in review designs by what they do", () => {
     render(<AboutPage onClose={() => undefined} />);
 
+    for (const name of [
+      "Paper Review",
+      "Paper Review (Fast)",
+      "Slide Review",
+      "Grant Proposal Review",
+      "Declaude",
+    ])
+      expect(screen.getByText(name, { selector: "dt" })).toBeInTheDocument();
     expect(
       screen.getByText(/checks them against the paper/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Finds formulaic prose/i)).toBeInTheDocument();
+    expect(screen.queryByText("Codebase Review")).not.toBeInTheDocument();
+    // Researchers see "review design"; workflow is an internal name.
+    expect(screen.queryByText(/workflow/i)).not.toBeInTheDocument();
     expect(
-      screen.queryByText(/configured review step/i),
-    ).not.toBeInTheDocument();
-  });
-
-  it("says conversations use the chosen provider", () => {
-    render(<AboutPage onClose={() => undefined} initialSection="privacy" />);
-
-    expect(
-      screen.getByText(/to the provider you\s+chose/i),
+      screen.getByRole("heading", { level: 4, name: "Review designs" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/managed ChatGPT/i)).not.toBeInTheDocument();
   });
 
-  it("lists each report tab with a plain description", () => {
+  it("lists each report tab and project area with a plain description", () => {
     render(<AboutPage onClose={() => undefined} />);
 
     expect(
@@ -217,65 +223,216 @@ describe("AboutPage", () => {
     expect(
       screen.getByText(/Findings you can accept, reject, or annotate/i),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("Edits the assistant proposed, and version control"),
+    ).toBeInTheDocument();
   });
 
-  it("keeps reference sections collapsed by default and opens privacy on request", () => {
-    const { unmount } = render(<AboutPage onClose={() => undefined} />);
-    const collapsed = screen.getByText("Data & privacy").closest("details");
-    expect(collapsed).not.toBeNull();
-    expect(collapsed).not.toHaveAttribute("open");
+  it("says what each kind of work sends to the chosen provider", () => {
+    render(<AboutPage onClose={() => undefined} initialSection="privacy" />);
+
     expect(
-      screen.getByText("Reviews", { selector: "summary" }).closest("details"),
+      screen.getByText(/to the provider you\s+chose/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/sends its prompt and the material it can read/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/plan and data-use terms/i)).toBeInTheDocument();
+    expect(screen.getByText("~/.pipeline/workbench/")).toBeInTheDocument();
+    expect(screen.queryByText(/managed ChatGPT/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps reference topics closed and opens privacy on request", () => {
+    const { unmount } = render(<AboutPage onClose={() => undefined} />);
+    const privacy = () =>
+      screen
+        .getByRole("heading", { level: 3, name: "Data & privacy" })
+        .closest("details");
+    expect(privacy()).not.toHaveAttribute("open");
+    expect(
+      screen
+        .getByRole("heading", { level: 3, name: "Customize a review" })
+        .closest("details"),
     ).not.toHaveAttribute("open");
     unmount();
 
     render(<AboutPage onClose={() => undefined} initialSection="privacy" />);
+    expect(privacy()).toHaveAttribute("open");
     expect(
-      screen.getByText("Data & privacy").closest("details"),
+      screen
+        .getByRole("heading", { level: 3, name: "Customize a review" })
+        .closest("details"),
+    ).not.toHaveAttribute("open");
+    expect(
+      within(screen.getByRole("navigation", { name: "Help topics" })).getByRole(
+        "button",
+        { name: "Data & privacy" },
+      ),
+    ).toHaveAttribute("aria-current", "location");
+  });
+
+  it("opens a reference topic from the contents", async () => {
+    render(<AboutPage onClose={() => undefined} />);
+    const contents = screen.getByRole("navigation", { name: "Help topics" });
+
+    await userEvent
+      .setup()
+      .click(
+        within(contents).getByRole("button", { name: "Back up and share" }),
+      );
+
+    expect(
+      screen
+        .getByRole("heading", { level: 3, name: "Back up and share" })
+        .closest("details"),
     ).toHaveAttribute("open");
     expect(
-      screen.getByText("Reviews", { selector: "summary" }).closest("details"),
-    ).not.toHaveAttribute("open");
+      within(contents).getByRole("button", { name: "Back up and share" }),
+    ).toHaveAttribute("aria-current", "location");
+  });
+
+  it("filters topics by search, opens matching reference topics, and clears", async () => {
+    const user = userEvent.setup();
+    render(<AboutPage onClose={() => undefined} />);
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search Help" }),
+      "backup",
+    );
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "1 topic matches “backup”.",
+    );
+    const backup = screen
+      .getByRole("heading", { level: 3, name: "Back up and share" })
+      .closest("details");
+    expect(backup).toBeVisible();
+    expect(backup).toHaveAttribute("open");
+    expect(
+      screen.getByRole("heading", {
+        level: 3,
+        name: "Connect a model",
+        hidden: true,
+      }),
+    ).not.toBeVisible();
+
+    // Hidden topics stay searchable when the query changes.
+    const search = screen.getByRole("searchbox", { name: "Search Help" });
+    await user.clear(search);
+    await user.type(search, "thinking level");
+    expect(
+      await screen.findByRole("heading", {
+        level: 3,
+        name: "Work with the assistant",
+      }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Show all topics" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Connect a model" }),
+    ).toBeVisible();
+  });
+
+  it("says so when nothing matches, and Escape clears the search", async () => {
+    const user = userEvent.setup();
+    render(<AboutPage onClose={() => undefined} />);
+    const search = screen.getByRole("searchbox", { name: "Search Help" });
+
+    await user.type(search, "zebrafish");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Nothing in Help matches “zebrafish”.",
+    );
+    await user.keyboard("{Escape}");
+    expect(search).toHaveValue("");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("starts the setup guide and the sample walkthroughs", async () => {
+    const user = userEvent.setup();
+    const opened = vi.fn();
+    const stop = onGetStartedRequest(opened);
+    render(<AboutPage onClose={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: /Set up Pipeline/ }));
+    await user.click(
+      screen.getByRole("button", { name: /See an example review/ }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Explore an example project/ }),
+    );
+    stop();
+
+    expect(opened.mock.calls.map((call) => call[0])).toEqual([
+      "setup",
+      "example",
+      "project-example",
+    ]);
   });
 
   it("navigates to the described page from section links", () => {
     const onNavigate = vi.fn();
     render(<AboutPage onClose={() => undefined} onNavigate={onNavigate} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open Automations" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open Review designer" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Open Gallery" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open Review history" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open review collections" }),
-    );
+    for (const name of [
+      "Go to Home",
+      "Start a review",
+      "Open Review history",
+      "Open Projects",
+      "Open Automations",
+      "Open Review designer",
+      "Open Gallery",
+    ])
+      fireEvent.click(screen.getByRole("button", { name }));
 
     expect(onNavigate.mock.calls.map((call) => call[0])).toEqual([
-      "settings",
+      "home",
+      "main",
+      "history",
+      "project-index",
       "tasks",
       "pipeline",
       "gallery",
-      "history",
-      "projects",
     ]);
+  });
+
+  it("opens the matching Settings card for each connection", () => {
+    const navigate = vi.spyOn(router, "navigate").mockResolvedValue(true);
+    render(<AboutPage onClose={() => undefined} onNavigate={vi.fn()} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open ChatGPT account" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Anthropic connection" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open Local server" }));
+
+    expect(navigate.mock.calls.map((call) => call[0])).toEqual([
+      {
+        page: "settings",
+        section: "providers",
+        targetId: "workspace-provider",
+      },
+      {
+        page: "settings",
+        section: "providers",
+        targetId: "anthropic-provider",
+      },
+      { page: "settings", section: "providers", targetId: "local-provider" },
+    ]);
+    navigate.mockRestore();
   });
 
   it("hides navigation links when no navigator is provided", () => {
     render(<AboutPage onClose={() => undefined} />);
-    expect(
-      screen.queryByRole("button", { name: "Open Review designer" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Open Settings" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Install in Settings" }),
-    ).not.toBeInTheDocument();
+    for (const name of [
+      "Open Review designer",
+      "Open ChatGPT account",
+      "Go to Home",
+      "Install in Settings",
+    ])
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   });
 
   it("links the recommended parser to the Settings install card", () => {

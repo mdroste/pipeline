@@ -13,6 +13,12 @@ import type {
   Workspace,
 } from "../src/lib/workbench/sessionTypes";
 import type { WorkspaceDestination } from "../src/lib/workspaceNavigation";
+import type { WorkspaceConfig } from "../src/lib/workbench/harnessTypes";
+import type {
+  ResearcherProfile,
+  WritingKind,
+  WritingSample,
+} from "../src/lib/researcherClient";
 import "../src/App.css";
 import "../src/components/WorkspaceDesk.css";
 import "../src/components/WorkspaceNavigation.css";
@@ -253,6 +259,41 @@ if (documentPreview) {
 const overviewCommand = overviewPreview
   ? overviewFixture(home, workspace, session)
   : null;
+// Assistant settings, and About you with a paper and a grant proposal marked
+// as style examples, so Project options → Assistants offers Start with.
+const workspaceConfigs = new Map<string, WorkspaceConfig>();
+const workspaceConfig = (workspaceId: string | null): WorkspaceConfig =>
+  workspaceConfigs.get(workspaceId ?? "global") ?? {
+    scopeKey: workspaceId ?? "global",
+    workspaceId,
+    schemaVersion: 1,
+    body: {},
+    revision: 0,
+    updatedAt: time,
+  };
+const writingSample = (kind: WritingKind, title: string): WritingSample => ({
+  id: kind,
+  title,
+  year: 2025,
+  kind,
+  fileName: `${kind}.pdf`,
+  extension: "pdf",
+  contentHash: kind,
+  words: 9000,
+  useAsExample: true,
+  addedAt: time,
+});
+const researcherProfile: ResearcherProfile = {
+  about: "",
+  style: "",
+  samples: [
+    writingSample("paper", "Sectoral shocks and aggregate volatility"),
+    writingSample("grant", "NSF proposal: production networks"),
+  ],
+  folder: "",
+  maxNoteBytes: 16384,
+  maxSamples: 20,
+};
 Object.assign(window, {
   __TAURI_INTERNALS__: {
     transformCallback: () => 1,
@@ -360,6 +401,18 @@ Object.assign(window, {
         home.settings.revision++;
         return home.settings;
       }
+      if (command === "workbench_get_workspace_config")
+        return workspaceConfig(args.workspaceId);
+      if (command === "workbench_save_workspace_config") {
+        const saved = {
+          ...workspaceConfig(args.request.workspaceId),
+          body: args.request.body,
+          revision: args.request.expectedRevision + 1,
+        };
+        workspaceConfigs.set(saved.scopeKey, saved);
+        return saved;
+      }
+      if (command === "researcher_profile") return researcherProfile;
       throw new Error(`Unavailable in the fixture: ${command}`);
     },
   },

@@ -95,15 +95,24 @@ pub fn load_prompt(filename: &str) -> Result<String, String> {
             let mut bytes = Vec::with_capacity(64 * 1024);
             file.take(crate::pipeline_config::MAX_STEP_PROMPT_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
-                .map_err(|e| format!("Failed to read {}: {e}", user_path.display()))?;
+                .map_err(|e| {
+                    format!(
+                        "Failed to read {}: {e}",
+                        crate::file_viewer::display_path(&user_path)
+                    )
+                })?;
             if bytes.len() > crate::pipeline_config::MAX_STEP_PROMPT_BYTES {
                 return Err(format!(
                     "Prompt override {} is too large",
-                    user_path.display()
+                    crate::file_viewer::display_path(&user_path)
                 ));
             }
-            return String::from_utf8(bytes)
-                .map_err(|e| format!("Prompt override {} is not UTF-8: {e}", user_path.display()));
+            return String::from_utf8(bytes).map_err(|e| {
+                format!(
+                    "Prompt override {} is not UTF-8: {e}",
+                    crate::file_viewer::display_path(&user_path)
+                )
+            });
         }
     }
 

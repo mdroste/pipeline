@@ -22,6 +22,17 @@ it("offers the guide once on a first launch and not after it is closed", () => {
   });
 });
 
+it("keeps the guide's step and drops the earlier review-or-project choice", () => {
+  const parse = (record: object) => parseGetStarted(JSON.stringify(record));
+  expect(parse({ step: 3, goal: "project" })).toEqual({
+    version: 1,
+    step: 3,
+    dismissedAt: null,
+  });
+  expect(parse({ step: 4 })).toEqual({ version: 1, dismissedAt: null });
+  expect(parse({ step: -1 })).toEqual({ version: 1, dismissedAt: null });
+});
+
 it("keeps a dismissal saved with the earlier kind-of-work choice", () => {
   localStorage.setItem(
     GET_STARTED_KEY,

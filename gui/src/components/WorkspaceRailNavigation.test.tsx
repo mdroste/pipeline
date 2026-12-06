@@ -70,9 +70,28 @@ it("shows the project's sections and opens the overview", async () => {
   expect(props.onNavigate).toHaveBeenCalledWith("overview");
 });
 
-it("lists a few conversations, keeps the open one, and shows the rest on request", async () => {
+it("keeps a project's conversations in its Conversations section", async () => {
   const user = userEvent.setup();
-  const props = renderNavigation({ sessionId: "5", chatOpen: true });
+  const props = renderNavigation();
+  expect(
+    screen.queryByRole("navigation", { name: "Conversations" }),
+  ).toBeNull();
+  expect(screen.queryByText("Conversation 1")).toBeNull();
+  await user.click(
+    within(
+      screen.getByRole("navigation", { name: "Project sections" }),
+    ).getByRole("button", { name: "Conversations" }),
+  );
+  expect(props.onNavigate).toHaveBeenCalledWith("conversations");
+});
+
+it("lists a few unfiled conversations, keeps the open one, and shows the rest on request", async () => {
+  const user = userEvent.setup();
+  const props = renderNavigation({
+    project: null,
+    sessionId: "5",
+    chatOpen: true,
+  });
   const list = within(
     screen.getByRole("navigation", { name: "Conversations" }),
   );
@@ -92,7 +111,12 @@ it("lists a few conversations, keeps the open one, and shows the rest on request
 
 it("marks a conversation running elsewhere or waiting for approval", () => {
   renderNavigation({ background: { sessionId: "2", waiting: 1 } });
-  expect(screen.getByLabelText("Needs your approval")).toBeVisible();
+  // In a project, the mark sits on the Conversations section.
+  expect(
+    within(
+      screen.getByRole("button", { name: /^Conversations/ }),
+    ).getByLabelText("Needs your approval"),
+  ).toBeVisible();
 });
 
 it("switches between active projects and reaches every project", async () => {
@@ -141,7 +165,11 @@ it("holds every control while an editor is busy", () => {
 it("offers older conversations past the end of a long list", async () => {
   const user = userEvent.setup();
   const onLoadOlderSessions = vi.fn();
-  renderNavigation({ hasOlderSessions: true, onLoadOlderSessions });
+  renderNavigation({
+    project: null,
+    hasOlderSessions: true,
+    onLoadOlderSessions,
+  });
 
   expect(
     screen.queryByRole("button", { name: "Show older conversations" }),

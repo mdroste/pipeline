@@ -93,9 +93,11 @@ settings** says what it's using from About you, or suggests adding some. Choose
 
 With Your writing, each message carries your style notes and up to three
 passages of about 3,000 characters from your examples. A passage starts at a
-paper's introduction when Pipeline finds one. A grant project, set under
-**Project settings → Publication details**, leads with your grant proposals;
-other projects lead with your papers, newest first. The assistant can also list
+paper's introduction when Pipeline finds one. Passages from your papers come
+first, newest first. To put your grant proposals first in a project, open
+**Project settings → Assistants** and choose **Grant proposals** under
+**Start with**. The choice appears once a grant proposal in **Your writing** is
+marked **Use as style example**. The assistant can also list
 your examples and read more of one when a task calls for it. A local or custom
 server receives the passages but not that reading tool.
 
@@ -182,7 +184,12 @@ At startup, Pipeline opens **Home** by default. To reopen your last project,
 conversation, or review, choose **Continue where I left off** under
 **General → Startup**. With that setting, **Settings** and **Help** still return
 to **Home** on the next launch.
-**General → Startup → Guided setup** reopens the **Get started** guide.
+**General → Startup → Guided setup**, or **Set up Pipeline** on Home, reopens
+the **Get started** guide. It checks your model connections and shows which
+method reviews use to read PDFs, where you can install the Full Parser. It then
+looks for TeX, Stata, R, Python, and other tools that projects can run, and
+ends with the example review and example project. It never changes your
+settings.
 
 ## Local PDF parser and graphics cards
 

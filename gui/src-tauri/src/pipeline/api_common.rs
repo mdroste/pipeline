@@ -95,7 +95,7 @@ pub fn log(app: &crate::emit::EventBus, line: impl Into<String>) {
 }
 
 pub fn verbose_log(app: &crate::emit::EventBus, line: impl Into<String>) {
-    if crate::settings::load().verbose_logging {
+    if crate::settings::verbose_logging() {
         log(app, line);
     }
 }

@@ -115,7 +115,8 @@ function ApprovalDetails({
       )}
       {cwd && (
         <p className="break-all">
-          <span className="font-medium">Working directory:</span> {cwd}
+          <span className="font-medium">Working directory:</span>{" "}
+          {displayPath(cwd)}
         </p>
       )}
       {network && (
@@ -265,7 +266,9 @@ export default function RequestCard({
             </p>
           )}
           <p>Duration: this turn</p>
-          <p>Working directory: {permission.cwd ?? "Not specified"}</p>
+          <p>
+            Working directory: {displayPath(permission.cwd) ?? "Not specified"}
+          </p>
           <p>Requested permissions (including all paths and network access):</p>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-ui-sm border border-line bg-surface p-3 font-mono text-ui-meta text-ink">
             {JSON.stringify(permission.permissions ?? {}, null, 2)}

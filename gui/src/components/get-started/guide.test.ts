@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { DepStatus, DepsReport } from "../../lib/settingsTypes";
 import { makeSettings } from "../../test/settingsFixtures";
-import { connectionRows, connectionSummary, pdfRows } from "./guide";
+import {
+  bundledPdfTools,
+  connectionRows,
+  connectionSummary,
+  foundToolNames,
+  fullParserInstalled,
+  pdfMethodStatus,
+  readyConnections,
+} from "./guide";
 
 const dep = (overrides: Partial<DepStatus>): DepStatus => ({
   name: "Claude CLI",
@@ -47,7 +55,12 @@ describe("connection rows", () => {
     ]);
     expect(rows[0].use).toBe("Your ChatGPT subscription");
     expect(rows[2].use).toBe("The provider bills each use");
-    expect(connectionSummary(rows)).toBe("You're ready to get started.");
+    expect(connectionSummary(rows)).toMatch(/A model is connected/);
+    expect(readyConnections(rows)).toEqual([
+      "ChatGPT",
+      "API keys",
+      "Local model server",
+    ]);
   });
 
   it("reports missing connections without claiming readiness", () => {
@@ -67,9 +80,8 @@ describe("connection rows", () => {
       "None saved",
       "Not running",
     ]);
-    expect(connectionSummary(rows)).toMatch(
-      /example review needs no connection/,
-    );
+    expect(connectionSummary(rows)).toMatch(/examples .* need no connection/);
+    expect(readyConnections(rows)).toEqual([]);
     const apiOnly = connectionRows({
       dependencies: null,
       dependenciesLoading: true,
@@ -79,7 +91,7 @@ describe("connection rows", () => {
     });
     expect(apiOnly[0].status).toBe("Checking…");
     expect(apiOnly[1].status).toBe("Checking…");
-    expect(connectionSummary(apiOnly)).toBe("You're ready to get started.");
+    expect(connectionSummary(apiOnly)).toMatch(/A model is connected/);
     // A finished request that returned nothing is not shown as loading.
     const unavailable = connectionRows({
       dependencies: null,
@@ -97,22 +109,81 @@ describe("connection rows", () => {
   });
 });
 
-describe("PDF readers", () => {
-  it("summarizes bundled PDF tools and the optional Full Parser", () => {
-    expect(pdfRows(null)).toEqual([]);
-    const rows = pdfRows(
-      report([
-        dep({ name: "pdftoppm" }),
-        dep({ name: "pdftotext" }),
-        dep({ name: "PaddleOCR-VL Full Parser", found: false }),
-      ]),
-    );
-    expect(rows.map((row) => [row.name, row.status, row.tone])).toEqual([
-      ["PDF text tools", "Ready", "ok"],
-      ["Full Parser", "Not installed", "idle"],
+describe("PDF reading", () => {
+  it("reports the bundled PDF tools and whether the Full Parser is installed", () => {
+    expect(bundledPdfTools(null)).toBeNull();
+    expect(fullParserInstalled(null)).toBeUndefined();
+    const deps = report([
+      dep({ name: "pdftoppm" }),
+      dep({ name: "pdftotext" }),
+      dep({ name: "PaddleOCR-VL Full Parser", found: false }),
     ]);
+    expect(bundledPdfTools(deps)).toBe("ready");
+    expect(fullParserInstalled(deps)).toBe(false);
     expect(
-      pdfRows(report([dep({ name: "pdftoppm", found: false })]))[0].status,
-    ).toBe("Unavailable");
+      bundledPdfTools(report([dep({ name: "pdftoppm", found: false })])),
+    ).toBe("missing");
+  });
+
+  it("resolves Automatic the way reviews do", () => {
+    const auto = { ...makeSettings(), pdf_extractor: "auto" };
+    expect(
+      pdfMethodStatus({ settings: auto, parserInstalled: true }),
+    ).toMatchObject({ method: "the Full Parser on this computer", tone: "ok" });
+    const model = pdfMethodStatus({ settings: auto, parserInstalled: false });
+    expect(model).toMatchObject({
+      method: "your selected model",
+      tone: "idle",
+    });
+    expect(model.detail).toMatch(/sent to your model's provider/);
+    expect(model.detail).toMatch(/Install the Full Parser/);
+    // A local server can't read PDFs, so Automatic without the parser fails.
+    expect(
+      pdfMethodStatus({
+        settings: { ...auto, preferred_provider: "local" },
+        parserInstalled: false,
+      }).tone,
+    ).toBe("attention");
+    expect(
+      pdfMethodStatus({ settings: auto, parserInstalled: undefined }).checking,
+    ).toBe(true);
+    expect(
+      pdfMethodStatus({ settings: undefined, parserInstalled: true }).checking,
+    ).toBe(true);
+  });
+
+  it("respects a method chosen in Settings", () => {
+    const chosen = (pdf_extractor: string) => ({
+      ...makeSettings(),
+      pdf_extractor,
+    });
+    const missing = pdfMethodStatus({
+      settings: chosen("paddleocr-vl-full"),
+      parserInstalled: false,
+    });
+    expect(missing.tone).toBe("attention");
+    expect(missing.detail).toMatch(/stop with an error/);
+    expect(
+      pdfMethodStatus({ settings: chosen("llm"), parserInstalled: true }),
+    ).toMatchObject({ method: "your selected model", tone: "ok" });
+    expect(
+      pdfMethodStatus({ settings: chosen("pdftotext"), parserInstalled: true })
+        .method,
+    ).toBe("pdftotext");
+    expect(
+      pdfMethodStatus({ settings: chosen("mystery"), parserInstalled: true })
+        .tone,
+    ).toBe("attention");
+  });
+});
+
+describe("project tools", () => {
+  it("names each kind of tool found once, in a fixed order", () => {
+    expect(foundToolNames(["python", "latex", "python", "stata"])).toEqual([
+      "TeX",
+      "Stata",
+      "Python",
+    ]);
+    expect(foundToolNames([])).toEqual([]);
   });
 });

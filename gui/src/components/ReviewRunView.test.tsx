@@ -64,11 +64,8 @@ describe("ReviewRunView", () => {
     expect(props.onCancel).toHaveBeenCalledOnce();
   });
 
-  it("centers progress with auto margins so a tall view stays scrollable from its top", () => {
-    renderView({
-      run: queuedRun("draft", "running"),
-      state: { kind: "extracting" },
-    });
+  it("centers the queue message with auto margins so a tall view stays scrollable from its top", () => {
+    renderView({ run: queuedRun("draft", "queued"), runs: [] });
 
     // Cross-axis centering (items-center) overflows tall content above the
     // scroll origin; auto margins collapse to zero instead.

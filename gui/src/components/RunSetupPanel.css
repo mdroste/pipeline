@@ -224,10 +224,13 @@
   white-space: nowrap;
   border-radius: var(--ui-radius-sm);
 }
+/* Same chip as a chosen .ui-segmented option. */
 .review-inspector-tabs button[aria-selected="true"] {
   color: var(--ui-text);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-1);
+  background: var(--ui-raised);
+  box-shadow:
+    0 0 0 1px var(--ui-border-strong),
+    var(--ui-shadow-1);
 }
 .review-inspector-body {
   display: grid;

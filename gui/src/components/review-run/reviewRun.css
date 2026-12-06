@@ -1,0 +1,15 @@
+/* A step's output on the review run page reads as a document, not as a
+   console pane: the reader's typography without its scroller and padding. */
+.console-output-reader.run-output {
+  flex: none;
+  overflow: visible;
+  padding: 0;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+.console-output-reader.run-output > :first-child {
+  margin-top: 0;
+}
+.console-output-reader.run-output > :last-child {
+  margin-bottom: 0;
+}

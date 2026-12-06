@@ -11,6 +11,7 @@ import {
   hasTokenUsage,
   requestText,
 } from "../../lib/consolePresentation";
+import { displayPath } from "../../lib/displayPath";
 import TokenUsage from "./TokenUsage";
 
 function TruncatedPreviewBadge({ truncated }: { truncated?: boolean }) {
@@ -274,7 +275,7 @@ export default function RequestDetails({
             <div key={`${label}:${path}`} className="contents">
               <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
               <dd className="break-all font-mono text-gray-700 dark:text-gray-300">
-                {path}
+                {displayPath(path)}
               </dd>
             </div>
           ))}

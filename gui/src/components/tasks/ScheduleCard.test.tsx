@@ -149,7 +149,7 @@ it("deletes a schedule only after confirmation", async () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Actions for Weekly review" }),
     );
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete schedule" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete schedule…" }));
   };
   remove();
   await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());

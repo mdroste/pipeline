@@ -595,3 +595,82 @@ fn unsent_drafts_stay_local_and_cannot_create_sync_conflicts_or_overwrites() {
         .iter()
         .any(|v| v.value.get("draft").is_some()));
 }
+
+#[test]
+fn sync_metadata_scans_read_covering_indexes() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open_at(temp.path()).unwrap();
+    let connection = store.connection().unwrap();
+    for (query, index) in [
+        (
+            "SELECT id,kind,entity_id,parents_json,value_hash FROM sync_versions",
+            "sync_versions_meta",
+        ),
+        (
+            "SELECT kind,entity_id,heads_json,value_hash FROM sync_applied",
+            "sync_applied_meta",
+        ),
+    ] {
+        let plan: String = connection
+            .query_row(&format!("EXPLAIN QUERY PLAN {query}"), [], |r| r.get(3))
+            .unwrap();
+        assert!(plan.contains(&format!("COVERING INDEX {index}")), "{plan}");
+    }
+}
+
+// The transcript queries before they were narrowed, to check the rows match.
+const OLD_TURNS: &str = r#"
+WITH portable_turns AS (
+ SELECT t.*, b.session_id,
+ FIRST_VALUE(t.id) OVER history AS portable_id,
+ FIRST_VALUE(t.created_at) OVER history AS first_created_at,
+ MIN(t.terminal_at) OVER (PARTITION BY b.session_id,b.provider_thread_id,COALESCE(t.provider_turn_id,t.id)) AS first_terminal_at,
+ ROW_NUMBER() OVER (PARTITION BY b.session_id,b.provider_thread_id,COALESCE(t.provider_turn_id,t.id) ORDER BY b.incarnation DESC,t.id DESC) AS latest
+ FROM turns t JOIN session_bindings b ON b.id=t.binding_id
+ WINDOW history AS (PARTITION BY b.session_id,b.provider_thread_id,COALESCE(t.provider_turn_id,t.id) ORDER BY b.incarnation,t.id)
+)
+"#;
+
+fn old_messages() -> String {
+    format!(
+        r#"{OLD_TURNS}, portable_messages AS (
+ SELECT i.*,b.session_id,t.portable_id AS portable_turn_id,t.terminal_at,
+ FIRST_VALUE(i.id) OVER history AS portable_id,
+ FIRST_VALUE(i.created_at) OVER history AS first_created_at,
+ ROW_NUMBER() OVER (PARTITION BY b.session_id,b.provider_thread_id,i.provider_item_id ORDER BY b.incarnation DESC,i.id DESC) AS latest
+ FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id
+ LEFT JOIN portable_turns t ON t.id=i.turn_id
+ WINDOW history AS (PARTITION BY b.session_id,b.provider_thread_id,i.provider_item_id ORDER BY b.incarnation,i.id)
+)
+SELECT portable_id,session_id,portable_turn_id,item_kind,payload_json,first_created_at
+FROM portable_messages WHERE latest=1 AND is_final=1 AND (turn_id IS NULL OR terminal_at IS NOT NULL) ORDER BY portable_id"#
+    )
+}
+
+fn old_turns() -> String {
+    format!("{OLD_TURNS} SELECT portable_id,session_id,state,error_json,first_created_at,first_terminal_at FROM portable_turns WHERE latest=1 AND terminal_at IS NOT NULL ORDER BY portable_id")
+}
+
+#[test]
+fn narrowed_transcript_queries_return_the_same_rows() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at,retired_at) VALUES('first','chat','codex','thread',1,'1','2');         INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('second','chat','codex-reconnected','thread',2,'3');         INSERT INTO turns(id,binding_id,client_submission_id,provider_turn_id,state,created_at,updated_at,terminal_at,error_json) VALUES('turn','first','s1','native-turn','completed','1','1','2',NULL),('replay-turn','second','s2','native-turn','failed','3','3','4','{\"message\":\"x\"}'),('open-turn','second','s3',NULL,'running','5','5',NULL,NULL),('own-turn','second','s4',NULL,'completed','6','6','7',NULL);         INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES         ('m1','first','turn','native-message','agentMessage','{\"text\":\"original\"}',1,'1','1'),         ('m2','second','replay-turn','native-message','agentMessage','{\"text\":\"replayed\"}',1,'3','3'),         ('m3','second','open-turn','pending','agentMessage','{\"text\":\"open\"}',1,'5','5'),         ('m4','second','own-turn','draft','agentMessage','{\"text\":\"draft\"}',0,'6','6'),         ('m5','second',NULL,'loose','userMessage','{\"text\":\"loose\"}',1,'6','6'),         ('m6','second','own-turn','final','agentMessage','{\"text\":\"final\"}',1,'7','7');");
+    let connection = a.store.connection().unwrap();
+    let rows = |query: String| -> Vec<Vec<rusqlite::types::Value>> {
+        let mut statement = connection.prepare(&query).unwrap();
+        let width = statement.column_count();
+        statement
+            .query_map([], |r| (0..width).map(|i| r.get(i)).collect())
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let messages = rows(super::transcripts::messages());
+    assert_eq!(messages, rows(old_messages()));
+    assert_eq!(messages.len(), 3, "{messages:?}");
+    let turns = rows(super::transcripts::turns());
+    assert_eq!(turns, rows(old_turns()));
+    assert_eq!(turns.len(), 2, "{turns:?}");
+}

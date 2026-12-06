@@ -1,0 +1,382 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import ReviewRunWorkspace from "./ReviewRunWorkspace";
+import { queuedRun } from "../../test/queuedRunFixture";
+import type {
+  LlmRequestDetails,
+  LogEntry,
+  RuntimeStage,
+} from "../../lib/reviewRuntimeTypes";
+
+const invoke = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => Promise.resolve()),
+);
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+const stage = (
+  id: string,
+  kind: RuntimeStage["kind"],
+  label: string,
+  status: RuntimeStage["status"],
+  passes: RuntimeStage["passes"] = {},
+  steps: Array<[string, string]> = [],
+): RuntimeStage => ({
+  id,
+  kind,
+  label,
+  stepIds: steps.map(([stepId]) => stepId),
+  stepLabels: steps.map(([, stepLabel]) => stepLabel),
+  mergeStepIds: [],
+  mergeStepLabels: [],
+  passes,
+  status,
+});
+
+const prep = [
+  stage("extracting", "extracting", "Creating document bundle", "done"),
+  stage("orienting", "orienting", "Choosing reviewers", "done"),
+];
+const wave = (status: RuntimeStage["status"] = "active") =>
+  stage(
+    "wave-1",
+    "dispatching",
+    "Parallel agent wave",
+    status,
+    {
+      "technical/claude": status === "active" ? "running" : "done",
+      "technical/codex": status === "active" ? "running" : "done",
+      exposition: "done",
+    },
+    [
+      ["technical", "Technical"],
+      ["exposition", "Exposition"],
+    ],
+  );
+const validation = (status: RuntimeStage["status"] = "active") =>
+  stage(
+    "wave-2",
+    "synthesizing",
+    "Sequential agent wave",
+    status,
+    { validate: status === "active" ? "running" : "error" },
+    [["validate", "Validate feedback"]],
+  );
+
+const request = (provider: string, label: string) =>
+  ({
+    provider,
+    provider_label: label,
+    transport: "cli",
+    model: `${provider}-model`,
+    model_policy: "workflow default",
+    effort: "high",
+    tools: [],
+    timeout_secs: 600,
+    max_output_tokens: null,
+    output_format: "markdown",
+    prompt: "Review the paper.",
+    prompt_chars: 17,
+    system_prompt: null,
+    shared_context: null,
+    shared_context_chars: 0,
+    pdf_attached: false,
+    write_enabled: false,
+    working_directory: null,
+    read_directories: [],
+    write_directory: null,
+    local_endpoint: null,
+  }) as LlmRequestDetails;
+
+const entry = (line: string, extra: Partial<LogEntry> = {}): LogEntry => ({
+  line,
+  session: null,
+  label: null,
+  level: "info",
+  t: 0,
+  ...extra,
+});
+
+const logs: LogEntry[] = [
+  entry("Extracting the PDF", { stage: "extracting" }),
+  entry("LLM request · Claude", {
+    session: 1,
+    pass: "technical/claude",
+    stage: "wave-1",
+    label: "Step: Technical [Claude]",
+    request: request("claude", "Claude"),
+  }),
+  entry("Reading section 4", {
+    session: 1,
+    pass: "technical/claude",
+    stage: "wave-1",
+  }),
+  entry("Model output updated", {
+    session: 1,
+    pass: "technical/claude",
+    response: {
+      text: "## Comments\n\n1. The instrument is weak.",
+      state: "streaming",
+    },
+  }),
+  entry("Checking Table 2", {
+    session: 2,
+    pass: "technical/codex",
+    stage: "wave-1",
+  }),
+];
+
+function renderWorkspace(
+  overrides: Partial<ComponentProps<typeof ReviewRunWorkspace>> = {},
+) {
+  const props: ComponentProps<typeof ReviewRunWorkspace> = {
+    run: queuedRun("draft", "running"),
+    state: { kind: "dispatching", passes: {} },
+    plan: null,
+    stageHistory: [...prep, wave()],
+    runStartedAt: Date.now() - 65_000,
+    passTimes: {
+      "technical/claude": { start: Date.now() - 30_000 },
+      "technical/codex": { start: Date.now() - 20_000 },
+      exposition: { start: Date.now() - 40_000, end: Date.now() - 10_000 },
+    },
+    reviewRouting: null,
+    logs,
+    ...overrides,
+  };
+  const view = render(<ReviewRunWorkspace {...props} />);
+  return {
+    ...view,
+    rerenderWith: (next: Partial<ComponentProps<typeof ReviewRunWorkspace>>) =>
+      view.rerender(<ReviewRunWorkspace {...props} {...next} />),
+  };
+}
+
+const steps = () => screen.getByRole("complementary", { name: "Review steps" });
+
+describe("ReviewRunWorkspace", () => {
+  beforeEach(() => invoke.mockClear());
+
+  it("opens on Now: the step, the clock, and each running reviewer's latest line", () => {
+    renderWorkspace({
+      reviewRouting: {
+        primaryDomain: "Economics",
+        subject: "Monetary transmission",
+        specialistIds: [],
+        specialistLabels: [],
+      },
+    });
+    expect(screen.getByText("Step 2 of 2")).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Reviewers working together",
+      }),
+    ).toBeVisible();
+    // The run clock, in the Now view and on the pinned Now row.
+    expect(screen.getAllByText("1m 5s")).toHaveLength(2);
+    expect(screen.getByText("elapsed")).toBeVisible();
+    const running = screen.getByRole("region", { name: "Running now" });
+    expect(running).toHaveTextContent("Still running · 2 of 3");
+    expect(
+      within(running).getByRole("button", { name: /Technical \(Claude\)/ }),
+    ).toHaveTextContent("Reading section 4");
+    expect(
+      within(running).getByRole("button", { name: /Technical \(Codex\)/ }),
+    ).toHaveTextContent("Checking Table 2");
+    expect(
+      screen.getByRole("region", { name: "About this paper" }),
+    ).toHaveTextContent("Monetary transmission");
+    expect(
+      within(steps()).getByRole("button", { name: /^Now/ }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("opens a step from the list and stays on it while the review moves on", async () => {
+    const user = userEvent.setup();
+    const { rerenderWith } = renderWorkspace();
+    await user.click(
+      within(steps()).getByRole("button", { name: /Technical \(Claude\)/ }),
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Technical (Claude)" }),
+    ).toBeVisible();
+    // The output reads as a document, not as raw text.
+    expect(screen.getByRole("heading", { name: "Comments" })).toBeVisible();
+    expect(screen.getByText("The instrument is weak.")).toBeVisible();
+    expect(screen.getByText("Live output")).toBeVisible();
+
+    rerenderWith({
+      state: { kind: "synthesizing", passes: {} },
+      stageHistory: [...prep, wave("done"), validation()],
+    });
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Technical (Claude)" }),
+    ).toBeVisible();
+    // The Now row says what is running instead.
+    expect(
+      within(steps()).getByRole("button", { name: /^Now/ }),
+    ).toHaveTextContent("Validate feedback");
+  });
+
+  it("shows only the step's own lines and the request it sent", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(
+      within(steps()).getByRole("button", { name: /Technical \(Claude\)/ }),
+    );
+    await user.click(screen.getByRole("tab", { name: /Activity/ }));
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveTextContent("Reading section 4");
+    expect(panel).not.toHaveTextContent("Checking Table 2");
+    expect(panel).not.toHaveTextContent("Extracting the PDF");
+
+    await user.click(screen.getByRole("tab", { name: "Request" }));
+    expect(
+      screen.getByRole("region", { name: "Request details" }),
+    ).toHaveTextContent("claude-model");
+  });
+
+  it("comes back to Now with Esc, the Now button, and the Now row", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    const open = () =>
+      user.click(
+        within(steps()).getByRole("button", { name: /Technical \(Codex\)/ }),
+      );
+    const onNow = () =>
+      expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
+
+    await open();
+    await user.keyboard("{Escape}");
+    onNow();
+
+    await open();
+    await user.click(screen.getByRole("button", { name: "Now" }));
+    onNow();
+
+    await open();
+    await user.click(within(steps()).getByRole("button", { name: /^Now/ }));
+    onNow();
+  });
+
+  it("leaves Esc to an open dialog", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(
+      within(steps()).getByRole("button", { name: /Technical \(Codex\)/ }),
+    );
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    const button = document.createElement("button");
+    button.textContent = "Keep running";
+    dialog.append(button);
+    document.body.append(dialog);
+    button.focus();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Technical (Codex)" }),
+    ).toBeInTheDocument();
+    dialog.remove();
+  });
+
+  it("gives a single running step its own Stop", async () => {
+    const user = userEvent.setup();
+    renderWorkspace({
+      state: { kind: "synthesizing", passes: {} },
+      stageHistory: [...prep, wave("done"), validation()],
+      passTimes: { validate: { start: Date.now() - 12_000 } },
+    });
+    const running = screen.getByRole("region", { name: "Running now" });
+    expect(running).toHaveTextContent("Validate feedback");
+    expect(running).toHaveTextContent("12s");
+    await user.click(
+      within(running).getByRole("button", { name: "Stop this step" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("cancel_pass", {
+      passKey: "validate",
+      runKey: "draft",
+    });
+    expect(
+      within(running).getByRole("button", { name: "Stopping…" }),
+    ).toBeDisabled();
+  });
+
+  it("explains a failed review and opens the step that failed", async () => {
+    const user = userEvent.setup();
+    renderWorkspace({
+      run: queuedRun("draft", "failed", { finishedAt: Date.now() }),
+      state: { kind: "error", message: "Claude usage limit reached" },
+      stageHistory: [...prep, wave("done"), validation("failed")],
+    });
+    expect(screen.getByText("Stopped at step 3 of 3")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Claude usage limit reached",
+    );
+    expect(
+      screen.queryByRole("region", { name: "Running now" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Open Validate feedback" }),
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Validate feedback" }),
+    ).toBeVisible();
+    expect(screen.getByText(/^Failed/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Stop step/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets a stopped review read the responses it saved", async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation(((command: string) =>
+      Promise.resolve(
+        command === "get_run_manifest" ? { artifacts: [] } : undefined,
+      )) as typeof invoke);
+    renderWorkspace({
+      run: queuedRun("draft", "cancelled", {
+        runId: "20261204-1",
+        finishedAt: Date.now(),
+      }),
+      state: {
+        kind: "error",
+        message: "Review cancelled.",
+        cancelled: true,
+      },
+      stageHistory: [...prep, wave("done"), validation("failed")],
+    });
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Review cancelled" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Read saved responses" }),
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "All activity" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Every model response this review saved/),
+    ).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "Log" }));
+    expect(screen.getByText("Reading section 4")).toBeVisible();
+  });
+
+  it("keeps every line in All activity", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(
+      within(steps()).getByRole("button", { name: /All activity/ }),
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "All activity" }),
+    ).toBeVisible();
+    for (const text of [
+      "Extracting the PDF",
+      "Reading section 4",
+      "Checking Table 2",
+    ])
+      expect(screen.getByText(text)).toBeVisible();
+  });
+});

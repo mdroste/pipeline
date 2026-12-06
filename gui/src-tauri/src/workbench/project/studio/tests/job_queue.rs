@@ -599,10 +599,9 @@ fn job_of(f: &Fixture, operation: &str, instance: &str, state: &str) -> String {
 }
 /// The lock another open Pipeline would hold on its own file.
 fn alive_elsewhere(f: &Fixture, instance: &str) -> (PathBuf, fs::File) {
-    use fs2::FileExt as _;
     let path = research::jobs::instance_lock_path(&f.store, instance).unwrap();
     let file = fs::File::create(&path).unwrap();
-    file.try_lock_exclusive().unwrap();
+    file.try_lock().unwrap();
     (path, file)
 }
 
@@ -645,11 +644,10 @@ fn a_saved_instance_id_never_reaches_a_file_outside_the_store() {
 
 #[test]
 fn queueing_a_job_marks_this_process_alive_to_a_second_launch() {
-    use fs2::FileExt as _;
     let f = fixture();
     research::jobs::hold_instance(&f.store).unwrap();
     research::jobs::hold_instance(&f.store).unwrap();
     let path =
         research::jobs::instance_lock_path(&f.store, research::jobs::process_instance()).unwrap();
-    assert!(fs::File::open(&path).unwrap().try_lock_exclusive().is_err());
+    assert!(fs::File::open(&path).unwrap().try_lock().is_err());
 }

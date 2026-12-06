@@ -4,18 +4,20 @@ import type { DepsReport } from "../../lib/settingsTypes";
 import { Button, IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
 import ConnectionsStep from "./ConnectionsStep";
+import FinishStep from "./FinishStep";
+import PdfStep from "./PdfStep";
 import ToolsStep from "./ToolsStep";
-import { type StarterTemplate } from "./guide";
+import type { GuideStatus } from "./useGuideStatus";
 
 export const GET_STARTED_STEPS = [
-  "Your task",
   "Models",
-  "Optional tools",
+  "Reading PDFs",
+  "Project tools",
+  "Try it out",
 ] as const;
 
 export interface GetStartedSheetProps {
-  goal?: "review" | "project";
-  onGoalChange?: (goal: "review" | "project") => void;
+  status: GuideStatus;
   step: number;
   onStepChange: (step: number) => void;
   dependencies: DepsReport | null;
@@ -24,15 +26,22 @@ export interface GetStartedSheetProps {
   onClose: () => void;
   onOpenConnections: (target?: string) => void;
   onOpenPdfSettings: () => void;
-  onOpenExample: () => void;
+  onOpenExampleReview: () => void;
+  onOpenExampleProject: () => void;
   onNewReview: () => void;
-  onOpenTemplate: (id: StarterTemplate) => void;
   onNewProject: () => void;
 }
 
-/** First-run guide. It reads status and links to Settings; it never saves settings. */
+/**
+ * First-run guide: connect a model, decide how PDFs are read, find the tools
+ * projects can run, then try an example. It reads status, installs the
+ * optional PDF parser when asked, and links to Settings; it never saves
+ * settings.
+ */
 export default function GetStartedSheet(props: GetStartedSheetProps) {
-  const { step, onStepChange, onClose } = props;
+  const { status, onStepChange, onClose } = props;
+  const last = GET_STARTED_STEPS.length - 1;
+  const step = Math.min(Math.max(props.step, 0), last);
   const titleId = useId();
   const descriptionId = useId();
   const headingId = useId();
@@ -43,7 +52,6 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
     previousStep.current = step;
     document.getElementById(headingId)?.focus();
   }, [step, headingId]);
-  const last = GET_STARTED_STEPS.length - 1;
 
   return (
     <div
@@ -69,7 +77,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
                 id={descriptionId}
                 className="mt-0.5 text-ui-label text-ink-muted"
               >
-                Choose a starting point.
+                Get this computer ready, then try an example.
               </p>
             </div>
             <IconButton label="Close setup guide" onClick={onClose}>
@@ -98,97 +106,55 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
           {step === 0 ? (
-            <section aria-labelledby={headingId} className="space-y-4">
-              <h3
-                id={headingId}
-                tabIndex={-1}
-                className="font-semibold outline-none"
-              >
-                Choose your first task
-              </h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(["review", "project"] as const).map((goal) => (
-                  <button
-                    type="button"
-                    key={goal}
-                    aria-pressed={(props.goal ?? "review") === goal}
-                    onClick={() => {
-                      props.onGoalChange?.(goal);
-                      onStepChange(1);
-                    }}
-                    className="rounded-xl border border-line p-4 text-left hover:bg-sunken aria-pressed:bg-sunken"
-                  >
-                    <span className="block font-medium">
-                      {goal === "review"
-                        ? "Review a document"
-                        : "Start a project"}
-                    </span>
-                    <span className="mt-2 block text-ui-label text-ink-muted">
-                      {goal === "review"
-                        ? "Get feedback on a paper, proposal, or presentation."
-                        : "Keep files, conversations, and notes together."}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="text-ui-label underline"
-                onClick={props.onOpenExample}
-              >
-                Explore an example review
-              </button>
-              <p className="text-ui-meta text-ink-muted">
-                Try a saved example without an account.
-              </p>
-            </section>
-          ) : step === 1 ? (
             <ConnectionsStep
               dependencies={props.dependencies}
               dependenciesLoading={props.dependenciesLoading}
               onCheckDependencies={props.onCheckDependencies}
               onOpenConnections={props.onOpenConnections}
+              status={status}
               headingId={headingId}
             />
-          ) : (
-            <ToolsStep
-              goal={props.goal ?? "review"}
+          ) : step === 1 ? (
+            <PdfStep
               dependencies={props.dependencies}
+              onCheckDependencies={props.onCheckDependencies}
               onOpenPdfSettings={props.onOpenPdfSettings}
+              status={status}
+              headingId={headingId}
+            />
+          ) : step === 2 ? (
+            <ToolsStep status={status} headingId={headingId} />
+          ) : (
+            <FinishStep
+              dependencies={props.dependencies}
+              dependenciesLoading={props.dependenciesLoading}
+              status={status}
+              onStepChange={onStepChange}
+              onOpenExampleReview={props.onOpenExampleReview}
+              onOpenExampleProject={props.onOpenExampleProject}
+              onNewReview={props.onNewReview}
+              onNewProject={props.onNewProject}
               headingId={headingId}
             />
           )}
         </div>
 
         <footer className="ui-overlay-footer !mt-0 shrink-0 items-center border-t border-line px-4 py-3 sm:px-5">
-          <Button variant="link" onClick={onClose}>
-            {step === last ? "Close guide" : "Skip for now"}
-          </Button>
+          {step < last && (
+            <Button variant="link" onClick={onClose}>
+              Skip for now
+            </Button>
+          )}
           {step > 0 && (
             <Button onClick={() => onStepChange(step - 1)}>Back</Button>
           )}
           <span className="ml-auto" />
-          {step === 1 && (
-            <Button variant="link" onClick={() => onStepChange(step + 1)}>
-              Optional tools
-            </Button>
-          )}
           <Button
             variant="primary"
             data-autofocus
-            onClick={
-              step === 0
-                ? () => onStepChange(1)
-                : (props.goal ?? "review") === "review"
-                  ? props.onNewReview
-                  : props.onNewProject
-            }
+            onClick={step === last ? onClose : () => onStepChange(step + 1)}
           >
-            {step === 0
-              ? "Check models"
-              : (props.goal ?? "review") === "review"
-                ? "Continue to review"
-                : "Create project"}
+            {step === last ? "Done" : `Next: ${GET_STARTED_STEPS[step + 1]}`}
           </Button>
         </footer>
       </div>

@@ -634,8 +634,8 @@ impl SetAside {
                 error.message = format!(
                     "{} Your copy of {} could not be put back. It is in {}.",
                     error.message,
-                    original.display(),
-                    folder.display()
+                    crate::file_viewer::display_path(&original),
+                    crate::file_viewer::display_path(&folder)
                 );
             }
         }
@@ -650,8 +650,8 @@ impl SetAside {
                 error.message = format!(
                     "{} Git restored the files, but your copy of {} is still in {}.",
                     error.message,
-                    original.display(),
-                    folder.display()
+                    crate::file_viewer::display_path(&original),
+                    crate::file_viewer::display_path(&folder)
                 );
                 error
             })?;

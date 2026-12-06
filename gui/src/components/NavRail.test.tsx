@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { useLayoutEffect, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import NavRail, { NAV_RAIL_WIDTH } from "./NavRail";
-import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
+import {
+  NavRailSlotProvider,
+  useNavRailSlot,
+  type AutomationsRailReport,
+} from "./nav-rail/navRailSlot";
 import { queuedRun } from "../test/queuedRunFixture";
 import type { QueuedRun } from "../lib/reviewTypes";
 
@@ -119,15 +123,13 @@ describe("NavRail", () => {
     expect(screen.queryByRole("button", { name: "Conversations" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Projects" }));
     expect(props.onNavigate).toHaveBeenCalledWith("project-index");
-    await user.click(screen.getByRole("button", { name: "Automations" }));
-    expect(props.onNavigate).toHaveBeenCalledWith("tasks");
     const reviewsToggle = screen.getByRole("button", {
       name: "Reviews",
       expanded: false,
     });
     await user.click(reviewsToggle);
     expect(reviewsToggle).toHaveAttribute("aria-expanded", "true");
-    expect(props.onNavigate).toHaveBeenCalledTimes(2);
+    expect(props.onNavigate).toHaveBeenCalledOnce();
 
     const reviews = within(screen.getByRole("group", { name: "Reviews" }));
     await user.click(reviews.getByRole("button", { name: "Designer" }));
@@ -138,6 +140,41 @@ describe("NavRail", () => {
     expect(
       reviews.queryByRole("button", { name: "Review collections" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("opens each Automations tab and starts a new automation", async () => {
+    const user = userEvent.setup();
+    const onNewAutomation = vi.fn();
+    const onOpenAutomationView = vi.fn();
+    const props = renderRail({ onNewAutomation, onOpenAutomationView });
+
+    const toggle = screen.getByRole("button", {
+      name: "Automations",
+      expanded: false,
+    });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(props.onNavigate).not.toHaveBeenCalled();
+
+    const automations = within(
+      screen.getByRole("group", { name: "Automations" }),
+    );
+    await user.click(
+      automations.getByRole("button", { name: "New automation" }),
+    );
+    expect(onNewAutomation).toHaveBeenCalledOnce();
+    for (const [name, view] of [
+      ["Active", "active"],
+      ["Scheduled", "scheduled"],
+      ["History", "history"],
+    ] as const) {
+      await user.click(automations.getByRole("button", { name }));
+      expect(onOpenAutomationView).toHaveBeenLastCalledWith(view);
+    }
+
+    await user.click(screen.getByRole("button", { name: "New" }));
+    await user.click(screen.getByRole("menuitem", { name: /^New automation/ }));
+    expect(onNewAutomation).toHaveBeenCalledTimes(2);
   });
 
   it("starts each kind of work from one menu", async () => {
@@ -422,9 +459,55 @@ describe("NavRail", () => {
     await user.click(document.body);
     expect(screen.queryByRole("dialog", { name: "Reviews" })).toBeNull();
 
+    await user.click(screen.getByRole("button", { name: "Automations" }));
+    const automations = within(
+      screen.getByRole("dialog", { name: "Automations" }),
+    );
+    await user.click(automations.getByRole("button", { name: "Scheduled" }));
+    expect(props.onNavigate).toHaveBeenLastCalledWith("tasks");
+    expect(screen.queryByRole("dialog", { name: "Automations" })).toBeNull();
+
     expect(
       screen.queryByRole("separator", { name: "Resize primary navigation" }),
     ).toBeNull();
+  });
+});
+
+describe("Automations in the sidebar", () => {
+  function Reporter({ report }: { report: AutomationsRailReport }) {
+    const setAutomations = useNavRailSlot()?.setAutomations;
+    useLayoutEffect(() => {
+      setAutomations?.(report);
+      return () => setAutomations?.(null);
+    }, [setAutomations, report]);
+    return null;
+  }
+  const renderAutomations = (report: AutomationsRailReport) =>
+    render(
+      <NavRailSlotProvider>
+        <NavRail {...railProps({ activePage: "tasks" })} />
+        <Reporter report={report} />
+      </NavRailSlotProvider>,
+    );
+  const marked = () =>
+    within(screen.getByRole("group", { name: "Automations" }))
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "page")
+      .map((button) => button.textContent);
+
+  it("marks the open tab, or New automation during setup", () => {
+    const { rerender } = renderAutomations({
+      view: "scheduled",
+      creating: false,
+    });
+    expect(marked()).toEqual(["Scheduled"]);
+    rerender(
+      <NavRailSlotProvider>
+        <NavRail {...railProps({ activePage: "tasks" })} />
+        <Reporter report={{ view: "scheduled", creating: true }} />
+      </NavRailSlotProvider>,
+    );
+    expect(marked()).toEqual(["New automation"]);
   });
 });
 

@@ -120,7 +120,7 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
     PDFFindController: class {},
   };
 });
-import PdfReader from "./PdfReader";
+import PdfReader, { decodePdf } from "./PdfReader";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.open.mockResolvedValue(undefined);
@@ -835,4 +835,11 @@ it("reads a position saved per version, then forgets the per-version keys", asyn
   expect(localStorage.getItem("pipeline.pdf.a:p:h1")).toBeNull();
   expect(localStorage.getItem("pipeline.pdf.a:p:h0")).toBeNull();
   expect(localStorage.getItem("pipeline.pdf.a:p/other.pdf")).not.toBeNull();
+});
+it("decodes every byte value of a base64 PDF", () => {
+  const all = Array.from({ length: 256 }, (_, byte) => byte);
+  const base64 = btoa(String.fromCharCode(...all));
+  expect(Array.from(decodePdf(base64))).toEqual(all);
+  expect(decodePdf("")).toEqual(new Uint8Array());
+  expect(() => decodePdf("not base64!")).toThrow();
 });

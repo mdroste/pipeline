@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Icon } from "../ui/icons";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
 import type { QueuedRun } from "../lib/reviewTypes";
 import { isActiveRun, orderRuns, runStatusLine } from "../lib/reviewRuns";
 
@@ -71,6 +73,33 @@ function StatusGlyph({ run, unseen }: { run: QueuedRun; unseen: boolean }) {
   }
 }
 
+/** The row's right-click menu: the row's own actions, plus copies. */
+function runActions(
+  run: QueuedRun,
+  onOpen: () => void,
+  onCancel: () => void,
+  onDismiss: () => void,
+): RunMenuActions {
+  const live = isActiveRun(run);
+  return {
+    open: onOpen,
+    openLabel: live
+      ? "Open progress"
+      : run.status === "done"
+        ? "Open report"
+        : "Open",
+    stop:
+      run.status === "running"
+        ? { label: "Cancel review", run: onCancel }
+        : run.status === "queued"
+          ? { label: "Remove from queue", run: onCancel }
+          : undefined,
+    inputPath: run.inputPath || undefined,
+    runId: run.runId ?? undefined,
+    dismiss: live ? undefined : onDismiss,
+  };
+}
+
 function RunRow({
   run,
   runs,
@@ -80,6 +109,7 @@ function RunRow({
   onOpen,
   onCancel,
   onDismiss,
+  onContextMenu,
 }: {
   run: QueuedRun;
   runs: QueuedRun[];
@@ -89,6 +119,7 @@ function RunRow({
   onOpen: () => void;
   onCancel: () => void;
   onDismiss: () => void;
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const status = runStatusLine(run, runs, now);
   const live = isActiveRun(run);
@@ -104,6 +135,7 @@ function RunRow({
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={onOpen}
+        onContextMenu={onContextMenu}
         title={`${run.label}\n${status}${run.inputPath ? `\n${run.inputPath}` : ""}`}
         data-run-status={run.status}
         className={`flex w-full items-start gap-2.5 rounded-lg py-1 pl-2.5 pr-7 text-left transition-colors
@@ -179,6 +211,9 @@ export default function ReviewRunList({
   const running = runs.filter((run) => run.status === "running").length;
   const queued = runs.filter((run) => run.status === "queued").length;
   const now = useNow(running > 0 || runs.some((run) => run.status === "done"));
+  // Keyed, so the menu follows a review that starts or finishes while open.
+  const menu = useContextMenu<string>();
+  const menuRun = runs.find((run) => run.key === menu.target);
   if (runs.length === 0) return null;
   const ordered = orderRuns(runs);
   const active = ordered.filter(isActiveRun);
@@ -229,9 +264,22 @@ export default function ReviewRunList({
             onOpen={() => onOpen(run.key)}
             onCancel={() => onCancel(run)}
             onDismiss={() => onDismiss(run.key)}
+            onContextMenu={menu.onContextMenu(run.key)}
           />
         ))}
       </ul>
+      {menuRun && (
+        <ContextMenu menu={menu} label={`Actions for ${menuRun.label}`}>
+          <RunMenuItems
+            actions={runActions(
+              menuRun,
+              () => onOpen(menuRun.key),
+              () => onCancel(menuRun),
+              () => onDismiss(menuRun.key),
+            )}
+          />
+        </ContextMenu>
+      )}
       {finished.length > 0 && (
         <button
           type="button"

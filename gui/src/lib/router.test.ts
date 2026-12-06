@@ -43,6 +43,9 @@ it("serializes and parses every destination round-trip", () => {
     { page: "tasks" },
     { page: "tasks", taskId: "t1", taskSessionId: "s1" },
     { page: "tasks", discoveryId: "d1" },
+    { page: "tasks", view: "scheduled" },
+    { page: "tasks", view: "history", projectId: "p1" },
+    { page: "tasks", create: true },
     { page: "pipeline" },
     { page: "gallery" },
     { page: "batch" },
@@ -250,5 +253,19 @@ it("drops invalid search positions without dropping the destination", () => {
     page: "workspace",
     projectId: "p",
     revisionId: "v",
+  });
+});
+
+it("opens Automations on a known tab and leaves Active out of the link", () => {
+  expect(serializeRoute({ page: "tasks", view: "active" })).toBe(
+    "#/automations",
+  );
+  expect(parseRoute("#/automations?view=unknown&new=yes")).toEqual({
+    page: "tasks",
+  });
+  expect(parseRoute("#/automations?view=scheduled&new=1")).toEqual({
+    page: "tasks",
+    view: "scheduled",
+    create: true,
   });
 });

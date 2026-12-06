@@ -14,7 +14,7 @@ pub(super) fn preflight_run_storage(input: &std::path::Path) -> Result<(), Strin
         .map(|metadata| metadata.len())
         .unwrap_or(0);
     let required = MIN_RUN_HEADROOM_BYTES.max(source_bytes.saturating_mul(4));
-    if let Ok(available) = fs2::available_space(&root) {
+    if let Ok(available) = crate::disk_space::available_space(&root) {
         if available < required {
             return Err(format!(
                 "Pipeline needs at least {:.1} GB of free space to prepare and durably save this run; {:.1} GB is available.",
@@ -68,7 +68,12 @@ pub(super) fn create_run_workspace(
         Ok(file) => crate::pipeline::logging::set_log_sink(Some(file)),
         Err(error) => {
             let kept = preprocessing_log
-                .map(|path| format!(" The preprocessing log stays at {}.", path.display()))
+                .map(|path| {
+                    format!(
+                        " The preprocessing log stays at {}.",
+                        crate::file_viewer::display_path(path)
+                    )
+                })
                 .unwrap_or_default();
             let _ = app.emit_event(
                 "pipeline:log",

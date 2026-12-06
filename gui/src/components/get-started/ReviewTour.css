@@ -16,29 +16,41 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.review-tutorial-mask {
+/* Opening a tutorial fades the dimming in over the unchanged page, and
+   finishing fades it out, rather than switching it on and off. */
+.review-tutorial-backdrop {
+  --tutorial-dim: rgb(0 0 0 / 0.58);
+  --tutorial-ease: cubic-bezier(0.2, 0, 0, 1);
   position: fixed;
   inset: 0;
   z-index: 60;
   pointer-events: none;
+  animation: tutorial-fade 280ms ease-out;
+  transition: opacity 220ms ease-out;
 }
-.review-tutorial-mask path {
-  fill: rgb(0 0 0 / 0.58);
+.review-tutorial-backdrop[data-state="closed"] {
+  opacity: 0;
+}
+/* Shown only while no target is on screen. */
+.review-tutorial-mask {
+  position: fixed;
+  inset: 0;
+  background: var(--tutorial-dim);
 }
 .review-tutorial-spotlight {
   position: fixed;
-  z-index: 61;
-  pointer-events: none;
   border: 2px solid var(--ui-running);
   border-radius: var(--ui-radius-md);
   box-shadow:
     0 0 0 4px var(--ui-running-soft),
-    0 0 28px var(--ui-running-soft);
-  transition:
-    left 180ms,
-    top 180ms,
-    width 180ms,
-    height 180ms;
+    0 0 28px var(--ui-running-soft),
+    0 0 0 100vmax var(--tutorial-dim);
+}
+/* Moving to the next step glides; scrolling follows the target exactly. */
+.review-tutorial-spotlight[data-glide] {
+  transition-property: left, top, width, height;
+  transition-duration: 220ms;
+  transition-timing-function: var(--tutorial-ease);
 }
 .review-tutorial-beacon {
   position: absolute;
@@ -66,7 +78,8 @@
   box-shadow: var(--ui-shadow-3);
   padding: 1.125rem 1.25rem 0.75rem;
   font-size: var(--ui-text-body);
-  animation: tutorial-arrive 180ms ease-out;
+  /* Arrives just after the dimming starts, once it has found its corner. */
+  animation: tutorial-arrive 240ms cubic-bezier(0.2, 0, 0, 1) 80ms backwards;
 }
 .review-tutorial-coach[style] {
   right: auto;
@@ -173,10 +186,15 @@
 .review-tutorial-coach.is-complete h2 {
   margin-top: 0.75rem;
 }
+@keyframes tutorial-fade {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes tutorial-arrive {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -203,6 +221,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .review-tutorial-backdrop,
   .review-tutorial-spotlight,
   .review-tutorial-beacon,
   .review-tutorial-coach,

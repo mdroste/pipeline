@@ -152,20 +152,56 @@ export function repairLatexExpression(expression: string): string {
     .trim();
 }
 
-export function canRenderLatex(
-  expression: string,
-  displayMode = false,
-): boolean {
+/**
+ * Whether KaTeX renders `latex` under the report policy, and its error if not.
+ * Repair and validation ask about the same formulas several times per render
+ * (the navigation index, the rendered tree, the final check), so outcomes are
+ * remembered. KaTeX's `\gdef` writes into the shared `macros` object, which
+ * can change any later outcome: a render that changes the macros is not
+ * remembered, and any change to them since forgets every outcome.
+ */
+type LatexCheck = { failed: false } | { failed: true; error: unknown };
+const LATEX_CHECK_LIMIT = 5_000;
+const latexChecks = new Map<string, LatexCheck>();
+let checkedMacros: Map<string, unknown> | null = null;
+const macroSnapshot = () =>
+  new Map<string, unknown>(Object.entries(REPORT_KATEX_OPTIONS.macros ?? {}));
+const sameMacros = (a: Map<string, unknown>, b: Map<string, unknown>) =>
+  a.size === b.size && [...a].every(([name, value]) => b.get(name) === value);
+export function checkLatex(latex: string, displayMode: boolean): LatexCheck {
+  const before = macroSnapshot();
+  if (!checkedMacros || !sameMacros(checkedMacros, before)) {
+    latexChecks.clear();
+    checkedMacros = before;
+  }
+  const key = `${displayMode ? "display" : "inline"}\u0000${latex}`;
+  const known = latexChecks.get(key);
+  if (known) return known;
+  let check: LatexCheck = { failed: false };
   try {
-    katex.renderToString(repairLatexExpression(expression), {
+    katex.renderToString(latex, {
       ...REPORT_KATEX_OPTIONS,
       displayMode,
       throwOnError: true,
     });
-    return true;
-  } catch {
-    return false;
+  } catch (error) {
+    check = { failed: true, error };
   }
+  if (sameMacros(before, macroSnapshot())) {
+    if (latexChecks.size >= LATEX_CHECK_LIMIT) latexChecks.clear();
+    latexChecks.set(key, check);
+  } else {
+    latexChecks.clear();
+    checkedMacros = null;
+  }
+  return check;
+}
+
+export function canRenderLatex(
+  expression: string,
+  displayMode = false,
+): boolean {
+  return !checkLatex(repairLatexExpression(expression), displayMode).failed;
 }
 
 function stripTextCommands(expression: string): string {
@@ -507,14 +543,9 @@ function validateMathNodes(node: HastNode): void {
     if (isMath) {
       const source = hastText(child);
       const display = classes.includes("math-display");
-      try {
-        katex.renderToString(source, {
-          ...REPORT_KATEX_OPTIONS,
-          displayMode: display,
-          throwOnError: true,
-        });
-      } catch (error) {
-        const fallback = fallbackNode(source, error, display);
+      const check = checkLatex(source, display);
+      if (check.failed) {
+        const fallback = fallbackNode(source, check.error, display);
         if (display && node.tagName === "pre") {
           node.tagName = "div";
           node.properties = fallback.properties;

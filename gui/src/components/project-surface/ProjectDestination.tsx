@@ -19,6 +19,7 @@ import type { OverviewAction } from "../../lib/project-overview/types";
 import type { OpenResearchObject } from "../../lib/deskClient";
 import type { FileLocation } from "../../lib/fileLinks";
 import RetainedWorkspaceView from "../RetainedWorkspaceView";
+import { ProjectChatsOutlet } from "../WorkspaceChatList";
 import ResearchReaderBoundary from "../ResearchReaderBoundary";
 import ObjectPane from "../research-desk/ObjectPane";
 import ProjectOverview from "./ProjectOverview";
@@ -421,6 +422,18 @@ export default function ProjectDestination({
       <RetainedWorkspaceView active={!object && tab === "tasks"}>
         <ProjectPage view="tasks">
           <ProjectActionItems {...api} />
+        </ProjectPage>
+      </RetainedWorkspaceView>
+      <RetainedWorkspaceView active={!object && tab === "conversations"}>
+        <ProjectPage view="conversations">
+          {/* The workspace page supplies the list with its session actions. */}
+          <ProjectChatsOutlet
+            fallback={
+              <p role="status" className="text-ui-label text-ink-muted">
+                No conversations yet.
+              </p>
+            }
+          />
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "reviews"}>

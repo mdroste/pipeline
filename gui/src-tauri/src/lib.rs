@@ -9,6 +9,7 @@ pub mod cli_tools;
 pub mod commands;
 pub mod connections;
 pub mod deps;
+mod disk_space;
 pub mod document_bundle;
 pub mod emit;
 pub mod engines;
@@ -16,6 +17,7 @@ pub mod env;
 pub mod file_stream;
 pub mod file_viewer;
 pub mod findings;
+mod http_client;
 mod main_window;
 pub mod model_catalog;
 pub mod models;
@@ -28,6 +30,7 @@ pub mod process;
 pub mod projects;
 pub mod prompts;
 mod public_web;
+mod regex_cache;
 pub mod researcher;
 pub mod run_scope;
 pub mod runs;
@@ -123,7 +126,8 @@ pub fn run() {
             // Settings remains accessible if a configured drive is unavailable.
             let _ = storage::data_root();
             env::initialize_resources(app.path().resource_dir().ok());
-            commands::cleanup_stale_print_exports();
+            // Listing %TEMP% can be slow, so it doesn't hold the first paint.
+            std::thread::spawn(commands::cleanup_stale_print_exports);
             engines::schedule_stale_managed_engine_cleanup();
             std::thread::spawn(cli_tools::refresh_installed);
             engines::schedule_default_gpu_setup(crate::emit::from_app(app.handle().clone()));
@@ -226,6 +230,7 @@ pub fn run() {
             commands::artifacts::read_artifact,
             commands::artifacts::read_pdf_artifact_page,
             commands::artifacts::read_pdf_artifact_bytes,
+            commands::artifacts::read_pdf_artifact_raw,
             commands::artifacts::reveal_run_artifact,
             commands::artifacts::open_run_artifact,
             commands::artifacts::open_run_artifact_stream,
@@ -352,6 +357,7 @@ pub fn run() {
             workbench::commands::workbench_preview_host_execution,
             workbench::commands::workbench_authorize_host_execution,
             workbench::commands::workbench_project_mutate,
+            workbench::commands::workbench_project_check_for_changes,
             workbench::commands::workbench_document_read,
             workbench::commands::workbench_file_read,
             workbench::commands::workbench_file_external,

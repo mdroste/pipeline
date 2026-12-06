@@ -8,6 +8,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import useModalDialog from "../hooks/useModalDialog";
+import { MenuItem } from "../ui/Menu";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 
 interface Props {
   onResize: (width: number) => void;
@@ -165,6 +167,7 @@ export default function ResizeHandle({
   const [targetId, setTargetId] = useState(controlsId ?? generatedId);
   const [limits, setLimits] = useState({ min, max });
   const [options, setOptions] = useState(false);
+  const menu = useContextMenu<"handle">();
   const vertical = edge === "top" || edge === "bottom";
   const dimension = vertical ? "height" : "width";
   const direction = edge === "left" || edge === "top" ? -1 : 1;
@@ -337,7 +340,8 @@ export default function ResizeHandle({
     document.body.style.userSelect = "none";
     cancelRef.current = cancel;
   };
-  const keyDown = (event: React.KeyboardEvent) => {
+  const keyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (menu.onMenuKey("handle", event)) return;
     const step = event.shiftKey ? 32 : 8;
     let next: number | null = null;
     if (event.key === (vertical ? "ArrowUp" : "ArrowLeft"))
@@ -376,6 +380,7 @@ export default function ResizeHandle({
         onDoubleClick={() =>
           defaultWidth !== undefined && onResize(clamp(defaultWidth))
         }
+        onContextMenu={menu.onContextMenu("handle")}
         onKeyDown={keyDown}
         title="Drag or use arrow keys to resize · Enter for size options · Double-click to reset"
         className={`group absolute z-20 touch-none focus-visible:outline-none ${position}`}
@@ -385,6 +390,16 @@ export default function ResizeHandle({
           className={`absolute bg-[var(--ui-muted)] opacity-40 group-hover:opacity-100 group-focus-visible:bg-[var(--ui-focus)] group-focus-visible:opacity-100 ${vertical ? "inset-x-0 top-1/2 h-px" : "inset-y-0 left-1/2 w-px"}`}
         />
       </div>
+      <ContextMenu menu={menu} label={label}>
+        {defaultWidth !== undefined && (
+          <MenuItem onSelect={() => onResize(clamp(defaultWidth))}>
+            Reset size
+          </MenuItem>
+        )}
+        <MenuItem shortcut="Enter" onSelect={() => setOptions(true)}>
+          Set size…
+        </MenuItem>
+      </ContextMenu>
       {options && (
         <SizeDialog
           label={label}

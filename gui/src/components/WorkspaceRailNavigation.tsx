@@ -10,17 +10,22 @@ import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { NavChild } from "./nav-rail/NavRows";
-import { ConversationMenu } from "./WorkspaceConversationActions";
+import {
+  AutomationFilesDialog,
+  ConversationMenu,
+  ConversationMenuItems,
+} from "./WorkspaceConversationActions";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
 
 /** Conversations listed before "Show all"; the open one always stays listed. */
 const SHOWN_SESSIONS = 3;
 
 /**
- * The open project's place in the primary sidebar: its six sections, its
- * conversations, and the way to another project. The Workspace page portals
- * this into the sidebar, so every action here runs through the page's own
- * save and busy gates. With no project, it lists unfiled conversations.
+ * The open project's place in the primary sidebar: its sections, one of which
+ * lists its conversations, and the way to another project. The Workspace page
+ * portals this into the sidebar, so every action here runs through the page's
+ * own save and busy gates. With no project, it lists unfiled conversations.
  */
 export default function WorkspaceRailNavigation({
   project,
@@ -74,6 +79,9 @@ export default function WorkspaceRailNavigation({
   const [showAll, setShowAll] = useState(false);
   const [switching, setSwitching] = useState(false);
   const switcher = useRef<HTMLButtonElement>(null);
+  const rowMenu = useContextMenu<WorkbenchSession>();
+  const menuSession = rowMenu.target;
+  const [filesFor, setFilesFor] = useState<string | null>(null);
   const listed = showAll
     ? sessions
     : sessions.filter(
@@ -144,76 +152,117 @@ export default function WorkspaceRailNavigation({
             destination={destination}
             disabled={disabled}
             onNavigate={onNavigate}
+            conversations={
+              background ? (
+                <Badge
+                  kind={background.waiting ? "attention" : "running"}
+                  label={
+                    background.waiting ? "Needs your approval" : "Responding"
+                  }
+                />
+              ) : undefined
+            }
           />
         </>
       )}
-      <div className="nav-label">
-        <span>{project ? "Conversations" : "No project"}</span>
-        <IconButton
-          size="sm"
-          label="New conversation"
-          tooltipSide="right"
-          disabled={disabled}
-          onClick={onCreateSession}
-        >
-          <Icon name="plus" className="h-3.5 w-3.5" />
-        </IconButton>
-      </div>
-      <nav aria-label="Conversations" className="nav-slot">
-        {!sessions.length && <p className="nav-empty">No conversations yet.</p>}
-        {listed.map((session) => {
-          const running = background?.sessionId === session.id;
-          return (
-            <div key={session.id} className="nav-session">
-              <NavChild
-                label={session.title}
-                current={session.id === sessionId && chatOpen}
-                disabled={disabled}
-                onClick={() => onSelectSession(session.id)}
-                suffix={
-                  running ? (
-                    <Badge
-                      kind={background.waiting ? "attention" : "running"}
-                      label={
-                        background.waiting
-                          ? "Needs your approval"
-                          : "Responding"
-                      }
+      {!project && (
+        <>
+          <div className="nav-label">
+            <span>No project</span>
+            <IconButton
+              size="sm"
+              label="New conversation"
+              tooltipSide="right"
+              disabled={disabled}
+              onClick={onCreateSession}
+            >
+              <Icon name="plus" className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+          <nav aria-label="Conversations" className="nav-slot">
+            {!sessions.length && (
+              <p className="nav-empty">No conversations yet.</p>
+            )}
+            {listed.map((session) => {
+              const running = background?.sessionId === session.id;
+              return (
+                <div
+                  key={session.id}
+                  className="nav-session"
+                  onContextMenu={
+                    disabled ? undefined : rowMenu.onContextMenu(session)
+                  }
+                >
+                  <NavChild
+                    label={session.title}
+                    current={session.id === sessionId && chatOpen}
+                    disabled={disabled}
+                    onClick={() => onSelectSession(session.id)}
+                    suffix={
+                      running ? (
+                        <Badge
+                          kind={background.waiting ? "attention" : "running"}
+                          label={
+                            background.waiting
+                              ? "Needs your approval"
+                              : "Responding"
+                          }
+                        />
+                      ) : session.archivedAt ? (
+                        <span className="sr-only">Archived</span>
+                      ) : undefined
+                    }
+                  />
+                  <span className="nav-session-menu">
+                    <ConversationMenu
+                      session={session}
+                      disabled={disabled}
+                      {...conversationActions(session)}
                     />
-                  ) : session.archivedAt ? (
-                    <span className="sr-only">Archived</span>
-                  ) : undefined
+                  </span>
+                </div>
+              );
+            })}
+            {sessions.length > SHOWN_SESSIONS && (
+              <NavChild
+                quiet
+                label={
+                  showAll
+                    ? "Show fewer"
+                    : `Show all ${sessions.length}${hasOlderSessions ? "+" : ""}`
                 }
+                onClick={() => setShowAll((value) => !value)}
               />
-              <span className="nav-session-menu">
-                <ConversationMenu
-                  session={session}
-                  disabled={disabled}
-                  {...conversationActions(session)}
-                />
-              </span>
-            </div>
-          );
-        })}
-        {sessions.length > SHOWN_SESSIONS && (
-          <NavChild
-            quiet
-            label={
-              showAll
-                ? "Show fewer"
-                : `Show all ${sessions.length}${hasOlderSessions ? "+" : ""}`
-            }
-            onClick={() => setShowAll((value) => !value)}
-          />
-        )}
-        {showAll && hasOlderSessions && (
-          <NavChild
-            quiet
-            label="Show older conversations"
-            onClick={() => onLoadOlderSessions?.()}
-          />
-        )}
-      </nav>
+            )}
+            {showAll && hasOlderSessions && (
+              <NavChild
+                quiet
+                label="Show older conversations"
+                onClick={() => onLoadOlderSessions?.()}
+              />
+            )}
+          </nav>
+          {menuSession && (
+            <ContextMenu
+              menu={rowMenu}
+              label={`Actions for ${menuSession.title}`}
+            >
+              <ConversationMenuItems
+                session={menuSession}
+                onOpen={() => onSelectSession(menuSession.id)}
+                onShowAutomationFiles={() => setFilesFor(menuSession.id)}
+                {...conversationActions(menuSession)}
+              />
+            </ContextMenu>
+          )}
+          {filesFor && (
+            <AutomationFilesDialog
+              sessionId={filesFor}
+              onClose={() => setFilesFor(null)}
+            />
+          )}
+        </>
+      )}
     </>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from "../../lib/syncWorkspaceLayout";
 import { flushDrafts } from "../../lib/flushDrafts";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { displayPath } from "../../lib/displayPath";
 import { router } from "../../lib/router";
 import { confirmDialog } from "../DialogService";
 import SyncConflicts from "./SyncConflicts";
@@ -136,7 +137,7 @@ export default function DropboxSyncSettings() {
         </label>
         {config && (
           <p className="break-all text-xs text-ink-muted">
-            Folder: {config.folder}
+            Folder: {displayPath(config.folder)}
           </p>
         )}
         <div className="flex flex-wrap gap-2">

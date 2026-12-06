@@ -1,4 +1,3 @@
-import { NotificationHistoryButton } from "./notifications/NotificationCenter";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -40,7 +39,6 @@ function mount() {
   return render(
     <DialogService>
       <button type="button">Origin</button>
-      <NotificationHistoryButton />
     </DialogService>,
   );
 }
@@ -232,7 +230,7 @@ it("wraps long unbroken paths in toasts and dialogs", async () => {
   );
 });
 
-it("retains errors and actions through time and notification bursts, without duplicating repeats", () => {
+it("keeps errors and actions until dismissed, without duplicating repeats", () => {
   const restore = toastTimers();
   try {
     mount();
@@ -243,20 +241,12 @@ it("retains errors and actions through time and notification bursts, without dup
       notify("Moved item", "info", { label: "Undo move", run: recover });
     });
     act(() => vi.advanceTimersByTime(60_000));
-    expect(screen.getByText("Save failed")).toBeVisible();
+    expect(screen.getAllByText("Save failed")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Undo move" })).toBeVisible();
-    act(() => {
-      for (let i = 0; i < 6; i++) notify(`Routine ${i}`, "success");
-    });
-    expect(screen.queryByText("Save failed")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Notifications (2)" }));
-    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeVisible();
-    expect(screen.getByText("Save failed")).toBeVisible();
-    expect(screen.getByText("Error · 2 occurrences")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Undo move" }));
     expect(recover).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Notifications (1)" }));
     expect(screen.queryByRole("button", { name: "Undo move" })).toBeNull();
+    expect(screen.getByText("Save failed")).toBeVisible();
   } finally {
     restore();
   }

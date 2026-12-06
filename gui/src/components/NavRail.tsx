@@ -5,8 +5,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import useConversationIndex from "../hooks/useConversationIndex";
-import type { AppPage } from "../lib/router";
+import useConversationIndex, {
+  type IndexedConversation,
+} from "../hooks/useConversationIndex";
+import { conversationClient } from "../lib/workbench/conversationClient";
+import { workbenchErrorMessage } from "../lib/workbenchError";
+import { notify } from "./DialogService";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import {
+  AutomationFilesDialog,
+  ConversationMenuItems,
+} from "./WorkspaceConversationActions";
+import type { AppPage, AutomationView } from "../lib/router";
 import Badge from "../ui/Badge";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
@@ -19,6 +29,7 @@ import useNavSections, { type NavSection } from "./nav-rail/useNavSections";
 import "./nav-rail/NavRail.css";
 import ResizeHandle from "./ResizeHandle";
 import ProjectShortcuts from "./nav-rail/ProjectShortcuts";
+import ProjectMenuItems, { projectRouteActions } from "./ProjectMenuItems";
 
 export const NAV_RAIL_WIDTH = { default: 216, min: 208, max: 320 };
 
@@ -53,6 +64,8 @@ interface Props extends Partial<
   onNewRun: () => void;
   onNewConversation?: () => void;
   onNewProject?: () => void;
+  onNewAutomation?: () => void;
+  onOpenAutomationView?: (view: AutomationView) => void;
   onSearch?: () => void;
   onNavigate: (page: AppPage) => void;
   recentProjects?: RecentProject[];
@@ -65,10 +78,16 @@ interface Props extends Partial<
 /** The newest conversations, read only while their section is open. */
 function RecentConversations({
   onOpen,
+  onOpenProject,
 }: {
   onOpen?: (sessionId: string) => void;
+  onOpenProject?: (projectId: string) => void;
 }) {
   const { conversations, loading } = useConversationIndex();
+  const menu = useContextMenu<IndexedConversation["session"]>();
+  const target = menu.target;
+  const [filesFor, setFilesFor] = useState<string | null>(null);
+  const projectId = target?.workspaceId;
   if (!conversations.length)
     return (
       <p className="nav-empty">
@@ -78,15 +97,44 @@ function RecentConversations({
   return (
     <>
       {conversations.slice(0, 3).map(({ session, projectName }) => (
-        <NavChild
-          key={session.id}
-          label={session.title}
-          title={
-            projectName ? `${session.title} · ${projectName}` : session.title
-          }
-          onClick={() => onOpen?.(session.id)}
-        />
+        <div key={session.id} onContextMenu={menu.onContextMenu(session)}>
+          <NavChild
+            label={session.title}
+            title={
+              projectName ? `${session.title} · ${projectName}` : session.title
+            }
+            onClick={() => onOpen?.(session.id)}
+          />
+        </div>
       ))}
+      {target && (
+        <ContextMenu menu={menu} label={`Actions for ${target.title}`}>
+          <ConversationMenuItems
+            session={target}
+            onOpen={onOpen && (() => onOpen(target.id))}
+            onOpenProject={
+              projectId && onOpenProject
+                ? () => onOpenProject(projectId)
+                : undefined
+            }
+            onShowAutomationFiles={() => setFilesFor(target.id)}
+            onRevealFiles={
+              projectId
+                ? undefined
+                : () =>
+                    void conversationClient
+                      .revealConversationFolder(target.id)
+                      .catch((cause) => notify(workbenchErrorMessage(cause)))
+            }
+          />
+        </ContextMenu>
+      )}
+      {filesFor && (
+        <AutomationFilesDialog
+          sessionId={filesFor}
+          onClose={() => setFilesFor(null)}
+        />
+      )}
     </>
   );
 }
@@ -98,6 +146,7 @@ const pageSection = (page: AppPage): NavSection | null => {
   if (page === "workspace" || page === "project-index") return "projects";
   if (["main", "history", "batch", "pipeline", "gallery"].includes(page))
     return "reviews";
+  if (page === "tasks") return "automations";
   return null;
 };
 
@@ -126,6 +175,8 @@ export default function NavRail({
   onNewRun,
   onNewConversation,
   onNewProject,
+  onNewAutomation,
+  onOpenAutomationView,
   onSearch,
   onNavigate,
   recentProjects = [],
@@ -181,6 +232,7 @@ export default function NavRail({
   const flyoutAnchors = {
     projects: useRef<HTMLButtonElement>(null),
     reviews: useRef<HTMLButtonElement>(null),
+    automations: useRef<HTMLButtonElement>(null),
   };
   const dismissRef = rail?.dismissRef;
   useEffect(() => {
@@ -213,6 +265,10 @@ export default function NavRail({
   ) : undefined;
   const slot = <div ref={rail?.setSlot} className="nav-slot" />;
 
+  const projectMenu = useContextMenu<RecentProject>();
+  const menuProject = projectMenu.target;
+  // Read when the menu renders, so Pin shows the current pins.
+  const menuRoute = menuProject && projectRouteActions(menuProject.id);
   /** Every choice in a section leaves the icon rail's flyout. */
   const pick = (action?: () => void) => () => {
     setFlyout(null);
@@ -233,25 +289,49 @@ export default function NavRail({
         ))}
       </div>
     ) : recentProjects.length ? (
-      recentProjects
-        .slice(0, 3)
-        .map((project) => (
-          <NavChild
+      <>
+        {recentProjects.slice(0, 3).map((project) => (
+          <div
             key={project.id}
-            label={project.name}
-            onClick={pick(() => onOpenProject?.(project.id))}
-            title={
-              project.missingRootAt
-                ? `${project.name} · Folder unavailable`
-                : project.name
-            }
-            suffix={
-              project.missingRootAt ? (
-                <Badge kind="attention" label="Folder unavailable" />
-              ) : undefined
-            }
-          />
-        ))
+            onContextMenu={projectMenu.onContextMenu(project)}
+          >
+            <NavChild
+              label={project.name}
+              onClick={pick(() => onOpenProject?.(project.id))}
+              title={
+                project.missingRootAt
+                  ? `${project.name} · Folder unavailable`
+                  : project.name
+              }
+              suffix={
+                project.missingRootAt ? (
+                  <Badge kind="attention" label="Folder unavailable" />
+                ) : undefined
+              }
+            />
+          </div>
+        ))}
+        {menuProject && (
+          <ContextMenu
+            menu={projectMenu}
+            label={`Actions for ${menuProject.name}`}
+          >
+            <ProjectMenuItems
+              actions={{
+                open:
+                  onOpenProject && pick(() => onOpenProject(menuProject.id)),
+                goTo: (destination) => {
+                  setFlyout(null);
+                  menuRoute?.goTo(destination);
+                },
+                pin: menuRoute?.pin,
+                settings: menuRoute && pick(menuRoute.settings),
+                root: menuProject.root,
+              }}
+            />
+          </ContextMenu>
+        )}
+      </>
     ) : (
       <p className="nav-empty">Your projects will appear here.</p>
     );
@@ -268,6 +348,13 @@ export default function NavRail({
             setFlyout(null);
             onOpenConversation?.(id);
           }}
+          onOpenProject={
+            onOpenProject &&
+            ((id) => {
+              setFlyout(null);
+              onOpenProject(id);
+            })
+          }
         />
       </>
     ));
@@ -297,11 +384,45 @@ export default function NavRail({
       />
     </>
   );
+  const newAutomation = onNewAutomation ?? (() => onNavigate("tasks"));
+  const openAutomationView =
+    onOpenAutomationView ?? (() => onNavigate("tasks"));
+  const automationsOpen = activePage === "tasks" ? rail?.automations : null;
+  const automationView = (view: AutomationView) =>
+    automationsOpen?.creating === false && automationsOpen.view === view;
+  const automationChildren = (
+    <>
+      <NavChild
+        label="New automation"
+        current={automationsOpen?.creating === true}
+        onClick={pick(newAutomation)}
+        title="Start a new automation"
+      />
+      <NavChild
+        label="Active"
+        current={automationView("active")}
+        onClick={pick(() => openAutomationView("active"))}
+        title="Automations underway or waiting for you"
+      />
+      <NavChild
+        label="Scheduled"
+        current={automationView("scheduled")}
+        onClick={pick(() => openAutomationView("scheduled"))}
+        title="Recurring schedules"
+      />
+      <NavChild
+        label="History"
+        current={automationView("history")}
+        onClick={pick(() => openAutomationView("history"))}
+        title="Finished automations"
+      />
+    </>
+  );
   const sections: Record<
     NavSection,
     {
       label: string;
-      icon: "assistant" | "project" | "review";
+      icon: "assistant" | "project" | "review" | "tasks";
       onOpenPage?: () => void;
       current: boolean;
       suffix?: ReactNode;
@@ -317,11 +438,18 @@ export default function NavRail({
       children: projectChildren,
     },
     reviews: {
-      label: workspace?.projectId ? "All reviews" : "Reviews",
+      label: "Reviews",
       icon: "review",
       current: false,
       suffix: reviewStatus,
       children: reviewChildren,
+    },
+    automations: {
+      label: "Automations",
+      icon: "tasks",
+      current: false,
+      suffix: automationStatus,
+      children: automationChildren,
     },
   };
   const group = (id: NavSection) => {
@@ -374,7 +502,7 @@ export default function NavRail({
       }
       onNewReview={onNewRun}
       onNewProject={() => onNewProject?.()}
-      onNewAutomation={() => onNavigate("tasks")}
+      onNewAutomation={newAutomation}
     />
   );
   const activity = (
@@ -460,17 +588,7 @@ export default function NavRail({
           {groupIcon("projects")}
           {workspace?.projectId && <ProjectShortcuts workspace={workspace} />}
           {groupIcon("reviews")}
-          <NavIcon
-            icon="tasks"
-            label="Automations"
-            tooltip="Schedule and run research automations"
-            current={activePage === "tasks"}
-            onClick={() => onNavigate("tasks")}
-          >
-            {automationStatus && (
-              <span className="nav-icon-mark">{automationStatus}</span>
-            )}
-          </NavIcon>
+          {groupIcon("automations")}
         </nav>
         <div className="flex shrink-0 flex-col items-center gap-0.5 border-t border-line pt-2">
           {activity}
@@ -541,14 +659,7 @@ export default function NavRail({
         />
         {group("projects")}
         {group("reviews")}
-        <NavRow
-          icon="tasks"
-          label="Automations"
-          current={activePage === "tasks"}
-          onClick={() => onNavigate("tasks")}
-          suffix={automationStatus}
-          title="Schedule and run research automations"
-        />
+        {group("automations")}
       </nav>
 
       <div className="mt-2 shrink-0 space-y-1 border-t border-line pt-2">

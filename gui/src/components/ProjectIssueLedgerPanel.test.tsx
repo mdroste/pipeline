@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
@@ -418,6 +418,85 @@ describe("ProjectIssueLedgerPanel", () => {
       }),
     ).toHaveValue("Check the appendix.");
     expect(screen.getByRole("button", { name: "Save note" })).toBeEnabled();
+  });
+
+  it("updates only the edited card, and its controls act on the latest state", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectIssueLedgerPanel
+        project={project}
+        runs={runs}
+        onOpenRun={() => {}}
+      />,
+    );
+    const card = async (title: string) => {
+      const toggle = await screen.findByRole("button", {
+        name: `Review ${title}`,
+      });
+      if (toggle.getAttribute("aria-expanded") !== "true")
+        await user.click(toggle);
+      return within(toggle.closest("article")!);
+    };
+    const paper = await card("Identification assumption is unstated");
+    const code = await card("Retry loop has no bound");
+
+    await user.type(
+      paper.getByRole("textbox", {
+        name: "Collection note or decision rationale",
+      }),
+      "See appendix B.",
+    );
+    expect(
+      paper.getByRole("textbox", {
+        name: "Collection note or decision rationale",
+      }),
+    ).toHaveValue("See appendix B.");
+    expect(paper.getByRole("button", { name: "Save note" })).toBeEnabled();
+    expect(
+      code.getByRole("textbox", {
+        name: "Collection note or decision rationale",
+      }),
+    ).toHaveValue("Reappeared after the refactor.");
+    expect(code.getByRole("button", { name: "Save note" })).toBeDisabled();
+
+    // A save in flight disables the other card too.
+    let finish: (value: unknown) => void = () => {};
+    invoke.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    await user.selectOptions(
+      paper.getByRole("combobox", {
+        name: "Lifecycle for Identification assumption is unstated",
+      }),
+      "addressed",
+    );
+    expect(invoke).toHaveBeenCalledWith("update_project_issue", {
+      projectId: project.id,
+      issueId: "issue-paper",
+      status: "addressed",
+      note: "See appendix B.",
+    });
+    expect(
+      code.getByRole("combobox", {
+        name: "Lifecycle for Retry loop has no bound",
+      }),
+    ).toBeDisabled();
+    await act(async () =>
+      finish({
+        ...ledger,
+        issues: ledger.issues.map((issue) =>
+          issue.id === "issue-paper"
+            ? { ...issue, status: "addressed", note: "See appendix B." }
+            : issue,
+        ),
+      }),
+    );
+    expect(
+      code.getByRole("combobox", {
+        name: "Lifecycle for Retry loop has no bound",
+      }),
+    ).toBeEnabled();
+    expect(paper.getByRole("button", { name: "Save note" })).toBeDisabled();
   });
 
   it("starts each collection with every filter cleared", async () => {

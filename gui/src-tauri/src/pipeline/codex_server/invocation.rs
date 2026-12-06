@@ -484,7 +484,7 @@ pub(super) async fn run_connected(
                 item,
                 ..
             }) if thread_id == thread && turn_id == turn => {
-                output_bytes = output_bytes.saturating_add(item.to_string().len());
+                output_bytes = output_bytes.saturating_add(compact_json_len(&item));
                 if output_bytes > MAX_OUTPUT {
                     return Err(format!(
                         "{UNKNOWN} App Server output exceeded its safety budget"
@@ -796,5 +796,32 @@ mod tests {
             parse_usage(&json!({"inputTokens":120,"cachedInputTokens":100,"outputTokens":20}));
         assert_eq!(usage.input_tokens, 120);
         assert_eq!(usage.cached_input_tokens, 100);
+    }
+}
+
+/// The length of `value.to_string()`, counted without building the string.
+fn compact_json_len(value: &Value) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Writing a `Value` to a writer that never fails cannot fail.
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
+
+#[cfg(test)]
+mod compact_length_tests {
+    #[test]
+    fn counts_what_to_string_produces() {
+        let value = serde_json::json!({"z": [1, 2.5, null], "a": "é\"\n", "m": {"k": true}});
+        assert_eq!(super::compact_json_len(&value), value.to_string().len());
     }
 }

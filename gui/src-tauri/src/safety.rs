@@ -180,14 +180,23 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
         const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let file = options
-        .open(path)
-        .map_err(|error| format!("Failed to open regular file {}: {error}", path.display()))?;
-    let metadata = file
-        .metadata()
-        .map_err(|error| format!("Failed to inspect {}: {error}", path.display()))?;
+    let file = options.open(path).map_err(|error| {
+        format!(
+            "Failed to open regular file {}: {error}",
+            crate::file_viewer::display_path(path)
+        )
+    })?;
+    let metadata = file.metadata().map_err(|error| {
+        format!(
+            "Failed to inspect {}: {error}",
+            crate::file_viewer::display_path(path)
+        )
+    })?;
     if !metadata.file_type().is_file() {
-        return Err(format!("{} is not a regular file", path.display()));
+        return Err(format!(
+            "{} is not a regular file",
+            crate::file_viewer::display_path(path)
+        ));
     }
     #[cfg(windows)]
     {
@@ -221,18 +230,24 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
             if handle == INVALID_HANDLE_VALUE {
                 return Err(format!(
                     "Failed to open {} (a cloud-placeholder file that could not be hydrated): {}",
-                    path.display(),
+                    crate::file_viewer::display_path(path),
                     std::io::Error::last_os_error()
                 ));
             }
             drop(file);
             // SAFETY: ReOpenFile returned a new handle that nothing else owns.
             let reopened = unsafe { fs::File::from_raw_handle(handle) };
-            let metadata = reopened
-                .metadata()
-                .map_err(|error| format!("Failed to inspect {}: {error}", path.display()))?;
+            let metadata = reopened.metadata().map_err(|error| {
+                format!(
+                    "Failed to inspect {}: {error}",
+                    crate::file_viewer::display_path(path)
+                )
+            })?;
             if !metadata.file_type().is_file() {
-                return Err(format!("{} is not a regular file", path.display()));
+                return Err(format!(
+                    "{} is not a regular file",
+                    crate::file_viewer::display_path(path)
+                ));
             }
             return Ok(reopened);
         }

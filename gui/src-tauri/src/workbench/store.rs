@@ -1,6 +1,5 @@
 //! Versioned local persistence for Workbench-owned research state.
 
-use fs2::FileExt as _;
 use rusqlite::{params, Connection, OptionalExtension as _, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -8,7 +7,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 31;
+pub const CURRENT_SCHEMA_VERSION: u32 = 32;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -18,11 +17,13 @@ const MAX_WORKSPACES_PER_LIST: usize = 500;
 const MAX_PROJECTED_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
 mod journal;
+mod pool;
 mod projection;
 mod records;
 mod schema;
 
 use journal::{change_sequence, current_sequence, ensure_operation_unused, insert_change};
+pub(crate) use pool::PooledConnection;
 use projection::{required_json_string, upsert_projected_item, upsert_projected_turn};
 use records::{
     load_active_binding, load_binding, load_session, load_workspace, read_session_row,
@@ -317,9 +318,13 @@ impl Store {
                 Some((root.clone(), std::time::Instant::now(), error.clone()));
         })?;
         if OPENED.set(store.clone()).is_ok() {
+            let keeper = store.connection().ok();
+            if keeper.is_some() {
+                pool::enable(&store.database);
+            }
             *IDLE_CONNECTION
                 .lock()
-                .unwrap_or_else(|error| error.into_inner()) = store.connection().ok();
+                .unwrap_or_else(|error| error.into_inner()) = keeper;
         }
         Ok(store)
     }
@@ -340,6 +345,7 @@ impl Store {
     /// Lets the last close fold the log into the database, so `research.sqlite3`
     /// is complete on its own whenever the app is not running.
     pub fn close_idle_connection() {
+        pool::disable_all();
         IDLE_CONNECTION
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -374,7 +380,7 @@ impl Store {
                 WorkbenchError::storage("Failed to open Workbench initialization lock", error)
             })?;
         secure_file(&initialization_lock_path)?;
-        initialization_lock.lock_exclusive().map_err(|error| {
+        initialization_lock.lock().map_err(|error| {
             WorkbenchError::storage("Failed to acquire Workbench initialization lock", error)
         })?;
         for child in ["blobs", "jobs", "context", "backups"] {
@@ -404,6 +410,31 @@ impl Store {
         CONNECTION_OPENS.with(|count| count.set(count.get() + 1));
         let connection = Connection::open(&self.database)
             .map_err(|error| WorkbenchError::storage("Failed to open Workbench database", error))?;
+        Self::checked(connection)
+    }
+
+    /// `connection`, reusing an idle one to the default store when it waits.
+    /// Counted as one checkout either way.
+    pub(crate) fn pooled_connection(&self) -> WorkbenchResult<PooledConnection> {
+        #[cfg(test)]
+        CONNECTION_OPENS.with(|count| count.set(count.get() + 1));
+        let (idle, pooled) = pool::take(&self.database);
+        let connection = match idle {
+            Some(connection) => connection,
+            None => Connection::open(&self.database).map_err(|error| {
+                WorkbenchError::storage("Failed to open Workbench database", error)
+            })?,
+        };
+        let connection = Self::checked(connection)?;
+        Ok(PooledConnection::new(
+            connection,
+            pooled.then(|| self.database.clone()),
+        ))
+    }
+
+    /// Runs on every checkout, reused or new, so a newer schema is refused and
+    /// the settings are set again whatever an earlier checkout changed.
+    fn checked(connection: Connection) -> WorkbenchResult<Connection> {
         configure_timeout(&connection)?;
         let version = schema_version(&connection)?;
         if version > CURRENT_SCHEMA_VERSION {

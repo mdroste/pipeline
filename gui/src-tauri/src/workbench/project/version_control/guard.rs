@@ -216,12 +216,15 @@ fn unscoped(output: &[u8]) -> WorkbenchResult<Vec<Setting>> {
         .collect()
 }
 
-/// The settings that apply to this folder, through `list`, which runs Git. Git
-/// before 2.26 can't report scopes, so it reads the repository's files by name
-/// and can't tell which of the researcher's own values to keep.
-fn settings(list: &dyn Fn(&[&str]) -> WorkbenchResult<Vec<u8>>) -> WorkbenchResult<Vec<Setting>> {
+/// The settings that apply to this folder, through `list`, which runs Git, and
+/// whether they are every scope's. Git before 2.26 can't report scopes, so it
+/// reads the repository's files by name and can't tell which of the
+/// researcher's own values to keep.
+fn settings(
+    list: &dyn Fn(&[&str]) -> WorkbenchResult<Vec<u8>>,
+) -> WorkbenchResult<(Vec<Setting>, bool)> {
     match list(&["config", "--show-scope", "--list", "-z"]) {
-        Ok(output) => scoped(&output),
+        Ok(output) => Ok((scoped(&output)?, true)),
         Err(error) if error.message.contains("show-scope") => {
             let local = match list(&["config", "--local", "--includes", "--list", "-z"]) {
                 Ok(output) => output,
@@ -238,7 +241,7 @@ fn settings(list: &dyn Fn(&[&str]) -> WorkbenchResult<Vec<u8>>) -> WorkbenchResu
             let worktree = list(&["config", "--worktree", "--list", "-z"]).unwrap_or_default();
             let mut settings = unscoped(&local)?;
             settings.extend(unscoped(&worktree)?);
-            Ok(settings)
+            Ok((settings, false))
         }
         Err(error) => Err(error),
     }
@@ -260,6 +263,10 @@ pub(in super::super) struct ReadGuard {
     connection: BTreeSet<&'static str>,
     /// Remote names that are also groups, in any scope.
     groups: BTreeSet<String>,
+    /// Every setting, kept only when Git reported scopes, so that nothing
+    /// `git config --get` could read is missing. A refresh reads values here
+    /// instead of starting Git again.
+    listing: Option<Vec<Setting>>,
 }
 
 impl ReadGuard {
@@ -275,7 +282,69 @@ impl ReadGuard {
     pub(super) fn listed_by(
         list: &dyn Fn(&[&str]) -> WorkbenchResult<Vec<u8>>,
     ) -> WorkbenchResult<Self> {
-        Ok(Self::from_settings(&settings(list)?))
+        let (settings, every_scope) = settings(list)?;
+        let mut guard = Self::from_settings(&settings);
+        if every_scope {
+            guard.listing = Some(settings);
+        }
+        Ok(guard)
+    }
+
+    /// What `git config --get <key>` would print for a lowercase `key`, from the
+    /// listing: its last value. The inner None stands for a key no scope sets,
+    /// where Git fails, and for a last setting with no value, where Git prints an
+    /// empty line. None when the listing may lack some scopes, so ask Git.
+    pub(in super::super) fn configured(&self, key: &str) -> Option<Option<&str>> {
+        let listing = self.listing.as_ref()?;
+        Some(
+            listing
+                .iter()
+                .rev()
+                .find(|setting| setting.key == key)
+                .and_then(|setting| setting.value.as_deref()),
+        )
+    }
+
+    /// Whether one `git remote -v` can stand in for `git remote get-url` per
+    /// remote, as far as the config decides. Not when:
+    /// - the listing may lack some scopes;
+    /// - `GIT_CONFIG` is set: `git config` then lists that file, which no other
+    ///   command reads;
+    /// - `transfer.credentialsInUrl` has any value: `get-url` can then fail where
+    ///   `remote -v` prints the address;
+    /// - an address or a partial-clone filter spans lines, so one remote's line
+    ///   could pass for another remote's.
+    pub(in super::super) fn remotes_listable(&self) -> bool {
+        let Some(listing) = &self.listing else {
+            return false;
+        };
+        std::env::var_os("GIT_CONFIG").is_none()
+            && listing.iter().all(|setting| {
+                let multiline = matches!(
+                    parts(&setting.key),
+                    ("remote", Some(_), "url" | "pushurl" | "partialclonefilter")
+                ) && setting.value.as_deref().is_some_and(|v| v.contains('\n'));
+                setting.key != "transfer.credentialsinurl" && !multiline
+            })
+    }
+
+    /// Whether the repository's own config (`local` or `worktree`, includes
+    /// counted) has a key of remote `name`. `git remote get-url` refuses any
+    /// other remote, though `git remote` lists it.
+    pub(in super::super) fn remote_in_repository(&self, name: &str) -> bool {
+        self.listing.as_ref().is_some_and(|listing| {
+            listing.iter().any(|setting| {
+                !setting.trusted
+                    && matches!(parts(&setting.key), ("remote", Some(sub), _) if sub == name)
+            })
+        })
+    }
+
+    /// The filter `git remote -v` prints after a partial clone's address: the
+    /// last `remote.<name>.partialclonefilter`, unless that one has no value.
+    pub(in super::super) fn partial_clone_filter(&self, name: &str) -> Option<&str> {
+        let key = format!("remote.{name}.partialclonefilter");
+        self.configured(&key).flatten()
     }
 
     fn from_settings(settings: &[Setting]) -> Self {

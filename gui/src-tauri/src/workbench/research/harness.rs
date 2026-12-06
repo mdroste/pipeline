@@ -6,9 +6,9 @@ use super::context::context_for_session;
 use super::tool_catalog::dynamic_tools;
 use super::{
     harness_modules, hash_bytes, open_connection, validate_id, EffectiveHarness, HarnessModule,
-    InstructionSection, ModuleAvailability, DEFAULT_CONTEXT_BYTES, FIELD_CONVENTIONS_KEY,
-    HARNESS_SCHEMA_VERSION, MAX_CONTEXT_BYTES, MAX_FIELD_CONVENTIONS_BYTES, MAX_INSTRUCTIONS_BYTES,
-    WORKSPACE_PREAMBLE,
+    InstructionSection, ModuleAvailability, WorkspaceConfig, DEFAULT_CONTEXT_BYTES,
+    FIELD_CONVENTIONS_KEY, HARNESS_SCHEMA_VERSION, MAX_CONTEXT_BYTES, MAX_FIELD_CONVENTIONS_BYTES,
+    MAX_INSTRUCTIONS_BYTES, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
 };
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use serde_json::{json, Map, Value};
@@ -29,6 +29,34 @@ pub(super) fn fit_encoded_context(context: &str, limit: usize) -> WorkbenchResul
         encoded = encode(kept)?;
     }
     Ok((encoded, kept.len()))
+}
+
+/// Which kind of the researcher's writing examples a project's conversations
+/// start with. A grant project's voice is closest to the researcher's
+/// proposals. The project's own choice wins; a project that hasn't chosen
+/// keeps what its retired Kind said, as an older version or another computer
+/// may still have saved it.
+fn preferred_examples(
+    store: &Store,
+    project: Option<&WorkspaceConfig>,
+    workspace_id: Option<&str>,
+) -> &'static str {
+    match project
+        .and_then(|config| config.body.get(WRITING_EXAMPLES_KEY))
+        .and_then(Value::as_str)
+    {
+        Some("grant") => return "grant",
+        Some("paper") => return "paper",
+        _ => {}
+    }
+    let retired_grant = workspace_id
+        .and_then(|id| crate::workbench::project::home_record(store, id).ok())
+        .is_some_and(|record| record.body.get("kind").and_then(Value::as_str) == Some("grant"));
+    if retired_grant {
+        "grant"
+    } else {
+        "paper"
+    }
 }
 
 pub fn resolve_harness(store: &Store, session_id: &str) -> WorkbenchResult<EffectiveHarness> {
@@ -337,24 +365,11 @@ fn resolve(
             developer.push_str("\n\nHow they describe their style:\n");
             developer.push_str(style);
         }
-        // A grant project's voice is closest to the researcher's proposals.
-        let project_kind = snapshot
-            .session
-            .workspace_id
-            .as_deref()
-            .and_then(|id| crate::workbench::project::home_record(store, id).ok())
-            .and_then(|record| {
-                record
-                    .body
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            });
-        let preferred = if project_kind.as_deref() == Some("grant") {
-            "grant"
-        } else {
-            "paper"
-        };
+        let preferred = preferred_examples(
+            store,
+            workspace.as_ref(),
+            snapshot.session.workspace_id.as_deref(),
+        );
         let passages = crate::researcher::passages(folder, &writing.examples, preferred);
         if !passages.is_empty() {
             let encoded = serde_json::to_string(&passages)

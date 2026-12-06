@@ -111,10 +111,10 @@ fn an_archived_primary_document_does_not_block_other_preferences() {
     .unwrap();
     // The settings form resends the stale reference with an unrelated change.
     let mut settings: ProjectHomeSettings = serde_json::from_value(chosen.body.clone()).unwrap();
-    settings.venue = "Journal of Studies".into();
+    settings.layout = "reading".into();
     let saved = save_home(&f.store, &f.ws, chosen.revision, settings).unwrap();
     assert!(saved.body["primaryDocumentId"].is_null());
-    assert_eq!(saved.body["venue"], "Journal of Studies");
+    assert_eq!(saved.body["layout"], "reading");
     // Choosing the archived document anew is still refused.
     let mut settings: ProjectHomeSettings = serde_json::from_value(saved.body.clone()).unwrap();
     settings.primary_document_id = Some(paper.id.clone());

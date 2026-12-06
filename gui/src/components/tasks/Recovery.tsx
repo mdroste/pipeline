@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { TaskRun } from "../../lib/taskTypes";
 import { connections } from "../../lib/connections";
+import { displayPath } from "../../lib/displayPath";
 
 export default function Recovery({
   run,
@@ -143,7 +144,7 @@ export default function Recovery({
                   "This automation’s conversation"}
               </dd>
               <dt>Saved folder</dt>
-              <dd>{run.scope.runtimeRoot || "No folder"}</dd>
+              <dd>{displayPath(run.scope.runtimeRoot) || "No folder"}</dd>
               <dt>Saved connection</dt>
               <dd>
                 {connections.find((c) => c.id === run.scope.connectionId)

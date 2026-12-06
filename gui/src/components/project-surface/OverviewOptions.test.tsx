@@ -8,7 +8,7 @@ vi.mock("../../lib/repositoryClient", () => ({
   repositoryClient: { status: vi.fn().mockResolvedValue(null) },
 }));
 
-it("edits real project fields, retains exclusions between sections, and routes specialist tools", () => {
+it("opens on Assistants, retains exclusions between sections, and routes specialist tools", () => {
   const saveSettings = vi.fn().mockResolvedValue(undefined),
     setTab = vi.fn();
   render(
@@ -28,20 +28,16 @@ it("edits real project fields, retains exclusions between sections, and routes s
       onAttachFolder={vi.fn()}
     />,
   );
-  fireEvent.change(screen.getByLabelText("Venue"), {
-    target: { value: "Econometrica" },
-  });
-  fireEvent.blur(screen.getByLabelText("Venue"));
-  expect(saveSettings).toHaveBeenCalledWith({ venue: "Econometrica" });
-  fireEvent.change(screen.getByLabelText("Stage of the paper"), {
-    target: { value: "revising" },
-  });
-  expect(saveSettings).toHaveBeenCalledWith({ stage: "revising" });
+  expect(screen.getByRole("button", { name: "Assistants" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.queryByRole("button", { name: "Project" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Exclusions" }));
   fireEvent.change(screen.getByLabelText("Paths to leave out"), {
     target: { value: "drafts\n scratch " },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Project" }));
+  fireEvent.click(screen.getByRole("button", { name: "Assistants" }));
   fireEvent.click(screen.getByRole("button", { name: "Exclusions" }));
   expect(screen.getByLabelText("Paths to leave out")).toHaveValue(
     "drafts\n scratch ",

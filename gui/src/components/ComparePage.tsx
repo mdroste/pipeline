@@ -11,11 +11,15 @@ import { lineDiff, type DiffOp } from "../lib/diff";
 import type { PipelineReport, StepOutput } from "../lib/reviewTypes";
 import type { RunManifest } from "./ArtifactExplorer";
 import CompactMarkdown from "./report-viewer/CompactMarkdown";
+import RunMenuItems from "./RunMenuItems";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 
 interface Props {
   runA: string;
   runB: string;
   onBack: () => void;
+  /** Leave the comparison for one of its reports. */
+  onOpenRun?: (runId: string) => void;
 }
 
 function baseId(id: string): string {
@@ -73,8 +77,9 @@ function LazyDiffBlock({ before, after }: { before: string; after: string }) {
   return <DiffBlock ops={ops} />;
 }
 
-export default function ComparePage({ runA, runB, onBack }: Props) {
+export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
   const disclosureId = useId();
+  const cardMenu = useContextMenu<string>();
   const [comparisonModel, setComparisonModel] =
     useState<ComparisonModel | null>(null);
   const [reportA, setReportA] = useState<PipelineReport | null>(null);
@@ -294,6 +299,7 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
               ).map(([label, id, manifest, tone]) => (
                 <section
                   key={id}
+                  onContextMenu={cardMenu.onContextMenu(id)}
                   className={`rounded-lg border bg-white p-3 dark:bg-gray-900 ${tone}`}
                 >
                   <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -326,6 +332,18 @@ export default function ComparePage({ runA, runB, onBack }: Props) {
                   </details>
                 </section>
               ))}
+              <ContextMenu menu={cardMenu} label="Report actions">
+                {cardMenu.target && (
+                  <RunMenuItems
+                    actions={{
+                      open: onOpenRun
+                        ? () => onOpenRun(cardMenu.target!)
+                        : undefined,
+                      runId: cardMenu.target,
+                    }}
+                  />
+                )}
+              </ContextMenu>
             </div>
             {stepKeys.length === 0 && (
               <p className="px-2 text-sm text-ink-muted">

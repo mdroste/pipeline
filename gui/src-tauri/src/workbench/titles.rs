@@ -308,6 +308,7 @@ mod tests {
                 archived_at: None,
                 created_at: "now".to_string(),
                 updated_at: "now".to_string(),
+                started: None,
             },
             active_binding: None,
             turns: Vec::new(),

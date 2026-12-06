@@ -30,3 +30,11 @@ pub fn load() -> Settings {
         .frozen_settings()
         .unwrap_or_else(|| load_with_warnings().0)
 }
+
+/// `load().verbose_logging`, without copying a frozen snapshot. Verbose
+/// logging asks once per log line.
+pub fn verbose_logging() -> bool {
+    crate::run_scope::current()
+        .read_frozen_settings(|settings| settings.verbose_logging)
+        .unwrap_or_else(|| load_with_warnings().0.verbose_logging)
+}

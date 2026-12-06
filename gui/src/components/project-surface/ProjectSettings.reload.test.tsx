@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import ProjectSettings from "./ProjectSettings";
 import { makeProjectHome } from "../../test/projectSurfaceFixtures";
@@ -51,13 +57,17 @@ const connection = (revision: number, active: boolean) => ({
   },
 });
 
-function settings(active: boolean, run = vi.fn(async (op) => op())) {
+function settings(
+  active: boolean,
+  run = vi.fn(async (op) => op()),
+  root = "/research",
+) {
   return (
     <ProjectSettings
       {...({
         workspaceId: "workspace",
         data: makeProjectHome(),
-        workspace: { root: "/research" },
+        workspace: { root },
         act: vi.fn(),
         saveSettings: vi.fn(),
         reportError: vi.fn(),
@@ -101,6 +111,17 @@ it("shows a remote selected in Version control when settings are shown again", a
       settings: expect.objectContaining({ remoteName: "origin" }),
     }),
   );
+});
+
+it("shows a Windows project folder without its verbatim prefix", async () => {
+  mocks.status.mockResolvedValue(status(null));
+  render(settings(true, undefined, "\\\\?\\G:\\GitHub\\jmp"));
+  const connections = screen.getByRole("region", {
+    name: "Project connections",
+  });
+  expect(within(connections).getByText("G:\\GitHub\\jmp")).toBeVisible();
+  expect(connections).not.toHaveTextContent("\\\\?\\");
+  await screen.findByRole("button", { name: "Connect existing folder" });
 });
 
 it("keeps a typed project link when the saved connection has not changed", async () => {

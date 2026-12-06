@@ -27,10 +27,21 @@ interface SearchEntry {
   current?: boolean;
   updated?: number;
   text?: string;
-  preview?: string;
+  /** Show an excerpt of `text` around the query, computed for shown rows. */
+  excerpt?: boolean;
   matchedQuery?: string;
   projectId?: string | null;
   run: () => void;
+}
+
+/** `localeCompare` with no arguments compares with a default Collator. */
+const collator = new Intl.Collator();
+
+/** An entry with what filtering and ranking read, lowercased once. */
+interface IndexedEntry {
+  entry: SearchEntry;
+  label: string;
+  haystack: string;
 }
 
 const goTo = (route: AppRoute) => () => void router.navigate(route);
@@ -112,12 +123,14 @@ export default function AppSearch({
   const viewProject = workspace?.projectId ?? projects[0]?.id ?? null;
   const projectName =
     workspace?.projectName ?? projects.find((p) => p.id === viewProject)?.name;
-  const entries = useMemo<SearchEntry[]>(() => {
+  const hasQuery = Boolean(query.trim());
+  // Rebuilt when the sources change, not on every key.
+  const entries = useMemo<IndexedEntry[]>(() => {
     const contentTargets = new Set(
       fullText.entries.map((entry) => contentTarget(entry.route)),
     );
     const views =
-      viewProject && projectName && (workspace?.projectId || query.trim())
+      viewProject && projectName && (workspace?.projectId || hasQuery)
         ? openDestinations.map((id) => ({
             id: `view:${id}`,
             label: `${workspaceDestinations[id].label} · ${projectName}`,
@@ -140,7 +153,7 @@ export default function AppSearch({
                   }),
           }))
         : [];
-    return [
+    const all: SearchEntry[] = [
       ...projects.map((project) => ({
         id: `project:${project.id}`,
         group: "Projects",
@@ -177,7 +190,7 @@ export default function AppSearch({
         ...fullText.entries,
       ].map((entry) => ({
         ...entry,
-        preview: searchExcerpt(entry.text, query),
+        excerpt: true,
         run: goTo(entry.route),
         projectId:
           entry.route.page === "workspace" || entry.route.page === "history"
@@ -223,6 +236,17 @@ export default function AppSearch({
         }),
       })),
     ];
+    return all.map((entry) => ({
+      entry,
+      label: entry.label.toLocaleLowerCase(),
+      haystack: (
+        entry.label +
+        " " +
+        entry.hint +
+        " " +
+        (entry.text ?? "")
+      ).toLocaleLowerCase(),
+    }));
   }, [
     conversations,
     onOpenConversation,
@@ -236,60 +260,61 @@ export default function AppSearch({
     research.entries,
     research.runProjects,
     fullText.entries,
-    query,
+    hasQuery,
   ]);
-  const groups = useMemo(() => {
+  const ranked = useMemo(() => {
     const needle = query.toLocaleLowerCase().trim();
     const terms = needle.split(/\s+/);
-    const score = (entry: SearchEntry) =>
-      (entry.label.toLocaleLowerCase() === needle
-        ? 100
-        : entry.label.toLocaleLowerCase().startsWith(needle)
-          ? 40
-          : 0) + (entry.current ? 10 : 0);
-    const emptyRank = (entry: SearchEntry) =>
-      (workspace?.projectId
-        ? ["Project tools", "Conversations", "Projects", "Actions", "Reviews"]
-        : ["Projects", "Conversations", "Actions", "Reviews", "Project tools"]
-      ).indexOf(entry.group);
+    const order = workspace?.projectId
+      ? ["Project tools", "Conversations", "Projects", "Actions", "Reviews"]
+      : ["Projects", "Conversations", "Actions", "Reviews", "Project tools"];
+    // Each match's sort keys, computed once rather than per comparison.
     const filtered = entries
       .filter(
-        (entry) =>
+        ({ entry, haystack }) =>
           (!scopeId ||
             entry.projectId === scopeId ||
             entry.group === "Actions") &&
-          (kind === "All types" || entry.group === kind),
+          (kind === "All types" || entry.group === kind) &&
+          (entry.matchedQuery === needle ||
+            terms.every((term) => haystack.includes(term))),
       )
-      .filter(
-        (entry) =>
-          entry.matchedQuery === needle ||
-          terms.every((term) =>
-            (entry.label + " " + entry.hint + " " + (entry.text ?? ""))
-              .toLocaleLowerCase()
-              .includes(term),
-          ),
-      )
+      .map(({ entry, label }) => {
+        const rank = order.indexOf(entry.group);
+        return {
+          entry,
+          rank: rank < 0 ? 9 : rank,
+          score:
+            (label === needle ? 100 : label.startsWith(needle) ? 40 : 0) +
+            (entry.current ? 10 : 0),
+        };
+      })
       .sort(
         (a, b) =>
-          (!needle
-            ? (emptyRank(a) < 0 ? 9 : emptyRank(a)) -
-              (emptyRank(b) < 0 ? 9 : emptyRank(b))
-            : 0) ||
-          (!needle ? (b.updated || 0) - (a.updated || 0) : 0) ||
-          score(b) - score(a) ||
-          a.label.localeCompare(b.label) ||
-          a.hint.localeCompare(b.hint) ||
-          a.id.localeCompare(b.id),
+          (!needle ? a.rank - b.rank : 0) ||
+          (!needle ? (b.entry.updated || 0) - (a.entry.updated || 0) : 0) ||
+          b.score - a.score ||
+          collator.compare(a.entry.label, b.entry.label) ||
+          collator.compare(a.entry.hint, b.entry.hint) ||
+          collator.compare(a.entry.id, b.entry.id),
       );
     const byGroup = new Map<string, SearchEntry[]>();
-    for (const entry of filtered)
-      byGroup.set(entry.group, [...(byGroup.get(entry.group) ?? []), entry]);
-    return [...byGroup].map(([label, items]) => ({
-      label,
-      items,
-      visible: expanded.includes(label) ? items : items.slice(0, GROUP_LIMIT),
-    }));
-  }, [entries, query, expanded, scopeId, kind, workspace?.projectId]);
+    for (const { entry } of filtered) {
+      const items = byGroup.get(entry.group);
+      if (items) items.push(entry);
+      else byGroup.set(entry.group, [entry]);
+    }
+    return [...byGroup];
+  }, [entries, query, scopeId, kind, workspace?.projectId]);
+  const groups = useMemo(
+    () =>
+      ranked.map(([label, items]) => ({
+        label,
+        items,
+        visible: expanded.includes(label) ? items : items.slice(0, GROUP_LIMIT),
+      })),
+    [ranked, expanded],
+  );
   const matches = groups.flatMap((group) => group.visible);
   const loading =
     chats.loading ||
@@ -499,39 +524,41 @@ export default function AppSearch({
           aria-label="Search results"
           className="workspace-picker-results"
         >
-          {matches.map((entry, row) => (
-            <Fragment key={entry.id}>
-              {matches[row - 1]?.group !== entry.group && (
-                <div
-                  role="presentation"
-                  className="px-3 pt-3 pb-1 text-ui-label font-semibold"
+          {matches.map((entry, row) => {
+            const preview = entry.excerpt
+              ? searchExcerpt(entry.text ?? "", query)
+              : undefined;
+            return (
+              <Fragment key={entry.id}>
+                {matches[row - 1]?.group !== entry.group && (
+                  <div
+                    role="presentation"
+                    className="px-3 pt-3 pb-1 text-ui-label font-semibold"
+                  >
+                    {entry.group}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={row === selected}
+                  tabIndex={-1}
+                  id={`${title}-result-${row}`}
+                  key={entry.id}
+                  data-highlighted={row === selected}
+                  onClick={() => choose(entry)}
                 >
-                  {entry.group}
-                </div>
-              )}
-              <button
-                type="button"
-                role="option"
-                aria-selected={row === selected}
-                tabIndex={-1}
-                id={`${title}-result-${row}`}
-                key={entry.id}
-                data-highlighted={row === selected}
-                onClick={() => choose(entry)}
-              >
-                <span className="search-result-label">
-                  {entry.label}
-                  {entry.preview &&
-                    entry.preview.trim() !== entry.label.trim() && (
-                      <span className="search-result-preview">
-                        {entry.preview}
-                      </span>
+                  <span className="search-result-label">
+                    {entry.label}
+                    {preview && preview.trim() !== entry.label.trim() && (
+                      <span className="search-result-preview">{preview}</span>
                     )}
-                </span>
-                <small>{entry.hint}</small>
-              </button>
-            </Fragment>
-          ))}
+                  </span>
+                  <small>{entry.hint}</small>
+                </button>
+              </Fragment>
+            );
+          })}
           {!matches.length && !loading && (
             <p>
               {failures.length ||

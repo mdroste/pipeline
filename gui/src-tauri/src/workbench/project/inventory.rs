@@ -445,7 +445,8 @@ pub(crate) struct InventoryScan {
     root: std::path::PathBuf,
     root_identity: String,
     settings: ProjectHomeSettings,
-    old: Option<ProjectRecord>,
+    /// The saved inventory's revision, or 0 when there is none.
+    old_revision: i64,
     previous: Option<Inventory>,
     trust_times: bool,
 }
@@ -494,6 +495,8 @@ impl InventoryScan {
             .into_iter()
             .next();
         let previous = old.as_ref().map(decode).transpose()?;
+        // Keep the decoded copy only, not the whole record beside it.
+        let old_revision = old.map_or(0, |record| record.revision);
         Ok(Self {
             _lock: guard,
             workspace_id: workspace_id.into(),
@@ -503,7 +506,7 @@ impl InventoryScan {
             root,
             root_identity,
             settings,
-            old,
+            old_revision,
             previous,
             trust_times,
         })
@@ -640,7 +643,7 @@ impl ScannedInventory {
             &scan.workspace_id,
             &format!("inventory_{}", scan.workspace_id),
             "inventory",
-            scan.old.as_ref().map_or(0, |record| record.revision),
+            scan.old_revision,
             &self.inventory,
             |connection| {
                 let workspace = Store::workspace_on(connection, &scan.workspace_id)?;

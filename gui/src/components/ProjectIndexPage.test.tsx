@@ -173,10 +173,8 @@ it("clears an unmatched project search", async () => {
   ).toBeVisible();
 });
 
-it("shows the date used for deadline sorting and offers an explicit overview", async () => {
-  invoke.mockResolvedValue([
-    { ...project, targetDate: "2099-04-12", targetLabel: "Submission" },
-  ]);
+it("offers an explicit overview", async () => {
+  invoke.mockResolvedValue([project]);
   const onOpenProject = vi.fn(),
     user = userEvent.setup();
   render(
@@ -187,8 +185,6 @@ it("shows the date used for deadline sorting and offers an explicit overview", a
     />,
   );
   await screen.findByRole("button", { name: project.name });
-  await user.selectOptions(screen.getByLabelText("Sort projects"), "deadline");
-  expect(screen.getByText(/Submission · .*2099/)).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: `Overview of ${project.name}` }),
   );

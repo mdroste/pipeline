@@ -17,6 +17,8 @@ const MAX_ASSEMBLED: usize = wire::MAX_TOOL_RESULT;
 pub(crate) struct Stream {
     provider: Provider,
     pending: Vec<u8>,
+    /// Leading bytes of `pending` already searched for a line feed.
+    scanned: usize,
     data: String,
     value: Value,
     calls: BTreeMap<usize, Value>,
@@ -31,6 +33,7 @@ impl Stream {
         Self {
             provider,
             pending: vec![],
+            scanned: 0,
             data: String::new(),
             calls: BTreeMap::new(),
             inputs: BTreeMap::new(),
@@ -54,19 +57,37 @@ impl Stream {
         if self.pending.len() + self.data.len() > wire::MAX_BODY {
             return Err("A model stream event exceeded 8 MB".into());
         }
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
-            let line = self.pending.drain(..=end).collect::<Vec<_>>();
-            let line = std::str::from_utf8(&line)
+        // Lines are read in place and removed together once the chunk is
+        // done, also when one fails, leaving what a per-line removal would.
+        let mut consumed = 0;
+        let result = self.lines(&mut consumed, emit);
+        self.pending.drain(..consumed);
+        self.scanned = if result.is_ok() {
+            self.pending.len()
+        } else {
+            0
+        };
+        result
+    }
+
+    /// Handles each complete line of `pending`, setting `consumed` past the
+    /// last line handled (the failing one, on error).
+    fn lines(&mut self, consumed: &mut usize, emit: &mut dyn FnMut(&str)) -> Result<(), String> {
+        let mut from = self.scanned;
+        while let Some(offset) = memchr::memchr(b'\n', &self.pending[from..]) {
+            let start = *consumed;
+            let end = from + offset;
+            *consumed = end + 1;
+            from = end + 1;
+            let line = std::str::from_utf8(&self.pending[start..=end])
                 .map_err(|_| "Invalid UTF-8 in model stream")?
                 .trim_end_matches(['\r', '\n']);
-            if line.is_empty() {
-                if !self.data.is_empty() {
-                    let data = std::mem::take(&mut self.data);
-                    self.event(data.trim_end_matches('\n'), emit)?;
-                }
-            } else if let Some(data) = line.strip_prefix("data:") {
+            if let Some(data) = line.strip_prefix("data:") {
                 self.data.push_str(data.strip_prefix(' ').unwrap_or(data));
                 self.data.push('\n');
+            } else if line.is_empty() && !self.data.is_empty() {
+                let data = std::mem::take(&mut self.data);
+                self.event(data.trim_end_matches('\n'), emit)?;
             }
         }
         Ok(())
@@ -299,5 +320,145 @@ fn append(value: &mut Value, text: &str) {
     match value {
         Value::String(joined) => joined.push_str(text),
         _ => *value = Value::String(text.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The assembled reply and emitted text, or the first error, when `bytes`
+    /// arrive in the given chunks.
+    fn assemble(
+        provider: Provider,
+        bytes: &[u8],
+        chunks: impl IntoIterator<Item = usize>,
+    ) -> Result<(Value, String), String> {
+        let mut stream = Stream::new(provider);
+        let mut text = String::new();
+        let mut rest = bytes;
+        for size in chunks {
+            let (chunk, after) = rest.split_at(size.min(rest.len()));
+            stream.push(chunk, &mut |delta| text.push_str(delta))?;
+            rest = after;
+        }
+        stream.push(rest, &mut |delta| text.push_str(delta))?;
+        Ok((stream.finish()?, text))
+    }
+
+    fn openai_stream(newline: &str) -> String {
+        let deltas = ["Café ", "naïve — ", "日本語 ", "🎉"];
+        let mut bytes = String::new();
+        for (index, delta) in deltas.iter().enumerate() {
+            let event = json!({"choices":[{"index":0,"delta":{"content":delta}}]});
+            // Comments, other fields, and an event split over two data lines.
+            bytes.push_str(&format!(
+                ": keep-alive {index}{newline}event: delta{newline}"
+            ));
+            let event = event.to_string();
+            let (head, tail) = event.split_at(event.find("\"delta\"").unwrap());
+            bytes.push_str(&format!(
+                "data: {head}{newline}data:{tail}{newline}{newline}"
+            ));
+        }
+        let stop = json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]});
+        bytes.push_str(&format!(
+            "data: {stop}{newline}{newline}data: [DONE]{newline}{newline}"
+        ));
+        bytes
+    }
+
+    #[test]
+    fn chunks_split_inside_utf8_and_crlf_assemble_the_same_reply() {
+        for newline in ["\n", "\r\n", "\r\r\n"] {
+            let bytes = openai_stream(newline);
+            let bytes = bytes.as_bytes();
+            let whole = assemble(Provider::OpenAi, bytes, []).unwrap();
+            assert_eq!(whole.1, "Café naïve — 日本語 🎉");
+            let mut inside_utf8 = 0;
+            let mut inside_crlf = 0;
+            for split in 0..=bytes.len() {
+                if split > 0 && split < bytes.len() {
+                    inside_utf8 += usize::from(bytes[split] & 0xC0 == 0x80);
+                    inside_crlf += usize::from(bytes[split - 1] == b'\r');
+                }
+                assert_eq!(
+                    assemble(Provider::OpenAi, bytes, [split]).as_ref(),
+                    Ok(&whole),
+                    "{newline:?} split at {split}"
+                );
+            }
+            assert!(inside_utf8 > 10);
+            assert_eq!(inside_crlf > 0, newline != "\n");
+            for size in 1..=9 {
+                let chunks = std::iter::repeat_n(size, bytes.len() / size);
+                assert_eq!(
+                    assemble(Provider::OpenAi, bytes, chunks).as_ref(),
+                    Ok(&whole),
+                    "{newline:?} in chunks of {size}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_fails_its_line_and_unfinished_bytes_fail_the_stream() {
+        let mut stream = Stream::new(Provider::OpenAi);
+        assert_eq!(
+            stream.push(b"data: \xff\n", &mut |_| {}).unwrap_err(),
+            "Invalid UTF-8 in model stream"
+        );
+        // The error is the line's, wherever the chunk ends.
+        let mut stream = Stream::new(Provider::OpenAi);
+        stream.push(b"data: \xc3", &mut |_| {}).unwrap();
+        assert_eq!(
+            stream.push(b"(\n", &mut |_| {}).unwrap_err(),
+            "Invalid UTF-8 in model stream"
+        );
+        let mut stream = Stream::new(Provider::OpenAi);
+        stream.push(b"data: \xff", &mut |_| {}).unwrap();
+        assert!(stream.finish().is_err());
+        // Trailing whitespace without a line feed still ends a stream.
+        let mut stream = Stream::new(Provider::OpenAi);
+        stream
+            .push(b"data: [DONE]\r\n\r\n \t\r", &mut |_| {})
+            .unwrap();
+        assert!(stream.finish().is_ok());
+    }
+
+    #[test]
+    fn a_failed_line_leaves_the_lines_after_it_pending() {
+        let mut stream = Stream::new(Provider::OpenAi);
+        assert_eq!(
+            stream
+                .push(b"data: {bad\n\ndata: [DONE]\n\npartial", &mut |_| {})
+                .unwrap_err(),
+            "Invalid JSON in model stream"
+        );
+        assert_eq!(stream.pending, b"data: [DONE]\n\npartial");
+        stream.push(b"", &mut |_| {}).unwrap();
+        assert!(stream.done);
+        assert_eq!(stream.pending, b"partial");
+        assert!(stream.finish().is_err());
+    }
+
+    #[test]
+    fn the_event_cap_counts_unread_lines_and_assembled_data() {
+        let cap = "A model stream event exceeded 8 MB";
+        // Checked before the chunk's lines are read, so one chunk holding a
+        // whole event over the cap fails even though its lines are complete.
+        let event = format!("data: {}\n\n", "a".repeat(wire::MAX_BODY));
+        let mut stream = Stream::new(Provider::OpenAi);
+        assert_eq!(stream.push(event.as_bytes(), &mut |_| {}).unwrap_err(), cap);
+        // Assembled data lines and the unfinished line count together, up to
+        // exactly the cap.
+        let line = format!("data: {}\n", "a".repeat(5 * 1024 * 1024));
+        let data = line.len() - "data: ".len();
+        let mut stream = Stream::new(Provider::OpenAi);
+        stream.push(line.as_bytes(), &mut |_| {}).unwrap();
+        assert_eq!(stream.data.len(), data);
+        let partial = "b".repeat(wire::MAX_BODY - data);
+        stream.push(partial.as_bytes(), &mut |_| {}).unwrap();
+        assert_eq!(stream.push(b"b", &mut |_| {}).unwrap_err(), cap);
     }
 }

@@ -1,7 +1,7 @@
 //! Deliberate portable-data allowlist. Permissions, jobs, bindings, and credentials
 //! are never general-purpose rows in the sync protocol.
 use super::blobs::{Exporter, BLOB_PREFIX, TREE_PREFIX};
-use super::protocol::{identifier, value_hash, Entity};
+use super::protocol::{identifier, value_hash_of_encoded, Entity};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
 use crate::workbench::research::{legacy_document_type, validate_document_type};
 use crate::workbench::store::is_left_out_reference;
@@ -360,25 +360,25 @@ pub fn capture(
                 }
                 exporter.export(&mut value)?;
                 validate(kind, &id, &value)?;
-                if serde_json::to_vec(&value).map_err(err)?.len() + 4096
-                    > super::protocol::MAX_RECORD_BYTES
-                {
+                // Serialized once, for the size limit, the hash and the budget.
+                let encoded = serde_json::to_vec(&value).map_err(err)?;
+                if encoded.len() + 4096 > super::protocol::MAX_RECORD_BYTES {
                     return Err(WorkbenchError::invalid(
                         "it is larger than the 8 MiB sync record limit",
                     ));
                 }
-                Ok(value)
+                Ok((value, encoded))
             });
-            let value = match prepared {
-                Ok(value) => value,
+            let (value, encoded) = match prepared {
+                Ok(prepared) => prepared,
                 Err(error) => {
                     capture.skipped.insert(key, error.message);
                     continue;
                 }
             };
-            let hash = value_hash(&value);
+            let hash = value_hash_of_encoded(&encoded);
             if synced.get(&key) != Some(&hash) {
-                let bytes = value.to_string().len();
+                let bytes = encoded.len();
                 if held > 0 && held + bytes > MAX_CHANGED_BYTES {
                     capture.deferred += 1;
                     capture.skipped.insert(key, String::new());

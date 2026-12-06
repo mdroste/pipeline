@@ -17,7 +17,7 @@ impl Store {
     pub fn preference(&self, key: &str) -> WorkbenchResult<Option<Value>> {
         validate_id("preference key", key)?;
         let raw: Option<String> = self
-            .connection()?
+            .pooled_connection()?
             .query_row(
                 "SELECT value_json FROM preferences WHERE key = ?1",
                 [key],
@@ -35,7 +35,7 @@ impl Store {
         if encoded.len() > 64 * 1024 {
             return Err(WorkbenchError::invalid("Preference exceeds 64 KiB"));
         }
-        self.connection()?
+        self.pooled_connection()?
             .execute(
                 "INSERT INTO preferences (key, value_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
                 params![key, encoded, now()],
@@ -46,7 +46,7 @@ impl Store {
 
     pub fn session_snapshot(&self, session_id: &str) -> WorkbenchResult<SessionSnapshot> {
         validate_id("session id", session_id)?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let session = load_session(&connection, session_id)?;
         let workspace = session
             .workspace_id
@@ -63,7 +63,7 @@ impl Store {
     pub fn conversation_snapshot(&self, session_id: &str) -> WorkbenchResult<ConversationSnapshot> {
         const MAX_HYDRATED_TURNS: usize = 500;
         validate_id("session id", session_id)?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let session = load_session(&connection, session_id)?;
         let workspace = session
             .workspace_id
@@ -114,7 +114,7 @@ impl Store {
         session_id: &str,
     ) -> WorkbenchResult<Option<SessionBinding>> {
         validate_id("session id", session_id)?;
-        load_active_binding(&self.connection()?, session_id)
+        load_active_binding(&*self.pooled_connection()?, session_id)
     }
 
     pub(crate) fn runtime_root(&self, session_id: &str) -> WorkbenchResult<PathBuf> {
@@ -175,7 +175,7 @@ impl Store {
         operation_id: &str,
     ) -> WorkbenchResult<ReconcileResult> {
         validate_id("operation id", operation_id)?;
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let roots = {
             let mut statement = connection
                 .prepare("SELECT id, root FROM workspaces WHERE root IS NOT NULL ORDER BY id")

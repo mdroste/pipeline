@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -192,7 +193,7 @@ it("renames through the adapter, reports the move and offers undo", async () => 
     />,
   );
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "a.txt" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
   await waitFor(() =>
     expect(files.move).toHaveBeenCalledWith("a.txt", "b.txt"),
   );
@@ -296,7 +297,12 @@ it("offers no changes to a read-only adapter and builds its tree from paths", as
     screen.queryByRole("button", { name: "Add to this folder" }),
   ).toBeNull();
   fireEvent.contextMenu(screen.getByRole("treeitem", { name: "report.md" }));
-  expect(screen.queryByRole("menu")).toBeNull();
+  // Only copying is left: nothing that changes, reveals or opens elsewhere.
+  expect(
+    within(screen.getByRole("menu"))
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Open", "Copy path", "Copy name"]);
 });
 
 it("filters by name and searches inside files on request", async () => {
@@ -360,7 +366,7 @@ it("opens a row's menu from the keyboard and offers file actions", async () => {
   expect(onAskFile).toHaveBeenCalledWith("a.txt");
   fireEvent.contextMenu(screen.getByRole("treeitem", { name: "code" }));
   expect(screen.queryByRole("menuitem", { name: "Ask about this" })).toBeNull();
-  expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeInTheDocument();
 });
 
 it("says when a folder lists only part of what it holds", async () => {
@@ -508,4 +514,118 @@ it("names unsaved drafts inside a folder before it goes to the Trash", async () 
   expect(dialogs.confirmDialog.mock.calls[0][0]).toBe(
     "Move code to the Trash? Everything inside it goes too. code/run.do has unsaved changes. Its draft stays open, but the file goes to the Trash.",
   );
+});
+
+const menuItems = () =>
+  within(screen.getByRole("menu"))
+    .getAllByRole("menuitem")
+    // The item's name, without its key hint.
+    .map((item) =>
+      [...item.querySelectorAll("span")]
+        .filter((part) => !part.querySelector("span"))
+        .map((part) => part.textContent)
+        .join(""),
+    );
+
+it("gives a file the same menu in the tree and in search results", async () => {
+  const writeText = vi.fn(async () => undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  const reveal = vi.fn(async () => undefined);
+  const external = vi.fn(async () => undefined);
+  const search = vi.fn(async () => ({
+    matches: [{ path: "a.txt", line: 2, text: "wage" }],
+    searchedFiles: 1,
+    skippedFiles: 0,
+    onlineOnlyFiles: 0,
+    truncated: false,
+  }));
+  const files = adapter({
+    reveal,
+    external,
+    search,
+    absolutePath: (path) => `/home/me/project/${path}`,
+  });
+  render(<FileBrowser adapter={files} paths={["a.txt"]} onOpen={vi.fn()} />);
+  fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "a.txt" }));
+  const tree = menuItems();
+  expect(tree).toEqual([
+    "Open",
+    "Open externally",
+    "Show in folder",
+    "Copy path",
+    "Copy full path",
+    "Copy name",
+    "Rename…",
+    "Move…",
+    "Move to Trash",
+  ]);
+  await userEvent.click(
+    screen.getByRole("menuitem", { name: "Copy full path" }),
+  );
+  expect(writeText).toHaveBeenCalledWith("/home/me/project/a.txt");
+  expect(dialogs.notify).toHaveBeenCalledWith("Copied full path.", "success");
+
+  await userEvent.type(screen.getByLabelText("Find a file"), "a.t");
+  fireEvent.contextMenu(screen.getByRole("button", { name: "a.txt" }));
+  expect(menuItems()).toEqual(tree);
+  await userEvent.click(
+    screen.getByRole("menuitem", { name: "Show in folder" }),
+  );
+  expect(reveal).toHaveBeenCalledWith("a.txt");
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Search inside files" }),
+  );
+  fireEvent.contextMenu(
+    await screen.findByRole("button", { name: /a\.txt:2/ }),
+  );
+  expect(menuItems()).toEqual(tree);
+});
+
+it("offers folder actions on folders and the top folder on empty space", async () => {
+  dialogs.promptDialog.mockResolvedValue("notes.md");
+  const files = adapter({ importFiles: vi.fn(async () => undefined) });
+  render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
+  fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "code" }));
+  expect(menuItems()).toEqual([
+    "New file here…",
+    "New folder here…",
+    "Add files here…",
+    "Copy path",
+    "Copy name",
+    "Rename…",
+    "Move…",
+    "Move to Trash",
+  ]);
+  await userEvent.click(
+    screen.getByRole("menuitem", { name: "New file here…" }),
+  );
+  await waitFor(() =>
+    expect(files.createFile).toHaveBeenCalledWith("code/notes.md"),
+  );
+
+  fireEvent.contextMenu(screen.getByRole("treeitem", { name: "escape" }));
+  expect(menuItems()).toEqual(["Copy path", "Copy name"]);
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+  fireEvent.contextMenu(screen.getByRole("region", { name: "Project folder" }));
+  expect(menuItems()).toEqual([
+    "New file…",
+    "New folder…",
+    "Add files…",
+    "Refresh",
+    "Collapse all",
+  ]);
+  await userEvent.click(screen.getByRole("menuitem", { name: "New file…" }));
+  await waitFor(() =>
+    expect(files.createFile).toHaveBeenCalledWith("notes.md"),
+  );
+});
+
+it("leaves the search box its own cut, copy and paste menu", async () => {
+  render(<FileBrowser adapter={adapter()} paths={[]} onOpen={vi.fn()} />);
+  await screen.findByRole("treeitem", { name: "a.txt" });
+  const search = screen.getByLabelText("Find a file");
+  expect(fireEvent.contextMenu(search)).toBe(true);
+  expect(screen.queryByRole("menu")).toBeNull();
 });

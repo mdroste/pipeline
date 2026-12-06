@@ -153,7 +153,8 @@ pub fn capture(store: &Store, ws: &str, request: SubmissionRequest) -> Workbench
     }
     let mut executions = Vec::new();
     for id in &request.executions {
-        let run = research::get_execution(store, id)?;
+        // The summary has every field used here; the output stays unread.
+        let run = research::get_execution_summary(store, id)?;
         if run.workspace_id != ws {
             return Err(WorkbenchError::invalid("Run belongs to another project"));
         }

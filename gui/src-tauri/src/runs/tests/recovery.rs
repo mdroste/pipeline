@@ -2,7 +2,6 @@ use super::*;
 
 #[test]
 fn history_recovers_and_lists_in_one_pass_without_touching_a_live_run() {
-    use fs2::FileExt as _;
     let temp = tempfile::tempdir().unwrap();
     let runs = temp.path().join("runs");
     fs::create_dir(&runs).unwrap();
@@ -14,11 +13,11 @@ fn history_recovers_and_lists_in_one_pass_without_touching_a_live_run() {
     let dir = writer.dir().to_path_buf();
     std::mem::forget(writer);
     let lock = open_run_lock(&lock_path).unwrap();
-    lock.try_lock_exclusive().unwrap();
+    lock.try_lock().unwrap();
     let active = super::super::history::list_with_recovery_at(&runs, &lock_path).unwrap();
     assert_eq!(active[0].status, "running");
     assert!(!dir.join("report.json").exists());
-    fs2::FileExt::unlock(&lock).unwrap();
+    std::fs::File::unlock(&lock).unwrap();
     let recovered = super::super::history::list_with_recovery_at(&runs, &lock_path).unwrap();
     assert_eq!(recovered[0].status, "interrupted");
     assert!(recovered[0].resumable);
@@ -353,13 +352,12 @@ fn stopped_run_with_a_checkpoint(root: &Path, status: &str) -> PathBuf {
 
 #[test]
 fn a_stopped_run_recovers_on_its_own_while_another_review_holds_the_lock() {
-    use fs2::FileExt as _;
     let temp = tempfile::tempdir().unwrap();
     let run_dir = stopped_run_with_a_checkpoint(temp.path(), "cancelled");
     // The store-wide pass stands aside for the active review.
     let lock_path = temp.path().join("run.lock");
     let active_review = open_run_lock(&lock_path).unwrap();
-    active_review.try_lock_exclusive().unwrap();
+    active_review.try_lock().unwrap();
     assert_eq!(
         recover_resumable_runs_at(temp.path(), &lock_path).unwrap(),
         0
@@ -543,7 +541,6 @@ fn recovery_requires_logical_receipts_and_atomically_overlays_final_waves() {
 
 #[test]
 fn recovery_yields_to_the_run_lock_held_by_the_pipeline_guard() {
-    use fs2::FileExt as _;
     let temp = tempfile::tempdir().unwrap();
     let runs = temp.path().join("runs");
     let lock_path = temp.path().join("run.lock");
@@ -557,14 +554,14 @@ fn recovery_yields_to_the_run_lock_held_by_the_pipeline_guard() {
 
     // The same lock file the pipeline guard takes, held as the guard holds it.
     let guard = open_run_lock(&lock_path).unwrap();
-    guard.try_lock_exclusive().unwrap();
+    guard.try_lock().unwrap();
     assert_eq!(recover_resumable_runs_at(&runs, &lock_path).unwrap(), 0);
     let manifest: RunManifest =
         serde_json::from_str(&fs::read_to_string(run_dir.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest.status, "running");
     assert!(!run_dir.join("report.json").exists());
 
-    fs2::FileExt::unlock(&guard).unwrap();
+    std::fs::File::unlock(&guard).unwrap();
     assert_eq!(recover_resumable_runs_at(&runs, &lock_path).unwrap(), 1);
     let manifest: RunManifest =
         serde_json::from_str(&fs::read_to_string(run_dir.join("manifest.json")).unwrap()).unwrap();

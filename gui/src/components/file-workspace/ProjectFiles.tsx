@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import FileWorkspace, { type FilePassage } from "./FileWorkspace";
-import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
+import {
+  pathUnder,
+  workspaceFileAdapter,
+} from "../../lib/fileWorkspaceClient";
 import ImportDocumentDialog from "../project-surface/ImportDocumentDialog";
 import type { FileLocation } from "../../lib/fileLinks";
 import { notify } from "../DialogService";
@@ -8,6 +11,7 @@ import { appEvents } from "../../lib/appEvents";
 import ScriptRunControls from "../project-surface/ScriptRunControls";
 export default function ProjectFiles({
   workspaceId,
+  root,
   paths,
   initial,
   onAsk,
@@ -18,6 +22,8 @@ export default function ProjectFiles({
   onShowRun,
 }: {
   workspaceId: string;
+  /** The project folder on this computer, for Copy full path. */
+  root?: string | null;
   paths: string[];
   initial?: FileLocation | null;
   onAsk?: (passage: FilePassage) => void;
@@ -31,8 +37,11 @@ export default function ProjectFiles({
 }) {
   const [importPath, setImportPath] = useState<string | null>(null);
   const adapter = useMemo(
-    () => workspaceFileAdapter({ workspaceId }),
-    [workspaceId],
+    () => ({
+      ...workspaceFileAdapter({ workspaceId }),
+      ...(root && { absolutePath: (path: string) => pathUnder(root, path) }),
+    }),
+    [workspaceId, root],
   );
   return (
     <>
@@ -55,6 +64,7 @@ export default function ProjectFiles({
         initial={initial}
         onAsk={onAsk}
         onAskFile={onAskFile}
+        onRunFile={onRunFile && onShowRun ? onRunFile : undefined}
         runControls={
           onRunFile && onShowRun
             ? ({ path, dirty }) => (

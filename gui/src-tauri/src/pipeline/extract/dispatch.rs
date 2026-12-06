@@ -124,7 +124,10 @@ pub async fn extract(
                 // include paths via starts_with. A non-canonical root silently defeats
                 // the path-traversal check.
                 let root_dir = path.canonicalize().map_err(|e| {
-                    format!("Failed to canonicalize project dir {}: {e}", path.display())
+                    format!(
+                        "Failed to canonicalize project dir {}: {e}",
+                        crate::file_viewer::display_path(&path)
+                    )
                 })?;
                 let mut warnings = staged::notes(&root_dir);
                 let text = extract_latex(&tex_path, &root_dir, &mut warnings)?;
@@ -151,7 +154,7 @@ pub async fn extract(
 
             return Err(format!(
                 "No .tex, .pdf, or .docx files found in {}",
-                path.display()
+                crate::file_viewer::display_path(&path)
             ));
         }
 
@@ -163,7 +166,7 @@ pub async fn extract(
             let root_dir = parent.canonicalize().map_err(|e| {
                 format!(
                     "Failed to canonicalize parent dir {}: {e}",
-                    parent.display()
+                    crate::file_viewer::display_path(parent)
                 )
             })?;
             let mut warnings = Vec::new();

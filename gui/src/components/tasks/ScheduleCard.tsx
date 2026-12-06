@@ -1,11 +1,70 @@
 import WorkspaceMenu from "../WorkspaceMenu";
-import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { MenuGroups, MenuItem } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { useEffect, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { type Schedule, type Trigger } from "../../lib/taskTypes";
 import { confirmDialog } from "../DialogService";
 import { Timing } from "./Timing";
+
+/** The one action list for a schedule: its ⋯ menu and its right-click menu
+ * show these items, in this order. */
+function ScheduleMenuItems({
+  schedule,
+  busy,
+  onOpenPrevious,
+  onToggle,
+  onEditTiming,
+  onUseConversation,
+  onDelete,
+}: {
+  schedule: Schedule;
+  busy: boolean;
+  /** Shown while the schedule waits for its previous run. */
+  onOpenPrevious?: () => void;
+  onToggle: () => void;
+  /** Absent while the timing is open for editing. */
+  onEditTiming?: () => void;
+  onUseConversation: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [
+          onOpenPrevious && (
+            <MenuItem onSelect={onOpenPrevious}>Open previous run</MenuItem>
+          ),
+        ],
+        [
+          <MenuItem disabled={busy} onSelect={onToggle}>
+            {schedule.enabled ? "Pause" : "Resume"}
+          </MenuItem>,
+          onEditTiming && (
+            <MenuItem disabled={busy} onSelect={onEditTiming}>
+              Edit timing
+            </MenuItem>
+          ),
+          schedule.scope.sessionId && (
+            <MenuItem
+              disabled={busy}
+              description="Later runs use this conversation's current permissions, folder, and reviews. A changed connection needs a new schedule."
+              onSelect={onUseConversation}
+            >
+              Use current conversation settings
+            </MenuItem>
+          ),
+        ],
+        [
+          <MenuItem danger disabled={busy} onSelect={onDelete}>
+            Delete schedule…
+          </MenuItem>,
+        ],
+      ]}
+    />
+  );
+}
 
 export default function ScheduleCard({
   schedule,
@@ -82,87 +141,98 @@ export default function ScheduleCard({
     (schedule.nextDueAt ?? 0) * 1000 <= clock
       ? schedule.blockingRun
       : null;
+  const openPrevious =
+    held && onOpenRun
+      ? () => {
+          void Promise.resolve(onOpenRun(held.id)).catch((e) =>
+            onError(String(e)),
+          );
+        }
+      : undefined;
+  const editTiming = () => {
+    setTrigger(schedule.trigger);
+    setEditing(true);
+  };
+  const menu = useContextMenu<Schedule>();
+  const items = (
+    <ScheduleMenuItems
+      schedule={schedule}
+      busy={busy}
+      onOpenPrevious={openPrevious}
+      onToggle={() => void update(!schedule.enabled)}
+      onEditTiming={editing ? undefined : editTiming}
+      onUseConversation={() => void update(schedule.enabled, null, true)}
+      onDelete={() => void remove()}
+    />
+  );
   return (
-    <article className="task-schedule">
-      <div className="task-section-heading">
-        <div>
-          <h3>{schedule.name}</h3>
-          <p className="task-muted">
-            {held
-              ? `Waiting for the previous run · ${stateLabel(held.state)}`
-              : schedule.enabled
-                ? `Next run ${taskTime(schedule.nextDueAt)}`
-                : "Paused"}
-          </p>
-        </div>
-        <div className="task-actions">
-          {held && onOpenRun && (
+    <>
+      <article
+        className="task-schedule"
+        onContextMenu={menu.onContextMenu(schedule)}
+      >
+        <div
+          className="task-section-heading"
+          onKeyDown={(event) => menu.onMenuKey(schedule, event)}
+        >
+          <div>
+            <h3>{schedule.name}</h3>
+            <p className="task-muted">
+              {held
+                ? `Waiting for the previous run · ${stateLabel(held.state)}`
+                : schedule.enabled
+                  ? `Next run ${taskTime(schedule.nextDueAt)}`
+                  : "Paused"}
+            </p>
+          </div>
+          <div className="task-actions">
+            {openPrevious && (
+              <button onClick={openPrevious}>Open previous run</button>
+            )}
             <button
-              onClick={() => {
-                void Promise.resolve(onOpenRun(held.id)).catch((e) =>
-                  onError(String(e)),
-                );
-              }}
+              disabled={busy}
+              onClick={() => void update(!schedule.enabled)}
             >
-              Open previous run
+              {schedule.enabled ? "Pause" : "Resume"}
             </button>
-          )}
-          <button
-            disabled={busy}
-            onClick={() => void update(!schedule.enabled)}
-          >
-            {schedule.enabled ? "Pause" : "Resume"}
-          </button>
-          {!editing && (
+            {!editing && (
+              <button disabled={busy} onClick={editTiming}>
+                Edit timing
+              </button>
+            )}
+            <WorkspaceMenu label={`Actions for ${schedule.name}`}>
+              {items}
+            </WorkspaceMenu>
+          </div>
+        </div>
+        {editing && (
+          <>
+            <Timing value={trigger} onChange={setTrigger} />
             <button
+              className="ui-button ui-button--primary"
+              disabled={
+                busy || trigger.kind === "now" || trigger.kind === "once"
+              }
+              onClick={() => void update(schedule.enabled, trigger)}
+            >
+              Save schedule
+            </button>
+            <button
+              className="ui-button"
               disabled={busy}
               onClick={() => {
                 setTrigger(schedule.trigger);
-                setEditing(true);
+                setEditing(false);
               }}
             >
-              Edit timing
+              Cancel
             </button>
-          )}
-          <WorkspaceMenu label={`Actions for ${schedule.name}`}>
-            {schedule.scope.sessionId && (
-              <MenuItem
-                disabled={busy}
-                description="Later runs use this conversation's current permissions, folder, and reviews. A changed connection needs a new schedule."
-                onSelect={() => void update(schedule.enabled, null, true)}
-              >
-                Use current conversation settings
-              </MenuItem>
-            )}
-            {schedule.scope.sessionId && <MenuSeparator />}
-            <MenuItem danger disabled={busy} onSelect={() => void remove()}>
-              Delete schedule
-            </MenuItem>
-          </WorkspaceMenu>
-        </div>
-      </div>
-      {editing && (
-        <>
-          <Timing value={trigger} onChange={setTrigger} />
-          <button
-            className="ui-button ui-button--primary"
-            disabled={busy || trigger.kind === "now" || trigger.kind === "once"}
-            onClick={() => void update(schedule.enabled, trigger)}
-          >
-            Save schedule
-          </button>
-          <button
-            className="ui-button"
-            disabled={busy}
-            onClick={() => {
-              setTrigger(schedule.trigger);
-              setEditing(false);
-            }}
-          >
-            Cancel
-          </button>
-        </>
-      )}
-    </article>
+          </>
+        )}
+      </article>
+      <ContextMenu menu={menu} label={`Actions for ${schedule.name}`}>
+        {items}
+      </ContextMenu>
+    </>
   );
 }

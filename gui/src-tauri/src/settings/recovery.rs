@@ -44,7 +44,7 @@ pub fn discard_undecryptable_secret(provider: &str) -> Result<(), String> {
     let result = load_or_create_key()
         .map_err(|e| format!("Could not load encryption key: {e}"))
         .and_then(|key| discard_undecryptable_secret_at(&path, &key, provider));
-    let _ = fs2::FileExt::unlock(&lock_file);
+    let _ = std::fs::File::unlock(&lock_file);
     result
 }
 

@@ -259,18 +259,24 @@ Before you publish, test the candidate by hand:
   crash and confirm restrictions remain until cleanup stops its processes.
   Verify that allowed sites work, denied sites fail, and commands cannot bypass
   the site restriction. Check private-address and redirect denial in web tools.
-- On Windows, choose **Reveal in folder** on a file whose path has a space, and
-  confirm Explorer opens that folder with the file selected.
+- On Windows, choose **Show in File Explorer** on a file whose path has a
+  space, and confirm Explorer opens that folder with the file selected.
+- Right-click a file, a folder, a file tab, a conversation tab, a History row,
+  a link and a table in a report, and a context chip. Each menu should open at
+  the pointer and close on Escape, returning focus to the item. With a row
+  focused, the context-menu key and Shift+F10 open the same menu. Text fields
+  and selected text keep the platform's own menu.
 - On macOS, Windows, and Linux, use **Save as PDF…** offline with no
   command tools installed. Export a long report with inline and display equations,
   a wide equation, and a table spanning pages. Check searchable text, complete
   rows, page numbers, and consistent margins. Only the save dialog should appear.
   Repeat with a destination containing spaces and Unicode, replace an existing
-  export, and cancel the save dialog. Check **Show in folder** and **Print…**.
-- On Windows, open a project on a mapped network drive. **Move to Trash** and
-  **Discard changes** should refuse and leave the file in place. On a local
-  project, check **Open externally** and **Reveal in folder** on a file in a
-  subfolder.
+  export, and cancel the save dialog. Check **Show in Finder** (**Show in File
+  Explorer** on Windows, **Show in folder** on Linux) and **Print…**.
+- On Windows, open a project on a mapped network drive. **Move to Recycle Bin**
+  and **Discard changes** should refuse and leave the file in place. On a local
+  project, check **Open externally** and **Show in File Explorer** on a file in
+  a subfolder.
 - On Windows, test Claude inside WSL2 with paths containing spaces and Unicode,
   a separate Linux sign-in, and cancellation that stops Linux child processes.
   Check native ChatGPT commands and native research jobs separately.

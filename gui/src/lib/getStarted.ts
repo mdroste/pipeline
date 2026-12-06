@@ -7,8 +7,8 @@ export interface GetStartedRecord {
   version: 1;
   /** When the sheet was last closed; null while it has never been closed. */
   dismissedAt: string | null;
+  /** The guide step to reopen at: Models, Reading PDFs, Project tools, Try it out. */
   step?: number;
-  goal?: "review" | "project";
   pendingSettings?: boolean;
 }
 
@@ -30,11 +30,8 @@ export function parseGetStarted(raw: string | null): GetStartedRecord | null {
       version: 1,
       ...(typeof record.step === "number" &&
       record.step >= 0 &&
-      record.step <= 2
+      record.step <= 3
         ? { step: record.step }
-        : {}),
-      ...(record.goal === "review" || record.goal === "project"
-        ? { goal: record.goal }
         : {}),
       ...(typeof record.pendingSettings === "boolean"
         ? { pendingSettings: record.pendingSettings }

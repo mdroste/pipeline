@@ -11,14 +11,16 @@ import {
 } from "../lib/projectIndex";
 import type { WorkspaceDestination } from "../lib/workspaceNavigation";
 import { workbenchErrorMessage } from "../lib/workbenchError";
+import { displayPath } from "../lib/displayPath";
 import PageHeader from "../ui/PageHeader";
 import { Icon } from "../ui/icons";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import ProjectMenuItems from "./ProjectMenuItems";
 import "./project-surface/ProjectHome.css";
 import "./ProjectIndexPage.css";
 import ReportIssueLink from "./ReportIssueLink";
 import { useProjectEnvironment } from "../lib/projectEnvironment";
 import { recentWork } from "../lib/project-overview/continuation";
-import { targetSummary } from "../lib/project-overview/target";
 
 const ProjectDialog = lazy(() => import("./WorkspaceProjectDialog"));
 
@@ -50,7 +52,7 @@ export default function ProjectIndexPage({
     chatFilter === "unfiled",
   );
   const [pins, setPins] = useState(loadProjectPins);
-  const [byDeadline, setByDeadline] = useState(false);
+  const projectMenu = useContextMenu<ProjectIndexItem>();
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -86,19 +88,9 @@ export default function ProjectIndexPage({
       .toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
-  const sorted = byDeadline
-    ? [...visible].sort(
-        (a, b) =>
-          (a.targetDate ?? "9999").localeCompare(b.targetDate ?? "9999") ||
-          b.updatedAt.localeCompare(a.updatedAt),
-      )
-    : visible;
   const groups: Array<[string, ProjectIndexItem[]]> = [
-    ["Pinned", sorted.filter((p) => pins.includes(p.id))],
-    [
-      byDeadline ? "By deadline" : "Recently active",
-      sorted.filter((p) => !pins.includes(p.id)),
-    ],
+    ["Pinned", visible.filter((p) => pins.includes(p.id))],
+    ["Recently active", visible.filter((p) => !pins.includes(p.id))],
   ];
   return (
     <div className="project-home project-index-page">
@@ -152,17 +144,6 @@ export default function ProjectIndexPage({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          {projects.some((p) => p.targetDate) && (
-            <select
-              aria-label="Sort projects"
-              className="ui-input project-picker-sort"
-              value={byDeadline ? "deadline" : "recent"}
-              onChange={(e) => setByDeadline(e.target.value === "deadline")}
-            >
-              <option value="recent">Recent activity</option>
-              <option value="deadline">Deadline</option>
-            </select>
-          )}
         </div>
         {(error || actionError) && (
           <div role="alert" className="project-home-error">
@@ -222,15 +203,20 @@ export default function ProjectIndexPage({
                 >
                   <h2 className="ui-page-label">{label}</h2>
                   {items.map((project) => {
-                    const subtitle = project.brief?.title || project.root;
+                    const subtitle =
+                      project.brief?.title || displayPath(project.root);
                     const updatedAt =
                       project.activity?.updatedAt ?? project.updatedAt;
-                    const deadline = targetSummary(project, new Date());
-                    const showDeadline =
-                      deadline && (byDeadline || deadline.days <= 30);
                     const resume = recentWork(project.id)[0];
                     return (
-                      <article className="project-picker-row" key={project.id}>
+                      <article
+                        className="project-picker-row"
+                        key={project.id}
+                        onContextMenu={projectMenu.onContextMenu(project)}
+                        onKeyDown={(event) =>
+                          projectMenu.onMenuKey(project, event)
+                        }
+                      >
                         <button
                           type="button"
                           className="project-picker-open"
@@ -275,19 +261,10 @@ export default function ProjectIndexPage({
                           </span>
                           <time
                             className="project-picker-date"
-                            data-deadline={showDeadline || undefined}
-                            dateTime={
-                              showDeadline ? project.targetDate! : updatedAt
-                            }
-                            title={
-                              showDeadline
-                                ? `${deadline.label}: ${deadline.date}`
-                                : `Last active ${projectDate(updatedAt)}`
-                            }
+                            dateTime={updatedAt}
+                            title={`Last active ${projectDate(updatedAt)}`}
                           >
-                            {showDeadline
-                              ? `${deadline.label} · ${deadline.date}${deadline.days < 0 ? " · overdue" : deadline.days === 0 ? " · today" : ""}`
-                              : `Active ${new Date(updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                            {`Active ${new Date(updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
                           </time>
                           <Icon
                             name="chevron-right"
@@ -320,6 +297,30 @@ export default function ProjectIndexPage({
                 </section>
               ),
           )}
+          <ContextMenu
+            menu={projectMenu}
+            label={`Actions for ${projectMenu.target?.name ?? "project"}`}
+          >
+            {projectMenu.target && (
+              <ProjectMenuItems
+                actions={{
+                  open: () => void openProject(projectMenu.target!.id),
+                  goTo: (destination) =>
+                    void openProject(projectMenu.target!.id, destination),
+                  root: projectMenu.target.root,
+                  pin: {
+                    pinned: pins.includes(projectMenu.target.id),
+                    toggle: () => togglePin(projectMenu.target!.id),
+                  },
+                  settings: () =>
+                    void openProject(
+                      projectMenu.target!.id,
+                      "project-settings",
+                    ),
+                }}
+              />
+            )}
+          </ContextMenu>
         </section>
         <div className="project-picker-chats">
           <button

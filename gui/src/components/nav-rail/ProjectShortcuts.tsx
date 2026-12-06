@@ -16,6 +16,7 @@ const shortcuts: {
   { destination: "edits", label: "Changes", icon: "check" },
   { destination: "reviews", label: "Project reviews", icon: "review" },
   { destination: "memory", label: "Notes", icon: "notes" },
+  { destination: "conversations", label: "Conversations", icon: "assistant" },
 ];
 
 /** Direct project actions leave the file tree as the only working sidebar. */

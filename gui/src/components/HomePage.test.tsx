@@ -1,19 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import HomePage from "./HomePage";
+import type { PickUpEntry } from "../lib/homePickUp";
 
 function renderHome(overrides: Partial<Parameters<typeof HomePage>[0]> = {}) {
   const props: Parameters<typeof HomePage>[0] = {
     projects: [],
     projectsLoading: false,
-    hasCurrentReview: false,
-    reviewRunning: false,
-    onAssistant: vi.fn(),
     onNewProject: vi.fn(),
     onOpenProject: vi.fn(),
     onNewReview: vi.fn(),
-    onContinueReview: vi.fn(),
     onNavigate: vi.fn(),
     ...overrides,
   };
@@ -21,20 +18,42 @@ function renderHome(overrides: Partial<Parameters<typeof HomePage>[0]> = {}) {
   return props;
 }
 
-it("offers outcome-first entry points without exposing runtime terminology", async () => {
+const running: PickUpEntry = {
+  id: "run:a",
+  title: "Minimum wage draft v7",
+  detail: "Reviewing",
+  live: "running",
+  at: null,
+  warning: false,
+  target: { kind: "run", key: "a" },
+};
+const conversation: PickUpEntry = {
+  id: "conversation:c",
+  title: "Interpreting the county-pair estimates",
+  detail: "Minimum wage revision",
+  live: null,
+  at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  warning: false,
+  target: { kind: "conversation", sessionId: "c" },
+};
+
+it("starts from Projects, Review, or Automate without exposing runtime terminology", async () => {
   const user = userEvent.setup();
   const props = renderHome();
 
   expect(
     screen.getByRole("heading", { name: "What would you like to do?" }),
   ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /^Conversation/ }));
+  await user.click(screen.getByRole("button", { name: /^Projects/ }));
   await user.click(screen.getByRole("button", { name: /^Review/ }));
   await user.click(screen.getByRole("button", { name: /^Automate/ }));
 
-  expect(props.onAssistant).toHaveBeenCalledOnce();
+  expect(props.onNavigate).toHaveBeenNthCalledWith(1, "project-index");
   expect(props.onNewReview).toHaveBeenCalledOnce();
-  expect(props.onNavigate).toHaveBeenCalledWith("tasks");
+  expect(props.onNavigate).toHaveBeenNthCalledWith(2, "tasks");
+  expect(
+    screen.queryByRole("button", { name: /conversation/i }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByText("workbench", { exact: false }),
   ).not.toBeInTheDocument();
@@ -61,34 +80,69 @@ it("shows recent projects and opens project creation", async () => {
     ],
   });
 
-  await user.click(screen.getByRole("button", { name: /Monetary policy/ }));
+  const recent = screen.getByRole("region", { name: "Recent projects" });
+  await user.click(
+    within(recent).getByRole("button", { name: /Monetary policy/ }),
+  );
   await user.click(screen.getByRole("button", { name: "New project" }));
 
   expect(props.onOpenProject).toHaveBeenCalledWith("monetary");
   expect(props.onNewProject).toHaveBeenCalledOnce();
-  expect(screen.getByText("Folder unavailable")).toBeVisible();
+  // Home names projects only; their folders are listed on Projects.
+  expect(within(recent).queryByText("monetary")).not.toBeInTheDocument();
+  expect(within(recent).getByText("Folder unavailable")).toBeVisible();
 });
 
-it("keeps an active review easy to resume from Home", async () => {
-  const user = userEvent.setup();
-  const props = renderHome({ hasCurrentReview: true, reviewRunning: true });
-
-  await user.click(screen.getByRole("button", { name: /A review is running/ }));
-  expect(props.onContinueReview).toHaveBeenCalledOnce();
+it("explains projects when there are none yet", () => {
+  renderHome();
+  expect(screen.getByText(/No projects yet\. A project keeps/)).toBeVisible();
+  renderHome({ projectsLoading: true });
+  expect(screen.getByText("Loading projects…")).toBeVisible();
 });
 
-it("counts concurrent reviews and still offers a new one", async () => {
+it("lists live work first under Pick up where you left off and opens it", async () => {
   const user = userEvent.setup();
-  const props = renderHome({
-    hasCurrentReview: true,
-    reviewRunning: true,
-    runningReviews: 3,
+  const onPickUp = vi.fn();
+  renderHome({ pickUp: [running, conversation], onPickUp });
+
+  const section = screen.getByRole("region", {
+    name: "Pick up where you left off",
   });
+  const rows = within(section).getAllByRole("button");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "Minimum wage draft v7 Reviewing Running",
+    "Interpreting the county-pair estimates Minimum wage revision 2h ago",
+  ]);
+  expect(rows[0]).toHaveAttribute("data-review-tour", "resume-review");
+  expect(rows[1]).not.toHaveAttribute("data-review-tour");
 
+  await user.click(rows[1]);
+  expect(onPickUp).toHaveBeenCalledWith(conversation);
+});
+
+it("hides Pick up where you left off when there is nothing to resume", () => {
+  renderHome();
   expect(
-    screen.getByRole("button", { name: /3 reviews are running/ }),
-  ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /New review/ }));
-  expect(props.onNewReview).toHaveBeenCalledOnce();
-  expect(props.onContinueReview).not.toHaveBeenCalled();
+    screen.queryByRole("region", { name: "Pick up where you left off" }),
+  ).not.toBeInTheDocument();
+});
+
+it("offers setup and examples on one quiet line", async () => {
+  const user = userEvent.setup();
+  const onSetUp = vi.fn();
+  const onExampleReview = vi.fn();
+  const onExampleProject = vi.fn();
+  renderHome({ onSetUp, onExampleReview, onExampleProject });
+
+  expect(screen.getByText("New to Pipeline?")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Set up Pipeline" }));
+  await user.click(
+    screen.getByRole("button", { name: "See an example review" }),
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Explore an example project" }),
+  );
+  expect(onSetUp).toHaveBeenCalledOnce();
+  expect(onExampleReview).toHaveBeenCalledOnce();
+  expect(onExampleProject).toHaveBeenCalledOnce();
 });

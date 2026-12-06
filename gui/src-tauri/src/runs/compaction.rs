@@ -467,18 +467,36 @@ fn publish(
     bytes: &[u8],
     modified: Option<std::time::SystemTime>,
 ) -> Result<(), String> {
-    let mut temp = tempfile::NamedTempFile::new_in(scratch)
-        .map_err(|error| format!("Cannot stage {}: {error}", destination.display()))?;
+    let mut temp = tempfile::NamedTempFile::new_in(scratch).map_err(|error| {
+        format!(
+            "Cannot stage {}: {error}",
+            crate::file_viewer::display_path(destination)
+        )
+    })?;
     temp.write_all(bytes)
         .and_then(|()| temp.flush())
-        .map_err(|error| format!("Cannot stage {}: {error}", destination.display()))?;
+        .map_err(|error| {
+            format!(
+                "Cannot stage {}: {error}",
+                crate::file_viewer::display_path(destination)
+            )
+        })?;
     if let Some(modified) = modified {
         let _ = temp.as_file().set_modified(modified);
     }
-    crate::safety::sync_file(temp.as_file())
-        .map_err(|error| format!("Cannot sync {}: {error}", destination.display()))?;
-    crate::safety::persist_file(temp, destination)
-        .map_err(|error| format!("Cannot publish {}: {}", destination.display(), error.error))?;
+    crate::safety::sync_file(temp.as_file()).map_err(|error| {
+        format!(
+            "Cannot sync {}: {error}",
+            crate::file_viewer::display_path(destination)
+        )
+    })?;
+    crate::safety::persist_file(temp, destination).map_err(|error| {
+        format!(
+            "Cannot publish {}: {}",
+            crate::file_viewer::display_path(destination),
+            error.error
+        )
+    })?;
     Ok(())
 }
 
@@ -529,6 +547,16 @@ impl LinkIndex {
 
     fn add_run(&mut self, dir: &Path, manifest: &RunManifest, record: &CompactionRecord) {
         for entry in &manifest.artifacts {
+            // An identity already indexed keeps its first path, so a later
+            // copy needs no stat.
+            let key = (
+                record.compressed.contains(&entry.rel_path),
+                entry.sha256.clone(),
+                entry.bytes,
+            );
+            if self.files.contains_key(&key) {
+                continue;
+            }
             if let Some((key, path)) = Self::stored(dir, entry, record) {
                 self.files.entry(key).or_insert(path);
             }

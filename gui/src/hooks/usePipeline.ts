@@ -53,6 +53,9 @@ export function usePipeline() {
   const logBuffer = useRef(new Map<string, LogEntry[]>());
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestedResults = useRef(new Map<string, symbol>());
+  // The stage each run is in, so log lines can be filed under the step that
+  // wrote them even when they carry no pass key (extraction, orientation).
+  const activeStages = useRef(new Map<string, string>());
   const queueGeneration = useRef(0);
 
   const updateView = useCallback(
@@ -108,6 +111,10 @@ export function usePipeline() {
       const registrations = await Promise.allSettled([
         listen<Tagged<StagePayload>>("pipeline:stage", (event) => {
           if (!mounted) return;
+          const { runKey, id, stage, skipped } = event.payload;
+          // Skipped events announce the schedule; they do not start a stage.
+          if (runKey && id && !skipped && stage !== "done")
+            activeStages.current.set(runKey, id);
           updateView(event.payload.runKey, (view) =>
             applyStage(view, event.payload),
           );
@@ -141,18 +148,22 @@ export function usePipeline() {
             session?: number | null;
             label?: string | null;
             level?: string;
+            pass?: string | null;
             request?: LlmRequestDetails;
             response?: SessionResponse;
           }>
         >("pipeline:log", (event) => {
           if (!mounted || !event.payload.runKey) return;
           const pending = logBuffer.current.get(event.payload.runKey) ?? [];
+          const stage = activeStages.current.get(event.payload.runKey);
           pending.push({
             line: event.payload.line,
             session: event.payload.session ?? null,
             label: event.payload.label ?? null,
             level: event.payload.level ?? "info",
             t: Date.now(),
+            ...(event.payload.pass ? { pass: event.payload.pass } : {}),
+            ...(stage ? { stage } : {}),
             ...(event.payload.request
               ? { request: event.payload.request }
               : {}),
@@ -228,6 +239,7 @@ export function usePipeline() {
     return () => {
       mounted = false;
       requestedResults.current.clear();
+      activeStages.current.clear();
       if (flushTimer.current) clearTimeout(flushTimer.current);
       flushTimer.current = null;
       setupPromise.then((fns) => fns.forEach((fn) => fn())).catch(() => {});

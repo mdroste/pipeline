@@ -3,6 +3,12 @@ import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useEffect, useRef, useState } from "react";
 import type { ResearchNote } from "../../lib/workbench/researchTypes";
 import {
+  ContextMenu,
+  useContextMenu,
+  type ContextMenuController,
+} from "../../ui/ContextMenu";
+import NoteMenuItems, { type NoteMenuActions } from "./NoteMenuItems";
+import {
   NOTE_KINDS,
   button,
   input,
@@ -17,11 +23,14 @@ export function NoteCard({
   api,
   condensed = false,
   selected = false,
+  menu,
 }: {
   note: ResearchNote;
   api: SurfaceApi;
   condensed?: boolean;
   selected?: boolean;
+  /** The list's right-click menu, opened with this note's actions. */
+  menu?: ContextMenuController<NoteMenuActions>;
 }) {
   const { researchClient, projectClient } = useProjectEnvironment();
   const { data, run, saveSettings } = api;
@@ -59,10 +68,58 @@ export function NoteCard({
         ...patch,
       }),
     );
+  const startEdit = () => {
+    setExpanded(true);
+    setBody(note.body);
+    setEditing(true);
+  };
+  const inBrief = brief.includes(note.id) || note.pinned;
+  const setInBrief = (checked: boolean) =>
+    void run(async () => {
+      if (note.pinned && !checked)
+        await researchClient.updateNote({
+          noteId: note.id,
+          expectedRevision: note.revision,
+          pinned: false,
+          operationId: op(),
+        });
+      await projectClient.mutate(api.workspaceId, {
+        action: "saveHome",
+        expectedRevision: data.settings.revision,
+        settings: {
+          ...data.settings.body,
+          briefNoteIds: checked
+            ? [...new Set([...brief, note.id])]
+            : brief.filter((id) => id !== note.id),
+        },
+      });
+    });
+  const hidden = excluded.includes(note.id);
+  const setHidden = (checked: boolean) =>
+    void saveSettings({
+      excludedNoteIds: checked
+        ? [...excluded, note.id]
+        : excluded.filter((id) => id !== note.id),
+    });
+  const proposed = note.state === "proposed";
+  const accepted = note.state === "accepted";
+  const actions: NoteMenuActions = {
+    edit: accepted && !editing ? startEdit : undefined,
+    accept: proposed ? () => void update({ state: "accepted" }) : undefined,
+    reject: proposed ? () => void update({ state: "rejected" }) : undefined,
+    text: note.body,
+    brief: accepted
+      ? { checked: inBrief, toggle: () => setInBrief(!inBrief) }
+      : undefined,
+    hidden: accepted
+      ? { checked: hidden, toggle: () => setHidden(!hidden) }
+      : undefined,
+  };
   return (
     <div
       data-note-id={note.id}
       className="rounded-lg border border-gray-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
+      onContextMenu={menu?.onContextMenu(actions)}
     >
       <div className={`flex flex-wrap items-center gap-x-2 ${muted}`}>
         <span className="font-medium">{noteKindLabel(note.kind)}</span>
@@ -73,8 +130,8 @@ export function NoteCard({
         )}
         {note.state === "rejected" && <span>· Rejected</span>}
         {note.state === "retired" && <span>· No longer current</span>}
-        {excluded.includes(note.id) && <span>· Hidden from assistant</span>}
-        {(brief.includes(note.id) || note.pinned) && <span>· In brief</span>}
+        {hidden && <span>· Hidden from assistant</span>}
+        {inBrief && <span>· In brief</span>}
         {condensed ? (
           <button
             className="ui-button ui-button--quiet ui-button--sm ml-auto"
@@ -150,53 +207,23 @@ export function NoteCard({
               <button
                 type="button"
                 className="underline underline-offset-2"
-                onClick={() => {
-                  setBody(note.body);
-                  setEditing(true);
-                }}
+                onClick={startEdit}
               >
                 Edit note
               </button>
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={brief.includes(note.id) || note.pinned}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    void run(async () => {
-                      if (note.pinned && !checked)
-                        await researchClient.updateNote({
-                          noteId: note.id,
-                          expectedRevision: note.revision,
-                          pinned: false,
-                          operationId: op(),
-                        });
-                      await projectClient.mutate(api.workspaceId, {
-                        action: "saveHome",
-                        expectedRevision: data.settings.revision,
-                        settings: {
-                          ...data.settings.body,
-                          briefNoteIds: checked
-                            ? [...new Set([...brief, note.id])]
-                            : brief.filter((id) => id !== note.id),
-                        },
-                      });
-                    });
-                  }}
+                  checked={inBrief}
+                  onChange={(e) => setInBrief(e.target.checked)}
                 />
                 Pin in project brief
               </label>
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={excluded.includes(note.id)}
-                  onChange={(e) =>
-                    void saveSettings({
-                      excludedNoteIds: e.target.checked
-                        ? [...excluded, note.id]
-                        : excluded.filter((id) => id !== note.id),
-                    })
-                  }
+                  checked={hidden}
+                  onChange={(e) => setHidden(e.target.checked)}
                 />
                 Hide from the assistant
               </label>
@@ -213,11 +240,13 @@ function RetainedNote({
   api,
   visible,
   condensed = false,
+  menu,
 }: {
   note: ResearchNote;
   api: SurfaceApi;
   visible: boolean;
   condensed?: boolean;
+  menu: ContextMenuController<NoteMenuActions>;
 }) {
   const visited = useRef(false);
   if (visible) visited.current = true;
@@ -227,6 +256,7 @@ function RetainedNote({
         note={note}
         api={api}
         condensed={condensed}
+        menu={menu}
         selected={
           (api as SurfaceApi & { selectedNoteId?: string }).selectedNoteId ===
           note.id
@@ -254,6 +284,7 @@ export default function ProjectNotes(
   const [filter, setFilter] = useState(props.context ? "brief" : "current");
   const [query, setQuery] = useState("");
   const notesRoot = useRef<HTMLElement>(null);
+  const noteMenu = useContextMenu<NoteMenuActions>();
   useEffect(() => {
     if (props.selectedNoteId) {
       setSelected(props.selectedNoteId);
@@ -400,6 +431,7 @@ export default function ProjectNotes(
               key={n.id}
               note={n}
               api={props}
+              menu={noteMenu}
               condensed={filter !== "brief"}
               visible={
                 props.context ? visibleNotes.includes(n) : n.id === note?.id
@@ -410,12 +442,16 @@ export default function ProjectNotes(
               key={n.id}
               note={n}
               api={props}
+              menu={noteMenu}
               visible={visibleNotes.includes(n)}
               condensed
             />
           ),
         )}
       </div>
+      <ContextMenu menu={noteMenu} label="Note actions">
+        {noteMenu.target && <NoteMenuItems actions={noteMenu.target} />}
+      </ContextMenu>
       {data.noteHistory?.length ? (
         <details
           className={`rounded-md border border-gray-200 p-3 dark:border-neutral-800 ${muted}`}

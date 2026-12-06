@@ -31,14 +31,11 @@ pub(super) fn list_with_recovery_at(
     root: &Path,
     lock_path: &Path,
 ) -> Result<Vec<RunSummary>, String> {
-    use fs2::FileExt as _;
     let lock = super::open_run_lock(lock_path).ok();
-    let recover = lock
-        .as_ref()
-        .is_some_and(|lock| lock.try_lock_exclusive().is_ok());
+    let recover = lock.as_ref().is_some_and(|lock| lock.try_lock().is_ok());
     let result = list_runs_impl(root, listing_walk(), recover);
     if recover {
-        let _ = fs2::FileExt::unlock(lock.as_ref().expect("recovery lock"));
+        let _ = std::fs::File::unlock(lock.as_ref().expect("recovery lock"));
     }
     result
 }

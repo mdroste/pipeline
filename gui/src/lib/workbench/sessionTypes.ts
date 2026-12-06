@@ -32,6 +32,11 @@ export interface WorkbenchSession {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Whether the conversation has a message or an unsent draft. Only a
+   * project's conversation list sets it; other reads leave it out.
+   */
+  started?: boolean;
 }
 
 export interface Mutation<T> {

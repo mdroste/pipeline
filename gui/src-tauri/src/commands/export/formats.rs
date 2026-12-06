@@ -525,13 +525,9 @@ pub(super) async fn save_report_format(
     .map_err(|error| format!("Export failed: {error}"))?
 }
 
-/// A saved file's path as the UI shows it: canonical paths on Windows carry a
-/// verbatim prefix. Reveal canonicalizes it again.
-pub(super) fn display_path(path: &Path) -> String {
-    crate::file_viewer::system_path(path)
-        .to_string_lossy()
-        .into_owned()
-}
+// A saved file's path as the UI shows it: canonical paths on Windows carry a
+// verbatim prefix. Reveal canonicalizes it again.
+pub(super) use crate::file_viewer::display_path;
 
 #[cfg(test)]
 mod tests;

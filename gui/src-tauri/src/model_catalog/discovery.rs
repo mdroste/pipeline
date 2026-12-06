@@ -338,51 +338,57 @@ pub(super) async fn cli_catalog(
         _ => return Err(format!("Unknown CLI provider: {provider}")),
     };
     let mut catalog = base_catalog(provider, "cli", "installed_cli");
-    catalog.source_version = cli_version(program).await;
-    match provider {
-        "codex" => {
-            let requests = [
-                serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"pipeline","title":"Pipeline","version":env!("CARGO_PKG_VERSION")}}}),
-                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{"limit":100}}),
-            ];
-            let replies = rpc_exchange(
-                "codex",
-                &["app-server".into(), "--listen".into(), "stdio://".into()],
-                &requests,
-            )
-            .await?;
-            let result = &replies[1]["result"];
-            for item in result["data"].as_array().into_iter().flatten() {
-                let Some(id) = item["model"].as_str().or_else(|| item["id"].as_str()) else {
-                    continue;
-                };
-                let mut model = entry(id);
-                model.display_name = item["displayName"].as_str().unwrap_or(id).to_string();
-                model.description = item["description"].as_str().unwrap_or("").to_string();
-                model.is_default = item["isDefault"].as_bool().unwrap_or(false);
-                model.supported_efforts = item["supportedReasoningEfforts"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|effort| {
-                        effort["reasoningEffort"]
-                            .as_str()
-                            .or_else(|| effort.as_str())
-                    })
-                    .map(str::to_string)
-                    .collect();
-                if model.is_default {
-                    catalog.default_model = Some(id.to_string());
+    // `--version` and discovery are separate processes that share nothing, so
+    // they run side by side; the version check never fails.
+    let (source_version, discovered) = tokio::join!(cli_version(program), async {
+        match provider {
+            "codex" => {
+                let requests = [
+                    serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"pipeline","title":"Pipeline","version":env!("CARGO_PKG_VERSION")}}}),
+                    serde_json::json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{"limit":100}}),
+                ];
+                let replies = rpc_exchange(
+                    "codex",
+                    &["app-server".into(), "--listen".into(), "stdio://".into()],
+                    &requests,
+                )
+                .await?;
+                let result = &replies[1]["result"];
+                for item in result["data"].as_array().into_iter().flatten() {
+                    let Some(id) = item["model"].as_str().or_else(|| item["id"].as_str()) else {
+                        continue;
+                    };
+                    let mut model = entry(id);
+                    model.display_name = item["displayName"].as_str().unwrap_or(id).to_string();
+                    model.description = item["description"].as_str().unwrap_or("").to_string();
+                    model.is_default = item["isDefault"].as_bool().unwrap_or(false);
+                    model.supported_efforts = item["supportedReasoningEfforts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|effort| {
+                            effort["reasoningEffort"]
+                                .as_str()
+                                .or_else(|| effort.as_str())
+                        })
+                        .map(str::to_string)
+                        .collect();
+                    if model.is_default {
+                        catalog.default_model = Some(id.to_string());
+                    }
+                    catalog.models.push(model);
                 }
-                catalog.models.push(model);
             }
+            "claude" => {
+                let initialization = claude_sdk_initialize(mode).await?;
+                populate_claude_models(&mut catalog, &initialization)?;
+            }
+            _ => unreachable!(),
         }
-        "claude" => {
-            let initialization = claude_sdk_initialize(mode).await?;
-            populate_claude_models(&mut catalog, &initialization)?;
-        }
-        _ => unreachable!(),
-    }
+        Ok::<(), String>(())
+    });
+    catalog.source_version = source_version;
+    discovered?;
     catalog.roles = infer_roles(provider, &catalog.models);
     Ok(catalog)
 }

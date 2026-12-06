@@ -59,12 +59,31 @@ pub(in crate::pipeline::extract) fn source_line(attach: bool, prompt_path: &str)
     }
 }
 
+/// `source` parsed at most once per `run_llm_ranges` call and shared by its
+/// range calls, each of which splits its own copy. Holds None when the file
+/// isn't a readable PDF.
+type ParsedSource = std::sync::Arc<std::sync::OnceLock<Option<lopdf::Document>>>;
+
 /// A PDF holding only pages `start..=end` of `source`, written beside it, so
 /// a direct-API call sends the pages it transcribes rather than the whole
 /// document. None when the file can't be split (for example, encrypted);
 /// the caller then attaches the whole PDF.
+#[cfg(test)]
 fn page_excerpt(source: &Path, start: u32, end: u32) -> Option<tempfile::TempPath> {
-    let mut document = lopdf::Document::load(source).ok()?;
+    page_excerpt_from(source, &ParsedSource::default(), start, end)
+}
+
+/// `page_excerpt`, splitting a copy of `parsed`, which is filled from
+/// `source` on first use. A copy equals a fresh parse of the same file.
+fn page_excerpt_from(
+    source: &Path,
+    parsed: &ParsedSource,
+    start: u32,
+    end: u32,
+) -> Option<tempfile::TempPath> {
+    let mut document = parsed
+        .get_or_init(|| lopdf::Document::load(source).ok())
+        .clone()?;
     if document.is_encrypted() {
         return None;
     }
@@ -105,12 +124,13 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
     timeout_secs: u64,
     read_dirs: Vec<String>,
     settings: std::sync::Arc<crate::settings::Settings>,
+    parsed: ParsedSource,
 ) -> Result<std::collections::BTreeMap<u32, String>, String> {
     // Attach only this range's pages when the PDF can be split. The model
     // then numbers the excerpt's pages from 1, and they are mapped back.
     let excerpt = if attach && start > 0 && end >= start {
         let source = path.clone();
-        crate::run_scope::spawn_blocking(move || page_excerpt(&source, start, end))
+        crate::run_scope::spawn_blocking(move || page_excerpt_from(&source, &parsed, start, end))
             .await
             .ok()
             .flatten()
@@ -209,6 +229,8 @@ pub(super) async fn run_llm_ranges(
     read_dirs: &[String],
     settings: std::sync::Arc<crate::settings::Settings>,
 ) -> Result<(std::collections::BTreeMap<u32, String>, Vec<String>), String> {
+    // Parsed on the first range that splits the PDF, then dropped on return.
+    let parsed = ParsedSource::default();
     run_ranges(app, ranges, budget, |start, end, timeout| {
         request_llm_pages(
             app.clone(),
@@ -220,6 +242,7 @@ pub(super) async fn run_llm_ranges(
             timeout,
             read_dirs.to_vec(),
             settings.clone(),
+            parsed.clone(),
         )
     })
     .await
@@ -497,6 +520,24 @@ mod tests {
         let path = excerpt.to_path_buf();
         drop(excerpt);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn ranges_split_copies_of_one_shared_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("input.pdf");
+        std::fs::write(&source, numbered_pdf(20)).unwrap();
+        let parsed = ParsedSource::default();
+        let read = |path: tempfile::TempPath| std::fs::read(&path).unwrap();
+        for (start, end) in [(9, 12), (1, 8), (9, 12), (19, 21), (17, 20)] {
+            let shared = page_excerpt_from(&source, &parsed, start, end).map(read);
+            let fresh = page_excerpt(&source, start, end).map(read);
+            assert_eq!(shared, fresh, "pages {start}-{end}");
+        }
+        // Later ranges split the first parse rather than reading the file again.
+        std::fs::write(&source, b"not a pdf").unwrap();
+        assert!(page_excerpt_from(&source, &parsed, 1, 1).is_some());
+        assert!(page_excerpt(&source, 1, 1).is_none());
     }
 
     #[tokio::test]

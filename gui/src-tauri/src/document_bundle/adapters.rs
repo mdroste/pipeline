@@ -63,10 +63,9 @@ pub(super) fn add_tex_nodes(
     method: &str,
     graphics: &[(String, String, String)],
 ) {
-    let section_re = Regex::new(
+    let section_re = crate::regex_cache::regex(
         r"(?s)\\(?P<kind>section|subsection|subsubsection)\*?\{(?P<title>[^{}]{1,500})\}",
-    )
-    .unwrap();
+    );
     for capture in section_re.captures_iter(source) {
         let title = capture["title"].trim().to_string();
         let representation = DocumentRepresentation {
@@ -100,7 +99,8 @@ pub(super) fn add_tex_nodes(
             regex::escape(environment),
             regex::escape(environment)
         );
-        let regex = Regex::new(&pattern).unwrap();
+        // Built from a fixed list, so the cache stays bounded.
+        let regex = crate::regex_cache::regex(&pattern);
         for capture in regex.captures_iter(source) {
             let latex = capture.get(1).unwrap().as_str().trim().to_string();
             let equation = node(
@@ -127,7 +127,8 @@ pub(super) fn add_tex_nodes(
             regex::escape(kind),
             regex::escape(kind)
         );
-        let regex = Regex::new(&pattern).unwrap();
+        // Built from a fixed list, so the cache stays bounded.
+        let regex = crate::regex_cache::regex(&pattern);
         for capture in regex.captures_iter(source) {
             let body = capture.get(1).unwrap().as_str();
             let caption = extract_tex_command(body, &TEX_CAPTION).unwrap_or_default();
@@ -197,7 +198,7 @@ fn extract_tex_label(source: &str) -> Option<String> {
 }
 
 fn tex_graphic_names(source: &str) -> Vec<String> {
-    let regex = Regex::new(crate::pipeline::extract::TEX_GRAPHICS_PATTERN).unwrap();
+    let regex = crate::regex_cache::regex(crate::pipeline::extract::TEX_GRAPHICS_PATTERN);
     regex
         .captures_iter(source)
         .filter_map(|capture| capture.get(1))
@@ -269,8 +270,12 @@ pub(super) fn copy_tex_assets(
         if !seen.insert(rel_path.clone()) {
             continue;
         }
-        fs::copy(&source, run_dir.join(&rel_path))
-            .map_err(|error| format!("Failed to copy {}: {error}", source.display()))?;
+        fs::copy(&source, run_dir.join(&rel_path)).map_err(|error| {
+            format!(
+                "Failed to copy {}: {error}",
+                crate::file_viewer::display_path(&source)
+            )
+        })?;
         added.push((rel_path, raw.clone(), "figures".to_string()));
     }
     Ok(added)
@@ -639,7 +644,7 @@ pub(super) fn copy_docx_media_with_limits(
         if destination.exists() {
             return Err(format!(
                 "DOCX media destination already exists: {}",
-                destination.display()
+                crate::file_viewer::display_path(&destination)
             ));
         }
         fs::rename(&staged_destination, &destination)

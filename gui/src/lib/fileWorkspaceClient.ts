@@ -120,6 +120,17 @@ export interface FileAdapter {
   importFiles?: (directory: string, sources: string[]) => Promise<void>;
   /** Search the text of this folder's files. */
   search?: (query: string) => Promise<FileSearchResult>;
+  /** Where a listed path is on this computer, for Copy full path. */
+  absolutePath?: (path: string) => string;
+}
+
+/** A project-relative path under a folder on this computer, in its style. */
+export function pathUnder(root: string, path: string): string {
+  const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(root);
+  const separator = windows ? "\\" : "/";
+  const base = root.replace(/[\\/]+$/, "");
+  if (!path) return base;
+  return `${base}${separator}${windows ? path.replace(/\//g, "\\") : path}`;
 }
 export interface FileSearchMatch {
   path: string;

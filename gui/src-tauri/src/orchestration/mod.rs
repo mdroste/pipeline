@@ -82,8 +82,7 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
     if let Some(value) = INSTANCE.get() {
         return Ok(value.clone());
     }
-    let (store, lock) = tokio::task::spawn_blocking(|| {
-        use fs2::FileExt;
+    let (store, lock, idle) = tokio::task::spawn_blocking(|| {
         let root = Store::default_root()?;
         std::fs::create_dir_all(&root).map_err(err)?;
         let lock = std::fs::OpenOptions::new()
@@ -93,12 +92,15 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
             .write(true)
             .open(root.join("owner.lock"))
             .map_err(err)?;
-        lock.try_lock_exclusive().map_err(|_| {
+        lock.try_lock().map_err(|_| {
             "Another Pipeline instance owns task execution. Open that instance to manage tasks."
                 .to_string()
         })?;
         let store = Store::open(&root)?;
         store.recover()?;
+        // Parked below only once this process is the coordinator. A failed
+        // start drops it here and leaves the store as it did before.
+        let idle = store.connection().ok();
         if let Err(error) = adapters::reconcile_abandoned_reviews(&store) {
             eprintln!("Abandoned Review retention needs attention: {error}");
         }
@@ -108,7 +110,7 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
         if let Err(error) = crate::commands::orchestration::reconcile_failed_pins() {
             eprintln!("Review retention reconciliation needs attention: {error}");
         }
-        Ok::<_, String>((store, lock))
+        Ok::<_, String>((store, lock, idle))
     })
     .await
     .map_err(err)??;
@@ -130,6 +132,9 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
         _owner: lock,
         app: Some(app),
     });
+    if let Some(idle) = idle {
+        Store::hold_idle_connection(idle);
+    }
     let _ = INSTANCE.set(manager.clone());
     let runner = manager.clone();
     tokio::spawn(async move {
@@ -194,6 +199,7 @@ pub async fn shutdown() {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
     }
+    Store::close_idle_connection();
 }
 impl Coordinator {
     pub(crate) fn notify(&self) {

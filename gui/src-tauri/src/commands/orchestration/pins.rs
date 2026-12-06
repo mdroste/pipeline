@@ -44,20 +44,34 @@ fn reconcile(
     }
     std::fs::remove_file(path).map_err(|e| e.to_string())
 }
-pub(super) fn release_settled_failure(id: &str) -> Result<(), String> {
+fn release_settled_failure(root: &Path, id: &str) -> Result<(), String> {
     let active = owner().lock().unwrap_or_else(|e| e.into_inner());
+    let dir = root.join(id);
+    if !has_pin(&dir) {
+        return Ok(());
+    }
     let manifest = crate::runs::load_manifest(id)?;
     reconcile(
-        &crate::runs::runs_dir()?.join(id),
+        &dir,
         &manifest.status,
         active.as_ref().map(|(operation, _)| operation.as_str()),
         None,
     )
 }
+/// False only when `reconcile` would return `Ok` without a pin to release
+/// whatever the run's status: a real folder with no `.task-pin`. Nearly every
+/// run is one, so its manifest isn't read a second time. Anything uncertain
+/// takes the full path.
+fn has_pin(dir: &Path) -> bool {
+    let real_folder = std::fs::symlink_metadata(dir)
+        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink());
+    !real_folder || !matches!(dir.join(".task-pin").try_exists(), Ok(false))
+}
 pub fn reconcile_failed_pins() -> Result<(), String> {
     let mut errors = Vec::new();
+    let root = crate::runs::runs_dir()?;
     for run in crate::runs::list_runs()? {
-        if let Err(error) = release_settled_failure(&run.run_id) {
+        if let Err(error) = release_settled_failure(&root, &run.run_id) {
             errors.push(format!("{}: {error}", run.run_id));
         }
     }
@@ -78,13 +92,12 @@ pub fn is_pinned(id: &str) -> Result<bool, String> {
 /// prevents an old/cross-process writer from racing this decision. A Review
 /// with no pin has nothing to release, even if it has since been deleted.
 pub fn release_abandoned_pin(id: &str, operation: &str) -> Result<(), String> {
-    use fs2::FileExt as _;
     if !is_pinned(id)? {
         return Ok(());
     }
     let root = crate::runs::runs_dir()?;
     let lock = crate::runs::open_run_lock(&crate::runs::run_lock_path()?)?;
-    if lock.try_lock_exclusive().is_err() {
+    if lock.try_lock().is_err() {
         return Ok(());
     }
     let active = owner().lock().unwrap_or_else(|e| e.into_inner());
@@ -148,5 +161,16 @@ mod tests {
         assert!(pin.exists());
         reconcile(dir.path(), "interrupted", None, Some("a")).unwrap();
         assert!(!pin.exists());
+    }
+    #[test]
+    fn only_a_real_folder_without_a_pin_skips_the_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_pin(dir.path()));
+        std::fs::write(dir.path().join(".task-pin"), "a").unwrap();
+        assert!(has_pin(dir.path()));
+        assert!(has_pin(&dir.path().join("missing")));
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        assert!(has_pin(&file));
     }
 }

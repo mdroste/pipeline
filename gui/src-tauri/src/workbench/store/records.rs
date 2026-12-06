@@ -35,6 +35,11 @@ pub struct WorkbenchSession {
     pub archived_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Whether the conversation has a message or an unsent draft. Only a
+    /// project's conversation list sets it, so the list can leave out one
+    /// that was opened and never used while it stays open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -274,6 +279,7 @@ pub(super) fn read_session_row(row: &Row<'_>) -> rusqlite::Result<WorkbenchSessi
         archived_at: row.get(8)?,
         created_at: row.get(9)?,
         updated_at: row.get(10)?,
+        started: None,
     })
 }
 

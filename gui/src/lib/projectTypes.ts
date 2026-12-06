@@ -32,15 +32,6 @@ export interface HomeSettings {
   excludedNoteIds: string[];
   ignoredPaths: string[];
   layout: string;
-  /** One optional milestone as YYYY-MM-DD; absent on records saved before it existed. */
-  targetDate?: string | null;
-  targetLabel?: string;
-  /** What sort of paper this is (`projectKinds`); absent until chosen. */
-  kind?: string | null;
-  /** Where the paper stands (`projectStages`); absent until chosen. */
-  stage?: string | null;
-  /** The journal, conference, or funder the paper is meant for. */
-  venue?: string;
 }
 export interface FileEntry {
   path: string;

@@ -27,7 +27,7 @@ pub fn save_connection(
         .write(true)
         .open(store.root_path().join("connections.lock"))
         .map_err(err)?;
-    fs2::FileExt::try_lock_exclusive(&gate).map_err(|_| {
+    std::fs::File::try_lock(&gate).map_err(|_| {
         WorkbenchError::conflict("Another connection is being changed; retry shortly")
     })?;
     if !["git", "github", "overleaf", "dropbox"].contains(&settings.provider.as_str()) {

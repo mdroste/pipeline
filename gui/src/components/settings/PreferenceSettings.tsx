@@ -317,7 +317,7 @@ export function StartupSettings() {
       <SettingRow
         id="guided-setup"
         label="Guided setup"
-        description="Check your connections and installed tools, and open an example review."
+        description="Connect a model, choose how PDFs are read, find the research tools on this computer, and try an example review or project."
       >
         <button
           type="button"

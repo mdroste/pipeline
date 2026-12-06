@@ -85,6 +85,16 @@ describe("EnginesPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers Repair but not Uninstall where removal is not allowed", async () => {
+    invoke.mockResolvedValue([engine({ installed: true, version: "3.7.0" })]);
+    render(<EnginesPanel allowUninstall={false} />);
+    expect(await screen.findByText("installed v3.7.0")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Repair" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Uninstall" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("refreshes automatic GPU setup and preserves a successful CPU parser", async () => {
     const gpu = engine({
       id: "paddleocr-vl-gpu",
@@ -356,7 +366,7 @@ describe("EnginesPanel", () => {
       }),
     ).toHaveAttribute("aria-valuenow", "50");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Installation continues in the background if you leave Settings.",
+      "Installation continues in the background if you leave this page.",
     );
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     expect(

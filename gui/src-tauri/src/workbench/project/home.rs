@@ -29,42 +29,24 @@ pub struct ProjectHomeSettings {
     pub ignored_paths: Vec<String>,
     #[serde(default)]
     pub layout: String,
-    /// One optional milestone (for example a submission deadline) as YYYY-MM-DD.
-    #[serde(default)]
+    // Retired after 1.7.1: a deadline, kind, stage, and venue were typed in and
+    // shown back. Settings saved earlier hold them, and every settings form
+    // resends the body it read, so they are still read; they are never written
+    // again. A `"grant"` kind moves to the project's Assistants setting.
+    #[serde(default, skip_serializing)]
     pub target_date: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub target_label: String,
-    /// What sort of paper the project is, one of `PROJECT_KINDS`.
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub kind: Option<String>,
-    /// Where the paper stands, one of `PROJECT_STAGES`.
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub stage: Option<String>,
-    /// The journal, conference, or funder the paper is meant for.
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub venue: String,
 }
 impl RecordBody for ProjectHomeSettings {
     const KIND: &'static str = "home";
 }
-const PROJECT_KINDS: [&str; 8] = [
-    "empirical",
-    "theory",
-    "survey",
-    "methods",
-    "essay",
-    "grant",
-    "thesis",
-    "other",
-];
-const PROJECT_STAGES: [&str; 6] = [
-    "idea",
-    "drafting",
-    "ready",
-    "under_review",
-    "revising",
-    "accepted",
-];
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHome {
@@ -463,30 +445,6 @@ pub(super) fn save_home(
     {
         return Err(WorkbenchError::invalid("Invalid project preferences"));
     }
-    if settings.target_label.chars().count() > 80
-        || settings
-            .target_date
-            .as_deref()
-            .is_some_and(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err())
-    {
-        return Err(WorkbenchError::invalid(
-            "The target date must be a calendar date with a label of at most 80 characters",
-        ));
-    }
-    if settings.venue.chars().count() > 120
-        || settings
-            .kind
-            .as_deref()
-            .is_some_and(|kind| !PROJECT_KINDS.contains(&kind))
-        || settings
-            .stage
-            .as_deref()
-            .is_some_and(|stage| !PROJECT_STAGES.contains(&stage))
-    {
-        return Err(WorkbenchError::invalid(
-            "Choose a listed kind and stage, with a venue of at most 120 characters",
-        ));
-    }
     if let Some(id) = &settings.manuscript_revision_id {
         documents::revision(store, workspace_id, id)?;
     }
@@ -538,6 +496,9 @@ pub(super) fn save_home(
     for path in &settings.ignored_paths {
         files::relative(path)?;
     }
+    if settings.kind.as_deref() == Some("grant") || saved["kind"].as_str() == Some("grant") {
+        keep_grant_examples_first(store, workspace_id)?;
+    }
     put_body(
         store,
         workspace_id,
@@ -545,6 +506,32 @@ pub(super) fn save_home(
         expected,
         &settings,
     )
+}
+
+/// A project saved as a grant proposal under the retired kind has its
+/// conversations read grant proposals first. Saving its settings drops that
+/// kind, so the choice moves to the project's Assistants setting first, unless
+/// the project has made a choice there.
+fn keep_grant_examples_first(store: &Store, workspace_id: &str) -> WorkbenchResult<()> {
+    let config = research::load_config(store, Some(workspace_id))?;
+    if !matches!(
+        config.body.get(research::WRITING_EXAMPLES_KEY),
+        None | Some(Value::Null)
+    ) {
+        return Ok(());
+    }
+    let mut body = config.body;
+    body[research::WRITING_EXAMPLES_KEY] = json!("grant");
+    research::save_config(
+        store,
+        research::SaveWorkspaceConfigRequest {
+            workspace_id: Some(workspace_id.to_string()),
+            expected_revision: Some(config.revision),
+            body,
+            operation_id: super::id("writing-examples")?,
+        },
+    )?;
+    Ok(())
 }
 
 /// A project-relative path in the inventory's form: its parts joined with

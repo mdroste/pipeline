@@ -19,6 +19,15 @@ export const artifactClient = {
     invoke<PdfArtifactPage>("read_pdf_artifact_page", { runId, relPath, page }),
   pdfBytes: (runId: string, relPath?: string) =>
     invoke<string>("read_pdf_artifact_bytes", { runId, relPath }),
+  /** The same checked PDF bytes as binary. Tauri sends a raw response as an
+   * ArrayBuffer, or as a number array where the webview lacks binary IPC. */
+  pdfRaw: async (runId: string, relPath?: string) =>
+    new Uint8Array(
+      await invoke<ArrayBuffer | number[]>("read_pdf_artifact_raw", {
+        runId,
+        relPath,
+      }),
+    ),
   /** A `pipeline-file` token for a retained PDF or image. */
   stream: (runId: string, relPath: string) =>
     invoke<string>("open_run_artifact_stream", { runId, relPath }),

@@ -82,15 +82,10 @@ pub(super) fn session_lease(
         .write(true)
         .open(store.root_path().join(format!(".turn-{key}.lock")))
         .map_err(|e| WorkbenchError::storage("Failed to open conversation lease", e))?;
-    match fs2::FileExt::try_lock_exclusive(&file) {
+    match file.try_lock() {
         Ok(()) => Ok(Some(file)),
-        Err(e)
-            if e.kind() == std::io::ErrorKind::WouldBlock
-                || e.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
-        {
-            Ok(None)
-        }
-        Err(e) => Err(WorkbenchError::storage(
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(WorkbenchError::storage(
             "Failed to check conversation lease",
             e,
         )),

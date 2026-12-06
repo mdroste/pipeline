@@ -26,13 +26,6 @@ export function overviewFixture(
   session.draft = "Compare the estimates with the leave-one-out sample.";
   session.updatedAt = at(0.5);
   home.settings.body.manuscriptRevisionId = home.papers[0].revision!.id;
-  Object.assign(home.settings.body, {
-    stage: "revising",
-    kind: "empirical",
-    venue: "Journal of Applied Economics",
-    targetDate: new Date(Date.now() + 22 * 86400000).toISOString().slice(0, 10),
-    targetLabel: "R1 due",
-  });
   home.papers[0].paper.title = workspace.name;
   home.papers.forEach((p) => {
     p.revision!.capturedAt = at(1);
@@ -181,6 +174,7 @@ export function overviewFixture(
       ["refresh", "checkForChanges"].includes(args.request?.action ?? "")
     )
       return home;
+    if (command === "workbench_project_check_for_changes") return 1;
     return undefined;
   };
 }

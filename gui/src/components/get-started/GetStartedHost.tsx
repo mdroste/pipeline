@@ -10,23 +10,12 @@ import {
 } from "../../lib/getStarted";
 import { router } from "../../lib/router";
 import type { DepsReport } from "../../lib/settingsTypes";
+import useGuideStatus from "./useGuideStatus";
 
 // The guide and the sample Review load only when opened.
 const GetStartedSheet = lazy(() => import("./GetStartedSheet"));
 const ExampleReview = lazy(() => import("./ExampleReview"));
 const ExampleProject = lazy(() => import("./ExampleProject"));
-
-/** Focus a destination element once its lazily loaded page has rendered. */
-export function focusWhenPresent(id: string, attempts = 40) {
-  const target = document.getElementById(id);
-  if (target) {
-    target.scrollIntoView?.({ block: "center" });
-    target.focus({ preventScroll: true });
-    return;
-  }
-  if (attempts > 0)
-    window.setTimeout(() => focusWhenPresent(id, attempts - 1), 50);
-}
 
 /**
  * Owns when the Get started sheet and the Example Review are open. The sheet
@@ -52,19 +41,12 @@ export default function GetStartedHost({
     import.meta.env.MODE !== "e2e" && shouldOfferGetStarted() ? "setup" : null,
   );
   const [step, setStepState] = useState(() => readGetStarted()?.step ?? 0);
-  const [goal, setGoalState] = useState<"review" | "project">(
-    () => readGetStarted()?.goal ?? "review",
-  );
   const [pendingSettings, setPendingSettings] = useState(
     () => !!readGetStarted()?.pendingSettings,
   );
   const setStep = (value: number) => {
     setStepState(value);
     saveGetStarted({ step: value });
-  };
-  const setGoal = (value: "review" | "project") => {
-    setGoalState(value);
-    saveGetStarted({ goal: value });
   };
   const openSettings = async (section: string, targetId?: string) => {
     setView(null);
@@ -75,10 +57,12 @@ export default function GetStartedHost({
     });
     if (allowed) {
       setPendingSettings(true);
-      saveGetStarted({ pendingSettings: true, step, goal });
+      saveGetStarted({ pendingSettings: true, step });
     } else setView("setup");
   };
   const [returnToSetup, setReturnToSetup] = useState(false);
+  // Loads only while the guide is open; kept across a visit to an example.
+  const status = useGuideStatus(view === "setup");
 
   useEffect(
     () =>
@@ -130,9 +114,7 @@ export default function GetStartedHost({
         aria-label="Continue setup"
         className="fixed bottom-5 right-5 z-40 flex items-center gap-3 rounded-xl border border-line bg-raised p-3 text-ui-label shadow-ui-2"
       >
-        <span>
-          Continue setting up your {goal === "review" ? "review" : "project"}.
-        </span>
+        <span>Continue setting up Pipeline.</span>
         <button
           className="rounded-md bg-inverse px-3 py-2 text-on-inverse"
           onClick={() => {
@@ -152,8 +134,7 @@ export default function GetStartedHost({
   return (
     <Suspense fallback={null}>
       <GetStartedSheet
-        goal={goal}
-        onGoalChange={setGoal}
+        status={status}
         step={step}
         onStepChange={setStep}
         dependencies={dependencies}
@@ -166,19 +147,14 @@ export default function GetStartedHost({
         onOpenPdfSettings={() =>
           void openSettings("extraction", "workflow-extraction")
         }
-        onOpenExample={() => {
+        onOpenExampleReview={() => {
           setReturnToSetup(true);
           setView("example");
         }}
+        // The project walkthrough has no way back to the guide, so opening it
+        // finishes the guide.
+        onOpenExampleProject={() => leave(() => setView("project-example"))}
         onNewReview={() => leave(onNewReview)}
-        onOpenTemplate={(id) =>
-          leave(
-            () =>
-              void router.navigate({ page: "gallery" }).then((allowed) => {
-                if (allowed) focusWhenPresent(`gallery-${id}`);
-              }),
-          )
-        }
         onNewProject={() => leave(onNewProject)}
       />
     </Suspense>

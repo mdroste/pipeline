@@ -316,7 +316,7 @@
   display: flex;
   flex: 1 1 9rem;
   align-self: stretch;
-  gap: 0;
+  gap: 2px;
   min-width: 0;
   margin-left: 0.25rem;
   overflow-x: auto;
@@ -332,24 +332,19 @@
   align-items: center;
   gap: 0.125rem;
   max-width: 13.75rem;
+  margin-block: 0.25rem;
   padding: 0 0.25rem 0 0.625rem;
+  border-radius: var(--ui-radius-sm);
   color: var(--ui-muted);
 }
-.file-tab:hover {
+/* The open file takes the soft fill of a current tab (.ui-tab). */
+.file-tab:not([data-active="true"]):hover {
   color: var(--ui-text);
+  background: var(--ui-sunken);
 }
 .file-tab[data-active="true"] {
   color: var(--ui-text);
-}
-.file-tab[data-active="true"]::after {
-  position: absolute;
-  right: 0.375rem;
-  bottom: -0.0625rem;
-  left: 0.375rem;
-  height: 0.125rem;
-  border-radius: 0.125rem 0.125rem 0 0;
-  background: var(--ui-page-accent);
-  content: "";
+  background: var(--ui-border);
 }
 /* The name that follows a file dragged out of the list. */
 .file-drag-label {
@@ -382,9 +377,6 @@
   color: var(--ui-text);
   cursor: grabbing;
   transition: none;
-}
-.file-tabs[data-reordering] .file-tab[data-dragging]::after {
-  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .file-tabs[data-reordering] .file-tab {
@@ -421,7 +413,7 @@
   opacity: 1;
 }
 .file-tab-close:hover {
-  background: var(--ui-sunken);
+  background: color-mix(in srgb, var(--ui-text) 10%, transparent);
   color: var(--ui-text);
 }
 .file-tabbar-end {
@@ -959,11 +951,11 @@
   border-top: 1px solid var(--ui-border);
   border-left: 0;
 }
-/* Only the pane that files open into marks its file with the accent. */
+/* Only the pane that files open into marks its file at full strength. */
 .file-groups
   .file-group:not([data-focused="true"])
-  .file-tab[data-active="true"]::after {
-  background: var(--ui-border-strong);
+  .file-tab[data-active="true"] {
+  background: var(--ui-sunken);
 }
 /* Where a dragged tab would land. */
 .file-drop-hint {

@@ -95,8 +95,14 @@ pub fn search_folder(
     workspace_id: &str,
     checkpoint_id: Option<&str>,
 ) -> WorkbenchResult<PathBuf> {
-    scope(store, workspace_id)?;
-    base(store, workspace_id, checkpoint_id)
+    match checkpoint_id {
+        // `root` runs `scope`'s checks first, so it needs no separate scope.
+        None => root(store, workspace_id),
+        Some(_) => {
+            scope(store, workspace_id)?;
+            base(store, workspace_id, checkpoint_id)
+        }
+    }
 }
 /// One folder of the tree. `folder` comes from `search_folder`, so this walk
 /// holds no database worker, however slow the volume.

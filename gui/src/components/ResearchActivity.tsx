@@ -17,7 +17,8 @@ import PaneHeader from "../ui/PaneHeader";
 import WorkStatus from "../ui/WorkStatus";
 import Button from "../ui/Button";
 import WorkspaceMenu from "./WorkspaceMenu";
-import { MenuItem } from "../ui/Menu";
+import { MenuGroups, MenuItem } from "../ui/Menu";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import ReportIssueLink from "./ReportIssueLink";
 
 const QUEUE_REFRESH_MS = 1000;
@@ -40,6 +41,33 @@ const groups: { key: WorkGroup; label: string }[] = [
   { key: "waiting", label: "Scheduled / paused" },
   { key: "finished", label: "Recently finished" },
 ];
+
+/** The one action list for an activity row: its ⋯ menu and its right-click
+ * menu show these items, in this order. */
+function ActivityMenuItems({
+  item,
+  stopping,
+  onStop,
+}: {
+  item: ActivityRow;
+  stopping: boolean;
+  onStop: (item: ActivityRow) => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [<MenuItem onSelect={item.open}>Open</MenuItem>],
+        [
+          item.stop && (
+            <MenuItem danger disabled={stopping} onSelect={() => onStop(item)}>
+              {stopping ? "Stopping…" : "Stop turn"}
+            </MenuItem>
+          ),
+        ],
+      ]}
+    />
+  );
+}
 
 export default function ResearchActivity({
   onClose,
@@ -66,6 +94,16 @@ export default function ResearchActivity({
   const [reviewError, setReviewError] = useState("");
   const [actionError, setActionError] = useState("");
   const [stopping, setStopping] = useState<string | null>(null);
+  const menu = useContextMenu<ActivityRow>();
+  const stopTurn = (item: ActivityRow) => {
+    if (!item.stop) return;
+    setStopping(item.id);
+    setActionError("");
+    void item
+      .stop()
+      .catch((e) => setActionError(workbenchErrorMessage(e)))
+      .finally(() => setStopping(null));
+  };
   const refresh = async () => {
     const [a, t] = await Promise.allSettled([
       programClient.activity(),
@@ -295,7 +333,12 @@ export default function ResearchActivity({
           <section key={group.key} aria-label={group.label} className="mb-6">
             <h2 className="ui-page-label">{group.label}</h2>
             {visible.map((item) => (
-              <article key={item.id} className="ui-page-row">
+              <article
+                key={item.id}
+                className="ui-page-row"
+                onContextMenu={menu.onContextMenu(item)}
+                onKeyDown={(event) => menu.onMenuKey(item, event)}
+              >
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="min-w-0 flex-1 basis-48">
                     <h3 className="break-words">{item.title}</h3>
@@ -314,21 +357,11 @@ export default function ResearchActivity({
                   </Button>
                   {item.stop && (
                     <WorkspaceMenu label={`Actions for ${item.title}`}>
-                      <MenuItem
-                        danger
-                        disabled={stopping === item.id}
-                        onSelect={() => {
-                          setStopping(item.id);
-                          setActionError("");
-                          void item.stop!()
-                            .catch((e) =>
-                              setActionError(workbenchErrorMessage(e)),
-                            )
-                            .finally(() => setStopping(null));
-                        }}
-                      >
-                        {stopping === item.id ? "Stopping…" : "Stop turn"}
-                      </MenuItem>
+                      <ActivityMenuItems
+                        item={item}
+                        stopping={stopping === item.id}
+                        onStop={stopTurn}
+                      />
                     </WorkspaceMenu>
                   )}
                 </div>
@@ -359,6 +392,18 @@ export default function ResearchActivity({
           No activity yet.
         </p>
       )}
+      <ContextMenu
+        menu={menu}
+        label={`Actions for ${menu.target?.title ?? "this item"}`}
+      >
+        {menu.target && (
+          <ActivityMenuItems
+            item={menu.target}
+            stopping={stopping === menu.target.id}
+            onStop={stopTurn}
+          />
+        )}
+      </ContextMenu>
     </aside>
   );
 }

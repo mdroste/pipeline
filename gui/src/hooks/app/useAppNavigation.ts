@@ -12,7 +12,7 @@ import type { AppPage } from "../../components/NavRail";
 import type { SettingsSection } from "../../components/SettingsPage";
 import { appEvents } from "../../lib/appEvents";
 import { startupRoute } from "../../lib/appPreferences";
-import { router, type AppRoute } from "../../lib/router";
+import { router, type AppRoute, type AutomationView } from "../../lib/router";
 import type { ArtifactSelectionTarget } from "../../lib/artifactTypes";
 import { loadDeskLayout, saveDeskLayout } from "../../lib/deskLayout";
 import { forgetActiveWorkflowDraft } from "../../lib/workflowDraftRecovery";
@@ -45,6 +45,8 @@ export function useAppNavigation() {
     route.page === "tasks" ? (route.discoveryId ?? null) : null;
   const automatePath =
     route.page === "tasks" ? (route.automatePath ?? null) : null;
+  const automationView = route.page === "tasks" ? route.view : undefined;
+  const createAutomation = route.page === "tasks" && route.create === true;
   const [taskEntryRequest, setTaskEntryRequest] = useState(0);
   const workspaceSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const registerWorkspaceSave = useCallback(
@@ -312,6 +314,17 @@ export function useAppNavigation() {
     await router.navigate({ page: "tasks", taskId: id });
   };
 
+  const openAutomations = async (view: AutomationView) => {
+    await router.navigate({
+      page: "tasks",
+      ...(view !== "active" ? { view } : {}),
+    });
+  };
+
+  const newAutomation = async () => {
+    await router.navigate({ page: "tasks", create: true });
+  };
+
   return {
     route,
     page,
@@ -320,6 +333,8 @@ export function useAppNavigation() {
     taskId,
     discoveryId,
     automatePath,
+    automationView,
+    createAutomation,
     taskEntryRequest,
     setTaskEntryRequest,
     registerWorkspaceSave,
@@ -356,6 +371,8 @@ export function useAppNavigation() {
     openHistoryRun,
     openActivityProject,
     openActivityTask,
+    openAutomations,
+    newAutomation,
   };
 }
 

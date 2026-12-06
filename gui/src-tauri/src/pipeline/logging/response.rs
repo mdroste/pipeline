@@ -1,5 +1,5 @@
 //! Bounded response previews for the Review console, independent of verbose logs.
-use super::{current, write_to_sink};
+use super::{current, current_pass, write_to_sink};
 use crate::emit::EventBus;
 use std::time::{Duration, Instant};
 
@@ -37,6 +37,7 @@ fn emit_snapshot(app: &EventBus, text: &str, state: &str, truncated: bool) {
         "pipeline:log",
         serde_json::json!({
             "line": line, "level": level, "session": session.id, "label": session.label,
+            "pass": current_pass(),
             "response": { "text": text, "state": state, "truncated": truncated || cut }
         }),
     )

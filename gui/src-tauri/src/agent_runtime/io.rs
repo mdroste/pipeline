@@ -20,7 +20,9 @@ where
     R: tokio::io::AsyncBufRead + Unpin,
 {
     use tokio::io::AsyncBufReadExt as _;
-    let mut bytes = Vec::with_capacity(limit.min(64 * 1024));
+    // Grown to the line's length: a fixed 64 KiB reservation per line stayed
+    // in every returned `String`, including the 50 lines a stderr tail keeps.
+    let mut bytes = Vec::new();
     let mut truncated = false;
     loop {
         let available = reader.fill_buf().await?;

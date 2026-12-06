@@ -21,7 +21,6 @@ import {
 import { repositoryBlock } from "./project-overview/repository";
 import { roundBlock, syncBlock } from "./project-overview/review";
 import { sinceBlock } from "./project-overview/since";
-import { targetSummary } from "./project-overview/target";
 import { underRoot } from "./project-overview/projectPaths";
 import type { OverviewBlock, ProjectSignals } from "./project-overview/types";
 
@@ -647,7 +646,7 @@ describe("where you left off", () => {
   });
 });
 
-describe("brief and target", () => {
+describe("brief", () => {
   it("never puts a proposed note in the brief", () => {
     const data = home({
       notes: [
@@ -668,17 +667,6 @@ describe("brief and target", () => {
     });
     data.settings.body.briefNoteIds = ["proposed"];
     expect(briefNotes(data)).toEqual([]);
-  });
-
-  it("counts days to an optional target date", () => {
-    const now = new Date(2026, 9, 1, 15);
-    expect(targetSummary({}, now)).toBeNull();
-    expect(
-      targetSummary({ targetDate: "2026-10-15", targetLabel: " " }, now),
-    ).toMatchObject({ label: "Target", days: 14 });
-    expect(
-      targetSummary({ targetDate: "2026-09-30", targetLabel: "R&R" }, now),
-    ).toMatchObject({ label: "R&R", days: -1 });
   });
 });
 
@@ -883,8 +871,8 @@ describe("arranging attention", () => {
   const ids = (block: { rows: { id: string }[] } | null) =>
     block?.rows.map((item) => item.id) ?? null;
 
-  it("keeps blockers first regardless of stage and excludes progress statements", () => {
-    const arranged = arrangeOverview(home(), blocks(), "revising");
+  it("keeps blockers first and excludes progress statements", () => {
+    const arranged = arrangeOverview(home(), blocks());
     expect(arranged.next).toBeNull();
     expect(ids(arranged.needs)).toEqual([
       "build",
@@ -893,9 +881,6 @@ describe("arranging attention", () => {
       "undrafted",
     ]);
     expect(arranged.blocks.map(ids)).toEqual([["progress"]]);
-    expect(arrangeOverview(home(), blocks(), "drafting").needs).toEqual(
-      arranged.needs,
-    );
   });
 
   it("gathers everything waiting on the researcher in one list", () => {
@@ -909,11 +894,11 @@ describe("arranging attention", () => {
       },
       { body: { state: "isolated", instruction: "Not ready" } },
     ] as never;
-    const arranged = arrangeOverview(data, [syncBlock(data)!], "drafting");
+    const arranged = arrangeOverview(data, [syncBlock(data)!]);
     expect(ids(arranged.needs)).toEqual(["recovery", "edit-edit"]);
     expect(arranged.needs?.rows[1].text).toBe("Tighten the introduction");
     expect(arranged.blocks).toEqual([]);
-    expect(arrangeOverview(home(), [], "drafting").needs).toBeNull();
+    expect(arrangeOverview(home(), []).needs).toBeNull();
   });
 });
 

@@ -14,6 +14,7 @@ import {
 } from "../../lib/fileKinds";
 import { confirmDialog, notify } from "../DialogService";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { SHOW_IN_FOLDER } from "../../lib/platform";
 import {
   EmptyState,
   IconButton,
@@ -261,7 +262,7 @@ export default function FilePane({
               )}
               {adapter.reveal && (
                 <button className="file-action" onClick={onReveal}>
-                  Reveal in folder
+                  {SHOW_IN_FOLDER}
                 </button>
               )}
             </span>
@@ -482,7 +483,7 @@ export default function FilePane({
             <MenuItem onSelect={onExternal}>Open externally</MenuItem>
           )}
           {adapter.reveal && (
-            <MenuItem onSelect={onReveal}>Reveal in folder</MenuItem>
+            <MenuItem onSelect={onReveal}>{SHOW_IN_FOLDER}</MenuItem>
           )}
         </Menu>
       </div>

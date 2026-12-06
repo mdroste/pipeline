@@ -309,15 +309,24 @@ fn write_rebuilt_page(
     }
     let target = destination.join(relative);
     if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create '{}': {error}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "Could not create '{}': {error}",
+                crate::file_viewer::display_path(parent)
+            )
+        })?;
     }
     std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&target)
         .and_then(|mut file| file.write_all(&bytes))
-        .map_err(|error| format!("Could not create '{}': {error}", target.display()))?;
+        .map_err(|error| {
+            format!(
+                "Could not create '{}': {error}",
+                crate::file_viewer::display_path(&target)
+            )
+        })?;
     *remaining -= size;
     Ok(())
 }

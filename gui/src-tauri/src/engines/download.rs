@@ -185,7 +185,7 @@ impl Job<'_> {
 }
 
 fn download_client(https_only: bool) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::http_client::builder()
         .https_only(https_only)
         .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
         .connect_timeout(CONNECT_TIMEOUT)

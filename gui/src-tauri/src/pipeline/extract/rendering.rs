@@ -58,8 +58,12 @@ pub fn render_pdf_page_preview(
     let pdf_str = pdf
         .to_str()
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", pdf.display()))?;
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("Failed to create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "Failed to create {}: {e}",
+            crate::file_viewer::display_path(out_dir)
+        )
+    })?;
     let prefix = out_dir.join("page");
     let prefix_str = prefix
         .to_str()
@@ -101,7 +105,12 @@ pub fn render_pdf_page_preview(
     }
 
     let names: Vec<String> = fs::read_dir(out_dir)
-        .map_err(|e| format!("Failed to list {}: {e}", out_dir.display()))?
+        .map_err(|e| {
+            format!(
+                "Failed to list {}: {e}",
+                crate::file_viewer::display_path(out_dir)
+            )
+        })?
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
         .filter(|name| name.starts_with("page-") && name.ends_with(".jpg"))
@@ -168,8 +177,12 @@ pub fn render_retained_pdf_page(
     let pdf_str = pdf
         .to_str()
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", pdf.display()))?;
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("Failed to create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "Failed to create {}: {e}",
+            crate::file_viewer::display_path(out_dir)
+        )
+    })?;
     let prefix = out_dir.join("page");
     let prefix_str = prefix
         .to_str()
@@ -205,7 +218,12 @@ pub fn render_retained_pdf_page(
     }
     // pdftoppm pads the number to the document's page count.
     fs::read_dir(out_dir)
-        .map_err(|e| format!("Failed to list {}: {e}", out_dir.display()))?
+        .map_err(|e| {
+            format!(
+                "Failed to list {}: {e}",
+                crate::file_viewer::display_path(out_dir)
+            )
+        })?
         .flatten()
         .map(|entry| entry.path())
         .find(|path| {
@@ -228,8 +246,12 @@ pub(super) fn render_pdf_pages_with_profile(
     let pdf_str = pdf
         .to_str()
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", pdf.display()))?;
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("Failed to create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "Failed to create {}: {e}",
+            crate::file_viewer::display_path(out_dir)
+        )
+    })?;
     let prefix = out_dir.join("page");
     let prefix_str = prefix
         .to_str()
@@ -268,7 +290,12 @@ pub(super) fn render_pdf_pages_with_profile(
         return Err(format!("pdftoppm failed: {}{suffix}", stderr.trim()));
     }
     let mut names: Vec<String> = fs::read_dir(out_dir)
-        .map_err(|e| format!("Failed to list {}: {e}", out_dir.display()))?
+        .map_err(|e| {
+            format!(
+                "Failed to list {}: {e}",
+                crate::file_viewer::display_path(out_dir)
+            )
+        })?
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
         .filter(|n| n.starts_with("page") && n.ends_with(extension))

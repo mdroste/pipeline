@@ -175,8 +175,9 @@ export function useProjectSurfaceData(
   // show "Saving…", or clear an error the researcher is reading.
   const backgroundRefresh = useCallback(() => {
     if (busyRef.current || background.current) return;
+    // The inventory itself is re-read by `refresh`, so this check returns none.
     const checked: Promise<void> = projectClient
-      .mutate(workspaceId, { action: "checkForChanges" })
+      .checkForChanges(workspaceId)
       .then(() => {
         if (visible) return refresh();
       })

@@ -4,8 +4,8 @@ use super::*;
 use std::ops::Range;
 
 fn frame_ranges(source: &str) -> Vec<Range<usize>> {
-    let command = Regex::new(r"\\begin\s*\{frame\}|\\frame\b").unwrap();
-    let end_frame = Regex::new(r"\\end\s*\{frame\}").unwrap();
+    let command = crate::regex_cache::regex(r"\\begin\s*\{frame\}|\\frame\b");
+    let end_frame = crate::regex_cache::regex(r"\\end\s*\{frame\}");
     let mut ranges = Vec::new();
     // Definitions in the preamble are not presented frames.
     let mut consumed = source
@@ -85,8 +85,7 @@ fn visible_beamer(source: &str) -> Option<String> {
             visible.push('\n');
         }
     }
-    Regex::new(r"\\documentclass\s*(?:\[[^\]]*\]\s*)?\{beamer\}")
-        .unwrap()
+    crate::regex_cache::regex(r"\\documentclass\s*(?:\[[^\]]*\]\s*)?\{beamer\}")
         .is_match(&visible)
         .then_some(visible)
 }

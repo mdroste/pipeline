@@ -30,6 +30,15 @@ beforeEach(() => {
 });
 const coach = () =>
   within(screen.getByRole("complementary", { name: "Review tutorial" }));
+// Clicks the coach's forward button and checks which step it reached.
+async function advance(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+  name = "Next",
+) {
+  await user.click(coach().getByRole("button", { name }));
+  expect(coach().getByRole("heading", { name: title })).toBeVisible();
+}
 const navigate = vi.fn();
 function TutorialRail({ collapsed = false }: { collapsed?: boolean }) {
   const surface = useExampleReviewSurface();
@@ -58,25 +67,23 @@ function TutorialHost({ collapsed }: { collapsed: boolean }) {
     </ExampleReviewSurfaceProvider>
   );
 }
+/** Home's Review button, which starts the walkthrough's review. */
+const HOME_REVIEW = /^Review Feedback on a document$/;
 async function setupToPreview(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     within(screen.getByTestId("example-review")).getByRole("button", {
-      name: /New review$/,
+      name: HOME_REVIEW,
     }),
   );
   await screen.findByDisplayValue("Paper Review");
-  await user.click(
-    coach().getByRole("button", { name: "Next: review design" }),
-  );
-  await user.click(coach().getByRole("button", { name: "Next: instructions" }));
+  await advance(user, "The review design");
+  await advance(user, "Additional instructions");
   const note = screen.getByRole("textbox", { name: "Additional instructions" });
   await user.clear(note);
   await user.type(note, "Check the event-study assumptions.");
-  await user.click(coach().getByRole("button", { name: "Next: models" }));
+  await advance(user, "Models");
   await screen.findAllByText("Example model", { selector: "option" });
-  await user.click(
-    coach().getByRole("button", { name: "Continue to preview" }),
-  );
+  await advance(user, "Preview before starting");
   await user.click(screen.getByRole("button", { name: "Preview" }));
 }
 
@@ -140,11 +147,13 @@ it.each([false, true])(
     expect(
       screen.getByRole("heading", { name: "What would you like to do?" }),
     ).toBeVisible();
-    const resume = screen.getByRole("button", { name: /A review is running/ });
+    const resume = screen.getByRole("button", {
+      name: /^port-harlan-brt\.pdf Example review Running$/,
+    });
     expect(resume.closest("[inert]")).toBeNull();
     expect(
       within(screen.getByTestId("example-review"))
-        .getByRole("button", { name: /New review$/ })
+        .getByRole("button", { name: HOME_REVIEW })
         .closest("[inert]"),
     ).not.toBeNull();
     await user.click(resume);
@@ -157,15 +166,15 @@ it.each([false, true])(
     // Back can revisit the detour and resume the same sample again.
     await user.click(coach().getByRole("button", { name: "Back" }));
     await user.click(
-      screen.getByRole("button", { name: /A review is running/ }),
+      screen.getByRole("button", { name: /^port-harlan-brt\.pdf/ }),
     );
-    await user.click(
-      coach().getByRole("button", { name: "Fast-forward example" }),
-    );
-    expect(screen.getByText("Validate Feedback")).toBeVisible();
-    await user.click(
-      coach().getByRole("button", { name: "Finish example review" }),
-    );
+    await advance(user, "Merging and checking", "Skip ahead");
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Review steps" }),
+      ).getByText("Validate Feedback"),
+    ).toBeVisible();
+    await advance(user, "The review is finished", "Finish the run");
     await user.click(screen.getByRole("button", { name: "Open report" }));
     await screen.findByRole("heading", {
       name: "Correctness and Internal Consistency",
@@ -190,7 +199,7 @@ it.each([false, true])(
       "true",
     );
     await screen.findByRole("heading", { name: "Page 6" }, { timeout: 5000 });
-    await user.click(coach().getByRole("button", { name: "Explore results" }));
+    await advance(user, "Try it with your own paper", "Explore on your own");
     expect(screen.getByText("Tutorial complete")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: /Findings/ }));
     expect(
@@ -217,7 +226,7 @@ it("keeps off-target actions inert, supports Back, and resets the sample on repl
       return new DOMRect();
     });
   render(<ExampleReview onClose={() => {}} />);
-  const other = screen.getByRole("button", { name: /New conversation$/ });
+  const other = screen.getByRole("button", { name: /^Projects / });
   expect(other.closest("[inert]")).not.toBeNull();
   await setupToPreview(user);
   await waitFor(() =>
@@ -231,8 +240,8 @@ it("keeps off-target actions inert, supports Back, and resets the sample on repl
     screen.queryByRole("region", { name: "Ready to start" }),
   ).not.toBeInTheDocument();
   await user.click(coach().getByRole("button", { name: "Restart" }));
-  expect(screen.getByRole("button", { name: /New review$/ })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /New review$/ }));
+  expect(screen.getByRole("button", { name: HOME_REVIEW })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: HOME_REVIEW }));
   expect(
     screen.getByRole("textbox", { name: "Additional instructions" }),
   ).not.toHaveValue("Check the event-study assumptions.");
@@ -287,11 +296,9 @@ it("blocks live-app shortcuts while keeping editing shortcuts available", async 
   const { unmount } = render(<ExampleReview onClose={() => {}} />);
   fireEvent.keyDown(document, { key: "n", ctrlKey: true });
   expect(liveShortcut).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: /New review$/ }));
-  await user.click(
-    coach().getByRole("button", { name: "Next: review design" }),
-  );
-  await user.click(coach().getByRole("button", { name: "Next: instructions" }));
+  await user.click(screen.getByRole("button", { name: HOME_REVIEW }));
+  await advance(user, "The review design");
+  await advance(user, "Additional instructions");
   liveShortcut.mockClear();
   const note = screen.getByRole("textbox", { name: "Additional instructions" });
   expect(fireEvent.keyDown(note, { key: "a", ctrlKey: true })).toBe(true);

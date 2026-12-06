@@ -51,7 +51,7 @@ export default function TutorialCoach({
   const title = useRef<HTMLHeadingElement>(null);
   const complete = step === steps.length;
   const guide = steps[Math.min(step, steps.length - 1)];
-  const { rect, position } = useTutorialSpotlight(
+  const { rect, glide, position } = useTutorialSpotlight(
     root,
     coach,
     complete ? null : guide.target,
@@ -68,30 +68,25 @@ export default function TutorialCoach({
   }, [step]);
   return (
     <>
-      {!complete && (
-        <>
-          <svg
-            className="review-tutorial-mask"
-            aria-hidden="true"
-            width="100%"
-            height="100%"
+      {/* The spotlight's own shadow dims the rest of the window, so the
+          clear area always moves with the ring. */}
+      <div
+        className="review-tutorial-backdrop"
+        data-state={complete ? "closed" : "open"}
+        aria-hidden="true"
+      >
+        {rect ? (
+          <div
+            className="review-tutorial-spotlight"
+            data-glide={glide || undefined}
+            style={rect}
           >
-            <path
-              fillRule="evenodd"
-              d={`M0 0H${window.innerWidth}V${window.innerHeight}H0Z ${rect ? `M${rect.left} ${rect.top}v${rect.height}h${rect.width}v-${rect.height}Z` : ""}`}
-            />
-          </svg>
-          {rect && (
-            <div
-              className="review-tutorial-spotlight"
-              style={rect}
-              aria-hidden="true"
-            >
-              <span className="review-tutorial-beacon" />
-            </div>
-          )}
-        </>
-      )}
+            <span className="review-tutorial-beacon" />
+          </div>
+        ) : (
+          <div className="review-tutorial-mask" />
+        )}
+      </div>
       <aside
         ref={coach}
         className={`review-tutorial-coach ${complete ? "is-complete" : ""}`}
@@ -129,7 +124,7 @@ export default function TutorialCoach({
         </h2>
         <p>
           {complete
-            ? "Keep exploring the sample, or finish to return to your workspace."
+            ? "You can keep exploring the example. Finishing returns you to where you were."
             : guide.body}
         </p>
         <div className="review-tutorial-actions">

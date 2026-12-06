@@ -125,7 +125,7 @@ pub(crate) async fn extract_paddle_full(
         settings.pdf_extraction_timeout_secs,
     );
     let total_timeout = std::time::Duration::from_secs(budget_secs);
-    let baseline = Some(baseline);
+    let mut baseline = Some(baseline);
     let root = paddle_full_cache_root(hash)
         .ok_or_else(|| "Could not create PaddleOCR-VL full-parser cache path".to_string())?;
     fs::create_dir_all(&root)
@@ -134,11 +134,35 @@ pub(crate) async fn extract_paddle_full(
     let target = root.join(&fingerprint);
     let structure_path = target.join(PADDLE_FULL_STRUCTURE_FILE);
     if settings.reuse_pdf_extraction_cache && structure_path.is_file() {
-        let text = read_utf8_capped(&structure_path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
-        if let Ok(structure) = serde_json::from_str::<PaddleStructure>(&text) {
-            if let Ok(extraction) =
-                full_parser_extraction_from_structure(&structure, path, hash, baseline.as_deref())
-            {
+        // Reading and parsing a multi-MB cache stays off the async workers. The
+        // baseline goes along and comes back for a fresh parse.
+        let (returned, cached) = {
+            let (structure_path, path, hash) =
+                (structure_path.clone(), path.to_path_buf(), hash.to_string());
+            crate::run_scope::spawn_blocking(move || {
+                let cached =
+                    read_utf8_capped(&structure_path, crate::pipeline::claude::MAX_STDOUT_BYTES)
+                        .map(|text| {
+                            serde_json::from_str::<PaddleStructure>(&text)
+                                .ok()
+                                .and_then(|structure| {
+                                    full_parser_extraction_from_structure(
+                                        &structure,
+                                        &path,
+                                        &hash,
+                                        baseline.as_deref(),
+                                    )
+                                    .ok()
+                                })
+                        });
+                (baseline, cached)
+            })
+            .await
+            .unwrap_or_else(|join| std::panic::resume_unwind(join.into_panic()))
+        };
+        baseline = returned;
+        {
+            if let Some(extraction) = cached? {
                 // Cache bookkeeping must never fail a successful extraction,
                 // nor leave another parse's figures recorded as this one's.
                 if let Err(error) = activate_paddle_full_cache(&root, &fingerprint) {
@@ -293,12 +317,24 @@ pub(crate) async fn extract_paddle_full(
     for line in paddle_diagnostic_lines(&stderr, 50) {
         extraction_log(app, format!("PaddleOCR parser: {line}"));
     }
-    let structure_text =
-        read_utf8_capped(&staged_structure, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
-    let structure: PaddleStructure = serde_json::from_str(&structure_text)
-        .map_err(|error| format!("Failed to parse managed full-parser output: {error}"))?;
-    let mut extraction =
-        full_parser_extraction_from_structure(&structure, path, hash, baseline.as_deref())?;
+    // Off the async workers: the output can be many MB of JSON.
+    let (mut extraction, structured_pages) = {
+        let (staged_structure, path, hash) = (
+            staged_structure.clone(),
+            path.to_path_buf(),
+            hash.to_string(),
+        );
+        crate::run_scope::spawn_blocking(move || {
+            let structure_text =
+                read_utf8_capped(&staged_structure, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
+            let structure: PaddleStructure = serde_json::from_str(&structure_text)
+                .map_err(|error| format!("Failed to parse managed full-parser output: {error}"))?;
+            full_parser_extraction_from_structure(&structure, &path, &hash, baseline.as_deref())
+                .map(|extraction| (extraction, structure.pages.len()))
+        })
+        .await
+        .unwrap_or_else(|join| std::panic::resume_unwind(join.into_panic()))?
+    };
 
     // The parse is finished and verified; saving it for reuse and figures is
     // best effort and never costs the review its text.
@@ -324,7 +360,7 @@ pub(crate) async fn extract_paddle_full(
         app,
         format!(
             "PaddleOCR-VL Full Parser: completed {} structured page(s) in {:.1}s",
-            structure.pages.len(),
+            structured_pages,
             started.elapsed().as_secs_f64()
         ),
     );

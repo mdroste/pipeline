@@ -179,7 +179,10 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
             if let Some(path) = preprocessing_log.as_ref() {
                 crate::pipeline::logging::emit(
                     app,
-                    format!("Preprocessing log retained at {}", path.display()),
+                    format!(
+                        "Preprocessing log retained at {}",
+                        crate::file_viewer::display_path(path)
+                    ),
                 );
             }
             return Err(error);

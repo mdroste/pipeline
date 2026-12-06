@@ -170,10 +170,23 @@ pub(super) fn put_checked(
         ));
     }
     tx.commit().map_err(err)?;
-    record(store, workspace_id, object_id, kind)
+    // The row just written, without reading it back: the same checks `record`
+    // runs, then the body parsed from the same text `read_record` would read.
+    // No trigger rewrites `project_records`.
+    scope(store, workspace_id)?;
+    valid_id(object_id)?;
+    Ok(ProjectRecord {
+        id: object_id.into(),
+        workspace_id: workspace_id.into(),
+        kind: kind.into(),
+        revision: expected + 1,
+        body: serde_json::from_str(&encoded).map_err(err)?,
+        updated_at: timestamp,
+    })
 }
 pub(super) fn decode<T: serde::de::DeserializeOwned>(record: &ProjectRecord) -> WorkbenchResult<T> {
-    serde_json::from_value(record.body.clone()).map_err(err)
+    // Deserialize from the borrowed body rather than a deep copy of it.
+    T::deserialize(&record.body).map_err(err)
 }
 
 pub fn anchor_read(store: &Store, ws: &str, anchor_id: &str) -> WorkbenchResult<ProjectRecord> {

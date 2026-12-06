@@ -90,11 +90,7 @@ export function attentionRows(
 
 export const NEXT_LIMIT = 3;
 /** Compatibility adapter for callers which inspect the remaining blocks. */
-export function arrangeOverview(
-  data: ProjectHome,
-  blocks: OverviewBlock[],
-  _stage?: string | null,
-) {
+export function arrangeOverview(data: ProjectHome, blocks: OverviewBlock[]) {
   const rows = attentionRows(data, blocks);
   const moved = new Set(rows.map((row) => row.id));
   return {

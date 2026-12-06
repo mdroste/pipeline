@@ -7,13 +7,14 @@ import {
   readFlappyHighScore,
 } from "../lib/flappyScore";
 
+import { collides } from "./flappy/collision";
 import { drawWorld } from "./flappy/render";
+import { verdictFor } from "./flappy/verdict";
 import {
   WIDTH,
   HEIGHT,
   GROUND_Y,
   BIRD_X,
-  BIRD_RADIUS,
   PIPE_WIDTH,
   PIPE_GAP,
   PIPE_SPEED,
@@ -368,24 +369,6 @@ function PilotPortrait({ skin }: { skin: CharacterSkin }) {
   );
 }
 
-function collides(world: World): boolean {
-  if (world.birdY - BIRD_RADIUS <= 0 || world.birdY + BIRD_RADIUS >= GROUND_Y) {
-    return true;
-  }
-  return world.pipes.some((pipe) => {
-    const overlapsHorizontally =
-      BIRD_X + BIRD_RADIUS > pipe.x &&
-      BIRD_X - BIRD_RADIUS < pipe.x + PIPE_WIDTH;
-    if (!overlapsHorizontally) return false;
-    const gapTop = pipe.gapY - PIPE_GAP / 2;
-    const gapBottom = pipe.gapY + PIPE_GAP / 2;
-    return (
-      world.birdY - BIRD_RADIUS < gapTop ||
-      world.birdY + BIRD_RADIUS > gapBottom
-    );
-  });
-}
-
 export default function FlappyBirdGame({ onClose }: Props) {
   const dialogRef = useModalDialog<HTMLDivElement>(onClose);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -637,7 +620,7 @@ export default function FlappyBirdGame({ onClose }: Props) {
                 width={WIDTH}
                 height={HEIGHT}
                 tabIndex={0}
-                aria-label={`Flappy Pipeline game board. ${status === "over" ? "Game over." : status === "playing" ? "Game in progress." : "Ready to play."}`}
+                aria-label={`Flappy Pipeline game board. ${status === "over" ? `Game over. ${verdictFor(score).label}, score ${score}.` : status === "playing" ? "Game in progress." : "Ready to play."}`}
                 onPointerDown={flap}
                 className="block aspect-[4/3] w-full cursor-pointer rounded-xl border border-line bg-sunken shadow-inner outline-none focus-visible:ring-2 focus-visible:ring-ink-muted dark:focus-visible:ring-emerald-500 dark:border-white/10"
               />

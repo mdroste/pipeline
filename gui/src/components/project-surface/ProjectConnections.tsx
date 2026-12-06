@@ -6,6 +6,7 @@ import {
   type ConnectionSettings,
 } from "../../lib/studioClient";
 import type { ProjectRecord } from "../../lib/projectClient";
+import { displayPath } from "../../lib/displayPath";
 import { button, input, muted, type SurfaceApi } from "./shared";
 import type { RepositoryStatus } from "../../lib/repositoryClient";
 
@@ -107,7 +108,8 @@ export default function ProjectConnections({
     <section className="space-y-3" aria-label="Project connections">
       <h3 className="font-semibold">Connections</h3>
       <p className={muted}>
-        {workspace?.root ?? "Attach your existing research folder first."}
+        {displayPath(workspace?.root) ??
+          "Attach your existing research folder first."}
       </p>
       {active ? (
         <>

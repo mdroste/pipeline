@@ -304,7 +304,7 @@ it("carries tabs and drafts across a rename", async () => {
     target: { value: "My draft" },
   });
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "a.py" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
   expect(await screen.findByLabelText("Source editor: b.py")).toHaveValue(
     "My draft",
   );

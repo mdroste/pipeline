@@ -11,11 +11,18 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import useModalDialog from "../hooks/useModalDialog";
+import { projectDate } from "../lib/projectIndex";
 import type { WorkbenchSession } from "../lib/workbench/sessionTypes";
-import { ConversationMenu } from "./WorkspaceConversationActions";
+import {
+  AutomationFilesDialog,
+  ConversationMenu,
+  ConversationMenuItems,
+} from "./WorkspaceConversationActions";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import Badge from "../ui/Badge";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
+import "./WorkspaceChatList.css";
 
 export const ProjectChatsContext = createContext<ReactNode>(null);
 export function ProjectChatsOutlet({ fallback }: { fallback: ReactNode }) {
@@ -60,6 +67,12 @@ type Actions = Omit<
   ComponentProps<typeof ConversationMenu>,
   "session" | "disabled"
 >;
+
+/**
+ * A project's conversations: the Conversations section of the project. The
+ * loaded pages list without a search; a search reads the conversation index,
+ * so it also finds conversations on pages not loaded yet.
+ */
 export default function WorkspaceChatList({
   sessions,
   workspaceId,
@@ -88,6 +101,9 @@ export default function WorkspaceChatList({
   background?: { sessionId: string; waiting: number } | null;
 }) {
   const [query, setQuery] = useState("");
+  const rowMenu = useContextMenu<WorkbenchSession>();
+  const menuSession = rowMenu.target;
+  const [filesFor, setFilesFor] = useState<string | null>(null);
   const project =
     workspaceId === undefined ? sessions[0]?.workspaceId : workspaceId;
   const searching = Boolean(query.trim());
@@ -105,97 +121,127 @@ export default function WorkspaceChatList({
       )
     : sessions.filter((s) => Boolean(s.archivedAt) === showArchived);
   return (
-    <section aria-label="Conversations" className="focused-page">
-      <header>
-        <div>
-          <h1>Conversations</h1>
-          <p>Conversations and their working drafts.</p>
-        </div>
+    <section aria-label="Conversations" className="workspace-chat-page">
+      <div
+        className="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Conversation controls"
+      >
+        <input
+          type="search"
+          className="ui-input min-w-0 flex-1"
+          aria-label="Search conversations"
+          placeholder="Search conversations…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {onArchived && (
+          <SegmentedControl
+            label="Show conversations"
+            disabled={disabled}
+            value={showArchived ? "archived" : "current"}
+            onChange={(value) => onArchived(value === "archived")}
+            options={[
+              { value: "current", label: "Current" },
+              { value: "archived", label: "Archived" },
+            ]}
+          />
+        )}
         {onCreateSession && (
           <button
             type="button"
-            className="ui-page-button primary"
+            className="ui-button"
             disabled={disabled}
             onClick={onCreateSession}
           >
             New conversation
           </button>
         )}
-      </header>
-      <input
-        className="focused-search"
-        type="search"
-        aria-label="Find a conversation"
-        placeholder="Find a conversation…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {onArchived && (
-        <SegmentedControl
-          label="Show conversations"
-          disabled={disabled}
-          value={showArchived ? "archived" : "current"}
-          onChange={(value) => onArchived(value === "archived")}
-          options={[
-            { value: "current", label: "Current" },
-            { value: "archived", label: "Archived" },
-          ]}
+      </div>
+      {listed.length > 0 && (
+        <ul className="workspace-chat-list">
+          {listed.map((session) => {
+            const loaded = sessions.find((s) => s.id === session.id);
+            const current = session.id === sessionId;
+            return (
+              <li
+                key={session.id}
+                className="workspace-chat-row"
+                onContextMenu={
+                  conversationActions && loaded && !disabled
+                    ? rowMenu.onContextMenu(loaded)
+                    : undefined
+                }
+              >
+                <button
+                  type="button"
+                  className="workspace-chat-open"
+                  disabled={disabled}
+                  aria-current={current ? "true" : undefined}
+                  onClick={() => onSelectSession(session.id)}
+                >
+                  <span className="workspace-chat-title">{session.title}</span>
+                  <span className="workspace-chat-meta">
+                    {[
+                      projectDate(session.updatedAt),
+                      current ? "Open now" : null,
+                      loaded?.draft?.trim() ? "Unsent draft" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </button>
+                {background?.sessionId === session.id && (
+                  <Badge
+                    kind={background.waiting ? "attention" : "running"}
+                    label={
+                      background.waiting ? "Needs your approval" : "Responding"
+                    }
+                  />
+                )}
+                {conversationActions && loaded && (
+                  <ConversationMenu
+                    session={loaded}
+                    disabled={disabled}
+                    {...conversationActions(loaded)}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {menuSession && conversationActions && (
+        <ContextMenu menu={rowMenu} label={`Actions for ${menuSession.title}`}>
+          <ConversationMenuItems
+            session={menuSession}
+            onOpen={() => onSelectSession(menuSession.id)}
+            onShowAutomationFiles={() => setFilesFor(menuSession.id)}
+            {...conversationActions(menuSession)}
+          />
+        </ContextMenu>
+      )}
+      {filesFor && (
+        <AutomationFilesDialog
+          sessionId={filesFor}
+          onClose={() => setFilesFor(null)}
         />
       )}
-      <ul className="focused-chat-list">
-        {listed.map((session) => {
-          const loaded = sessions.find((s) => s.id === session.id);
-          return (
-            <li key={session.id}>
-              <button
-                type="button"
-                className="focused-chat-open"
-                disabled={disabled}
-                aria-current={session.id === sessionId ? "true" : undefined}
-                onClick={() => onSelectSession(session.id)}
-              >
-                <strong>{session.title}</strong>
-                <small>
-                  {[
-                    session.id === sessionId ? "Current conversation" : null,
-                    "draft" in session && session.draft ? "Unsent draft" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </small>
-              </button>
-              {background?.sessionId === session.id && (
-                <Badge
-                  kind={background.waiting ? "attention" : "running"}
-                  label={
-                    background.waiting ? "Needs your approval" : "Responding"
-                  }
-                />
-              )}
-              {conversationActions && loaded && (
-                <ConversationMenu
-                  session={loaded}
-                  disabled={disabled}
-                  {...conversationActions(loaded)}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
       {searching && index.loading && (
-        <p role="status">Searching conversations…</p>
+        <p role="status" className="workspace-chat-note">
+          Searching conversations…
+        </p>
       )}
       {searching && index.error && (
-        <p role="alert">
+        <p role="alert" className="workspace-chat-note">
           {index.error}{" "}
-          <button className="ui-button" onClick={index.refresh}>
+          <button className="ui-button ui-button--sm" onClick={index.refresh}>
             Retry
           </button>
         </p>
       )}
       {!listed.length && !(searching && (index.loading || index.error)) && (
-        <p role="status">
+        <p role="status" className="workspace-chat-note">
           {query
             ? "No matching conversations."
             : showArchived
@@ -206,7 +252,7 @@ export default function WorkspaceChatList({
       {(searching ? index.more : hasOlderSessions) && (
         <button
           type="button"
-          className="ui-page-button"
+          className="ui-button"
           disabled={disabled}
           onClick={searching ? index.loadMore : onLoadOlderSessions}
         >

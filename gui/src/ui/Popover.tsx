@@ -16,7 +16,7 @@ import {
   type Side,
 } from "./anchoredPosition";
 
-const FOCUSABLE = [
+export const FOCUSABLE = [
   "button:not(:disabled)",
   "[href]",
   "input:not(:disabled)",
@@ -42,6 +42,12 @@ export interface PopoverProps {
   closeOnFocusOut?: boolean;
   /** False while an operation must finish before the layer may close. */
   dismissible?: boolean;
+  /** Place the layer at this window point (a right-click) instead of beside
+   *  the anchor. The anchor still takes focus back and hosts the layer. */
+  anchorPoint?: { x: number; y: number } | null;
+  /** Close on a press on the anchor too. A toggle button leaves this off and
+   *  closes the layer itself; a row with a context menu turns it on. */
+  closeOnAnchorPress?: boolean;
   /** Move focus into the layer when it opens. */
   autoFocus?: boolean;
   id?: string;
@@ -71,6 +77,8 @@ export default function Popover({
   width,
   closeOnFocusOut = false,
   dismissible = true,
+  anchorPoint = null,
+  closeOnAnchorPress = false,
   autoFocus = true,
   id,
   className = "",
@@ -87,6 +95,8 @@ export default function Popover({
   const [position, setPosition] = useState<AnchoredPosition | null>(null);
   const [anchorWidth, setAnchorWidth] = useState<number | null>(null);
 
+  const pointX = anchorPoint?.x;
+  const pointY = anchorPoint?.y;
   useLayoutEffect(() => {
     if (!open) {
       setPosition(null);
@@ -96,7 +106,16 @@ export default function Popover({
       const anchor = anchorRef.current;
       const node = layer.current;
       if (!anchor || !node) return;
-      const rect = anchor.getBoundingClientRect();
+      const rect =
+        pointX !== undefined && pointY !== undefined
+          ? {
+              left: pointX,
+              right: pointX,
+              top: pointY,
+              bottom: pointY,
+              width: 0,
+            }
+          : anchor.getBoundingClientRect();
       setAnchorWidth(rect.width);
       const next = computeAnchoredPosition(
         rect,
@@ -119,14 +138,14 @@ export default function Popover({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, side, align, offset, anchorRef]);
+  }, [open, side, align, offset, anchorRef, pointX, pointY]);
 
   useEffect(() => {
     if (!open) return;
     const outside = (target: EventTarget | null, inside: boolean) =>
       dismissibleRef.current &&
       !inside &&
-      !anchorRef.current?.contains(target as Node);
+      (closeOnAnchorPress || !anchorRef.current?.contains(target as Node));
     const onPress = (event: PointerEvent) => {
       const inside = insidePress.current;
       insidePress.current = false;
@@ -143,7 +162,7 @@ export default function Popover({
       document.removeEventListener("pointerdown", onPress);
       document.removeEventListener("focusin", onFocus);
     };
-  }, [open, anchorRef, closeOnFocusOut]);
+  }, [open, anchorRef, closeOnFocusOut, closeOnAnchorPress]);
 
   useEffect(() => {
     if (!open || !autoFocus) return;

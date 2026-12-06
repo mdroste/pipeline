@@ -3,7 +3,6 @@
 use super::research;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use base64::Engine as _;
-use fs2::FileExt as _;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -159,9 +158,14 @@ fn scope(store: &Store, workspace_id: &str) -> WorkbenchResult<()> {
     }
     Ok(())
 }
+/// `scope`'s checks, then the registered folder, from one read of the Workspace.
 fn root(store: &Store, workspace_id: &str) -> WorkbenchResult<PathBuf> {
-    scope(store, workspace_id)?;
-    store.registered_root(&store.workspace(workspace_id)?)
+    valid_id(workspace_id)?;
+    let workspace = store.workspace(workspace_id)?;
+    if workspace.archived_at.is_some() {
+        return Err(WorkbenchError::invalid("Restore this Workspace first"));
+    }
+    store.registered_root(&workspace)
 }
 fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
     valid_id(workspace_id)?;
@@ -176,7 +180,7 @@ fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
                 .join(format!(".project-{workspace_id}.lock")),
         )
         .map_err(err)?;
-    file.try_lock_exclusive().map_err(|_| {
+    file.try_lock().map_err(|_| {
         WorkbenchError::conflict("Another project operation is in progress; retry when it finishes")
             .transient()
     })?;
@@ -392,7 +396,7 @@ pub(crate) fn job_slot(store: &Store, workspace_id: &str) -> WorkbenchResult<fs:
                 .join(format!(".project-{workspace_id}.job.lock")),
         )
         .map_err(err)?;
-    file.try_lock_exclusive().map_err(|_| {
+    file.try_lock().map_err(|_| {
         WorkbenchError::conflict("Another Pipeline window is running a job in this project")
     })?;
     Ok(file)

@@ -6,7 +6,7 @@ use super::{
     validate_text, BasePromptUpdate, ClonePresetRequest, HarnessCatalog, HarnessPreset,
     InstructionSection, SaveWorkspaceConfigRequest, UpdatePresetRequest, WorkspaceConfig,
     FIELD_CONVENTIONS_KEY, HARNESS_SCHEMA_VERSION, MAX_FIELD_CONVENTIONS_BYTES,
-    MAX_INSTRUCTIONS_BYTES, TOOL_CATALOG_VERSION, WORKSPACE_PREAMBLE,
+    MAX_INSTRUCTIONS_BYTES, TOOL_CATALOG_VERSION, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
 };
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
@@ -81,6 +81,20 @@ pub fn save_config(
         Some(_) => {
             return Err(WorkbenchError::invalid(
                 "Field and conventions must be text of at most 4 KiB",
+            ))
+        }
+    }
+    match body.get(WRITING_EXAMPLES_KEY) {
+        None | Some(Value::Null) => {}
+        Some(_) if request.workspace_id.is_none() => {
+            return Err(WorkbenchError::invalid(
+                "Which writing examples come first is set in each project's settings",
+            ))
+        }
+        Some(Value::String(kind)) if kind == "paper" || kind == "grant" => {}
+        Some(_) => {
+            return Err(WorkbenchError::invalid(
+                "Start with papers or with grant proposals",
             ))
         }
     }
@@ -312,9 +326,15 @@ pub(super) fn merge_config(
         for (key, value) in object {
             // Retired browser preferences remain readable in old settings and
             // archives, but never affect access, inheritance or fingerprints.
-            // The project's field and conventions are instructions that only
-            // the project sets, so harness resolution reads them directly.
-            if key != "browser" && key != FIELD_CONVENTIONS_KEY && !value.is_null() {
+            // The project's field and conventions, and which writing examples
+            // come first, are set only by the project, so harness resolution
+            // reads them directly. Only the instructions they produce count
+            // toward a fingerprint.
+            if key != "browser"
+                && key != FIELD_CONVENTIONS_KEY
+                && key != WRITING_EXAMPLES_KEY
+                && !value.is_null()
+            {
                 target.insert(key.clone(), value.clone());
                 sources.insert(key.clone(), Value::String(source_name.to_string()));
             }

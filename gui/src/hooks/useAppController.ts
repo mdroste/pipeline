@@ -92,15 +92,6 @@ export function useAppController() {
   ).length;
   const isRunning = activeRuns.length > 0 || batchActive;
   const hasCurrentRun = selectedRunKey !== null;
-  // Home's "continue" target: a running review, else the next queued one,
-  // else the newest finished one not yet opened.
-  const continueRunKey =
-    activeRuns.find((run) => run.status === "running")?.key ??
-    activeRuns[0]?.key ??
-    [...runQueue.runs]
-      .reverse()
-      .find((run) => run.status === "done" && !seenRuns.has(run.key))?.key ??
-    null;
   const reviewLaunch = useReviewLaunch(
     setup,
     { enqueue, enqueueBatch, enqueueRerun },
@@ -171,7 +162,6 @@ export function useAppController() {
       retryResult,
       seenRuns,
       runningReviews,
-      continueRunKey,
       hasCurrentRun,
       isRunning,
       listenersReady,

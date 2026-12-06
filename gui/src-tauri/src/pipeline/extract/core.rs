@@ -79,11 +79,16 @@ fn read_capped(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::with_capacity(64 * 1024);
     file.take(limit as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+        .map_err(|e| {
+            format!(
+                "Failed to read {}: {e}",
+                crate::file_viewer::display_path(path)
+            )
+        })?;
     if bytes.len() > limit {
         return Err(format!(
             "{} exceeds the {} MB safety limit",
-            path.display(),
+            crate::file_viewer::display_path(path),
             limit / 1_000_000
         ));
     }
@@ -91,8 +96,12 @@ fn read_capped(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn read_utf8_capped(path: &Path, limit: usize) -> Result<String, String> {
-    String::from_utf8(read_capped(path, limit)?)
-        .map_err(|e| format!("{} is not valid UTF-8: {e}", path.display()))
+    String::from_utf8(read_capped(path, limit)?).map_err(|e| {
+        format!(
+            "{} is not valid UTF-8: {e}",
+            crate::file_viewer::display_path(path)
+        )
+    })
 }
 
 /// The bytes 0x80 to 0x9F of Windows-1252. Latin-1 differs only here, so
@@ -115,9 +124,9 @@ fn decode_windows_1252(bytes: &[u8]) -> String {
 
 /// The encoding named by `\usepackage[...]{inputenc}` or `\inputencoding{...}`.
 fn declared_input_encoding(source: &str) -> Option<String> {
-    let declaration =
-        Regex::new(r"\\usepackage\s*\[([^\]]*)\]\s*\{inputenc\}|\\inputencoding\s*\{([^}]*)\}")
-            .expect("LaTeX input encoding regex is invalid");
+    let declaration = crate::regex_cache::regex(
+        r"\\usepackage\s*\[([^\]]*)\]\s*\{inputenc\}|\\inputencoding\s*\{([^}]*)\}",
+    );
     let visible = super::latex::latex_without_comments(source);
     let declared = declaration
         .captures_iter(&visible)
@@ -135,7 +144,7 @@ fn decode_legacy_latex(bytes: &[u8], path: &Path) -> (String, String) {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
+        .unwrap_or_else(|| crate::file_viewer::display_path(path));
     let windows_1252 = decode_windows_1252(bytes);
     match declared_input_encoding(&windows_1252).as_deref() {
         Some("utf8" | "utf8x" | "utf-8") => (
@@ -173,13 +182,16 @@ pub(super) fn read_latex_capped(
     // NUL never occurs in an 8-bit text file: this is UTF-16 or binary data,
     // and decoding it as text would hand reviewers noise.
     if bytes.contains(&0) {
-        return Err(format!("{} is not a text file", path.display()));
+        return Err(format!(
+            "{} is not a text file",
+            crate::file_viewer::display_path(path)
+        ));
     }
     let (text, note) = decode_legacy_latex(&bytes, path);
     if text.len() > limit {
         return Err(format!(
             "{} exceeds the {} MB safety limit",
-            path.display(),
+            crate::file_viewer::display_path(path),
             limit / 1_000_000
         ));
     }
@@ -520,8 +532,12 @@ pub(super) fn directory_bytes_bounded(
     let mut bytes = 0u64;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let entries = fs::read_dir(&dir)
-            .map_err(|error| format!("Failed to inspect {}: {error}", dir.display()))?;
+        let entries = fs::read_dir(&dir).map_err(|error| {
+            format!(
+                "Failed to inspect {}: {error}",
+                crate::file_viewer::display_path(&dir)
+            )
+        })?;
         for entry in entries {
             walk.entry()?;
             let entry = entry.map_err(|error| format!("Failed to inspect output: {error}"))?;
@@ -562,8 +578,12 @@ pub(crate) fn compute_hash(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
-        let count = std::io::Read::read(&mut reader, &mut chunk)
-            .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+        let count = std::io::Read::read(&mut reader, &mut chunk).map_err(|e| {
+            format!(
+                "Failed to read {}: {e}",
+                crate::file_viewer::display_path(path)
+            )
+        })?;
         if count == 0 {
             break;
         }
@@ -595,7 +615,12 @@ pub(super) fn stage_pdf_input(source: &Path, root: &Path) -> Result<PathBuf, Str
     let mut file = open_regular_file(source)?;
     let len = file
         .metadata()
-        .map_err(|error| format!("Failed to inspect {}: {error}", source.display()))?
+        .map_err(|error| {
+            format!(
+                "Failed to inspect {}: {error}",
+                crate::file_viewer::display_path(source)
+            )
+        })?
         .len();
     if len > MAX_STAGED_PDF_BYTES {
         // Every extraction method (pdftotext included) stages through this
@@ -611,13 +636,22 @@ pub(super) fn stage_pdf_input(source: &Path, root: &Path) -> Result<PathBuf, Str
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| std::ffi::OsStr::new("document.pdf"));
     let destination = root.join(name);
-    let mut out = fs::File::create(&destination)
-        .map_err(|error| format!("Failed to stage {}: {error}", destination.display()))?;
+    let mut out = fs::File::create(&destination).map_err(|error| {
+        format!(
+            "Failed to stage {}: {error}",
+            crate::file_viewer::display_path(&destination)
+        )
+    })?;
     let copied = std::io::copy(
         &mut std::io::Read::take(&mut file, MAX_STAGED_PDF_BYTES + 1),
         &mut out,
     )
-    .map_err(|error| format!("Failed to stage {}: {error}", source.display()))?;
+    .map_err(|error| {
+        format!(
+            "Failed to stage {}: {error}",
+            crate::file_viewer::display_path(source)
+        )
+    })?;
     if copied > MAX_STAGED_PDF_BYTES {
         return Err(format!(
             "PDF grew past the {} MB staging limit while being copied",

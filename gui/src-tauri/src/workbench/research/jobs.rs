@@ -20,7 +20,6 @@
 //! refuse a real job that is starting.
 use super::execution::*;
 use super::*;
-use fs2::FileExt as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{oneshot, Semaphore, SemaphorePermit};
 
@@ -69,7 +68,7 @@ pub(crate) fn hold_instance(store: &Store) -> WorkbenchResult<()> {
         .write(true)
         .open(&path)
         .map_err(|e| WorkbenchError::storage("Failed to open the job owner file", e))?;
-    file.try_lock_exclusive()
+    file.try_lock()
         .map_err(|e| WorkbenchError::storage("Failed to lock the job owner file", e))?;
     held.insert(path, file);
     Ok(())
@@ -89,7 +88,7 @@ fn probe_instance(store: &Store, id: &str) -> Instance {
         return Instance::Ended(None);
     };
     match fs::OpenOptions::new().read(true).write(true).open(&path) {
-        Ok(file) if file.try_lock_exclusive().is_ok() => Instance::Ended(Some((path, file))),
+        Ok(file) if file.try_lock().is_ok() => Instance::Ended(Some((path, file))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Instance::Ended(None),
         _ => Instance::Alive,
     }
@@ -636,8 +635,19 @@ pub fn list_jobs(store: &Store, ws: &str) -> WorkbenchResult<Vec<JobStatus>> {
     reconcile_abandoned(store)?;
     let conn = open_connection(store)?;
     let mut result = Vec::new();
-    for execution in list_executions(store, ws)? {
-        let meta:Option<(String,bool,bool)>=conn.query_row("SELECT owner,cancel_requested,finalization_json IS NOT NULL FROM execution_jobs WHERE execution_id=?1",[&execution.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|WorkbenchError::storage("Failed to read job ownership",e))?;
+    // One connection for the list and every ownership read, which share one
+    // statement, prepared at the first execution as before.
+    super::validate_id("workspace id", ws)?;
+    let mut ownership: Option<rusqlite::Statement<'_>> = None;
+    for execution in super::execution::list_executions_with_baseline_on(&conn, ws, None)? {
+        let statement = match &mut ownership {
+            Some(statement) => statement,
+            slot => slot.insert(conn.prepare("SELECT owner,cancel_requested,finalization_json IS NOT NULL FROM execution_jobs WHERE execution_id=?1").map_err(|e|WorkbenchError::storage("Failed to read job ownership",e))?),
+        };
+        let meta: Option<(String, bool, bool)> = statement
+            .query_row([&execution.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()
+            .map_err(|e| WorkbenchError::storage("Failed to read job ownership", e))?;
         // A crash between receipt creation and ownership registration must
         // remain visible, including receipts imported from an older store.
         let (owner, cancelling, finalized) =
@@ -727,37 +737,50 @@ pub fn log_page(
     stream: &str,
     offset: usize,
 ) -> WorkbenchResult<JobLogPage> {
-    let receipt = get_execution(store, id)?;
+    // The scope check needs no output; the saved text is read below only when
+    // no live log serves the page, and then only the one stream asked for.
+    let receipt = get_execution_summary(store, id)?;
     if receipt.workspace_id != ws || !matches!(stream, "stdout" | "stderr") {
         return Err(WorkbenchError::invalid(
             "Job log is not available in this project",
         ));
     }
-    let logs = LOGS
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let (bytes, truncated) = if let Some(log) = logs.get(id) {
-        (
-            if stream == "stdout" {
+    {
+        let logs = LOGS
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(log) = logs.get(id) {
+            let bytes = if stream == "stdout" {
                 log.stdout.as_slice()
             } else {
                 log.stderr.as_slice()
-            },
-            log.truncated,
-        )
+            };
+            return Ok(log_page_of(bytes, offset, log.truncated));
+        }
+    }
+    let column = if stream == "stdout" {
+        "stdout_text"
     } else {
-        (
-            if stream == "stdout" {
-                receipt.stdout.as_deref()
-            } else {
-                receipt.stderr.as_deref()
-            }
-            .unwrap_or("")
-            .as_bytes(),
-            false,
-        )
+        "stderr_text"
     };
+    let saved: Option<String> = open_connection(store)?
+        .query_row(
+            &format!("SELECT {column} FROM research_executions WHERE id = ?1"),
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read research execution", error))?
+        .flatten();
+    Ok(log_page_of(
+        saved.as_deref().unwrap_or("").as_bytes(),
+        offset,
+        false,
+    ))
+}
+/// One page of a log from `offset`, ending on a character boundary.
+fn log_page_of(bytes: &[u8], offset: usize, truncated: bool) -> JobLogPage {
     let start = offset.min(bytes.len());
     // Live and saved text can differ by a few bytes, so an offset may land inside
     // a character of the saved copy.
@@ -768,11 +791,11 @@ pub fn log_page(
             .take_while(|byte| **byte & 0xC0 == 0x80)
             .count();
     let end = page_end(bytes, start, (start + LOG_PAGE_BYTES).min(bytes.len()));
-    Ok(JobLogPage {
+    JobLogPage {
         text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
         next_offset: end,
         truncated,
-    })
+    }
 }
 pub fn reconcile_job(store: &Store, ws: &str, id: &str) -> WorkbenchResult<ResearchExecution> {
     let current = get_execution(store, id)?;

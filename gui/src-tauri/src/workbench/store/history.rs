@@ -23,7 +23,7 @@ impl Store {
         before: Option<&TranscriptCursor>,
     ) -> WorkbenchResult<TranscriptPage> {
         validate_id("session id", session_id)?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         load_session(&connection, session_id)?;
         read_page(&connection, session_id, before, false)
     }
@@ -32,7 +32,7 @@ impl Store {
         session_id: &str,
         mut visit: impl FnMut(TranscriptItem) -> WorkbenchResult<()>,
     ) -> WorkbenchResult<()> {
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let tx = connection
             .transaction()
             .map_err(|e| WorkbenchError::storage("Failed to read transcript", e))?;
@@ -60,7 +60,7 @@ impl Store {
     ) -> WorkbenchResult<()> {
         validate_id("session id", session_id)?;
         let error = |e| WorkbenchError::storage("Failed to read conversation history", e);
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let tx = connection.transaction().map_err(error)?;
         load_session(&tx, session_id)?;
         let mut first = tx.prepare(&message_page_query(false)).map_err(error)?;

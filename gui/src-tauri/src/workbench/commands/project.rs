@@ -82,6 +82,26 @@ pub async fn workbench_project_tasks(
     })
     .await
 }
+/// The background check for changes: the same scan and commit as
+/// `workbench_project_mutate` with `checkForChanges`, returning only the
+/// inventory's new revision instead of the whole inventory.
+#[tauri::command]
+pub async fn workbench_project_check_for_changes(
+    workspace_id: String,
+    operation_id: String,
+) -> WorkbenchResult<i64> {
+    let request = crate::workbench::project::ProjectMutation {
+        workspace_id,
+        operation_id,
+        action: crate::workbench::project::ProjectAction::CheckForChanges,
+    };
+    run_store_phased(
+        move |store| crate::workbench::project::InventoryScan::for_request(store, request),
+        |scan| scan.scan(),
+        |store, scan| Ok(scan.commit(store)?.revision),
+    )
+    .await
+}
 #[tauri::command]
 pub async fn workbench_project_mutate(
     request: crate::workbench::project::ProjectMutation,

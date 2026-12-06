@@ -84,7 +84,10 @@ fn copy_tree_except(
         budget.entry()?;
         let meta = std::fs::symlink_metadata(&source).map_err(|e| e.to_string())?;
         if meta.is_symlink() {
-            return Err(format!("Cannot copy symlink {}", source.display()));
+            return Err(format!(
+                "Cannot copy symlink {}",
+                crate::file_viewer::display_path(&source)
+            ));
         }
         if meta.is_dir() {
             budget.directory()?;

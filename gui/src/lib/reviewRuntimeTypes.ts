@@ -48,6 +48,10 @@ export interface LogEntry {
   level: string; // info | warn | error | stderr | stdout
   /** Client arrival time (ms epoch), used for optional console timestamps. */
   t: number;
+  /** The pass whose call wrote this line ("technical/claude", "orientation"). */
+  pass?: string;
+  /** The runtime stage that was active when the line arrived. */
+  stage?: string;
   /** Present on the first line for an LLM session. */
   request?: LlmRequestDetails;
   /** Bounded, provider-decoded response snapshot; independent of verbose logs. */

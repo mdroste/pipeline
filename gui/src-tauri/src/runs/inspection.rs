@@ -158,7 +158,12 @@ pub(crate) fn sync_run_file(path: &Path) -> Result<(), String> {
         .write(true)
         .open(path)
         .and_then(|file| crate::safety::sync_file(&file))
-        .map_err(|e| format!("Failed to sync {}: {e}", path.display()))?;
+        .map_err(|e| {
+            format!(
+                "Failed to sync {}: {e}",
+                crate::file_viewer::display_path(path)
+            )
+        })?;
     #[cfg(unix)]
     if let Some(Ok(parent)) = path.parent().map(fs::File::open) {
         crate::safety::sync_landed(&parent);

@@ -5,7 +5,12 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     let mut bytes = Vec::new();
     crate::safety::open_regular_file(path)?
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("Failed to read {}: {error}", path.display()))?;
+        .map_err(|error| {
+            format!(
+                "Failed to read {}: {error}",
+                crate::file_viewer::display_path(path)
+            )
+        })?;
     Ok(format!("{:x}", Sha256::digest(&bytes))[..16].to_string())
 }
 

@@ -332,7 +332,6 @@ fn an_unknown_process_outcome_offers_no_reconcile_that_changes_nothing() {
 
 #[test]
 fn stopping_a_job_of_another_open_pipeline_is_refused_and_records_nothing() {
-    use fs2::FileExt as _;
     let temp = tempfile::tempdir().unwrap();
     let (store, ws, prepared) = prepared_test_run(&temp, "elsewhere");
     let id = prepared.execution_id.clone();
@@ -348,7 +347,7 @@ fn stopping_a_job_of_another_open_pipeline_is_refused_and_records_nothing() {
     // The lock another open Pipeline holds on its own file.
     let path = crate::workbench::research::jobs::instance_lock_path(&store, other).unwrap();
     let held = std::fs::File::create(&path).unwrap();
-    held.try_lock_exclusive().unwrap();
+    held.try_lock().unwrap();
     let refused = cancel_execution(
         &store,
         CancelExecutionRequest {

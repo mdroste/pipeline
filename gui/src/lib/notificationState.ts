@@ -14,8 +14,7 @@ export interface NotificationState {
 }
 export type NotificationAction =
   | { type: "add"; toast: Notification }
-  | { type: "hide" | "dismiss"; id: number }
-  | { type: "clear" };
+  | { type: "hide" | "dismiss"; id: number };
 export const persistentNotification = (item: Notification) =>
   item.kind === "error" || !!item.action;
 export function notificationReducer(
@@ -48,19 +47,6 @@ export function notificationReducer(
       ),
     };
   }
-  if (action.type === "clear")
-    return {
-      ...state,
-      items: state.items.filter(
-        (item) => item.active && persistentNotification(item),
-      ),
-      visible: state.visible.filter((id) =>
-        state.items.some(
-          (item) =>
-            item.id === id && item.active && persistentNotification(item),
-        ),
-      ),
-    };
   return {
     items:
       action.type === "hide"

@@ -1,5 +1,7 @@
 import {
+  Fragment,
   createContext,
+  isValidElement,
   useContext,
   type KeyboardEvent,
   type ReactNode,
@@ -26,6 +28,9 @@ export function Menu({
   align = "end",
   width,
   id,
+  anchorPoint,
+  offset,
+  closeOnAnchorPress,
   children,
 }: {
   open: boolean;
@@ -36,6 +41,10 @@ export function Menu({
   align?: Align;
   width?: number;
   id?: string;
+  /** Open at a window point, for a right-click (see ContextMenu). */
+  anchorPoint?: { x: number; y: number } | null;
+  offset?: number;
+  closeOnAnchorPress?: boolean;
   children: ReactNode;
 }) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -52,6 +61,9 @@ export function Menu({
       align={align}
       width={width}
       id={id}
+      anchorPoint={anchorPoint}
+      offset={offset}
+      closeOnAnchorPress={closeOnAnchorPress}
       closeOnFocusOut
       className="ui-dropdown-menu min-w-[200px]"
       onKeyDown={onKeyDown}
@@ -78,11 +90,14 @@ export function MenuItem({
   disabled = false,
   danger = false,
   keepOpen = false,
+  shortcut,
   children,
 }: {
   onSelect?: () => void;
   icon?: ReactNode;
   description?: ReactNode;
+  /** A key hint shown at the right, such as F2 or Del. */
+  shortcut?: string;
   /** Present for a one-of-many choice; renders a check on the chosen item. */
   checked?: boolean;
   disabled?: boolean;
@@ -122,6 +137,16 @@ export function MenuItem({
           </span>
         )}
       </span>
+      {shortcut && (
+        // A hint only: the keys work on the row, not in the menu, and the
+        // item's name stays the action alone.
+        <kbd
+          aria-hidden="true"
+          className="ml-3 mt-px shrink-0 font-sans text-ui-meta text-ink-muted"
+        >
+          {shortcut}
+        </kbd>
+      )}
       {checked !== undefined && (
         <span
           aria-hidden="true"
@@ -144,4 +169,42 @@ export function MenuLabel({ children }: { children: ReactNode }) {
 
 export function MenuSeparator() {
   return <div role="separator" className="my-1.5 border-t border-line" />;
+}
+
+/** The items of a group, with nested lists flattened and hidden items dropped. */
+function groupItems(nodes: ReactNode[]): ReactNode[] {
+  return nodes.flatMap((node) =>
+    Array.isArray(node)
+      ? groupItems(node)
+      : node === null ||
+          node === undefined ||
+          typeof node === "boolean" ||
+          node === ""
+        ? []
+        : [node],
+  );
+}
+
+/** Item groups in order, with a separator between the groups that have items. */
+export function MenuGroups({ groups }: { groups: ReactNode[][] }) {
+  const shown = groups.map(groupItems).filter((group) => group.length > 0);
+  // Items come from array literals without keys, so each gets a keyed wrapper.
+  return (
+    <>
+      {shown.map((group, index) => (
+        <Fragment key={index}>
+          {index > 0 && <MenuSeparator />}
+          {group.map((item, position) => (
+            <Fragment
+              key={
+                isValidElement(item) && item.key !== null ? item.key : position
+              }
+            >
+              {item}
+            </Fragment>
+          ))}
+        </Fragment>
+      ))}
+    </>
+  );
 }

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openExternal } from "@tauri-apps/plugin-shell";
-import { Button, Spinner } from "../../ui";
+import {
+  Button,
+  ContextMenu,
+  MenuGroups,
+  MenuItem,
+  Spinner,
+  useContextMenu,
+} from "../../ui";
+import { copyText } from "../../lib/clipboard";
 import {
   commitUrl,
   remoteLabel,
@@ -139,6 +147,45 @@ function Detail({
   );
 }
 
+/** A commit's actions on right-click. Showing it and opening it on the
+ * remote mirror the row and the detail pane; the rest copy. */
+function CommitMenuItems({
+  commit,
+  remote,
+  url,
+  onShow,
+  onCopyMessage,
+}: {
+  commit: HistoryCommit;
+  remote: RepositoryRemote | null;
+  url: string | null;
+  onShow: (sha: string) => void;
+  onCopyMessage: (commit: HistoryCommit) => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [<MenuItem onSelect={() => onShow(commit.sha)}>Show changes</MenuItem>],
+        [
+          <MenuItem onSelect={() => void copyText(commit.sha, "commit SHA")}>
+            Copy commit SHA
+          </MenuItem>,
+          <MenuItem onSelect={() => onCopyMessage(commit)}>
+            Copy commit message
+          </MenuItem>,
+        ],
+        [
+          url && (
+            <MenuItem onSelect={() => void openExternal(url)}>
+              Open on {remoteLabel(remote)}
+            </MenuItem>
+          ),
+        ],
+      ]}
+    />
+  );
+}
+
 export default function HistoryPane({
   workspaceId,
   remote,
@@ -208,6 +255,34 @@ export default function HistoryPane({
   }, [loadFirst, stamp]);
   const current =
     commits?.find((commit) => commit.sha === selected) ?? commits?.[0] ?? null;
+  const menu = useContextMenu<HistoryCommit>();
+  // The list holds only each commit's summary, so the full message is read
+  // when the menu opens and copying it stays inside the click.
+  const [message, setMessage] = useState<{ sha: string; text: string }>();
+  const menuSha = menu.target?.sha;
+  useEffect(() => {
+    if (!menuSha) return;
+    let stale = false;
+    versionControlClient.commit(workspaceId, menuSha).then(
+      (detail) => {
+        if (!stale) setMessage({ sha: menuSha, text: detail.message.trim() });
+      },
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+  }, [workspaceId, menuSha]);
+  const copyMessage = (commit: HistoryCommit) => {
+    if (message?.sha === commit.sha)
+      void copyText(message.text, "commit message");
+    else
+      void versionControlClient
+        .commit(workspaceId, commit.sha)
+        .then((detail) => detail.message.trim())
+        .catch(() => commit.subject)
+        .then((text) => copyText(text, "commit message"));
+  };
   return (
     <>
       <aside className="vc-list" aria-label="Commits">
@@ -236,6 +311,8 @@ export default function HistoryPane({
                     commit.sha === current?.sha ? "true" : undefined
                   }
                   onClick={() => setSelected(commit.sha)}
+                  onContextMenu={menu.onContextMenu(commit)}
+                  onKeyDown={(event) => menu.onMenuKey(commit, event)}
                 >
                   <span className="vc-commit-subject">{commit.subject}</span>
                   <span className="vc-commit-meta">
@@ -269,6 +346,20 @@ export default function HistoryPane({
             )}
           </ul>
         )}
+        <ContextMenu
+          menu={menu}
+          label={`Actions for ${menu.target?.subject ?? "this commit"}`}
+        >
+          {menu.target && (
+            <CommitMenuItems
+              commit={menu.target}
+              remote={remote}
+              url={commitUrl(remote, menu.target.sha)}
+              onShow={setSelected}
+              onCopyMessage={copyMessage}
+            />
+          )}
+        </ContextMenu>
       </aside>
       <section className="vc-detail" aria-label="Commit details">
         {current && (

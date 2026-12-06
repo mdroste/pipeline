@@ -20,16 +20,24 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { EmptyState, IconButton } from "../../ui";
+import {
+  ContextMenu,
+  EmptyState,
+  IconButton,
+  MenuItem,
+  useContextMenu,
+} from "../../ui";
 import { Icon } from "../../ui/icons";
 import type { FileAdapter } from "../../lib/fileWorkspaceClient";
 import type { FileLocation } from "../../lib/fileLinks";
 import type { FileMode } from "../../lib/fileKinds";
 import type { ProjectFileDrag } from "../../lib/appEvents";
 import { movedPath } from "../../lib/fileTree";
+import { scriptAdapter } from "../../lib/analysisSetup";
 import { FileNavigationScope } from "./FileNavigation";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import FileBrowser from "./FileBrowser";
+import FileMenuItems from "./FileMenuItems";
 import FileWorkspaceLayout from "./FileWorkspaceLayout";
 import useFileExplorer from "./useFileExplorer";
 import FileIcon from "./FileIcon";
@@ -77,6 +85,8 @@ interface Props {
   onSaved?: () => void;
   onNavigate?: (location: FileLocation) => void;
   onAddToDocuments?: (path: string) => Promise<void>;
+  /** Opens the run setup for a script, from a file's menu. */
+  onRunFile?: (path: string) => void;
   /** Lets files be dragged out of the file list. */
   onFileDrag?: (drag: ProjectFileDrag) => void;
 }
@@ -119,6 +129,7 @@ export default function FileWorkspace({
   onAsk,
   onAskFile,
   runControls,
+  onRunFile,
   onOpenInFiles,
   onSaved,
   onNavigate,
@@ -539,6 +550,71 @@ export default function FileWorkspace({
     },
     [openReporting, closeOverlay],
   );
+  /** Opens a file in the other pane, splitting the editor first if needed. */
+  const openBeside = useCallback(
+    (path: string) => {
+      const layout = shown.current;
+      closeOverlay();
+      if (layout.groups.length > 1) {
+        openReporting({ path }, 1 - layout.focus);
+        return;
+      }
+      void open({ path }, 0)
+        .then(() => setFiles((old) => splitOff(old, path, "horizontal")))
+        .catch((e) => loadFailed(path, e));
+    },
+    [open, openReporting, loadFailed, closeOverlay, setFiles],
+  );
+  const tabMenu = useContextMenu<{ path: string; group: number }>();
+  const tabMenuItems = (path: string, group: number) => {
+    const tabs = groups[group]?.tabs ?? [];
+    const position = tabs.indexOf(path);
+    const others = tabs.filter((tab) => tab !== path);
+    const right = tabs.slice(position + 1);
+    return (
+      <FileMenuItems
+        adapter={adapter}
+        path={path}
+        kind="file"
+        onError={setError}
+        closeGroup={[
+          <MenuItem shortcut="Del" onSelect={() => closeTabs([path], group)}>
+            Close
+          </MenuItem>,
+          others.length > 0 && (
+            <MenuItem onSelect={() => closeTabs(others, group)}>
+              Close others
+            </MenuItem>
+          ),
+          right.length > 0 && (
+            <MenuItem onSelect={() => closeTabs(right, group)}>
+              Close tabs to the right
+            </MenuItem>
+          ),
+          <MenuItem onSelect={() => closeTabs(tabs, group)}>
+            Close all
+          </MenuItem>,
+        ]}
+        actions={{
+          openBeside:
+            allowSplit && groups.length < 2 && tabs.length > 1
+              ? () => setFiles((old) => splitOff(old, path, "horizontal"))
+              : undefined,
+          ask: onAskFile && (() => onAskFile(path)),
+          addToDocuments:
+            onAddToDocuments &&
+            (() =>
+              void onAddToDocuments(path).catch((e) =>
+                setError(workbenchErrorMessage(e)),
+              )),
+          run:
+            onRunFile && scriptAdapter(path)
+              ? () => onRunFile(path)
+              : undefined,
+        }}
+      />
+    );
+  };
   const moveFromBrowser = useCallback(
     (from: string, to: string) => browserActions.current.followMove(from, to),
     [],
@@ -691,7 +767,13 @@ export default function FileWorkspace({
                     onPointerDown={(event) =>
                       reorder.onPointerDown(path, event)
                     }
+                    onContextMenu={tabMenu.onContextMenu({
+                      path,
+                      group: index,
+                    })}
                     onKeyDown={(event) => {
+                      if (tabMenu.onMenuKey({ path, group: index }, event))
+                        return;
                       const step =
                         (event.ctrlKey || event.metaKey) && event.shiftKey
                           ? { PageUp: -1, PageDown: 1 }[event.key]
@@ -861,6 +943,8 @@ export default function FileWorkspace({
               onTrashed={trashFromBrowser}
               onAddToDocuments={onAddToDocuments}
               onAskFile={onAskFile}
+              onOpenBeside={allowSplit ? openBeside : undefined}
+              onRunFile={onRunFile}
               onFileDrag={onFileDrag}
               searchRef={search}
             />
@@ -871,6 +955,17 @@ export default function FileWorkspace({
       ) : (
         editor
       )}
+      <ContextMenu
+        menu={tabMenu}
+        label={
+          tabMenu.target
+            ? `Actions for ${tabMenu.target.path.split("/").pop()}`
+            : "Tab actions"
+        }
+      >
+        {tabMenu.target &&
+          tabMenuItems(tabMenu.target.path, tabMenu.target.group)}
+      </ContextMenu>
     </div>
   );
 }

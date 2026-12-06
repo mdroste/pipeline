@@ -13,7 +13,7 @@ impl Store {
         validate_id("runtime namespace", runtime_namespace)?;
         validate_provider_id("provider thread id", provider_thread_id)?;
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start session binding", error))?;
@@ -91,7 +91,7 @@ impl Store {
         validate_id("client submission id", client_submission_id)?;
         validate_provider_id("provider turn id", provider_turn_id)?;
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| {
@@ -129,7 +129,7 @@ impl Store {
     /// Provider turns of this binding with no recorded ending.
     pub(crate) fn open_provider_turns(&self, binding_id: &str) -> WorkbenchResult<Vec<String>> {
         validate_id("binding id", binding_id)?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let mut statement = connection
             .prepare("SELECT provider_turn_id FROM turns WHERE binding_id = ?1 AND terminal_at IS NULL AND provider_turn_id IS NOT NULL ORDER BY created_at")
             .map_err(|error| WorkbenchError::storage("Failed to prepare open turns", error))?;
@@ -149,7 +149,7 @@ impl Store {
         session_id: &str,
     ) -> WorkbenchResult<Vec<(String, String, String)>> {
         validate_id("session id", session_id)?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let mut statement = connection
             .prepare("SELECT DISTINCT b.id, b.runtime_namespace, b.provider_thread_id FROM session_bindings b JOIN turns t ON t.binding_id = b.id WHERE b.session_id = ?1 AND b.retired_at IS NOT NULL AND t.terminal_at IS NULL AND t.provider_turn_id IS NOT NULL")
             .map_err(|error| WorkbenchError::storage("Failed to prepare retired bindings", error))?;
@@ -176,7 +176,7 @@ impl Store {
         let instruction_sources = serde_json::to_string(instruction_sources).map_err(|error| {
             WorkbenchError::storage("Failed to encode native instruction sources", error)
         })?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let changed = connection
             .execute(
                 "UPDATE session_bindings SET harness_fingerprint = ?2, instruction_sources_json = ?3 WHERE id = ?1",
@@ -206,7 +206,7 @@ impl Store {
         ] {
             validate_id(label, value)?;
         }
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let changed = connection
             .execute(
                 "UPDATE turns SET config_snapshot_id = ?3, context_snapshot_id = ?4, instruction_snapshot_id = ?3 WHERE binding_id = ?1 AND client_submission_id = ?2",
@@ -272,7 +272,7 @@ impl Store {
             _ => return Ok(None),
         };
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start event projection", error))?;

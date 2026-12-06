@@ -39,6 +39,7 @@ function emitLog(
     session?: number;
     label?: string;
     level?: string;
+    pass?: string;
     request?: Record<string, unknown>;
     response?: { text: string; state: "streaming" | "complete" };
   },
@@ -234,6 +235,42 @@ describe("usePipeline run queue", () => {
       result.current.views["run-b"].logs.map((entry) => entry.line),
     ).toEqual(["other run"]);
     expect(Object.keys(result.current.views).sort()).toEqual([RUN, "run-b"]);
+    unmount();
+  });
+
+  it("files each line under its pass and the stage that was running", async () => {
+    showPage("main");
+    const { result, unmount } = await renderReady();
+
+    act(() => {
+      emitLog("before any stage");
+      emitStage("extracting");
+      emitLog("reading the PDF");
+      // A schedule announcement does not start a stage.
+      emitStage("dispatching", "wave-1", true);
+      emitLog("still extracting");
+      emitStage("dispatching", "wave-1");
+      emitLog("drafting", { session: 4, pass: "technical/claude" });
+      emitStage("extracting", "extracting", false, "run-b");
+      emitLog("other run", {}, "run-b");
+    });
+
+    await waitFor(() =>
+      expect(result.current.views[RUN]?.logs).toHaveLength(4),
+    );
+    expect(
+      result.current.views[RUN].logs.map(({ line, pass, stage }) => ({
+        line,
+        pass,
+        stage,
+      })),
+    ).toEqual([
+      { line: "before any stage", pass: undefined, stage: undefined },
+      { line: "reading the PDF", pass: undefined, stage: "extracting" },
+      { line: "still extracting", pass: undefined, stage: "extracting" },
+      { line: "drafting", pass: "technical/claude", stage: "wave-1" },
+    ]);
+    expect(result.current.views["run-b"].logs[0].stage).toBe("extracting");
     unmount();
   });
 

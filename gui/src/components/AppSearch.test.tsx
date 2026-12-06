@@ -174,6 +174,39 @@ it("ranks exact matches and lets each group expand", async () => {
     within(screen.getByRole("listbox")).getAllByRole("option"),
   ).toHaveLength(12);
 });
+it("orders multi-word matches by score, then name, across case and accents", async () => {
+  mocks.listTasks.mockResolvedValue(
+    [
+      "Éclair citation check",
+      "Citation checker",
+      "citation Check b",
+      "Citation check",
+      "citation check a",
+      "Citation only",
+    ].map((name, index) => ({ id: String(index), name })),
+  );
+  render(<AppSearch {...props()} />);
+  const user = await search("citation check");
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("listbox"))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([
+      "Citation checkAutomation",
+      "citation check aAutomation",
+      "citation Check bAutomation",
+      "Citation checkerAutomation",
+      "Éclair citation checkAutomation",
+    ]),
+  );
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(
+    within(screen.getByRole("listbox")).getByRole("option", {
+      selected: true,
+    }),
+  ).toHaveTextContent("citation Check b");
+});
 it("keeps names available while retrying a failed source", async () => {
   mocks.listRuns.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([
     {

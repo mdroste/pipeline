@@ -176,3 +176,50 @@ it("keeps the selected tab usable while switching is unavailable", () => {
   fireEvent.keyDown(tabs[0], { key: "Delete" });
   expect(close).not.toHaveBeenCalled();
 });
+
+it("closes other tabs from a tab's right-click menu, opening the kept one first", () => {
+  const select = vi.fn();
+  const close = vi.fn();
+  const move = vi.fn();
+  const tabsFor = (active: string) => (
+    <ConversationTabs
+      tabs={sessions}
+      active={active}
+      working={false}
+      disabled={false}
+      onSelect={select}
+      onClose={close}
+      onMove={move}
+    />
+  );
+  const view = render(tabsFor("b"));
+  const names = () =>
+    within(screen.getByRole("menu"))
+      .getAllByRole("menuitem")
+      .map((item) => item.querySelector("span > span")?.textContent);
+
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "Alpha" }));
+  expect(names()).toEqual([
+    "Close",
+    "Close others",
+    "Close tabs to the right",
+    "Move tab right",
+  ]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Close others" }));
+  // Beta is open, so Alpha opens before Beta and Gamma close.
+  expect(select).toHaveBeenCalledWith("a");
+  expect(close).not.toHaveBeenCalled();
+  view.rerender(tabsFor("a"));
+  expect(close.mock.calls).toEqual([["b"], ["c"]]);
+
+  close.mockClear();
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "Beta" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Close tabs to the right" }),
+  );
+  // The open tab is not among them, so Gamma closes at once.
+  expect(close.mock.calls).toEqual([["c"]]);
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "Beta" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move tab left" }));
+  expect(move).toHaveBeenCalledWith("b", 0);
+});

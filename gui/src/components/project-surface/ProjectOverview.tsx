@@ -34,7 +34,6 @@ import {
 import { repositoryBlock } from "../../lib/project-overview/repository";
 import { roundBlock, syncBlock } from "../../lib/project-overview/review";
 import { sinceBlock } from "../../lib/project-overview/since";
-import { targetSummary } from "../../lib/project-overview/target";
 import { projectSignalsStamp } from "../../lib/project-overview/stamp";
 import type {
   OverviewAction,
@@ -50,6 +49,11 @@ import OverviewBrief from "./OverviewBrief";
 import OverviewWorkingSet from "./OverviewWorkingSet";
 import OverviewAttention from "./OverviewAttention";
 import OverviewSources from "./OverviewSources";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import {
+  AutomationFilesDialog,
+  ConversationMenuItems,
+} from "../WorkspaceConversationActions";
 import "../../ui/page.css";
 import "./ProjectHome.css";
 import "./ProjectOverview.css";
@@ -162,7 +166,6 @@ export default function ProjectOverview(props: Props) {
           Date.parse(conversation.session.updatedAt)))
       ? work[0]
       : undefined;
-  const target = targetSummary(data.settings.body, new Date());
   const derived = thin
     ? []
     : [
@@ -177,6 +180,9 @@ export default function ProjectOverview(props: Props) {
   const detailBlock = [...derived, since].find((block) => block?.id === panel);
   const repository = signals.repository;
   const close = () => setPanel(null);
+  const sessionMenu = useContextMenu<(typeof own)[number]>();
+  const menuSession = sessionMenu.target;
+  const [filesFor, setFilesFor] = useState<string | null>(null);
   const navigateTab = (tab: Parameters<typeof setTab>[0]) => {
     close();
     setTab(tab);
@@ -259,9 +265,6 @@ export default function ProjectOverview(props: Props) {
           )}
           {props.showProjectName !== false && (
             <h1 title={workspace?.name}>{workspace?.name ?? "Project"}</h1>
-          )}
-          {target && (
-            <p className="overview-deadline">{`${target.label} · ${target.date} · ${target.days > 1 ? `in ${target.days} days` : target.days === 1 ? "tomorrow" : target.days === 0 ? "today" : target.days === -1 ? "yesterday" : `${-target.days} days ago`}`}</p>
           )}
         </div>
         <div className="overview-actions">
@@ -387,6 +390,7 @@ export default function ProjectOverview(props: Props) {
             data={data}
             workspace={workspace}
             onAction={act}
+            onError={props.reportError}
           />
           <div className="overview-card-footer overview-actions">
             {hasDocuments && (
@@ -688,7 +692,11 @@ export default function ProjectOverview(props: Props) {
             </div>
           ))}
           {own.map((session) => (
-            <div className="overview-conversation" key={session.id}>
+            <div
+              className="overview-conversation"
+              key={session.id}
+              onContextMenu={sessionMenu.onContextMenu(session)}
+            >
               <span>
                 {session.title}
                 <small>{projectDate(session.updatedAt)}</small>
@@ -705,6 +713,27 @@ export default function ProjectOverview(props: Props) {
               </button>
             </div>
           ))}
+          {menuSession && (
+            <ContextMenu
+              menu={sessionMenu}
+              label={`Actions for ${menuSession.title}`}
+            >
+              <ConversationMenuItems
+                session={menuSession}
+                onOpen={() => {
+                  close();
+                  onResume(menuSession.id);
+                }}
+                onShowAutomationFiles={() => setFilesFor(menuSession.id)}
+              />
+            </ContextMenu>
+          )}
+          {filesFor && (
+            <AutomationFilesDialog
+              sessionId={filesFor}
+              onClose={() => setFilesFor(null)}
+            />
+          )}
         </OverviewPane>
       </OverviewDialog>
     </div>

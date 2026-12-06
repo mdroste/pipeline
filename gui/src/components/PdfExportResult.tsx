@@ -2,6 +2,7 @@ import { Icon } from "../ui/icons";
 import IconButton from "../ui/IconButton";
 import { reportExportClient } from "../lib/reportExportClient";
 import { notify } from "./DialogService";
+import { SHOW_IN_FOLDER } from "../lib/platform";
 
 export default function PdfExportResult({
   path,
@@ -35,7 +36,7 @@ export default function PdfExportResult({
         }}
         className="ui-button ui-button--sm mt-2"
       >
-        Show in folder
+        {SHOW_IN_FOLDER}
       </button>
     </div>
   );

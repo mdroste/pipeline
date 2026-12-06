@@ -5,7 +5,13 @@
 // uses. Review steps are cards; system work (preparation, merge) stays quiet.
 // Clicking any node selects that stage in the editor.
 
-import { useId, type ReactNode } from "react";
+import {
+  useId,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import type { AdaptiveAgentRange } from "../lib/autoReview";
 import type { MergeConfig, StepConfig } from "../lib/workflowTypes";
 import {
@@ -33,7 +39,15 @@ interface Props {
   compact?: boolean;
   /** Instruction shown under the rail; callers tailor it to what a click does. */
   hint?: string;
+  /** A step card's right-click items, or null for a card without actions. */
+  stepMenu?: (id: WaveSelection) => ReactNode | null;
 }
+
+/** Right-click and context-menu-key handlers for a step card, if it has a menu. */
+type MenuProps = (id: WaveSelection) => {
+  onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+};
 
 export default function WaveDiagram({
   steps,
@@ -46,8 +60,17 @@ export default function WaveDiagram({
   onSelect,
   compact = false,
   hint = "Select a stage to inspect or edit it.",
+  stepMenu,
 }: Props) {
   const headingId = useId();
+  const menu = useContextMenu<WaveSelection>();
+  const menuProps: MenuProps = (id) =>
+    stepMenu && stepMenu(id) !== null
+      ? {
+          onContextMenu: menu.onContextMenu(id),
+          onKeyDown: (event) => void menu.onMenuKey(id, event),
+        }
+      : {};
   const model = buildOverview({
     steps,
     merge,
@@ -97,6 +120,7 @@ export default function WaveDiagram({
                 compact={compact}
                 selectedId={selectedId}
                 onSelect={onSelect}
+                menuProps={menuProps}
               />
             </div>
           </li>
@@ -109,6 +133,11 @@ export default function WaveDiagram({
         </p>
       )}
       <p className="mt-4 text-center text-ui-meta text-ink-muted">{hint}</p>
+      {stepMenu && (
+        <ContextMenu menu={menu} label="Step actions">
+          {menu.target !== undefined && stepMenu(menu.target)}
+        </ContextMenu>
+      )}
     </section>
   );
 }
@@ -193,11 +222,13 @@ function StageBody({
   compact,
   selectedId,
   onSelect,
+  menuProps,
 }: {
   stage: OverviewStage;
   compact: boolean;
   selectedId: WaveSelection | null;
   onSelect: (id: WaveSelection) => void;
+  menuProps: MenuProps;
 }) {
   if (stage.kind === "merge") {
     const node = stage.nodes[0];
@@ -232,6 +263,7 @@ function StageBody({
         node={node}
         selected={node.id === selectedId}
         onSelect={onSelect}
+        menuProps={menuProps}
       />
     );
   }
@@ -270,6 +302,7 @@ function StageBody({
               node={node}
               selected={node.id === selectedId}
               onSelect={onSelect}
+              menuProps={menuProps}
             />
           ))}
         </div>
@@ -324,10 +357,12 @@ function StepCard({
   node,
   selected,
   onSelect,
+  menuProps,
 }: {
   node: OverviewNode;
   selected: boolean;
   onSelect: (id: WaveSelection) => void;
+  menuProps: MenuProps;
 }) {
   const captionId = useId();
   const tone = selected
@@ -343,6 +378,7 @@ function StepCard({
       title={node.condition ?? node.label}
       data-review-stage={node.id}
       onClick={() => onSelect(node.id)}
+      {...menuProps(node.id)}
       className={`flex w-full items-center gap-3 rounded-ui-md border bg-surface dark:bg-sunken dark:shadow-none px-3 py-2.5 text-left shadow-ui-1 transition-[border-color,box-shadow] duration-150 ${tone} ${FOCUS}`}
     >
       <span className="min-w-0 flex-1">

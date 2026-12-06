@@ -264,6 +264,7 @@ function replay() {
     session: number | null = null,
     label: string | null = null,
     key = runKey,
+    extra: Record<string, unknown> = {},
   ) =>
     emit("pipeline:log", {
       line,
@@ -271,17 +272,112 @@ function replay() {
       label,
       level: line.startsWith("WARNING") ? "warn" : "info",
       runKey: key,
+      ...extra,
     });
+  // One model call: its request line, then progress lines filed under the pass.
+  const call = (
+    session: number,
+    label: string,
+    passKey: string,
+    provider: "claude" | "codex",
+  ) => {
+    const providerLabel = provider === "claude" ? "Claude" : "Codex";
+    const model = provider === "claude" ? "claude-opus-5-5" : "gpt-5.5";
+    log(
+      `LLM request · ${providerLabel} CLI · model ${model} · effort high · 61,204 prompt characters`,
+      session,
+      label,
+      runKey,
+      {
+        pass: passKey,
+        request: {
+          provider,
+          provider_label: providerLabel,
+          transport: "cli",
+          model,
+          model_basis: "requested",
+          model_policy: "workflow default",
+          effort: "high",
+          tools: ["Read", "Grep"],
+          timeout_secs: 1800,
+          max_output_tokens: null,
+          output_format: "markdown",
+          prompt: `You are the ${label} reviewer. Read the document bundle and write numbered comments.`,
+          prompt_chars: 61_204,
+          system_prompt: null,
+          shared_context: null,
+          shared_context_chars: 0,
+          pdf_attached: false,
+          write_enabled: false,
+          working_directory: "/Users/mike/Papers",
+          read_directories: ["/Users/mike/Papers/bundle"],
+          write_directory: null,
+          local_endpoint: null,
+        },
+      },
+    );
+    return {
+      line: (line: string) =>
+        log(line, session, label, runKey, { pass: passKey }),
+      respond: (text: string, state: "streaming" | "complete") =>
+        log(
+          state === "complete"
+            ? "Model response available"
+            : "Model output updated",
+          session,
+          label,
+          runKey,
+          { pass: passKey, response: { text, state } },
+        ),
+    };
+  };
+  const comments = (heading: string, items: string[]) =>
+    `## ${heading}\n\n${items.map((item, index) => `${index + 1}. ${item}`).join("\n")}\n`;
   stage("extracting", "extracting", "Extract document");
   log("Extracting document from /Users/mike/Papers/monetary-policy-draft.pdf");
   log("Extracted via paddleocr-vl-full (184,220 chars, 212s)");
-  stage("orienting", "orientation", "Document bundle preparation");
-  log("Document overview ready", 1, "Document bundle preparation");
+  stage("orienting", "orientation", "Choosing reviewers");
+  const orientation = call(1, "Choosing reviewers", "orientation", "claude");
+  orientation.line("Reading the abstract, introduction and section headings…");
+  orientation.respond(
+    comments("Review plan", [
+      "Primary domain: Economics (labor macroeconomics, monetary economics).",
+      "Methods: shift-share exposure design (§3.2), a wage-posting model (§2), and two propositions with proofs (Appendix B).",
+      "Route to five specialists; skip the empirical-IO reviewer because the paper estimates no demand system.",
+    ]),
+    "complete",
+  );
+  orientation.line("Review plan ready: 5 specialists");
+  // Same grouped shape the executor emits (subjects, then methods).
   emit("pipeline:routing", {
     primaryDomain: "Economics",
-    subject: "Monetary economics",
-    specialistIds: ["subject_economics_monetary"],
-    specialistLabels: ["Economics — Monetary"],
+    subject:
+      "Strategic complementarity in employers' posted wages and its implications for wage inflation and monetary transmission",
+    subjectIds: ["subject_economics_labor_macro", "subject_economics_monetary"],
+    subjectLabels: [
+      "Economics — Labor Macroeconomics",
+      "Economics — Monetary Economics & Banking",
+    ],
+    methodIds: ["shift_share", "economic_model_logic", "formal_proofs"],
+    methodLabels: [
+      "Method — Shift-Share & Exposure Designs",
+      "Method — Economic Model Logic",
+      "Method — Formal Proofs",
+    ],
+    specialistIds: [
+      "subject_economics_labor_macro",
+      "subject_economics_monetary",
+      "shift_share",
+      "economic_model_logic",
+      "formal_proofs",
+    ],
+    specialistLabels: [
+      "Economics — Labor Macroeconomics",
+      "Economics — Monetary Economics & Banking",
+      "Method — Shift-Share & Exposure Designs",
+      "Method — Economic Model Logic",
+      "Method — Formal Proofs",
+    ],
     runKey,
   });
   stage(
@@ -291,6 +387,7 @@ function replay() {
     ["first_pass", "methods_pass"],
     ["First reading", "Methods deep dive"],
   );
+  log("Starting 4 reviewer calls (2 at a time per provider)");
   for (const name of [
     "first_pass/claude",
     "first_pass/codex",
@@ -298,14 +395,61 @@ function replay() {
     "methods_pass/codex",
   ])
     pass(name, "running");
+  const firstCodex = call(
+    2,
+    "First reading · codex",
+    "first_pass/codex",
+    "codex",
+  );
+  const methodsClaude = call(
+    3,
+    "Methods deep dive · claude",
+    "methods_pass/claude",
+    "claude",
+  );
+  const firstClaude = call(
+    4,
+    "First reading · claude",
+    "first_pass/claude",
+    "claude",
+  );
+  const methodsCodex = call(
+    5,
+    "Methods deep dive · codex",
+    "methods_pass/codex",
+    "codex",
+  );
+  firstCodex.line("Reading sections 1–3…");
+  firstCodex.respond(
+    comments("First reading", [
+      "The introduction promises a causal estimate of wage complementarity, but §4 identifies a reduced-form correlation; align the claim with the design.",
+      "Table 2 reports 11 specifications without saying which one the abstract quotes.",
+      "The pass-through number in the conclusion (0.42) does not match Table 4 (0.38).",
+    ]),
+    "complete",
+  );
   pass("first_pass/codex", "done");
-  log("First reading: 11 findings drafted", 2, "First reading · codex");
-  log("Reading section 4 (identification)…", 3, "Methods deep dive · claude");
+  firstCodex.line("First reading: 11 findings drafted");
+  firstClaude.line("Checking the abstract's claims against Tables 2–4…");
+  methodsCodex.line(
+    "Exposure shares: checking they are built from pre-period data (§3.2)…",
+  );
+  methodsClaude.line("Reading section 4 (identification)…");
+  let methodsText = comments("Methods deep dive", [
+    "The shift-share instrument uses 2015 shares, but the sample starts in 2014; the shares are not pre-period.",
+  ]);
+  methodsClaude.respond(methodsText, "streaming");
   emit("pipeline:usage", {
     session: 2,
     input_tokens: 182_000,
     output_tokens: 14_400,
     cached_input_tokens: 96_000,
+    runKey,
+  });
+  emit("pipeline:usage", {
+    session: 1,
+    input_tokens: 41_000,
+    output_tokens: 2_100,
     runKey,
   });
   emit("pipeline:stage", {
@@ -321,14 +465,71 @@ function replay() {
     null,
     "run-trade",
   );
-  // Keep the page alive: passes finish one by one.
-  const pending = ["first_pass/claude", "methods_pass/codex"];
+  // Keep the page alive: the methods reviewer streams, the other passes finish
+  // one by one, then validation runs as a single step.
+  const more = [
+    "Lemma 3's fixed-point argument needs the wage-posting map to be a contraction; state the modulus.",
+    "Proposition 2, step (B.7): the inequality flips sign when the elasticity exceeds one.",
+    "Report first-stage F statistics for each exposure measure, not only the pooled one.",
+  ];
+  const stream = setInterval(() => {
+    const next = more.shift();
+    if (!next) return clearInterval(stream);
+    methodsText += `${methodsText.split("\n").filter((row) => /^\d+\./.test(row)).length + 1}. ${next}\n`;
+    methodsClaude.respond(methodsText, "streaming");
+    methodsClaude.line(`Drafted comment: ${next.slice(0, 48)}…`);
+  }, 3000);
+  const finish: Array<[string, () => void]> = [
+    [
+      "first_pass/claude",
+      () =>
+        firstClaude.respond(
+          comments("First reading", [
+            "The abstract overstates external validity.",
+          ]),
+          "complete",
+        ),
+    ],
+    [
+      "methods_pass/codex",
+      () =>
+        methodsCodex.respond(
+          comments("Methods deep dive", [
+            "Cluster at the commuting-zone level, not the county.",
+          ]),
+          "complete",
+        ),
+    ],
+    [
+      "methods_pass/claude",
+      () => methodsClaude.respond(methodsText, "complete"),
+    ],
+  ];
   const timer = setInterval(() => {
-    const next = pending.shift();
-    if (!next) return clearInterval(timer);
-    pass(next, "done");
-    log(`${next} finished`, null, null);
-  }, 6000);
+    const next = finish.shift();
+    if (!next) {
+      clearInterval(timer);
+      stage(
+        "synthesizing",
+        "wave-2",
+        "Sequential agent wave",
+        ["validate"],
+        ["Validate feedback"],
+      );
+      pass("validate", "running");
+      const validate = call(6, "Validate feedback", "validate", "claude");
+      let checked = 0;
+      const checking = setInterval(() => {
+        checked += 1;
+        validate.line(`Checking C${checked} of 23 against the document…`);
+        if (checked >= 23) clearInterval(checking);
+      }, 2500);
+      return;
+    }
+    next[1]();
+    pass(next[0], "done");
+    log(`${next[0]} finished`, null, null);
+  }, 8000);
 }
 replay();
 

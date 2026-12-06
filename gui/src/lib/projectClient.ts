@@ -68,6 +68,12 @@ export const projectClient = {
       );
     return result;
   },
+  /** A background check for changes; resolves to the inventory's revision. */
+  checkForChanges: (workspaceId: string) =>
+    invoke<number>("workbench_project_check_for_changes", {
+      workspaceId,
+      operationId: `project-${crypto.randomUUID()}`,
+    }),
   read: (
     workspaceId: string,
     revisionId: string,

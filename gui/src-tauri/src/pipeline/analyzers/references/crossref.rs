@@ -237,7 +237,7 @@ pub enum LookupError {
 
 impl Client {
     pub fn new(api: &str) -> Result<Self, String> {
-        let http = reqwest::Client::builder()
+        let http = crate::http_client::builder()
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!(

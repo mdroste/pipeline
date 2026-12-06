@@ -6,9 +6,10 @@ a question, or develop research proposals.
 
 ## Start an automation
 
-1. Choose **Automations** in the sidebar. From a conversation, you can instead
-   choose **+** (**Add to message**), then **Run an automation**.
-2. Choose **+ New automation** from any automation tab, then a starting point:
+1. In the sidebar, open **Automations** and choose **New automation**, or
+   choose **+ New automation** on any automation tab. From a conversation, you
+   can instead choose **+** (**Add to message**), then **Run an automation**.
+2. Choose a starting point:
    - **Review and revise** drafts or loads a paper, reviews it, and revises it.
    - **Follow up** sends a message to a conversation now or later.
    - **Wait for input** waits for your answer, then continues the
@@ -26,7 +27,8 @@ budget, and saved templates. **Change type** returns to the starting points.
 
 The **Active** and **History** tabs include regular automations, research
 investigations, and discovery runs. Each row identifies its type and opens its
-results and controls. **Scheduled** lists recurring schedules.
+results and controls. **Scheduled** lists recurring schedules. The sidebar's
+**Automations** list opens each tab directly.
 
 Finished runs built from steps leave **History** 30 days after they end,
 once you've opened them, or if they saved no result. Their scheduled
@@ -66,7 +68,8 @@ interval** to repeat every so many minutes, or **On a schedule** for a time of
 day on chosen weekdays and time zone. The form shows the next three run
 times. To change a schedule later, use **Pause** or **Edit timing** on the
 **Scheduled** tab. **Delete schedule** stops future runs. Past runs stay in
-**History**, and a run in progress keeps going.
+**History**, and a run in progress keeps going. Right-click a schedule for
+the same choices.
 
 - A time skipped by the spring daylight-saving change doesn't run. A time
   that occurs twice in autumn runs once, the first time.

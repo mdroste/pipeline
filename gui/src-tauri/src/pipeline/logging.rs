@@ -381,6 +381,7 @@ pub fn emit(app: &crate::emit::EventBus, line: String) {
             "session": session,
             "label": label,
             "level": level,
+            "pass": current_pass(),
         }),
     )
     .ok();
@@ -403,6 +404,7 @@ pub fn emit_request(app: &crate::emit::EventBus, line: String, request: serde_js
             "session": session,
             "label": label,
             "level": level,
+            "pass": current_pass(),
             "request": request,
         }),
     )
@@ -419,7 +421,10 @@ fn write_to_sink(line: &str, level: &str, session: Option<u64>, label: Option<&s
             (Some(id), None) => format!(" [{id}]"),
             _ => String::new(),
         };
-        let _ = writeln!(file, "[{ts}] [{level}]{tag} {line}");
+        // One write per line: `writeln!` on the unbuffered file issues one
+        // per piece. No buffering, so a crash still keeps every line written.
+        let entry = format!("[{ts}] [{level}]{tag} {line}\n");
+        let _ = file.write_all(entry.as_bytes());
     });
 }
 

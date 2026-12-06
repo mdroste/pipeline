@@ -261,8 +261,14 @@ pub async fn execute(
             .await;
         drop(_owned);
         if result.is_err() {
-            if let Err(error) = reconcile_failed_pins() {
-                eprintln!("Review retention reconciliation needs attention: {error}");
+            // It reads every run folder, so it runs off the async worker, and
+            // still finishes before the pipeline guard drops.
+            match crate::run_scope::spawn_blocking(reconcile_failed_pins).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    eprintln!("Review retention reconciliation needs attention: {error}");
+                }
+                Err(join) => std::panic::resume_unwind(join.into_panic()),
             }
         }
         result

@@ -55,6 +55,18 @@ pub async fn read_pdf_artifact_bytes(run_id: String, rel_path: String) -> Result
     run_artifact_read(move || crate::runs::read_pdf_artifact_bytes(&run_id, &rel_path)).await
 }
 
+/// The checked PDF bytes as a raw IPC response, so the viewer gets binary
+/// data without a base64 string in between.
+#[tauri::command]
+pub async fn read_pdf_artifact_raw(
+    run_id: String,
+    rel_path: String,
+) -> Result<tauri::ipc::Response, String> {
+    run_artifact_read(move || crate::runs::read_pdf_artifact_raw(&run_id, &rel_path))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
 /// The structured report for a past run (for run-vs-run comparison).
 #[tauri::command]
 pub async fn get_run_report(run_id: String) -> Result<PipelineReport, String> {
@@ -113,13 +125,13 @@ pub async fn update_run_meta(
     title: String,
     tags: Vec<String>,
 ) -> Result<(), String> {
-    crate::runs::update_run_meta(&run_id, &title, &tags)
+    crate::run_scope::blocking(move || crate::runs::update_run_meta(&run_id, &title, &tags)).await
 }
 
 /// Move a past run and all its artifacts to recoverable Trash.
 #[tauri::command]
 pub async fn delete_run(run_id: String) -> Result<(), String> {
-    crate::runs::delete_run(&run_id)
+    crate::run_scope::blocking(move || crate::runs::delete_run(&run_id)).await
 }
 
 #[tauri::command]
@@ -131,7 +143,7 @@ pub async fn list_trashed_runs() -> Result<Vec<crate::runs::TrashedRun>, String>
 
 #[tauri::command]
 pub async fn restore_trashed_run(run_id: String) -> Result<(), String> {
-    crate::runs::restore_trashed_run(&run_id)
+    crate::run_scope::blocking(move || crate::runs::restore_trashed_run(&run_id)).await
 }
 
 #[tauri::command]
@@ -197,7 +209,7 @@ pub async fn save_text_file(
 /// Read a run's per-issue annotations (JSON string, "{}" if none).
 #[tauri::command]
 pub async fn get_annotations(run_id: String) -> Result<String, String> {
-    crate::runs::read_annotations(&run_id)
+    crate::run_scope::blocking(move || crate::runs::read_annotations(&run_id)).await
 }
 
 /// Extract (id, title, body) triples for the issues a report shows, under the
@@ -397,7 +409,7 @@ async fn draft_calibration_text(
 /// Save a run's per-issue annotations (validated JSON).
 #[tauri::command]
 pub async fn save_annotations(run_id: String, content: String) -> Result<(), String> {
-    crate::runs::write_annotations(&run_id, &content)
+    crate::run_scope::blocking(move || crate::runs::write_annotations(&run_id, &content)).await
 }
 
 /// Cancel one review (`run_key`), or, without a key, every queued and running

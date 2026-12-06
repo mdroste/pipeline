@@ -75,6 +75,17 @@ pub(super) fn register_recovered_artifact(
     {
         return;
     }
+    push_recovered_artifact(manifest, dir, rel_path, label, group);
+}
+
+/// `register_recovered_artifact` once `rel_path` is known to be unlisted.
+fn push_recovered_artifact(
+    manifest: &mut RunManifest,
+    dir: &Path,
+    rel_path: &str,
+    label: &str,
+    group: &str,
+) {
     let path = dir.join(rel_path);
     let Ok((head, bytes, sha256)) = inspect_file(&path) else {
         return;
@@ -111,11 +122,20 @@ pub(super) fn register_recovered_directory(
     } else {
         500
     };
+    // The listed paths, so each file is checked without scanning the list.
+    let mut listed: std::collections::HashSet<String> = manifest
+        .artifacts
+        .iter()
+        .map(|artifact| artifact.rel_path.clone())
+        .collect();
     for path in paths.into_iter().take(limit) {
         let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
             continue;
         };
         let relative = format!("{rel_dir}/{name}");
+        if manifest.artifacts.len() >= MAX_MANIFEST_ARTIFACTS || listed.contains(&relative) {
+            continue;
+        }
         let label = if group == "agent_response" {
             agent_response_label(&relative)
         } else {
@@ -124,7 +144,8 @@ pub(super) fn register_recovered_directory(
                 .unwrap_or(name)
                 .to_string()
         };
-        register_recovered_artifact(manifest, dir, &relative, &label, group);
+        push_recovered_artifact(manifest, dir, &relative, &label, group);
+        listed.insert(relative);
     }
 }
 

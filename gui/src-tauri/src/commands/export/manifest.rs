@@ -48,7 +48,7 @@ pub(in crate::commands) fn enumerate_export_files(
             if kind.is_symlink() {
                 return Err(format!(
                     "Export contains a symbolic link: {}",
-                    entry.path().display()
+                    crate::file_viewer::display_path(&entry.path())
                 ));
             }
             if kind.is_dir() {
@@ -68,15 +68,22 @@ pub(in crate::commands) fn enumerate_export_files(
 fn file_record(root: &std::path::Path, path: &std::path::Path) -> Result<ExportFileRecord, String> {
     use sha2::{Digest as _, Sha256};
     use std::io::Read as _;
-    let mut file = crate::safety::open_regular_file(path)
-        .map_err(|error| format!("Could not checksum '{}': {error}", path.display()))?;
+    let mut file = crate::safety::open_regular_file(path).map_err(|error| {
+        format!(
+            "Could not checksum '{}': {error}",
+            crate::file_viewer::display_path(path)
+        )
+    })?;
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     let mut byte_count = 0u64;
     loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|error| format!("Could not checksum '{}': {error}", path.display()))?;
+        let read = file.read(&mut buffer).map_err(|error| {
+            format!(
+                "Could not checksum '{}': {error}",
+                crate::file_viewer::display_path(path)
+            )
+        })?;
         if read == 0 {
             break;
         }

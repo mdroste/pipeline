@@ -14,6 +14,7 @@ export const workspaceDestinations = {
   "version-control": { label: "Version control", section: "changes" },
   memory: { label: "Notes", section: "notes" },
   tasks: { label: "Action items", section: "notes" },
+  conversations: { label: "Conversations", section: "conversations" },
 } as const;
 export type WorkspaceDestination = keyof typeof workspaceDestinations;
 
@@ -65,6 +66,13 @@ export const workspaceSections = [
     destination: "memory",
     icon: "outline",
   },
+  {
+    id: "conversations",
+    label: "Conversations",
+    description: "This project's conversations with the assistant",
+    destination: "conversations",
+    icon: "assistant",
+  },
 ] as const;
 /**
  * A saved or linked value that names a view the project still offers. Views
@@ -94,43 +102,15 @@ export const destinationHints: Partial<Record<WorkspaceDestination, string>> = {
   exchange: "Package this project to share with someone else.",
   tasks: "What still needs doing in this project.",
   memory: "Notes the assistant can use in this project.",
+  conversations: "This project's conversations with the assistant.",
 };
-
-// ---- Kind and stage -------------------------------------------------------
-
-/** What sort of paper the project is. Sets defaults; never changes navigation. */
-export const projectKinds = [
-  { id: "empirical", label: "Empirical" },
-  { id: "theory", label: "Theory" },
-  { id: "survey", label: "Review or survey" },
-  { id: "methods", label: "Methods" },
-  { id: "essay", label: "Essay or humanities" },
-  { id: "grant", label: "Grant proposal" },
-  { id: "thesis", label: "Thesis chapter" },
-  { id: "other", label: "Other" },
-] as const;
-/** Where the paper is on its way to publication. Decides what the overview leads with. */
-export const projectStages = [
-  { id: "idea", label: "Idea" },
-  { id: "drafting", label: "Drafting" },
-  { id: "ready", label: "Ready to submit" },
-  { id: "under_review", label: "Under review" },
-  { id: "revising", label: "Revising" },
-  { id: "accepted", label: "Accepted" },
-] as const;
-export const kindLabel = (id: string | null | undefined) =>
-  projectKinds.find((kind) => kind.id === id)?.label ?? null;
-export const stageLabel = (id: string | null | undefined) =>
-  projectStages.find((stage) => stage.id === id)?.label ?? null;
 
 /**
  * The tabs under a project section, always in the same order. Project setup
- * pages appear only once one of them is open. Publication metadata never
- * hides work such as imported referee responses.
+ * pages appear only once one of them is open.
  */
 export function sectionTabs(
   destination: WorkspaceDestination,
-  _stage?: string | null,
 ): WorkspaceDestination[] {
   if (destination === "overview") return ["overview"];
   return destinationsInSection(destination).filter(

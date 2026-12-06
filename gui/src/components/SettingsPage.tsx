@@ -272,10 +272,13 @@ export default function SettingsPage({
       </main>
     );
   const pageInfo = SECTION_INFO[section];
-  const results = searchSettings(
-    settingsSearchEntries(settings, preferences, theme, parserControls),
-    query,
-  );
+  // An empty query matches nothing, so skip building every entry.
+  const results = query.trim()
+    ? searchSettings(
+        settingsSearchEntries(settings, preferences, theme, parserControls),
+        query,
+      )
+    : [];
   const openResult = (entry: SettingsSearchEntry) =>
     void selectSection(entry.section, entry.target);
   return (

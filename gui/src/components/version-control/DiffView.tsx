@@ -85,7 +85,15 @@ export default memo(function DiffView({
     versionControlClient
       .diff(workspaceId, JSON.parse(key) as DiffRequest)
       .then((next) => {
-        if (!stale) setLoaded({ key, diff: next });
+        // An unchanged diff keeps its state, so its rows don't re-render.
+        if (!stale)
+          setLoaded((previous) =>
+            previous?.key === key &&
+            previous.diff.kind === next.kind &&
+            previous.diff.text === next.text
+              ? previous
+              : { key, diff: next },
+          );
       })
       .catch((cause) => {
         if (!stale) {

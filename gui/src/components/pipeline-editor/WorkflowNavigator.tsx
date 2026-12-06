@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { stageOptions } from "./stageOptions";
 import Select from "../../ui/Select";
 import Button from "../../ui/Button";
-import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuGroups, MenuItem } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { Icon } from "../../ui/icons";
 
 import { lintCrossStepReferences } from "../../lib/pipelineHelpers";
@@ -15,6 +16,99 @@ import { forgetWorkflowDraft } from "../../lib/workflowDraftRecovery";
 import type { WorkflowEditor } from "./useWorkflowEditor";
 import type { ProfileOperations } from "./useProfileOperations";
 import type { WorkflowView } from "./useWorkflowView";
+/** The one action list for the active review design: the Design menu and a
+ * right-click on the design's name show these items, in this order. */
+function DesignMenuItems({
+  operations,
+  activeProfile,
+  activeProfileName,
+  stepSelected,
+  onOpenGallery,
+}: {
+  operations: ProfileOperations;
+  activeProfile: string;
+  activeProfileName: string;
+  /** Whether a step is open, so it can be exported on its own. */
+  stepSelected: boolean;
+  onOpenGallery?: () => void;
+}) {
+  const {
+    profiles,
+    profileMutationPending,
+    handleNewProfile,
+    handleDuplicateProfile,
+    handleRenameProfile,
+    handleDeleteProfile,
+    handleReset,
+    handleExportItem,
+    handleExportProfile,
+    handleExportBundle,
+    handleImport,
+  } = operations;
+  return (
+    <MenuGroups
+      groups={[
+        [
+          onOpenGallery && (
+            <MenuItem onSelect={onOpenGallery}>Gallery</MenuItem>
+          ),
+        ],
+        [
+          <MenuItem
+            onSelect={handleNewProfile}
+            disabled={profileMutationPending}
+          >
+            New review design
+          </MenuItem>,
+          <MenuItem
+            onSelect={handleDuplicateProfile}
+            disabled={profileMutationPending}
+          >
+            Duplicate
+          </MenuItem>,
+          <MenuItem
+            onSelect={handleRenameProfile}
+            disabled={profileMutationPending}
+          >
+            Rename
+          </MenuItem>,
+        ],
+        [
+          <MenuItem onSelect={handleImport}>Import</MenuItem>,
+          <MenuItem onSelect={handleExportItem} disabled={!stepSelected}>
+            Export selected step
+          </MenuItem>,
+          <MenuItem onSelect={handleExportProfile}>
+            Export design &ldquo;{activeProfileName}&rdquo;
+          </MenuItem>,
+          <MenuItem onSelect={handleExportBundle}>
+            Export all (designs + settings)
+          </MenuItem>,
+        ],
+        [
+          <MenuItem
+            onSelect={handleReset}
+            disabled={profileMutationPending}
+            danger
+          >
+            Reset to defaults
+          </MenuItem>,
+          <MenuItem
+            onSelect={handleDeleteProfile}
+            disabled={
+              profileMutationPending ||
+              profiles.find((profile) => profile.id === activeProfile)?.builtin
+            }
+            danger
+          >
+            Delete
+          </MenuItem>,
+        ],
+      ]}
+    />
+  );
+}
+
 export function WorkflowNavigator({
   editor,
   operations,
@@ -50,16 +144,7 @@ export function WorkflowNavigator({
     saved,
     profileMutationPending,
     handleSwitchProfile,
-    handleNewProfile,
-    handleDuplicateProfile,
-    handleRenameProfile,
-    handleDeleteProfile,
     handleSave,
-    handleReset,
-    handleExportItem,
-    handleExportProfile,
-    handleExportBundle,
-    handleImport,
   } = operations;
 
   const {
@@ -71,6 +156,7 @@ export function WorkflowNavigator({
   } = view;
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileTrigger = useRef<HTMLButtonElement>(null);
+  const designMenu = useContextMenu<string>();
   const surface = useRef<HTMLDivElement>(null);
   const returnStage = useRef<string | null>(null);
   const schemas = navigatorView === "schemas" && editing !== null;
@@ -106,6 +192,15 @@ export function WorkflowNavigator({
   const activeProfileName =
     profiles.find((p) => p.id === activeProfile)?.name ?? activeProfile;
   const activeInvalid = profiles.find((p) => p.id === activeProfile)?.invalid;
+  const designItems = (
+    <DesignMenuItems
+      operations={operations}
+      activeProfile={activeProfile}
+      activeProfileName={activeProfileName}
+      stepSelected={Boolean(editingStep)}
+      onOpenGallery={onOpenGallery}
+    />
+  );
 
   return (
     <div className="ui-layout-workspace designer-layout" ref={surface}>
@@ -114,6 +209,7 @@ export function WorkflowNavigator({
           <div
             className="designer-review-name"
             aria-busy={profileMutationPending}
+            onContextMenu={designMenu.onContextMenu(activeProfile)}
           >
             <h1 className="ui-workspace-title mb-2">Review designer</h1>
             <Select
@@ -290,62 +386,14 @@ export function WorkflowNavigator({
               side="bottom"
               width={256}
             >
-              {onOpenGallery && (
-                <MenuItem onSelect={onOpenGallery}>Gallery</MenuItem>
-              )}
-              <MenuSeparator />
-              <MenuItem
-                onSelect={handleNewProfile}
-                disabled={profileMutationPending}
-              >
-                New review design
-              </MenuItem>
-              <MenuItem
-                onSelect={handleDuplicateProfile}
-                disabled={profileMutationPending}
-              >
-                Duplicate
-              </MenuItem>
-              <MenuItem
-                onSelect={handleRenameProfile}
-                disabled={profileMutationPending}
-              >
-                Rename
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem onSelect={handleImport}>Import</MenuItem>
-              <MenuItem onSelect={handleExportItem} disabled={!editingStep}>
-                Export selected step
-              </MenuItem>
-              <MenuItem onSelect={handleExportProfile}>
-                Export design &ldquo;{activeProfileName}&rdquo;
-              </MenuItem>
-              <MenuItem onSelect={handleExportBundle}>
-                Export all (designs + settings)
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem
-                onSelect={handleReset}
-                disabled={profileMutationPending}
-                danger
-              >
-                Reset to defaults
-              </MenuItem>
-              <MenuItem
-                onSelect={handleDeleteProfile}
-                disabled={
-                  profileMutationPending ||
-                  profiles.find((profile) => profile.id === activeProfile)
-                    ?.builtin
-                }
-                danger
-              >
-                Delete
-              </MenuItem>
+              {designItems}
             </Menu>
           </div>
         </div>
       </header>
+      <ContextMenu menu={designMenu} label="Design actions">
+        {designItems}
+      </ContextMenu>
       {schemas ? (
         <SchemaBrowser config={config} selected={editing} onSelect={setEditing}>
           {children}

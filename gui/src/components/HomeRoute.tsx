@@ -1,0 +1,87 @@
+// Home with its live sources: the review queue, the newest conversations, and
+// each recent project's last opened item. Walkthroughs render HomePage
+// directly with sample handlers, and show these same lists.
+import { useEffect, useMemo } from "react";
+import HomePage from "./HomePage";
+import type { AppPage, RecentProject } from "./NavRail";
+import { useExampleReviewSurface } from "./get-started/ExampleReviewSurface";
+import useConversationIndex from "../hooks/useConversationIndex";
+import { pickUpEntries, workRoute, type PickUpEntry } from "../lib/homePickUp";
+import { recentWork } from "../lib/project-overview/continuation";
+import type { QueuedRun } from "../lib/reviewTypes";
+import { router } from "../lib/router";
+
+export default function HomeRoute({
+  runs,
+  seenRuns,
+  batchActive,
+  projects,
+  projectsLoading,
+  onOpenRun,
+  onOpenConversation,
+  onNavigate,
+  ...actions
+}: {
+  runs: QueuedRun[];
+  seenRuns: ReadonlySet<string>;
+  batchActive: boolean;
+  projects: RecentProject[];
+  projectsLoading: boolean;
+  onOpenRun: (key: string) => void;
+  onOpenConversation: (sessionId: string) => void;
+  onNavigate: (page: AppPage) => void;
+  onNewProject: () => void;
+  onOpenProject: (projectId: string) => void;
+  onNewReview: () => void;
+  onSetUp?: () => void;
+  onExampleReview?: () => void;
+  onExampleProject?: () => void;
+}) {
+  const { conversations, loading } = useConversationIndex();
+  // Wait for conversations so the list does not reorder as they arrive.
+  const pickUp = useMemo(
+    () =>
+      loading
+        ? []
+        : pickUpEntries({
+            runs,
+            seenRuns,
+            batchActive,
+            conversations,
+            projects,
+            recentWork,
+          }),
+    [loading, runs, seenRuns, batchActive, conversations, projects],
+  );
+  const setHome = useExampleReviewSurface()?.setHome;
+  useEffect(() => {
+    setHome?.({ projects, projectsLoading, pickUp, open: true });
+  }, [setHome, projects, projectsLoading, pickUp]);
+  // A walkthrough opened from another page still shows the last lists.
+  useEffect(
+    () => () => setHome?.((home) => home && { ...home, open: false }),
+    [setHome],
+  );
+  const open = ({ target }: PickUpEntry) => {
+    switch (target.kind) {
+      case "run":
+        return onOpenRun(target.key);
+      case "batch":
+        return onNavigate("batch");
+      case "conversation":
+        return onOpenConversation(target.sessionId);
+      case "work":
+        return void router.navigate(workRoute(target.projectId, target.work));
+    }
+  };
+  return (
+    <HomePage
+      {...actions}
+      projects={projects}
+      projectsLoading={projectsLoading}
+      pickUp={pickUp}
+      onPickUp={open}
+      onNavigate={onNavigate}
+    />
+  );
+}

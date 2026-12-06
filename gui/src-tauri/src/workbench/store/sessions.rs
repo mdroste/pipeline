@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// True for a conversation `s` that has a message or an unsent draft. One that
+/// was opened and never used has neither, and conversation lists leave it out.
+const STARTED: &str =
+    "(TRIM(s.draft, ' '||char(9,10,13)) <> '' OR EXISTS(SELECT 1 FROM session_bindings b
+    WHERE b.session_id=s.id AND (EXISTS(SELECT 1 FROM turns t WHERE t.binding_id=b.id)
+    OR EXISTS(SELECT 1 FROM transcript_items i WHERE i.binding_id=b.id))))";
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexCursor {
@@ -37,15 +44,16 @@ impl Store {
         if let Some(id) = workspace_id {
             validate_id("workspace id", id)?;
         }
-        let c = self.connection()?;
-        let mut sql = String::from(
+        let c = self.pooled_connection()?;
+        let mut sql = format!(
             "SELECT s.id,s.workspace_id,s.title,s.archived_at,s.updated_at,w.name,
             COALESCE(w.updated_at,'~') AS project_time, COALESCE(s.workspace_id,'') AS project_key
             FROM sessions s LEFT JOIN workspaces w ON w.id=s.workspace_id
             WHERE w.archived_at IS NULL AND (s.archived_at IS NOT NULL)=?1
             AND (?2=0 OR s.workspace_id IS NULL)
             AND (?3 IS NULL OR s.workspace_id=?3)
-            AND NOT EXISTS(SELECT 1 FROM discovery_roles d WHERE d.session_id=s.id)",
+            AND NOT EXISTS(SELECT 1 FROM discovery_roles d WHERE d.session_id=s.id)
+            AND {STARTED}",
         );
         if cursor.is_some() {
             sql.push_str(
@@ -138,7 +146,7 @@ impl Store {
             .unwrap_or_else(|| "{}".to_string());
         let id = new_id("session")?;
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start session creation", error))?;
@@ -200,7 +208,7 @@ impl Store {
             validate_id("paper id", paper_id)?;
         }
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start session update", error))?;
@@ -282,14 +290,15 @@ impl Store {
         if let Some(workspace_id) = workspace_id {
             validate_id("workspace id", workspace_id)?;
         }
-        let connection = self.connection()?;
-        let sql = if include_archived {
-            "SELECT id, workspace_id, paper_id, title, preset_id, overrides_json, draft, revision, archived_at, created_at, updated_at FROM sessions WHERE id NOT IN (SELECT session_id FROM discovery_roles) AND ((?1 IS NULL AND workspace_id IS NULL) OR workspace_id = ?1) AND (?3 IS NULL OR updated_at < ?3 OR (updated_at = ?3 AND id > ?4)) ORDER BY updated_at DESC, id LIMIT ?2"
-        } else {
-            "SELECT id, workspace_id, paper_id, title, preset_id, overrides_json, draft, revision, archived_at, created_at, updated_at FROM sessions WHERE id NOT IN (SELECT session_id FROM discovery_roles) AND ((?1 IS NULL AND workspace_id IS NULL) OR workspace_id = ?1) AND archived_at IS NULL AND (?3 IS NULL OR updated_at < ?3 OR (updated_at = ?3 AND id > ?4)) ORDER BY updated_at DESC, id LIMIT ?2"
-        };
+        let connection = self.pooled_connection()?;
+        // Unused conversations stay listed, marked, so the open one keeps its
+        // place in the page's selection while the list leaves it off screen.
+        let sql = format!(
+            "SELECT id, workspace_id, paper_id, title, preset_id, overrides_json, draft, revision, archived_at, created_at, updated_at, {STARTED} FROM sessions s WHERE id NOT IN (SELECT session_id FROM discovery_roles) AND ((?1 IS NULL AND workspace_id IS NULL) OR workspace_id = ?1){} AND (?3 IS NULL OR updated_at < ?3 OR (updated_at = ?3 AND id > ?4)) ORDER BY updated_at DESC, id LIMIT ?2",
+            if include_archived { "" } else { " AND archived_at IS NULL" }
+        );
         let mut statement = connection
-            .prepare(sql)
+            .prepare(&sql)
             .map_err(|error| WorkbenchError::storage("Failed to prepare session list", error))?;
         // One row past the page shows whether older conversations remain.
         let mut sessions = statement
@@ -300,7 +309,11 @@ impl Store {
                     cursor.map(|cursor| &cursor.updated_at),
                     cursor.map(|cursor| &cursor.id)
                 ],
-                read_session_row,
+                |row| {
+                    let mut session = read_session_row(row)?;
+                    session.started = Some(row.get(11)?);
+                    Ok(session)
+                },
             )
             .map_err(|error| WorkbenchError::storage("Failed to list sessions", error))?
             .collect::<Result<Vec<_>, _>>()
@@ -337,7 +350,7 @@ impl Store {
             validate_id("workspace id", workspace_id)?;
         }
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start session move", error))?;
@@ -438,7 +451,7 @@ impl Store {
         validate_id("session id", &request.session_id)?;
         validate_id("operation id", &request.operation_id)?;
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start session deletion", error))?;
@@ -503,7 +516,7 @@ impl Store {
         binding_id: &str,
     ) -> WorkbenchResult<std::collections::HashMap<String, bool>> {
         validate_id("binding id", binding_id)?;
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT t.provider_turn_id, t.terminal_at IS NOT NULL FROM session_bindings current JOIN session_bindings b ON b.session_id = current.session_id AND b.provider_thread_id = current.provider_thread_id JOIN turns t ON t.binding_id = b.id WHERE current.id = ?1 AND t.provider_turn_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM turns newer JOIN session_bindings nb ON nb.id = newer.binding_id WHERE nb.session_id = b.session_id AND nb.provider_thread_id = b.provider_thread_id AND newer.provider_turn_id = t.provider_turn_id AND nb.incarnation > b.incarnation)",
@@ -525,7 +538,7 @@ impl Store {
     ) -> WorkbenchResult<Option<String>> {
         validate_id("runtime namespace", runtime_namespace)?;
         validate_provider_id("provider thread id", provider_thread_id)?;
-        self.connection()?
+        self.pooled_connection()?
             .query_row(
                 "SELECT session_id FROM session_bindings WHERE runtime_namespace = ?1 AND provider_thread_id = ?2 AND retired_at IS NULL ORDER BY incarnation DESC LIMIT 1",
                 params![runtime_namespace, provider_thread_id],
@@ -583,9 +596,9 @@ mod tests {
             .id;
         let c = store.connection().unwrap();
         for i in 0..205 {
-            c.execute("INSERT INTO sessions(id,workspace_id,title,overrides_json,draft,revision,created_at,updated_at) VALUES(?1,?2,?3,'{}','',1,?4,?4)",params![format!("scope-{i:04}"),ws,if i==0 {"Needle older"} else {"Recent"},format!("{i:04}")]).unwrap();
+            c.execute("INSERT INTO sessions(id,workspace_id,title,overrides_json,draft,revision,created_at,updated_at) VALUES(?1,?2,?3,'{}','Draft',1,?4,?4)",params![format!("scope-{i:04}"),ws,if i==0 {"Needle older"} else {"Recent"},format!("{i:04}")]).unwrap();
         }
-        c.execute("INSERT INTO sessions(id,title,overrides_json,draft,revision,created_at,updated_at) VALUES('outside','Needle outside','{}','',1,'new','new')",[]).unwrap();
+        c.execute("INSERT INTO sessions(id,title,overrides_json,draft,revision,created_at,updated_at) VALUES('outside','Needle outside','{}','Draft',1,'new','new')",[]).unwrap();
         let found = store
             .scoped_conversation_index(false, false, "needle", false, None, Some(&ws))
             .unwrap();
@@ -611,6 +624,92 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn a_conversation_opened_and_never_used_stays_out_of_lists() {
+        let temporary = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temporary.path().join("store")).unwrap();
+        let ws = store
+            .create_legacy_workspace(CreateWorkspaceRequest {
+                name: "Lists".into(),
+                root: None,
+                operation_id: "lists-project".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let create = |title: &str| {
+            store
+                .create_session(CreateSessionRequest {
+                    workspace_id: Some(ws.clone()),
+                    title: title.into(),
+                    operation_id: format!("create-{title}"),
+                })
+                .unwrap()
+                .record
+        };
+        let opened = create("opened");
+        let drafted = create("drafted");
+        let sent = create("sent");
+        let blank = create("blank");
+        let draft = |session: &WorkbenchSession, text: &str| {
+            store
+                .update_session(UpdateSessionRequest {
+                    session_id: session.id.clone(),
+                    expected_revision: session.revision,
+                    operation_id: format!("draft-{}", session.title),
+                    title: None,
+                    draft: Some(text.into()),
+                    overrides: None,
+                    archived: None,
+                    preset_id: None,
+                    paper_id: None,
+                    clear_paper: None,
+                })
+                .unwrap()
+        };
+        draft(&drafted, "An unsent question");
+        draft(&blank, "  \n");
+        let binding = store
+            .bind_session(&sent.id, "test-runtime", "thread-1")
+            .unwrap();
+        store
+            .record_turn_submission(&binding.id, "submission-1", "turn-1")
+            .unwrap();
+
+        let index = store
+            .scoped_conversation_index(false, false, "", false, None, Some(&ws))
+            .unwrap();
+        let mut indexed: Vec<_> = index["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["session"]["title"].as_str().unwrap().to_string())
+            .collect();
+        indexed.sort();
+        assert_eq!(indexed, ["drafted", "sent"]);
+
+        // The project's list keeps every conversation and marks the unused ones.
+        let listed = store.list_sessions(Some(&ws), false).unwrap().sessions;
+        let started = |id: &str| {
+            listed
+                .iter()
+                .find(|session| session.id == id)
+                .and_then(|session| session.started)
+        };
+        assert_eq!(listed.len(), 4);
+        assert_eq!(started(&opened.id), Some(false));
+        assert_eq!(started(&blank.id), Some(false));
+        assert_eq!(started(&drafted.id), Some(true));
+        assert_eq!(started(&sent.id), Some(true));
+        // A single record read carries no mark.
+        let snapshot = store.session_snapshot(&opened.id).unwrap();
+        assert_eq!(snapshot.session.started, None);
+        assert!(serde_json::to_value(&snapshot.session)
+            .unwrap()
+            .get("started")
+            .is_none());
     }
 
     #[test]

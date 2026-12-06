@@ -1099,3 +1099,23 @@ it.each([2, 20, 200])(
     emit.mockRestore();
   },
 );
+
+it("still takes a new-project request after a render with the same props", async () => {
+  const handled = vi.fn();
+  const page = (request: number) => (
+    <WorkspacePage
+      newProjectRequest={request}
+      onNewProjectRequestHandled={handled}
+    />
+  );
+  const view = render(page(0), { wrapper: RailHost });
+  await screen.findByRole("heading", { name: "Policy discussion" });
+  // The memoized page skips this render; the next prop change still lands.
+  view.rerender(page(0));
+  expect(handled).not.toHaveBeenCalled();
+  view.rerender(page(1));
+  expect(
+    await screen.findByRole("dialog", { name: "New project" }),
+  ).toBeVisible();
+  expect(handled).toHaveBeenCalledTimes(1);
+});

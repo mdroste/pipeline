@@ -269,10 +269,9 @@ fn what_makes_an_error_transient_stays_out_of_what_the_app_sees() {
 
 /// The lock another open Pipeline would hold on its own file.
 fn alive_elsewhere(f: &Fixture, instance: &str) -> fs::File {
-    use fs2::FileExt as _;
     let path = research::jobs::instance_lock_path(&f.store, instance).unwrap();
     let file = fs::File::create(path).unwrap();
-    file.try_lock_exclusive().unwrap();
+    file.try_lock().unwrap();
     file
 }
 

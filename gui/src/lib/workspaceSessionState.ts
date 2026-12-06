@@ -2,6 +2,7 @@ import { conversationClient } from "./workbench/conversationClient";
 import type {
   ConversationSnapshot,
   SessionSnapshot,
+  WorkbenchSession,
 } from "./workbench/sessionTypes";
 
 // Metadata saves must not replace transcript pages or active-turn state.
@@ -57,6 +58,20 @@ export function keepNewerSession(
         olderCursor: current.olderCursor,
       }
     : merged;
+}
+
+/**
+ * The conversations a list shows. One that was opened and never used stays
+ * out, as every conversation list leaves it out. `inUse` names conversations
+ * known to have started since the list was read, such as the open one after
+ * its first message, so they show without waiting for the next read.
+ */
+export function listedSessions<
+  T extends Pick<WorkbenchSession, "id" | "started">,
+>(sessions: readonly T[], inUse: readonly (string | null | undefined)[]): T[] {
+  return sessions.filter(
+    (session) => session.started !== false || inUse.includes(session.id),
+  );
 }
 
 // The caller serializes this write with other session mutations.

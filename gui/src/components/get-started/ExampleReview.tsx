@@ -7,6 +7,7 @@ import RunPreview from "../RunPreview";
 import ReportWorkspace from "../ReportWorkspace";
 import type { WorkspaceTab } from "../report-workspace/types";
 import type { PrimaryInputSelection } from "../../lib/workflowTypes";
+import type { PickUpEntry } from "../../lib/homePickUp";
 import { ReviewSetupReads } from "../reviewSetupReads";
 import { ReviewSetupEnvironment } from "../reviewSetupEnvironment";
 import {
@@ -23,9 +24,14 @@ import {
   SAMPLE_PLAN,
   SAMPLE_READS,
 } from "./reviewTutorialFixture";
-import { useExampleReviewSurface } from "./ExampleReviewSurface";
+import {
+  useExampleReviewSurface,
+  useHomeSnapshot,
+  useMatchHomeScroll,
+} from "./ExampleReviewSurface";
 import ReviewTutorialCoach from "./ReviewTutorialCoach";
 import ReviewTutorialRun from "./ReviewTutorialRun";
+import useContainedShortcuts from "./useContainedShortcuts";
 import {
   REVIEW_TUTORIAL_STEPS,
   TUTORIAL_STEP as S,
@@ -38,6 +44,16 @@ const paper: PrimaryInputSelection = {
   paths: [SAMPLE_PATH],
   interpretation: "document",
   selectionKind: "file",
+};
+/** The sample review, still running, as Home lists it while the reader is away. */
+const SAMPLE_PICK_UP: PickUpEntry = {
+  id: "run:example",
+  title: SAMPLE_PATH.split("/").pop() ?? SAMPLE_PATH,
+  detail: EXAMPLE_REVIEW_TITLE,
+  live: "running",
+  at: null,
+  warning: false,
+  target: { kind: "run", key: "example" },
 };
 
 /** The production review screens, temporarily mounted in the app's content slot. */
@@ -60,6 +76,10 @@ export default function ExampleReview({
   );
   const surface = useExampleReviewSurface();
   const setSurfacePage = surface?.setPage;
+  // Home keeps the reader's own lists; only the sample review is added.
+  const home = useHomeSnapshot();
+  const screen = useRef<HTMLDivElement>(null);
+  useMatchHomeScroll(screen);
   const [note, setNote] = useState(SAMPLE_NOTE);
   const [selection, setSelection] = useState<PrimaryInputSelection | null>(
     null,
@@ -67,20 +87,7 @@ export default function ExampleReview({
   const [tab, setTab] = useState<WorkspaceTab>("report");
   const [generation, setGeneration] = useState(0);
   const opener = useRef(document.activeElement);
-  useEffect(() => {
-    const containShortcuts = (event: KeyboardEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      const editable =
-        event.target instanceof HTMLElement &&
-        event.target.matches("input, textarea, [contenteditable=true]");
-      if (editable && /^[acvxyz]$/i.test(event.key)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    document.addEventListener("keydown", containShortcuts, true);
-    return () =>
-      document.removeEventListener("keydown", containShortcuts, true);
-  }, []);
+  useContainedShortcuts();
   useLayoutEffect(() => {
     setSurfacePage?.(step === S.start || step === S.away ? "home" : "main");
   }, [setSurfacePage, step]);
@@ -138,19 +145,26 @@ export default function ExampleReview({
           goTo(S.evidence);
       }}
     >
-      <div className="review-tutorial-screen">
+      <div ref={screen} className="review-tutorial-screen">
         {(step === S.start || step === S.away) && (
           <HomePage
-            projects={[]}
-            projectsLoading={false}
-            hasCurrentReview={step === S.away}
-            reviewRunning={step === S.away}
-            onAssistant={noop}
+            projects={home?.projects ?? []}
+            projectsLoading={home?.projectsLoading ?? false}
+            pickUp={
+              step === S.away
+                ? [SAMPLE_PICK_UP, ...(home?.pickUp ?? [])]
+                : (home?.pickUp ?? [])
+            }
+            onPickUp={(entry) => {
+              if (entry === SAMPLE_PICK_UP) goTo(S.resumed);
+            }}
             onNewProject={noop}
             onOpenProject={noop}
             onNewReview={() => goTo(S.document)}
-            onContinueReview={() => goTo(S.resumed)}
             onNavigate={noop}
+            onSetUp={noop}
+            onExampleReview={noop}
+            onExampleProject={noop}
           />
         )}
         {step >= S.document && step <= S.preview && (
@@ -240,8 +254,8 @@ export default function ExampleReview({
       />
       {complete && (
         <span className="sr-only">
-          The tutorial is complete. All report controls are available; exports
-          remain disabled in this example.
+          Tutorial complete. All report controls work; exports are off in this
+          example.
         </span>
       )}
     </div>

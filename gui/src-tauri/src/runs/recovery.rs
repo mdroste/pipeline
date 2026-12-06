@@ -389,15 +389,14 @@ pub fn recover_resumable_runs() -> Result<usize, String> {
 /// Recovery over an explicit runs directory and lock file.
 #[cfg(test)]
 pub(super) fn recover_resumable_runs_at(root: &Path, lock_path: &Path) -> Result<usize, String> {
-    use fs2::FileExt as _;
     let lock = open_run_lock(lock_path)
         .map_err(|error| format!("Failed to open Pipeline recovery lock: {error}"))?;
-    if lock.try_lock_exclusive().is_err() {
+    if lock.try_lock().is_err() {
         return Ok(0);
     }
 
     let recovered = recover_runs_in(root, store_walk());
-    let _ = fs2::FileExt::unlock(&lock);
+    let _ = std::fs::File::unlock(&lock);
     recovered
 }
 

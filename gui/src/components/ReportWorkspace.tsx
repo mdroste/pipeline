@@ -93,23 +93,14 @@ function TabButton({
   tabProps: React.ComponentPropsWithRef<"button">;
 }) {
   return (
-    <button
-      {...tabProps}
-      className={`relative h-10 px-1 text-sm font-medium transition-colors focus-visible:outline-none
-                  focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-400 ${
-                    active
-                      ? "text-gray-950 dark:text-gray-50"
-                      : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
-                  }`}
-    >
+    <button {...tabProps} className="ui-tab">
       {label}
       {count !== undefined && (
-        <span className="ml-1.5 text-xs tabular-nums text-gray-500 dark:text-gray-400">
+        <span
+          className={`ml-1.5 text-xs tabular-nums ${active ? "text-ink" : "text-ink-muted"}`}
+        >
           {count}
         </span>
-      )}
-      {active && (
-        <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-gray-950 dark:bg-gray-100" />
       )}
     </button>
   );
@@ -605,7 +596,7 @@ export default function ReportWorkspace({
         role="tablist"
         aria-label="Report workspace"
         data-review-tour="report-tabs"
-        className="flex min-h-10 shrink-0 items-stretch gap-4 overflow-x-auto border-b border-line bg-surface px-[var(--ui-page-gutter)]"
+        className="flex min-h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line bg-surface py-1 pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]"
       >
         <TabButton
           active={tab === "report"}

@@ -17,6 +17,38 @@ const WINDOW_CONTROLS = "[data-window-chrome]";
  * on one falls through to the bar and still moves the window. */
 const DRAG_REGIONS = "[data-tauri-drag-region]";
 
+/** How long the spotlight takes to move to a new target (see ReviewTour.css). */
+const GLIDE_MS = 220;
+
+/** Whether the window and every clipping ancestor already show all of the
+ * element, outside any scroll padding kept clear for the coach. */
+function fullyVisible(element: HTMLElement) {
+  const box = element.getBoundingClientRect();
+  const within = (top: number, right: number, bottom: number, left: number) =>
+    box.top >= top &&
+    box.right <= right &&
+    box.bottom <= bottom &&
+    box.left >= left;
+  if (!within(0, window.innerWidth, window.innerHeight, 0)) return false;
+  for (let parent = element.parentElement; parent;) {
+    const style = getComputedStyle(parent);
+    if (style.overflow && style.overflow !== "visible") {
+      const area = parent.getBoundingClientRect();
+      if (
+        !within(
+          area.top + (parseFloat(style.scrollPaddingTop) || 0),
+          area.right,
+          area.bottom - (parseFloat(style.scrollPaddingBottom) || 0),
+          area.left,
+        )
+      )
+        return false;
+    }
+    parent = parent.parentElement;
+  }
+  return true;
+}
+
 const intersects = (a: SpotlightRect, b: SpotlightRect) =>
   Math.max(
     0,
@@ -86,6 +118,9 @@ export function useTutorialSpotlight(
   } = {},
 ) {
   const [rect, setRect] = useState<SpotlightRect | null>(null);
+  // Glide to a new target; follow the current one exactly as the page scrolls.
+  const [glide, setGlide] = useState(false);
+  const shownRect = useRef("null");
   const [position, setPosition] = useState<CoachPosition | null>(null);
   const activateRef = useRef(onExternalActivate);
   activateRef.current = onExternalActivate;
@@ -102,6 +137,7 @@ export function useTutorialSpotlight(
           )
         : null;
     let frame = 0;
+    let glideUntil = 0;
     let firstTarget: HTMLElement | null = null;
     let resize: ResizeObserver | null = null;
     let inertElements: HTMLElement[] = [];
@@ -143,12 +179,15 @@ export function useTutorialSpotlight(
       if (target && target !== firstTarget) {
         if (firstTarget) resize?.unobserve(firstTarget);
         firstTarget = target;
+        glideUntil = performance.now() + GLIDE_MS;
         resize?.observe(target);
-        target.scrollIntoView?.({
-          block: "center",
-          inline: "nearest",
-          behavior: "instant",
-        });
+        // Scroll only when needed, so a visible target leaves the page still.
+        if (!fullyVisible(target))
+          target.scrollIntoView?.({
+            block: "center",
+            inline: "nearest",
+            behavior: "instant",
+          });
       }
       const bounds = target?.getBoundingClientRect();
       const next =
@@ -168,9 +207,13 @@ export function useTutorialSpotlight(
               ),
             }
           : null;
-      setRect((old) =>
-        JSON.stringify(old) === JSON.stringify(next) ? old : next,
-      );
+      // With no step left to point at, the spotlight fades out where it was.
+      const shown = JSON.stringify(next);
+      if (selector && shown !== shownRect.current) {
+        shownRect.current = shown;
+        setRect(next);
+        setGlide(performance.now() < glideUntil);
+      }
       const size = coach.current?.getBoundingClientRect();
       if (size) {
         scope.style.setProperty("--tutorial-coach-height", `${size.height}px`);
@@ -256,5 +299,5 @@ export function useTutorialSpotlight(
     actionSelector,
     externalTarget,
   ]);
-  return { rect, position };
+  return { rect, glide, position };
 }

@@ -240,15 +240,18 @@ pub(super) fn inspect_with(root: &Path, run: &GitRunner<'_>) -> Option<Repositor
         &String::from_utf8_lossy(&output),
         git_dir.as_deref(),
         run,
+        None,
     ))
 }
 
 /// The summary for one status read, with its recent commits and remote.
+/// `urls`, from `remote_urls`, saves asking Git for the remote's address.
 pub(super) fn status_from(
     root: &Path,
     output: &str,
     git_dir: Option<&str>,
     run: &GitRunner<'_>,
+    urls: Option<&[(String, String)]>,
 ) -> RepositoryStatus {
     let mut status = parse_status(output);
     if let Some(remote) = selected_remote(run) {
@@ -296,17 +299,14 @@ pub(super) fn status_from(
         .map(text)
         .map(|s| s.trim().to_string());
     if let Some(name) = &remote {
-        let url = run(&["remote", "get-url", name]).ok();
+        let listed = urls.and_then(|urls| urls.iter().find(|(listed, _)| listed == name));
+        let url = match listed {
+            Some((_, url)) => Some(url.clone()),
+            None => run(&["remote", "get-url", name]).ok().map(text),
+        };
         status.remote = Some(
-            url.and_then(|url| parse_remote(name, &text(url)))
-                .unwrap_or_else(|| RepositoryRemote {
-                    name: name.clone(),
-                    host: String::new(),
-                    owner: String::new(),
-                    repo: String::new(),
-                    provider: None,
-                    web_url: None,
-                }),
+            url.and_then(|url| parse_remote(name, &url))
+                .unwrap_or_else(|| unreduced_remote(name)),
         );
     }
     let fetched_remote =
@@ -370,21 +370,109 @@ fn selected_remote(run: &GitRunner<'_>) -> Option<String> {
         .then(|| selected.to_string())
 }
 
+/// A remote whose address can't be reduced to host, owner, and name.
+fn unreduced_remote(name: &str) -> RepositoryRemote {
+    RepositoryRemote {
+        name: name.into(),
+        host: String::new(),
+        owner: String::new(),
+        repo: String::new(),
+        provider: None,
+        web_url: None,
+    }
+}
+
 pub(super) fn list_remotes(run: &GitRunner<'_>) -> Vec<RepositoryRemote> {
     let names = text(run(&["remote"]).unwrap_or_default());
     names
         .lines()
         .map(|name| {
             let url = text(run(&["remote", "get-url", name]).unwrap_or_default());
-            parse_remote(name, &url).unwrap_or_else(|| RepositoryRemote {
-                name: name.into(),
-                host: String::new(),
-                owner: String::new(),
-                repo: String::new(),
-                provider: None,
-                web_url: None,
-            })
+            parse_remote(name, &url).unwrap_or_else(|| unreduced_remote(name))
         })
+        .collect()
+}
+
+/// `list_remotes`, from the addresses `remote_urls` read.
+pub(super) fn remotes_from(urls: &[(String, String)]) -> Vec<RepositoryRemote> {
+    urls.iter()
+        .map(|(name, url)| parse_remote(name, url).unwrap_or_else(|| unreduced_remote(name)))
+        .collect()
+}
+
+/// What the config says about the remotes `git remote -v` lists.
+pub(super) struct RemoteConfig<'a> {
+    /// Whether the repository's own config names the remote. `git remote get-url`
+    /// refuses any other.
+    pub(super) in_repository: &'a dyn Fn(&str) -> bool,
+    /// The partial-clone filter `git remote -v` prints after the address.
+    pub(super) filter: &'a dyn Fn(&str) -> Option<String>,
+}
+
+/// Each remote's name and first address, in `git remote` order, from one
+/// `git remote -v`, as `git remote` and one `git remote get-url` per name give
+/// them (trimmed, as `list_remotes` reads them). Its lines are `name<TAB>address
+/// (fetch)`, with ` [filter]` after a partial clone's, then one `name<TAB>address
+/// (push)` per push address, sorted by name. Addresses may hold spaces, so only
+/// the suffix is cut. The caller has checked that no address or filter spans
+/// lines. None, so the caller asks Git per remote, whenever the listing might
+/// not say exactly what those calls would:
+/// - a line that isn't one name, one tab, and a payload with Git's suffix;
+/// - a name `list_remotes` would read differently: empty, padded (it trims the
+///   list), not UTF-8 or holding U+FFFD, or starting with `-`, which `get-url`
+///   takes for an option;
+/// - a remote with no address, which `get-url` answers with its own name, or
+///   with lines apart or more than one fetch line;
+/// - a remote only the researcher's own config names, which `get-url` refuses.
+pub(super) fn remote_urls(
+    listing: &[u8],
+    config: &RemoteConfig<'_>,
+) -> Option<Vec<(String, String)>> {
+    const PUSH: &[u8] = b" (push)";
+    let mut remotes: Vec<(String, Option<String>)> = Vec::new();
+    if listing.is_empty() {
+        return Some(Vec::new());
+    }
+    for line in listing.strip_suffix(b"\n")?.split(|byte| *byte == b'\n') {
+        let tab = line.iter().position(|byte| *byte == b'\t')?;
+        let (name, payload) = (&line[..tab], &line[tab + 1..]);
+        if payload.contains(&b'\t') {
+            return None;
+        }
+        let name = std::str::from_utf8(name).ok()?;
+        if name.is_empty()
+            || name.trim() != name
+            || name.starts_with('-')
+            || name.contains('\u{fffd}')
+        {
+            return None;
+        }
+        if remotes.last().is_none_or(|(last, _)| last != name) {
+            if remotes.iter().any(|(seen, _)| seen == name) {
+                return None;
+            }
+            remotes.push((name.to_string(), None));
+        }
+        if payload.ends_with(PUSH) {
+            continue;
+        }
+        let mut suffix = " (fetch)".to_string();
+        if let Some(filter) = (config.filter)(name) {
+            if filter.contains('\u{fffd}') {
+                return None;
+            }
+            suffix.push_str(&format!(" [{filter}]"));
+        }
+        let url = payload.strip_suffix(suffix.as_bytes())?;
+        let (_, first) = remotes.last_mut()?;
+        if first.is_some() {
+            return None;
+        }
+        *first = Some(String::from_utf8_lossy(url).trim().to_string());
+    }
+    remotes
+        .into_iter()
+        .map(|(name, url)| Some((name.clone(), url.filter(|_| (config.in_repository)(&name))?)))
         .collect()
 }
 

@@ -37,6 +37,8 @@ mod guard_tests;
 mod inspect;
 #[cfg(all(test, unix))]
 mod listing_tests;
+#[cfg(test)]
+mod refresh_tests;
 mod status;
 #[cfg(all(test, unix))]
 mod tests;
@@ -276,7 +278,15 @@ pub(super) fn view(git: &Git) -> WorkbenchResult<VersionControl> {
     let output = String::from_utf8_lossy(&output);
     let git_dir = git.read_text(&["rev-parse", "--absolute-git-dir"]).ok();
     let git_dir = git_dir.as_deref().map(str::trim);
-    let status = repository::status_from(&git.root, &output, git_dir, &|args| git.read(args));
+    // One `remote -v` gives every address the page shows, when it can.
+    let urls = status::remote_urls(git);
+    let status = repository::status_from(
+        &git.root,
+        &output,
+        git_dir,
+        &|args| git.read(args),
+        urls.as_deref(),
+    );
     let folder_prefix = git
         .read_text(&["rev-parse", "--show-prefix"])?
         .trim_end_matches(['\n', '\r'])
@@ -294,7 +304,10 @@ pub(super) fn view(git: &Git) -> WorkbenchResult<VersionControl> {
     let can_undo_commit = operation.is_none() && status::latest_commit_is_local(git, &status);
     let large_files = status::review_new_files(git, &mut changes.files);
     Ok(VersionControl::Ready(Box::new(RepositoryView {
-        remotes: repository::list_remotes(&|args| git.read(args)),
+        remotes: match urls.as_deref() {
+            Some(urls) => repository::remotes_from(urls),
+            None => repository::list_remotes(&|args| git.read(args)),
+        },
         large_files: large_files.found,
         large_files_cut_short: large_files.cut_short,
         branches: status::branches(git),

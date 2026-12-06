@@ -17,8 +17,58 @@ import {
   type SurfaceApi,
 } from "./shared";
 import ReportIssueLink from "../ReportIssueLink";
+import { copyText } from "../../lib/clipboard";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import { MenuGroups, MenuItem, MenuLabel } from "../../ui/Menu";
 
 type Task = ProjectRecord<ResearchTask>;
+
+/** An action item's row actions, then copying it, then its status. */
+function ActionItemMenuItems({
+  task,
+  showPassage,
+  startEdit,
+  setStatus,
+}: {
+  task: Task;
+  showPassage?: () => void;
+  startEdit?: () => void;
+  setStatus: (status: string) => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [
+          showPassage && (
+            <MenuItem onSelect={showPassage}>Show passage</MenuItem>
+          ),
+          startEdit && <MenuItem onSelect={startEdit}>Start an edit</MenuItem>,
+        ],
+        [
+          <MenuItem
+            onSelect={() => void copyText(task.body.objective, "action item")}
+          >
+            Copy text
+          </MenuItem>,
+        ],
+        [
+          <MenuLabel>Status</MenuLabel>,
+          ...TASK_STATUSES.map(([value, label]) => (
+            <MenuItem
+              key={value}
+              checked={task.body.status === value}
+              onSelect={() => {
+                if (task.body.status !== value) setStatus(value);
+              }}
+            >
+              {label}
+            </MenuItem>
+          )),
+        ],
+      ]}
+    />
+  );
+}
 
 /** Folds a refreshed first page into the loaded history: known items update
  * in place and new ones are listed first. */
@@ -146,6 +196,32 @@ export default function ProjectActionItems(props: SurfaceApi) {
     }
   };
   const canEdit = Boolean(workspace?.root) && data.fileAcceptance;
+  // The row's buttons and status, shared by them and the right-click menu.
+  const passageOf = (task: Task) => {
+    const anchor = task.body.anchorId
+      ? data.anchors.find((a) => a.id === task.body.anchorId)
+      : undefined;
+    return task.body.anchorId
+      ? () => {
+          if (anchor) openAnnotation(anchor);
+        }
+      : undefined;
+  };
+  const editFor = (task: Task) =>
+    canEdit && isOpenTask(task.body.status)
+      ? () => {
+          setTaskId(task.id, task);
+          setTab("edits");
+        }
+      : undefined;
+  const setStatus = (task: Task, status: string) =>
+    void act({
+      action: "updateTask",
+      taskId: task.id,
+      expectedRevision: task.revision,
+      status,
+    });
+  const menu = useContextMenu<Task>();
   return (
     <section className="space-y-3">
       <h2 className="font-semibold">Action items</h2>
@@ -248,6 +324,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
         <div
           key={t.id}
           className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
+          onContextMenu={menu.onContextMenu(t)}
         >
           <span
             className={`min-w-0 flex-1 text-sm ${isOpenTask(t.body.status) ? "" : "text-gray-500 line-through decoration-gray-300"}`}
@@ -255,26 +332,12 @@ export default function ProjectActionItems(props: SurfaceApi) {
             {t.body.objective}
           </span>
           {t.body.anchorId && (
-            <button
-              className={linkButton}
-              onClick={() => {
-                const anchor = data.anchors.find(
-                  (a) => a.id === t.body.anchorId,
-                );
-                if (anchor) openAnnotation(anchor);
-              }}
-            >
+            <button className={linkButton} onClick={passageOf(t)}>
               Show passage
             </button>
           )}
-          {canEdit && isOpenTask(t.body.status) && (
-            <button
-              className={linkButton}
-              onClick={() => {
-                setTaskId(t.id, t);
-                setTab("edits");
-              }}
-            >
+          {editFor(t) && (
+            <button className={linkButton} onClick={editFor(t)}>
               Start an edit
             </button>
           )}
@@ -282,14 +345,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
             aria-label={`Status: ${t.body.objective}`}
             className="rounded-md border border-gray-300 bg-transparent p-1 text-ui-label dark:border-neutral-700"
             value={t.body.status}
-            onChange={(e) =>
-              void act({
-                action: "updateTask",
-                taskId: t.id,
-                expectedRevision: t.revision,
-                status: e.target.value,
-              })
-            }
+            onChange={(e) => setStatus(t, e.target.value)}
           >
             {TASK_STATUSES.map(([value, label]) => (
               <option key={value} value={value}>
@@ -299,6 +355,19 @@ export default function ProjectActionItems(props: SurfaceApi) {
           </select>
         </div>
       ))}
+      <ContextMenu
+        menu={menu}
+        label={`Actions for ${menu.target?.body.objective ?? "action item"}`}
+      >
+        {menu.target && (
+          <ActionItemMenuItems
+            task={menu.target}
+            showPassage={passageOf(menu.target)}
+            startEdit={editFor(menu.target)}
+            setStatus={(status) => setStatus(menu.target!, status)}
+          />
+        )}
+      </ContextMenu>
       {pageError && (
         <p role="alert">
           {pageError}

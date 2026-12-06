@@ -359,7 +359,7 @@ it("brings the draft of an unread tab along with a rename", async () => {
   await editor("other.py");
   expect(read).not.toHaveBeenCalledWith("a.py");
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "a.py" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
   fireEvent.click(await screen.findByRole("tab", { name: "b.py" }));
   expect(await editor("b.py")).toHaveValue("My draft");
   expect(localStorage.getItem("pipeline.files.draft.moves.a.py")).toBeNull();

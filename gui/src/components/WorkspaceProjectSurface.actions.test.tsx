@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   home: vi.fn(),
   workspace: vi.fn(),
   mutate: vi.fn(),
+  check: vi.fn(),
   read: vi.fn(),
   note: vi.fn(),
   importPaper: vi.fn(),
@@ -28,7 +29,12 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../lib/projectClient", async (original) => ({
   ...(await original<typeof import("../lib/projectClient")>()),
-  projectClient: { home: mocks.home, mutate: mocks.mutate, read: mocks.read },
+  projectClient: {
+    home: mocks.home,
+    mutate: mocks.mutate,
+    checkForChanges: mocks.check,
+    read: mocks.read,
+  },
 }));
 vi.mock("../lib/workbench/workspaceClient", () => ({
   workspaceClient: { getWorkspace: mocks.workspace },
@@ -78,6 +84,7 @@ beforeEach(() => {
     revision: 1,
   });
   mocks.mutate.mockResolvedValue({ id: "annotation", revision: 1, body: {} });
+  mocks.check.mockResolvedValue(1);
   mocks.note.mockResolvedValue({});
 });
 afterEach(() => {
@@ -298,14 +305,14 @@ it("debounces focus refreshes for 400ms and watches only at the existing 30-seco
   act(() => vi.advanceTimersByTime(200));
   act(() => window.dispatchEvent(new Event("focus")));
   act(() => vi.advanceTimersByTime(399));
-  expect(mocks.mutate).not.toHaveBeenCalled();
+  expect(mocks.check).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTime(1));
-  expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  expect(mocks.check).toHaveBeenCalledTimes(1);
   act(() => settingsProps().setWatch(true));
   await act(async () => vi.advanceTimersByTime(30_000));
-  expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  expect(mocks.check).toHaveBeenCalledTimes(1);
   await act(async () => vi.advanceTimersByTime(400));
-  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  expect(mocks.check).toHaveBeenCalledTimes(2);
 });
 async function focusRefresh() {
   vi.useFakeTimers();
@@ -317,16 +324,16 @@ it("checks the folder on focus without disabling the project or clearing an erro
   await mount("project-settings");
   act(() => settingsProps().reportError("The earlier save failed."));
   let finish!: (value: unknown) => void;
-  mocks.mutate.mockImplementationOnce(
+  mocks.check.mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
   );
   await focusRefresh();
-  expect(mocks.mutate).toHaveBeenCalledWith("workspace", {
-    action: "checkForChanges",
-  });
+  expect(mocks.check).toHaveBeenCalledWith("workspace");
+  // The background check never asks for the whole inventory back.
+  expect(mocks.mutate).not.toHaveBeenCalled();
   expect(document.querySelector("fieldset")).not.toBeDisabled();
   expect(screen.queryByRole("status")).toBeNull();
   await act(async () => finish({}));
@@ -334,28 +341,28 @@ it("checks the folder on focus without disabling the project or clearing an erro
   expect(screen.getByRole("alert")).toHaveTextContent(
     "The earlier save failed.",
   );
-  mocks.mutate.mockRejectedValueOnce(new Error("Folder unavailable"));
+  mocks.check.mockRejectedValueOnce(new Error("Folder unavailable"));
   await focusRefresh();
-  await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2));
   expect(screen.getByRole("alert")).toHaveTextContent(
     "The earlier save failed.",
   );
 });
 it("says nothing when a focus check finds the project in use", async () => {
   await mount("project-settings");
-  mocks.mutate.mockRejectedValueOnce({
+  mocks.check.mockRejectedValueOnce({
     code: "storage_conflict",
     message: "Another project operation is in progress; retry when it finishes",
   });
   await focusRefresh();
-  await waitFor(() => expect(mocks.mutate).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.check).toHaveBeenCalledOnce());
   await act(async () => {});
   expect(screen.queryByRole("alert")).toBeNull();
 });
 it("starts a user action only after a focus check finishes", async () => {
   await mount("project-settings");
   let finish!: (value: unknown) => void;
-  mocks.mutate.mockImplementationOnce(
+  mocks.check.mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -364,7 +371,8 @@ it("starts a user action only after a focus check finishes", async () => {
   await focusRefresh();
   act(() => void settingsProps().saveSettings({ layout: "revision" }));
   expect(screen.getByRole("status")).toHaveTextContent("Saving…");
-  expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  expect(mocks.check).toHaveBeenCalledTimes(1);
+  expect(mocks.mutate).not.toHaveBeenCalled();
   await act(async () => finish({}));
   await waitFor(() =>
     expect(mocks.mutate).toHaveBeenLastCalledWith(

@@ -8,6 +8,7 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 import { newOperation } from "../lib/workspaceSessionState";
 import ReportIssueLink from "./ReportIssueLink";
 import { MoveConversationDialog } from "./WorkspaceConversationActions";
+import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../ui";
 
 export type ChatFilter = "all" | "unfiled" | "archived";
 const FILTERS: Array<[ChatFilter, string]> = [
@@ -47,6 +48,7 @@ export default function ProjectChats({
   >(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const rowMenu = useContextMenu<IndexedConversation["session"]>();
   const term = search.trim().toLocaleLowerCase();
   // The index owns query matching, scope and pagination.
   const visible = conversations;
@@ -61,6 +63,10 @@ export default function ProjectChats({
     } finally {
       setPending(false);
     }
+  };
+  const startMove = (session: IndexedConversation["session"]) => {
+    setMoveError(null);
+    setMoveTarget(session);
   };
   const move = async (workspaceId: string | null) => {
     if (!moveTarget || moving) return;
@@ -117,7 +123,11 @@ export default function ProjectChats({
         </p>
       )}
       {visible.map(({ session, projectName }) => (
-        <article className="ui-page-row project-chat-row" key={session.id}>
+        <article
+          className="ui-page-row project-chat-row"
+          key={session.id}
+          onContextMenu={pending ? undefined : rowMenu.onContextMenu(session)}
+        >
           <button
             type="button"
             className="project-index-name"
@@ -151,15 +161,48 @@ export default function ProjectChats({
             className="ui-button ui-button--sm project-chat-move"
             aria-label={`Move ${session.title} to project`}
             disabled={pending}
-            onClick={() => {
-              setMoveError(null);
-              setMoveTarget(session);
-            }}
+            onClick={() => startMove(session)}
           >
             {session.workspaceId ? "Change project…" : "Move to project…"}
           </button>
         </article>
       ))}
+      <ContextMenu
+        menu={rowMenu}
+        label={`Actions for ${rowMenu.target?.title ?? "conversation"}`}
+      >
+        {rowMenu.target && (
+          <MenuGroups
+            groups={[
+              [
+                <MenuItem
+                  onSelect={() => void open(() => onOpen(rowMenu.target!.id))}
+                >
+                  Open
+                </MenuItem>,
+                Boolean(rowMenu.target.workspaceId) && (
+                  <MenuItem
+                    onSelect={() =>
+                      void open(() =>
+                        onOpenProject(rowMenu.target!.workspaceId!),
+                      )
+                    }
+                  >
+                    Open project
+                  </MenuItem>
+                ),
+              ],
+              [
+                <MenuItem onSelect={() => startMove(rowMenu.target!)}>
+                  {rowMenu.target.workspaceId
+                    ? "Change project…"
+                    : "Move to project…"}
+                </MenuItem>,
+              ],
+            ]}
+          />
+        )}
+      </ContextMenu>
       {loadMore && (
         <button
           className="ui-page-button"

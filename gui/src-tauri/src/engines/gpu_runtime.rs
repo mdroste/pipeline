@@ -233,7 +233,7 @@ pub(super) async fn ensure_gpu_runtime(app: &crate::emit::EventBus) -> Result<Gp
     let native = pipeline_home()?.join("native");
     std::fs::create_dir_all(&native).map_err(|e| e.to_string())?;
     // Runtime-only upgrades reuse models and need only archive/extraction room.
-    if let Ok(free) = fs2::available_space(&native) {
+    if let Ok(free) = crate::disk_space::available_space(&native) {
         check_install_space(
             free,
             InstallSpacePlan::GpuRecognition,

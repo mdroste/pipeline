@@ -396,10 +396,17 @@ pub(super) fn operation_in(dir: &Path) -> (Option<String>, Option<String>) {
     (Some(operation.to_string()), message)
 }
 
-/// The author Git would record, when the researcher has set one up.
+/// The author Git would record, when the researcher has set one up. Every read
+/// lists the config first, and that listing answers in place of
+/// `git config --get` when it has every scope. The read's own overrides never
+/// touch `user.*`.
 pub(super) fn identity(git: &Git) -> Option<GitIdentity> {
+    let guard = git.guard().ok()?;
     let value = |key: &str| {
-        let value = git.read_text(&["config", "--get", key]).ok()?;
+        let value = match guard.configured(key) {
+            Some(value) => value.unwrap_or_default().to_string(),
+            None => git.read_text(&["config", "--get", key]).ok()?,
+        };
         let value = value.trim().to_string();
         (!value.is_empty()).then_some(value)
     };
@@ -434,11 +441,55 @@ pub(super) fn latest_commit_is_local(git: &Git, status: &RepositoryStatus) -> bo
     let Some(head) = &status.head else {
         return false;
     };
+    // One walk answers all three questions `asked_latest_commit_is_local` asks.
+    // HEAD is the walk's only starting point, so when no remote has it, it comes
+    // first, followed by the parents `HEAD^` and `HEAD^2` would name (shallow
+    // grafts and replacements included). The count doesn't change the order.
+    // When a remote has it, nothing comes at all.
+    let walk = [
+        "rev-list",
+        "--parents",
+        "--max-count=1",
+        "HEAD",
+        "--not",
+        "--remotes",
+    ];
+    if let Ok(walk) = git.read_text(&walk) {
+        let Some(line) = walk.lines().next() else {
+            return false;
+        };
+        let mut ids = line.split(' ');
+        if ids.next() == Some(head.as_str()) {
+            return ids.count() == 1;
+        }
+        // HEAD moved after the status read, or its name is longer than the
+        // 40 characters `head` keeps (SHA-256).
+    }
+    asked_latest_commit_is_local(git, head)
+}
+
+/// `latest_commit_is_local`, one question per Git call.
+pub(super) fn asked_latest_commit_is_local(git: &Git, head: &str) -> bool {
     let has = |name: &str| {
         git.read(&["rev-parse", "--quiet", "--verify", name])
             .is_ok()
     };
     has("HEAD^") && !has("HEAD^2") && unpushed(git).contains(head)
+}
+
+/// Each remote's first address from one `git remote -v`, or None when it might
+/// not match what `git remote get-url` gives (see `repository::remote_urls`).
+pub(super) fn remote_urls(git: &Git) -> Option<Vec<(String, String)>> {
+    let guard = git.guard().ok()?;
+    if !guard.remotes_listable() {
+        return None;
+    }
+    let listing = git.read(&["remote", "-v"]).ok()?;
+    let config = repository::RemoteConfig {
+        in_repository: &|name| guard.remote_in_repository(name),
+        filter: &|name| guard.partial_clone_filter(name).map(str::to_string),
+    };
+    repository::remote_urls(&listing, &config)
 }
 
 #[cfg(test)]

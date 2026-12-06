@@ -4,6 +4,8 @@ import { workspaceClient } from "../lib/workbench/workspaceClient";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import ProjectMenuItems, { projectRouteActions } from "./ProjectMenuItems";
 
 /** The desk keeps its project switcher even when the global rail is collapsed. */
 export default function ProjectLocation({
@@ -21,8 +23,12 @@ export default function ProjectLocation({
   const [projects, setProjects] = useState<Workspace[]>([]);
   const [status, setStatus] = useState("Loading projects…");
   const [attempt, setAttempt] = useState(0);
+  // Right-click on the title opens this project's menu. The project list
+  // loads for it too, since the list carries the project folder.
+  const projectMenu = useContextMenu<string>();
+  const menuOpen = projectMenu.target !== undefined;
   useEffect(() => {
-    if (!open) return;
+    if (!open && !menuOpen) return;
     let live = true;
     setStatus("Loading projects…");
     void workspaceClient
@@ -38,7 +44,7 @@ export default function ProjectLocation({
     return () => {
       live = false;
     };
-  }, [open, attempt]);
+  }, [open, menuOpen, attempt]);
   useLayoutEffect(() => {
     // A successful retry removes its focused menu item. Keep Escape and arrow
     // navigation inside the menu when the asynchronous list replaces it.
@@ -60,6 +66,9 @@ export default function ProjectLocation({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen(!open)}
+        onContextMenu={
+          disabled ? undefined : projectMenu.onContextMenu(projectId)
+        }
       >
         <Icon name="project" className="h-4 w-4 shrink-0" />
         <span className="truncate">{name}</span>
@@ -132,6 +141,16 @@ export default function ProjectLocation({
           Project settings
         </MenuItem>
       </Menu>
+      <ContextMenu menu={projectMenu} label={`Actions for ${name}`}>
+        {menuOpen && (
+          <ProjectMenuItems
+            actions={{
+              ...projectRouteActions(projectId),
+              root: projects.find((project) => project.id === projectId)?.root,
+            }}
+          />
+        )}
+      </ContextMenu>
     </>
   );
 }

@@ -6,7 +6,9 @@ import {
 import { workStatus } from "../lib/workStatus";
 import { selectHistoryRuns } from "./history-page/selectors";
 import WorkspaceMenu from "./WorkspaceMenu";
-import { MenuItem, MenuSeparator } from "../ui/Menu";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import { MenuItem } from "../ui/Menu";
+import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
 import "../ui/page.css";
 import {
   isRunning,
@@ -260,6 +262,48 @@ export default function HistoryPage({
     setPageNumber((page) => Math.min(page, pageCount));
   }, [pageCount]);
 
+  const runMenu = useContextMenu<RunSummary>();
+  /** A report's actions, the same in its ⋯ menu and on right-click. A
+   *  running review can't be opened, compared, resumed, regenerated, renamed
+   *  or moved to Trash until it finishes. */
+  const runActions = (r: RunSummary): RunMenuActions => {
+    if (isRunning(r))
+      return { inputPath: r.input_path || undefined, runId: r.run_id };
+    const design = r.profile_name || "this run's review design";
+    const blocked = runInProgress
+      ? "A report is already being generated"
+      : undefined;
+    return {
+      open: () => openRun(r.run_id),
+      compare: () => {
+        setCompareMode(true);
+        setCompareIds((prev) =>
+          prev.includes(r.run_id)
+            ? prev
+            : [...prev.slice(prev.length < 2 ? 0 : 1), r.run_id],
+        );
+      },
+      resume:
+        onRerun && r.resumable
+          ? {
+              run: () => onRerun(r.run_id, true),
+              blocked,
+              description: `Continue from the last completed step with ${design}`,
+            }
+          : undefined,
+      regenerate: onRerun
+        ? {
+            run: () => onRerun(r.run_id, false),
+            blocked,
+            description: `Run ${design} again using the saved document and its prepared text.`,
+          }
+        : undefined,
+      inputPath: r.input_path || undefined,
+      runId: r.run_id,
+      rename: () => startEdit(r),
+      trash: () => void deleteRun(r),
+    };
+  };
   const startEdit = (r: RunSummary) => {
     setEditing(r.run_id);
     setEditTitle(r.title);
@@ -313,6 +357,10 @@ export default function HistoryPage({
           runA={comparing[0]}
           runB={comparing[1]}
           onBack={() => setComparing(null)}
+          onOpenRun={(runId) => {
+            setComparing(null);
+            openRun(runId);
+          }}
         />
       </Suspense>
     );
@@ -713,6 +761,9 @@ export default function HistoryPage({
               <div
                 key={r.run_id}
                 className="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900 p-3 hover:border-gray-300 dark:hover:border-gray-700 transition-colors"
+                onContextMenu={
+                  editing === r.run_id ? undefined : runMenu.onContextMenu(r)
+                }
               >
                 {editing === r.run_id ? (
                   <div className="space-y-2">
@@ -856,26 +907,7 @@ export default function HistoryPage({
                         <WorkspaceMenu
                           label={`More actions for ${r.title || r.input_name}`}
                         >
-                          {onRerun && (
-                            <MenuItem
-                              onSelect={() => onRerun(r.run_id, false)}
-                              disabled={runInProgress}
-                              description={
-                                runInProgress
-                                  ? "A report is already being generated"
-                                  : `Run ${r.profile_name || "this run's review design"} again using the saved document and its prepared text.`
-                              }
-                            >
-                              Regenerate
-                            </MenuItem>
-                          )}
-                          <MenuItem onSelect={() => startEdit(r)}>
-                            Rename and tag
-                          </MenuItem>
-                          <MenuSeparator />
-                          <MenuItem onSelect={() => void deleteRun(r)} danger>
-                            Move to Trash
-                          </MenuItem>
+                          <RunMenuItems actions={runActions(r)} />
                         </WorkspaceMenu>
                       )}
                     </div>
@@ -886,6 +918,18 @@ export default function HistoryPage({
           </div>
         )}
       </div>
+      <ContextMenu
+        menu={runMenu}
+        label={
+          runMenu.target
+            ? `Actions for ${runMenu.target.title || runMenu.target.input_name}`
+            : "Report actions"
+        }
+      >
+        {runMenu.target && (
+          <RunMenuItems actions={runActions(runMenu.target)} />
+        )}
+      </ContextMenu>
       {!loading && visible.length > pageSize && (
         <nav
           aria-label="Review history pages"

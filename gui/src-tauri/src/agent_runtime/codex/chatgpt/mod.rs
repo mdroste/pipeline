@@ -19,7 +19,6 @@ use super::session::{private_directory, private_write, NativeSession};
 use super::{AccountState, AccountStatus, AppServerClient, LoginStart, NormalizedEvent};
 pub(crate) use commands::*;
 use credentials::ExistingAccount;
-use fs2::FileExt;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -109,7 +108,7 @@ impl ChatgptAccount {
         let lock = options
             .open(root.join("account.lock"))
             .map_err(|_| "Cannot open ChatGPT account lock")?;
-        lock.try_lock_exclusive()
+        lock.try_lock()
             .map_err(|_| "The Pipeline ChatGPT account is in use by another Pipeline process")?;
         for name in ["codex", "empty"] {
             private_directory(&root.join(name))?;

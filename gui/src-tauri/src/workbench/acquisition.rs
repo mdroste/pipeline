@@ -56,7 +56,7 @@ pub fn normalize_doi(value: &str) -> Option<String> {
     }
 }
 pub(crate) fn client() -> WorkbenchResult<reqwest::Client> {
-    reqwest::Client::builder()
+    crate::http_client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent("Pipeline-Academic-Workspace/1.0")
@@ -197,23 +197,24 @@ pub async fn crossref_with_contact(
 ) -> WorkbenchResult<Vec<Candidate>> {
     desk::check_text(query, 1000)?;
     let client = client()?;
-    let request = if let Some(doi) = normalize_doi(query) {
+    let mut url = if let Some(doi) = normalize_doi(query) {
         let mut url = reqwest::Url::parse("https://api.crossref.org/works/").map_err(err)?;
         url.path_segments_mut()
             .map_err(|_| WorkbenchError::invalid("Invalid Crossref endpoint"))?
             .pop_if_empty()
             .push(&doi);
-        client.get(url)
+        url
     } else {
-        client
-            .get("https://api.crossref.org/works")
-            .query(&[("query.bibliographic", query), ("rows", "20")])
+        let mut url = reqwest::Url::parse("https://api.crossref.org/works").map_err(err)?;
+        url.query_pairs_mut()
+            .append_pair("query.bibliographic", query)
+            .append_pair("rows", "20");
+        url
     };
-    let request = match contact {
-        Some(contact) => request.query(&[("mailto", contact)]),
-        None => request,
-    };
-    let (body, mime) = bytes(request, 2 * 1024 * 1024).await?;
+    if let Some(contact) = contact {
+        url.query_pairs_mut().append_pair("mailto", contact);
+    }
+    let (body, mime) = bytes(client.get(url), 2 * 1024 * 1024).await?;
     if !mime.contains("json") {
         return Err(WorkbenchError::invalid(
             "Crossref returned non-JSON metadata",

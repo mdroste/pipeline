@@ -1,5 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEventHandler,
+  type MouseEventHandler,
+} from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import { MenuGroups, MenuItem } from "../../ui/Menu";
+import { copyPageTextItem, usePageText } from "./PdfMenuItems";
 
 // Fixed slots keep scrolling stable as pages of different sizes finish rendering.
 const ROW_HEIGHT = 176;
@@ -11,12 +21,16 @@ function Thumbnail({
   label,
   active,
   onOpen,
+  onContextMenu,
+  onKeyDown,
 }: {
   pdf: PDFDocumentProxy;
   page: number;
   label: string;
   active: boolean;
   onOpen: () => void;
+  onContextMenu?: MouseEventHandler<HTMLButtonElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -61,6 +75,8 @@ function Thumbnail({
       aria-label={`Open page ${label}`}
       aria-current={active ? "page" : undefined}
       onClick={onOpen}
+      onContextMenu={onContextMenu}
+      onKeyDown={onKeyDown}
     >
       <span className="pdf-thumbnail-sheet">
         <canvas ref={canvas} />
@@ -83,6 +99,8 @@ export default function PdfThumbnails({
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 528 });
+  const menu = useContextMenu<number>();
+  const menuText = usePageText(pdf, menu.target ?? null);
   useLayoutEffect(() => {
     const element = scroll.current;
     if (!element) return;
@@ -118,66 +136,92 @@ export default function PdfThumbnails({
     Math.ceil((viewport.top + viewport.height) / ROW_HEIGHT) + OVERSCAN,
   );
   return (
-    <div
-      ref={scroll}
-      className="pdf-thumbnail-scroll"
-      tabIndex={0}
-      aria-label="Page thumbnails"
-      onScroll={(event) => {
-        const element = event.currentTarget;
-        setViewport({
-          top: element.scrollTop,
-          height: element.clientHeight || 528,
-        });
-      }}
-      onKeyDown={(event) => {
-        const target =
-          event.target instanceof Element
-            ? event.target.closest<HTMLElement>("[data-thumbnail-page]")
-            : null;
-        const current = target ? Number(target.dataset.thumbnailPage) : page;
-        const next =
-          event.key === "ArrowDown"
-            ? Math.min(pdf.numPages, current + 1)
-            : event.key === "ArrowUp"
-              ? Math.max(1, current - 1)
-              : event.key === "Home"
-                ? 1
-                : event.key === "End"
-                  ? pdf.numPages
-                  : null;
-        if (next !== null) {
-          event.preventDefault();
-          // Keep focus on a stable element while the thumbnail window changes.
-          scroll.current?.focus();
-          onPage(next);
-        }
-      }}
-    >
+    <>
       <div
-        className="pdf-thumbnail-track"
-        style={{ height: pdf.numPages * ROW_HEIGHT }}
+        ref={scroll}
+        className="pdf-thumbnail-scroll"
+        tabIndex={0}
+        aria-label="Page thumbnails"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          setViewport({
+            top: element.scrollTop,
+            height: element.clientHeight || 528,
+          });
+        }}
+        onKeyDown={(event) => {
+          const target =
+            event.target instanceof Element
+              ? event.target.closest<HTMLElement>("[data-thumbnail-page]")
+              : null;
+          const current = target ? Number(target.dataset.thumbnailPage) : page;
+          const next =
+            event.key === "ArrowDown"
+              ? Math.min(pdf.numPages, current + 1)
+              : event.key === "ArrowUp"
+                ? Math.max(1, current - 1)
+                : event.key === "Home"
+                  ? 1
+                  : event.key === "End"
+                    ? pdf.numPages
+                    : null;
+          if (next !== null) {
+            event.preventDefault();
+            // Keep focus on a stable element while the thumbnail window changes.
+            scroll.current?.focus();
+            onPage(next);
+          }
+        }}
       >
-        {Array.from({ length: Math.max(0, end - start) }, (_, index) => {
-          const number = start + index + 1;
-          return (
-            <div
-              key={number}
-              className="pdf-thumbnail-slot"
-              data-thumbnail-page={number}
-              style={{ top: (number - 1) * ROW_HEIGHT, height: ROW_HEIGHT }}
-            >
-              <Thumbnail
-                pdf={pdf}
-                page={number}
-                label={labels[number - 1] ?? String(number)}
-                active={number === page}
-                onOpen={() => onPage(number)}
-              />
-            </div>
-          );
-        })}
+        <div
+          className="pdf-thumbnail-track"
+          style={{ height: pdf.numPages * ROW_HEIGHT }}
+        >
+          {Array.from({ length: Math.max(0, end - start) }, (_, index) => {
+            const number = start + index + 1;
+            return (
+              <div
+                key={number}
+                className="pdf-thumbnail-slot"
+                data-thumbnail-page={number}
+                style={{ top: (number - 1) * ROW_HEIGHT, height: ROW_HEIGHT }}
+              >
+                <Thumbnail
+                  pdf={pdf}
+                  page={number}
+                  label={labels[number - 1] ?? String(number)}
+                  active={number === page}
+                  onOpen={() => onPage(number)}
+                  onContextMenu={menu.onContextMenu(number)}
+                  onKeyDown={(event) => menu.onMenuKey(number, event)}
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+      {/* Outside the list, whose arrow keys would otherwise turn pages. */}
+      <ContextMenu
+        menu={menu}
+        label={`Page ${labels[(menu.target ?? 1) - 1] ?? menu.target} actions`}
+      >
+        {menu.target !== undefined && (
+          <MenuGroups
+            groups={[
+              [
+                <MenuItem
+                  onSelect={() => {
+                    if (menu.target !== undefined) onPage(menu.target);
+                  }}
+                >
+                  Go to page
+                </MenuItem>,
+              ],
+              [copyPageTextItem(menuText)],
+            ]}
+          />
+        )}
+      </ContextMenu>
+    </>
   );
 }

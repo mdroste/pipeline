@@ -2,7 +2,7 @@ import "../ui/page.css";
 import { useEffect, useRef } from "react";
 import AutoReviewCatalogDialog from "./AutoReviewCatalogDialog";
 
-import StepControls from "./pipeline-editor/StepControls";
+import StepControls, { StepMenuItems } from "./pipeline-editor/StepControls";
 import PromptDialog from "./pipeline-editor/PromptDialog";
 import AddStepDialog from "./pipeline-editor/AddStepDialog";
 import {
@@ -29,6 +29,7 @@ import {
 import SchemaEditorPanel from "./pipeline-editor/SchemaEditorPanel";
 import WaveDiagram from "./WaveDiagram";
 import type { PipelineConfig } from "../lib/workflowTypes";
+import { selectedStepId } from "../lib/workflowOverview";
 
 interface Props {
   onClose: () => void;
@@ -220,6 +221,22 @@ export default function PipelinePage({
                 onSelect={(id) => {
                   setEditing(id);
                   setNavigatorView("stage");
+                }}
+                stepMenu={(id) => {
+                  const step = config.steps.find(
+                    (candidate) => candidate.id === selectedStepId(id),
+                  );
+                  return step ? (
+                    <StepMenuItems
+                      step={step}
+                      steps={config.steps}
+                      actions={actions}
+                      onOpen={() => {
+                        setEditing(id);
+                        setNavigatorView("stage");
+                      }}
+                    />
+                  ) : null;
                 }}
                 hint="Select any stage to edit its prompt, inputs, conditions, and models."
               />

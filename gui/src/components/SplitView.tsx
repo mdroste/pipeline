@@ -6,9 +6,16 @@ import {
   type ReactNode,
 } from "react";
 import ResizeHandle from "./ResizeHandle";
+import { MenuGroups, MenuItem, MenuLabel } from "../ui/Menu";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import "./SplitView.css";
 
 type Direction = "auto" | "horizontal" | "vertical";
+const ARRANGEMENTS: { value: Direction; label: string }[] = [
+  { value: "auto", label: "Automatic" },
+  { value: "horizontal", label: "Side by side" },
+  { value: "vertical", label: "Stacked" },
+];
 function restore(key: string) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -55,6 +62,7 @@ export default function SplitView({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
+  const menu = useContextMenu<"toolbar">();
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -120,6 +128,7 @@ export default function SplitView({
         className="split-view-toolbar"
         role="group"
         aria-label={`${firstLabel} and ${secondLabel} layout`}
+        onContextMenu={menu.onContextMenu("toolbar")}
       >
         <label>
           Layout{" "}
@@ -130,9 +139,11 @@ export default function SplitView({
               update({ ...preference, direction: e.target.value as Direction })
             }
           >
-            <option value="auto">Automatic</option>
-            <option value="horizontal">Side by side</option>
-            <option value="vertical">Stacked</option>
+            {ARRANGEMENTS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
         <button
@@ -163,6 +174,51 @@ export default function SplitView({
           </button>
         )}
       </div>
+      <ContextMenu
+        menu={menu}
+        label={`${firstLabel} and ${secondLabel} layout`}
+      >
+        <MenuGroups
+          groups={[
+            [
+              <MenuLabel>Layout</MenuLabel>,
+              ...ARRANGEMENTS.map((option) => (
+                <MenuItem
+                  checked={preference.direction === option.value}
+                  onSelect={() =>
+                    update({ ...preference, direction: option.value })
+                  }
+                >
+                  {option.label}
+                </MenuItem>
+              )),
+            ],
+            [
+              <MenuLabel>Show</MenuLabel>,
+              <MenuItem
+                checked={shown === "first"}
+                onSelect={() => setFocus("first")}
+              >
+                {firstLabel}
+              </MenuItem>,
+              <MenuItem
+                checked={shown === "second"}
+                onSelect={() => setFocus("second")}
+              >
+                {secondLabel}
+              </MenuItem>,
+              fits && (
+                <MenuItem
+                  checked={shown === "both"}
+                  onSelect={() => setFocus("both")}
+                >
+                  Both panes
+                </MenuItem>
+              ),
+            ],
+          ]}
+        />
+      </ContextMenu>
       <div ref={root} className={`split-view-body split-view-${direction}`}>
         <section
           id={`${id}-first`}

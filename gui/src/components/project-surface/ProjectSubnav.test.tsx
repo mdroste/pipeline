@@ -17,27 +17,20 @@ it("shows every view in the section as a tab, with no menu", () => {
   expect(onSelect).toHaveBeenCalledWith("version-control");
 });
 
-it("keeps Responses available regardless of publication stage", () => {
+it("lists Responses among the review views and keeps the open view's tab", () => {
   const { rerender } = render(
-    <ProjectSubnav tab="reviews" stage="drafting" onSelect={vi.fn()} />,
+    <ProjectSubnav tab="reviews" onSelect={vi.fn()} />,
   );
   expect(labels()).toEqual([
     "Reviews & findings",
     "Responses",
     "Send for review",
   ]);
-  rerender(<ProjectSubnav tab="reviews" stage="revising" onSelect={vi.fn()} />);
-  expect(labels()).toEqual([
-    "Reviews & findings",
-    "Responses",
-    "Send for review",
-  ]);
-  // A project with no stage hides nothing.
-  rerender(<ProjectSubnav tab="reviews" onSelect={vi.fn()} />);
-  expect(labels()).toContain("Responses");
-  // The open view always keeps its tab.
-  rerender(<ProjectSubnav tab="responses" stage="idea" onSelect={vi.fn()} />);
-  expect(labels()).toContain("Responses");
+  rerender(<ProjectSubnav tab="responses" onSelect={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Responses" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });
 
 it("groups project setup pages apart from the overview", () => {

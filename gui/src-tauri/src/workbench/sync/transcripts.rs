@@ -39,9 +39,11 @@ pub fn of_session(
     ids
 }
 
+// The window functions sort every row, so the CTEs carry only the columns
+// read after them; a message's payload is fetched for the rows returned.
 const TURNS: &str = r#"
 WITH portable_turns AS (
- SELECT t.*, b.session_id,
+ SELECT t.id, t.state, t.error_json, t.terminal_at, b.session_id,
  FIRST_VALUE(t.id) OVER history AS portable_id,
  FIRST_VALUE(t.created_at) OVER history AS first_created_at,
  MIN(t.terminal_at) OVER (PARTITION BY b.session_id,b.provider_thread_id,COALESCE(t.provider_turn_id,t.id)) AS first_terminal_at,
@@ -57,7 +59,7 @@ pub fn turns() -> String {
 pub fn messages() -> String {
     format!(
         r#"{TURNS}, portable_messages AS (
- SELECT i.*,b.session_id,t.portable_id AS portable_turn_id,t.terminal_at,
+ SELECT i.id AS row_id,i.item_kind,i.is_final,i.turn_id,b.session_id,t.portable_id AS portable_turn_id,t.terminal_at,
  FIRST_VALUE(i.id) OVER history AS portable_id,
  FIRST_VALUE(i.created_at) OVER history AS first_created_at,
  ROW_NUMBER() OVER (PARTITION BY b.session_id,b.provider_thread_id,i.provider_item_id ORDER BY b.incarnation DESC,i.id DESC) AS latest
@@ -65,7 +67,8 @@ pub fn messages() -> String {
  LEFT JOIN portable_turns t ON t.id=i.turn_id
  WINDOW history AS (PARTITION BY b.session_id,b.provider_thread_id,i.provider_item_id ORDER BY b.incarnation,i.id)
 )
-SELECT portable_id,session_id,portable_turn_id,item_kind,payload_json,first_created_at
+SELECT portable_id,session_id,portable_turn_id,item_kind,
+ (SELECT payload_json FROM transcript_items WHERE id=row_id) AS payload_json,first_created_at
 FROM portable_messages WHERE latest=1 AND is_final=1 AND (turn_id IS NULL OR terminal_at IS NOT NULL) ORDER BY portable_id"#
     )
 }

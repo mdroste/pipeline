@@ -27,34 +27,56 @@ import FileWorkspace from "./file-workspace/FileWorkspace";
 const CONVERSATION_PATH = "conversation.md";
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
-function linkedPaths(items: TranscriptItem[], root: string): string[] {
+/** A message's link targets, in the order they resolve: links and images as
+ * they appear, then each reference's definition. */
+function messageUrls(text: string): string[] {
+  const tree = markdown.parse(normalizeMathDelimiters(text));
+  const urls: string[] = [];
+  const definitions = new Map<string, string>();
+  const references = new Set<string>();
+  function visit(node: (typeof tree.children)[number]) {
+    if (node.type === "link" || node.type === "image") urls.push(node.url);
+    if (node.type === "definition" && !definitions.has(node.identifier))
+      definitions.set(node.identifier, node.url);
+    if (node.type === "linkReference" || node.type === "imageReference")
+      references.add(node.identifier);
+    if ("children" in node) node.children.forEach(visit);
+  }
+  tree.children.forEach(visit);
+  for (const reference of references) {
+    const url = definitions.get(reference);
+    if (url) urls.push(url);
+  }
+  return urls;
+}
+
+/**
+ * Project files the assistant linked to. `parsed` holds each message's link
+ * targets from the last call, so only new or changed messages are parsed; it
+ * is replaced with this call's messages, so it never outgrows the transcript.
+ * Targets resolve against `root` every time.
+ */
+function linkedPaths(
+  items: TranscriptItem[],
+  root: string,
+  parsed: Map<string, string[]>,
+): string[] {
   const paths = new Set<string>();
+  const current = new Map<string, string[]>();
   for (const item of items) {
     if (!isMessage(item) || item.itemKind.toLowerCase().includes("user"))
       continue;
     const text = payloadText(item);
     if (!text.includes("[")) continue;
-    const tree = markdown.parse(normalizeMathDelimiters(text));
-    const definitions = new Map<string, string>();
-    const references = new Set<string>();
-    const add = (url: string) => {
+    const urls = current.get(text) ?? parsed.get(text) ?? messageUrls(text);
+    current.set(text, urls);
+    for (const url of urls) {
       const location = resolveFileLink(CONVERSATION_PATH, url, root);
       if (location) paths.add(location.path);
-    };
-    function visit(node: (typeof tree.children)[number]) {
-      if (node.type === "link" || node.type === "image") add(node.url);
-      if (node.type === "definition" && !definitions.has(node.identifier))
-        definitions.set(node.identifier, node.url);
-      if (node.type === "linkReference" || node.type === "imageReference")
-        references.add(node.identifier);
-      if ("children" in node) node.children.forEach(visit);
-    }
-    tree.children.forEach(visit);
-    for (const reference of references) {
-      const url = definitions.get(reference);
-      if (url) add(url);
     }
   }
+  parsed.clear();
+  for (const [text, urls] of current) parsed.set(text, urls);
   return [...paths];
 }
 
@@ -160,8 +182,12 @@ export default function ConversationArtifacts({
     }),
     [sessionId, root, scope],
   );
+  const parsedMessages = useRef(new Map<string, string[]>());
   const recent = useMemo(
-    () => (root && !privateFolder ? linkedPaths(snapshot.items, root) : []),
+    () =>
+      root && !privateFolder
+        ? linkedPaths(snapshot.items, root, parsedMessages.current)
+        : [],
     [root, privateFolder, snapshot.items],
   );
   const paths = useMemo(
@@ -199,7 +225,8 @@ export default function ConversationArtifacts({
         visited.add(key);
         const page = await conversationClient.transcriptPage(sessionId, cursor);
         if (scan.current !== generation) return;
-        const found = linkedPaths(page.items, root);
+        // Earlier pages are read once, so they keep no parsed messages.
+        const found = linkedPaths(page.items, root, new Map());
         setHistory((previous) => ({
           paths: [...new Set([...(previous?.paths ?? []), ...found])],
           next: page.nextCursor,

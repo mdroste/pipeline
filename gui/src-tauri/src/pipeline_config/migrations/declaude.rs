@@ -65,16 +65,24 @@ pub(super) fn migrate(profiles: &Path) -> Result<(), String> {
         .flatten();
     if let Some(mut profile) = loaded {
         if upgrade(&mut profile) && super::validated_for_migration(&path, &profile, migration) {
-            let content = serde_json::to_vec_pretty(&profile)
-                .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-            restore_profile_bytes(&path, &content)
-                .map_err(|error| format!("Failed to update '{}': {error}", path.display()))?;
+            let content = serde_json::to_vec_pretty(&profile).map_err(|error| {
+                format!(
+                    "Failed to serialize '{}': {error}",
+                    crate::file_viewer::display_path(&path)
+                )
+            })?;
+            restore_profile_bytes(&path, &content).map_err(|error| {
+                format!(
+                    "Failed to update '{}': {error}",
+                    crate::file_viewer::display_path(&path)
+                )
+            })?;
         }
     }
     std::fs::write(&marker, b"structured-editorial-verification\n").map_err(|error| {
         format!(
             "Failed to record the Declaude contract migration '{}': {error}",
-            marker.display()
+            crate::file_viewer::display_path(&marker)
         )
     })
 }

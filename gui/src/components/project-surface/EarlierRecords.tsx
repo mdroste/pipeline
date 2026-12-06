@@ -6,6 +6,7 @@ import {
   type EarlierRecordsExport,
 } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { displayPath } from "../../lib/displayPath";
 import { Card, button, muted } from "./shared";
 
 const records = (n: number) => (n === 1 ? "1 record" : `${n} records`);
@@ -96,7 +97,10 @@ export default function EarlierRecords({
       {done && (
         <p role="status" className="text-xs">
           Saved {done.files.length} files to{" "}
-          <span className="break-all font-mono">{done.directory}</span>.
+          <span className="break-all font-mono">
+            {displayPath(done.directory)}
+          </span>
+          .
           {done.notesCreated > 0 &&
             ` ${done.notesCreated === 1 ? "1 abandoned approach is" : `${done.notesCreated} abandoned approaches are`} now a note.`}
         </p>

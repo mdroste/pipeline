@@ -1,4 +1,6 @@
 import type { TrashedRun } from "../../lib/reviewTypes";
+import { copyText } from "../../lib/clipboard";
+import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../../ui";
 import { fmtDate } from "./presentation";
 
 interface Props {
@@ -16,6 +18,8 @@ export default function ReviewHistoryTrash({
   restore,
   remove,
 }: Props) {
+  const menu = useContextMenu<TrashedRun>();
+  const target = menu.target;
   return (
     <section
       id="report-trash"
@@ -50,6 +54,7 @@ export default function ReviewHistoryTrash({
           {runs.map((run) => (
             <li
               key={run.run_id}
+              onContextMenu={menu.onContextMenu(run)}
               className="flex items-center gap-3 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2"
             >
               <div className="min-w-0 flex-1">
@@ -76,6 +81,34 @@ export default function ReviewHistoryTrash({
           ))}
         </ul>
       )}
+      <ContextMenu
+        menu={menu}
+        label={`Actions for ${target?.title || target?.input_name || "report"}`}
+      >
+        {target && (
+          <MenuGroups
+            groups={[
+              [
+                <MenuItem onSelect={() => void restore(target)}>
+                  Restore
+                </MenuItem>,
+              ],
+              [
+                <MenuItem
+                  onSelect={() => void copyText(target.run_id, "run ID")}
+                >
+                  Copy run ID
+                </MenuItem>,
+              ],
+              [
+                <MenuItem danger onSelect={() => void remove(target)}>
+                  Delete forever…
+                </MenuItem>,
+              ],
+            ]}
+          />
+        )}
+      </ContextMenu>
     </section>
   );
 }

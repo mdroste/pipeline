@@ -3,6 +3,7 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { appEvents } from "../../lib/appEvents";
+import { displayPath } from "../../lib/displayPath";
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import { IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
@@ -219,7 +220,7 @@ export default function ProjectRunDock({
               <pre className="overflow-auto whitespace-pre-wrap py-2">
                 {JSON.stringify(run.command)}
                 {"\n"}
-                {run.cwd}
+                {displayPath(run.cwd)}
               </pre>
               <ExecutionEvidence
                 key={selected}

@@ -116,7 +116,6 @@ pub(crate) struct InstallGuard {
 }
 
 pub(super) fn acquire_engine_guard(installing: bool) -> Result<InstallGuard, String> {
-    use fs2::FileExt as _;
     if ENGINE_OPERATION_RUNNING.swap(true, Ordering::SeqCst) {
         return Err("A managed-engine operation is already running".to_string());
     }
@@ -134,7 +133,7 @@ pub(super) fn acquire_engine_guard(installing: bool) -> Result<InstallGuard, Str
             .open(home.join("engine.lock"))
             .map_err(|e| format!("Failed to open engine lock: {e}"))?;
         lock_file
-            .try_lock_exclusive()
+            .try_lock()
             .map_err(|e| format!("Another Pipeline process is using managed engines ({e})"))?;
         Ok(InstallGuard {
             lock_file,
@@ -252,7 +251,7 @@ impl Drop for InstallGuard {
             INSTALL_RUNNING.store(false, Ordering::SeqCst);
         }
         ENGINE_OPERATION_RUNNING.store(false, Ordering::SeqCst);
-        let _ = fs2::FileExt::unlock(&self.lock_file);
+        let _ = std::fs::File::unlock(&self.lock_file);
         // Only once the gate is free, so a waiter never sees it held by
         // neither a pausable step nor anything it may wait for.
         if self.installing {

@@ -30,13 +30,15 @@ pub fn effective_input_mode(configured: &str, input_path: &str) -> &'static str 
 /// Build a file-inventory context for a folder input.
 pub fn ingest_folder(root: &str) -> Result<ExtractionResult, String> {
     let root_path = PathBuf::from(root);
+    // The folder can be a project root the backend handed out in canonical form.
+    let shown = crate::file_viewer::display_path(&root_path);
     if !root_path.is_dir() {
-        return Err(format!("Not a directory: {root}"));
+        return Err(format!("Not a directory: {shown}"));
     }
 
     let canonical_root = root_path
         .canonicalize()
-        .map_err(|e| format!("Failed to resolve input folder {root}: {e}"))?;
+        .map_err(|e| format!("Failed to resolve input folder {shown}: {e}"))?;
 
     let mut files: Vec<(String, u64, PathBuf)> = Vec::new();
     let mut stack = vec![canonical_root.clone()];

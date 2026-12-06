@@ -4,7 +4,6 @@ import ProjectSettings, {
 } from "./ProjectSettings";
 
 const sections: Array<[ProjectSettingsSection | "tools", string]> = [
-  ["publication", "Project"],
   ["assistants", "Assistants"],
   ["documents", "Documents"],
   ["folder", "Folder"],
@@ -18,7 +17,7 @@ export default function OverviewOptions(
   props: ComponentProps<typeof ProjectSettings>,
 ) {
   const [section, setSection] = useState<ProjectSettingsSection | "tools">(
-    "publication",
+    "assistants",
   );
   return (
     <div className="overview-options">
@@ -37,7 +36,7 @@ export default function OverviewOptions(
       <div hidden={section === "tools"}>
         <ProjectSettings
           {...props}
-          section={section === "tools" ? "publication" : section}
+          section={section === "tools" ? "assistants" : section}
         />
       </div>
       <div hidden={section !== "tools"} className="overview-tool-grid">

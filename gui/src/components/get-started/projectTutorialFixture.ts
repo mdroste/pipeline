@@ -65,8 +65,6 @@ export function createProjectTutorialData() {
       excludedNoteIds: [],
       ignoredPaths: [],
       layout: "reading",
-      kind: "empirical",
-      stage: "drafting",
     }),
     papers: [
       {
@@ -252,6 +250,17 @@ export function createProjectTutorialEnvironment(
         harnessConfigs.set(current.scopeKey, saved);
         return saved;
       },
+    },
+    // The sample never reads the researcher's own About you.
+    researcherClient: {
+      profile: async () => ({
+        about: "",
+        style: "",
+        samples: [],
+        folder: "",
+        maxNoteBytes: 0,
+        maxSamples: 0,
+      }),
     },
     recordVisit: () => ({ since: null, baseline: null }),
     choose: (async (options) =>

@@ -12,7 +12,7 @@ import useContainerWidth from "../hooks/useContainerWidth";
 import { asContextItems } from "../lib/workspaceAttachments";
 import Popover from "../ui/Popover";
 import Tooltip from "../ui/Tooltip";
-import { Menu, MenuItem, MenuLabel } from "../ui/Menu";
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { Icon, type IconName } from "../ui/icons";
 
 export const addContextObject = (
@@ -67,6 +67,8 @@ function SourceChip({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  // A right-click opens the same menu at the cursor.
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const role = sourceRoleLabels[item.role] ?? item.role;
   return (
     <span className="workspace-source-chip">
@@ -78,7 +80,16 @@ function SourceChip({
           aria-expanded={open}
           aria-label={`${name}, used as ${role}. Change how it is used${capture ? `. ${capture}` : ""}`}
           disabled={disabled}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            setPoint(null);
+            setOpen((value) => !value);
+          }}
+          onContextMenu={(event) => {
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            setPoint({ x: event.clientX, y: event.clientY });
+            setOpen(true);
+          }}
           className="workspace-source-chip-main"
         >
           <Icon
@@ -101,9 +112,12 @@ function SourceChip({
         open={open}
         onClose={() => setOpen(false)}
         anchorRef={trigger}
+        anchorPoint={point}
         label={`Role for ${name}`}
-        side="top"
+        side={point ? "bottom" : "top"}
         align="start"
+        offset={point ? 2 : undefined}
+        closeOnAnchorPress={point !== null}
       >
         <MenuItem onSelect={onOpen}>Open</MenuItem>
         <MenuItem
@@ -133,6 +147,8 @@ function SourceChip({
             {sourceRoleLabels[value]}
           </MenuItem>
         ))}
+        <MenuSeparator />
+        <MenuItem onSelect={onRemove}>Remove from context</MenuItem>
       </Menu>
     </span>
   );

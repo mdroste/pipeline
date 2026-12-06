@@ -158,7 +158,7 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                     crate::workbench::research::jobs::instance_lock_path(&w, &op).unwrap(),
                 )
                 .unwrap();
-                fs2::FileExt::try_lock_exclusive(&lock).unwrap();
+                std::fs::File::try_lock(&lock).unwrap();
                 assert_eq!(
                     lookup(&m.store, &scope, &action, &rec).await.unwrap(),
                     Outcome::Running

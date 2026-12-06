@@ -2,7 +2,6 @@
 //! manifests. Projects are intentionally small metadata files: deleting one
 //! never deletes a run or any source artifact.
 
-use fs2::FileExt as _;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -117,7 +116,7 @@ fn lock_projects(dir: &Path) -> Result<fs::File, String> {
         .write(true)
         .open(path)
         .map_err(|error| format!("Failed to open projects lock: {error}"))?;
-    file.lock_exclusive()
+    file.lock()
         .map_err(|error| format!("Failed to lock projects: {error}"))?;
     Ok(file)
 }
@@ -320,38 +319,62 @@ fn set_project_run_in(
     Ok(project)
 }
 
-#[tauri::command(async)]
-pub fn list_projects() -> Result<ProjectsResponse, String> {
+/// Every project, read in the calling thread.
+pub(crate) fn load_projects() -> Result<ProjectsResponse, String> {
     list_projects_from(&projects_dir()?)
 }
 
-#[tauri::command(async)]
-pub fn create_project(name: String, description: Option<String>) -> Result<Project, String> {
-    create_project_in(
-        &projects_dir()?,
-        &name,
-        description.as_deref().unwrap_or(""),
-    )
+// The project commands run on the blocking pool: they read and write files
+// and wait on the projects lock.
+
+#[tauri::command]
+pub async fn list_projects() -> Result<ProjectsResponse, String> {
+    crate::run_scope::blocking(load_projects).await
 }
 
-#[tauri::command(async)]
-pub fn update_project(id: String, name: String, description: String) -> Result<Project, String> {
-    update_project_in(&projects_dir()?, &id, &name, &description)
+#[tauri::command]
+pub async fn create_project(name: String, description: Option<String>) -> Result<Project, String> {
+    crate::run_scope::blocking(move || {
+        create_project_in(
+            &projects_dir()?,
+            &name,
+            description.as_deref().unwrap_or(""),
+        )
+    })
+    .await
 }
 
-#[tauri::command(async)]
-pub fn set_project_run(
+#[tauri::command]
+pub async fn update_project(
+    id: String,
+    name: String,
+    description: String,
+) -> Result<Project, String> {
+    crate::run_scope::blocking(move || {
+        update_project_in(&projects_dir()?, &id, &name, &description)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_project_run(
     project_id: String,
     run_id: String,
     included: bool,
 ) -> Result<Project, String> {
-    set_project_run_in(&projects_dir()?, &project_id, &run_id, included, included)
+    crate::run_scope::blocking(move || {
+        set_project_run_in(&projects_dir()?, &project_id, &run_id, included, included)
+    })
+    .await
 }
 
-#[tauri::command(async)]
-pub fn delete_project(id: String) -> Result<(), String> {
-    let dir = projects_dir()?;
-    delete_project_in(&dir, &id)
+#[tauri::command]
+pub async fn delete_project(id: String) -> Result<(), String> {
+    crate::run_scope::blocking(move || {
+        let dir = projects_dir()?;
+        delete_project_in(&dir, &id)
+    })
+    .await
 }
 
 fn delete_project_in(dir: &Path, id: &str) -> Result<(), String> {
@@ -423,9 +446,9 @@ fn list_trashed_projects_from(dir: &Path) -> Result<Vec<TrashedProject>, String>
     Ok(projects)
 }
 
-#[tauri::command(async)]
-pub fn list_trashed_projects() -> Result<Vec<TrashedProject>, String> {
-    list_trashed_projects_from(&projects_dir()?)
+#[tauri::command]
+pub async fn list_trashed_projects() -> Result<Vec<TrashedProject>, String> {
+    crate::run_scope::blocking(|| list_trashed_projects_from(&projects_dir()?)).await
 }
 
 fn restore_trashed_project_in(dir: &Path, id: &str) -> Result<(), String> {
@@ -467,9 +490,9 @@ fn restore_trashed_project_in(dir: &Path, id: &str) -> Result<(), String> {
     sync_dir(&trash)
 }
 
-#[tauri::command(async)]
-pub fn restore_trashed_project(id: String) -> Result<(), String> {
-    restore_trashed_project_in(&projects_dir()?, &id)
+#[tauri::command]
+pub async fn restore_trashed_project(id: String) -> Result<(), String> {
+    crate::run_scope::blocking(move || restore_trashed_project_in(&projects_dir()?, &id)).await
 }
 
 fn permanently_delete_trashed_project_in(dir: &Path, id: &str) -> Result<(), String> {
@@ -490,9 +513,10 @@ fn permanently_delete_trashed_project_in(dir: &Path, id: &str) -> Result<(), Str
     sync_dir(&trash)
 }
 
-#[tauri::command(async)]
-pub fn permanently_delete_trashed_project(id: String) -> Result<(), String> {
-    permanently_delete_trashed_project_in(&projects_dir()?, &id)
+#[tauri::command]
+pub async fn permanently_delete_trashed_project(id: String) -> Result<(), String> {
+    crate::run_scope::blocking(move || permanently_delete_trashed_project_in(&projects_dir()?, &id))
+        .await
 }
 
 #[cfg(test)]

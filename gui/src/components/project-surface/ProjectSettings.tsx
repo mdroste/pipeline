@@ -2,7 +2,6 @@ import { displayPath } from "../../lib/displayPath";
 import { documentType } from "../../lib/documentTypes";
 import { currentManuscript } from "../../lib/project-overview/manuscript";
 import { useEffect, useRef, useState } from "react";
-import useDraftText from "../../hooks/useDraftText";
 import useReopenCount from "../../hooks/useReopenCount";
 import {
   remoteLabel,
@@ -17,7 +16,6 @@ import ProjectSnapshots from "./ProjectSnapshots";
 import ProjectChecks from "./ProjectChecks";
 import ProjectAssistantAccess from "./ProjectAssistantAccess";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { projectKinds, projectStages } from "../../lib/workspaceNavigation";
 import {
   Card,
   button,
@@ -30,11 +28,6 @@ import {
   type SurfaceApi,
 } from "./shared";
 
-// A date input reports a complete value for every digit typed into the year
-// (2 becomes 0002), so only a four-digit year is ever saved.
-const isTargetDate = (text: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(text) && Number(text.slice(0, 4)) >= 1000;
-
 // Why the inventory holds no hash for a file; an unknown status shows as is.
 const fileStatusLabels: Record<string, string> = {
   unavailable: "could not be read",
@@ -44,7 +37,6 @@ const fileStatusLabels: Record<string, string> = {
 };
 
 export type ProjectSettingsSection =
-  | "publication"
   | "assistants"
   | "documents"
   | "folder"
@@ -83,24 +75,13 @@ export default function ProjectSettings({
   const [ignoreDraft, setIgnoreDraft] = useState(() =>
     data.settings.body.ignoredPaths.join("\n"),
   );
-  const [targetLabel, setTargetLabel] = useState(
-    () => data.settings.body.targetLabel ?? "",
-  );
-  const [venue, setVenue] = useState(() => data.settings.body.venue ?? "");
   const previousSettings = useRef(data.settings.body);
   useEffect(() => {
-    // Options and the full settings route may both be retained. Refresh fields
-    // that still match the last saved value, without replacing a local draft.
+    // Options and the full settings route may both be retained. Refresh the
+    // draft while it still matches the last saved value, without replacing
+    // local edits.
     const previous = previousSettings.current;
     const current = data.settings.body;
-    setVenue((draft) =>
-      draft.trim() === (previous.venue ?? "") ? (current.venue ?? "") : draft,
-    );
-    setTargetLabel((draft) =>
-      draft.trim() === (previous.targetLabel ?? "")
-        ? (current.targetLabel ?? "")
-        : draft,
-    );
     setIgnoreDraft((draft) =>
       draft
         .split(/\r?\n/)
@@ -112,23 +93,6 @@ export default function ProjectSettings({
     );
     previousSettings.current = current;
   }, [data.settings.body]);
-  // Saved on blur, Enter, or a short pause on a complete date, so a two-digit
-  // month or day is never saved half-typed.
-  const savedDate = data.settings.body.targetDate ?? "";
-  const partialDate = useRef(false);
-  const commitDate = (text: string) => {
-    if (text === savedDate) return;
-    // Empty with some segments still filled is unfinished, not a clear.
-    if (text ? isTargetDate(text) : !partialDate.current)
-      void saveSettings({ targetDate: text || null });
-  };
-  const targetDate = useDraftText(savedDate, commitDate);
-  useEffect(() => {
-    if (targetDate.value === savedDate || !isTargetDate(targetDate.value))
-      return;
-    const timer = setTimeout(() => commitDate(targetDate.value), 800);
-    return () => clearTimeout(timer);
-  }, [targetDate.value, savedDate, saveSettings]);
   // Local Git state of the attached folder; null when it is not a repository.
   const [repository, setRepository] = useState<RepositoryStatus | null>(null);
   const [checking, setChecking] = useState(false);
@@ -213,6 +177,10 @@ export default function ProjectSettings({
             <ProjectAssistantAccess
               workspaceId={workspaceId}
               reportError={reportError}
+              // Settings saved before Kind was retired may still hold it.
+              retiredGrant={
+                (data.settings.body as { kind?: unknown }).kind === "grant"
+              }
             />
           )}
           {show("documents") && (
@@ -276,68 +244,6 @@ export default function ProjectSettings({
             </Card>
           )}
 
-          {show("publication") && (
-            <Card title="Publication details (optional)">
-              <p className={muted}>
-                Optional publication metadata for this project.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-ui-label">
-                  Kind
-                  <select
-                    aria-label="Kind of paper"
-                    className={`${input} mt-1`}
-                    value={data.settings.body.kind ?? ""}
-                    onChange={(e) =>
-                      void saveSettings({ kind: e.target.value || null })
-                    }
-                  >
-                    <option value="">Not set</option>
-                    {projectKinds.map((kind) => (
-                      <option key={kind.id} value={kind.id}>
-                        {kind.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-ui-label">
-                  Stage
-                  <select
-                    aria-label="Stage of the paper"
-                    className={`${input} mt-1`}
-                    value={data.settings.body.stage ?? ""}
-                    onChange={(e) =>
-                      void saveSettings({ stage: e.target.value || null })
-                    }
-                  >
-                    <option value="">Not set</option>
-                    {projectStages.map((stage) => (
-                      <option key={stage.id} value={stage.id}>
-                        {stage.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label className="block text-ui-label">
-                Venue
-                <input
-                  type="text"
-                  aria-label="Venue"
-                  className={`${input} mt-1`}
-                  value={venue}
-                  maxLength={120}
-                  placeholder="Journal of Labor Economics"
-                  onChange={(e) => setVenue(e.target.value)}
-                  onBlur={() => {
-                    if (venue.trim() !== (data.settings.body.venue ?? ""))
-                      void saveSettings({ venue: venue.trim() });
-                  }}
-                />
-              </label>
-            </Card>
-          )}
-
           {show("repository") && repository && (
             <Card
               title="Repository"
@@ -384,48 +290,6 @@ export default function ProjectSettings({
               its local and remote state.
             </p>
           )}
-          {show("publication") && (
-            <Card title="Target date">
-              <p className={muted}>
-                Shows at the top of the project overview. Use it for a deadline,
-                such as a submission or resubmission.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-ui-label">
-                  Date
-                  <input
-                    type="date"
-                    aria-label="Target date"
-                    className={`${input} mt-1`}
-                    {...targetDate}
-                    onChange={(e) => {
-                      partialDate.current = e.target.validity.badInput;
-                      targetDate.onChange(e);
-                    }}
-                  />
-                </label>
-                <label className="block text-ui-label">
-                  What it is
-                  <input
-                    type="text"
-                    aria-label="Target label"
-                    className={`${input} mt-1`}
-                    value={targetLabel}
-                    maxLength={80}
-                    placeholder="Submission"
-                    onChange={(e) => setTargetLabel(e.target.value)}
-                    onBlur={() => {
-                      if (
-                        targetLabel !== (data.settings.body.targetLabel ?? "")
-                      )
-                        void saveSettings({ targetLabel: targetLabel.trim() });
-                    }}
-                  />
-                </label>
-              </div>
-            </Card>
-          )}
-
           {(show("folder") || show("exclusions")) && (
             <Card
               title={section === "exclusions" ? "Folder exclusions" : "Folder"}

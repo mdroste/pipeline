@@ -51,7 +51,7 @@ impl Store {
     }
 
     fn insert_workspace(&self, pending: PendingWorkspace) -> WorkbenchResult<Mutation<Workspace>> {
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| {
@@ -115,7 +115,7 @@ impl Store {
         let root = canonical.to_string_lossy().into_owned();
         let identity = root_identity(&canonical)?;
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start root registration", error))?;
@@ -161,7 +161,7 @@ impl Store {
 
     pub fn workspace(&self, workspace_id: &str) -> WorkbenchResult<Workspace> {
         validate_id("workspace id", workspace_id)?;
-        Self::workspace_on(&self.connection()?, workspace_id)
+        Self::workspace_on(&*self.pooled_connection()?, workspace_id)
     }
 
     pub(crate) fn workspace_on(
@@ -181,7 +181,7 @@ impl Store {
         include_archived: bool,
         after_id: Option<&str>,
     ) -> WorkbenchResult<WorkspaceList> {
-        let connection = self.connection()?;
+        let connection = self.pooled_connection()?;
         let filter = if include_archived {
             ""
         } else {
@@ -225,7 +225,7 @@ impl Store {
             ));
         }
         let timestamp = now();
-        let mut connection = self.connection()?;
+        let mut connection = self.pooled_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| WorkbenchError::storage("Failed to start workspace update", error))?;

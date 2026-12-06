@@ -1,4 +1,3 @@
-import { NotificationContext } from "./notifications/NotificationCenter";
 import {
   notificationReducer,
   persistentNotification,
@@ -162,7 +161,7 @@ export default function DialogService({
   };
 
   return (
-    <NotificationContext.Provider value={{ state: notifications, dispatch }}>
+    <>
       {children}
       <dialog
         ref={dialogRef}
@@ -249,7 +248,7 @@ export default function DialogService({
           />
         ))}
       </div>
-    </NotificationContext.Provider>
+    </>
   );
 }
 

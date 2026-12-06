@@ -2,35 +2,46 @@
 
 A review asks several AI reviewers to assess a document, then combines and
 checks their comments. Pipeline saves the report, each reviewer's response,
-and the source material. Start from **Home → New review**. You don't need a
+and the source material. Start from **Home → Review**. You don't need a
 project.
 
 Choose your document, review design, and model on **New review**. Use **Preview**
 below the setup choices to check model calls, estimated use, and data sharing
 before starting.
 
-## Follow model output
+## Follow a running review
 
-The review console opens on **Output**. Choose a session to read its response;
-Markdown is formatted and JSON fields expand individually. **Source** shows
-its text, and **Copy output** copies the response. Some providers expose live
-messages; others return text only when their call finishes. **Activity** keeps
-the searchable logs, request details, errors, and token counts.
+A running review lists its steps on the left. **Now**, pinned above the list,
+shows the step the review is on, the run's clock, what is running in that step
+with each reviewer's latest log line, and what the review detected about the
+paper. Stop a single running step there with **Stop this step**; **Cancel
+review** at the top stops the whole review.
 
-Drag the grip beside the console title to the left, right, or bottom of the
-review. A highlighted area previews the placement. The **Console position**
-selector offers the same choices without dragging. Resize the dividing edge
-with the mouse or focus it and use the arrow keys. Placement and size are
-remembered; narrow windows place the console below the document.
+Click any step that has started to open it:
 
-When the report opens, the console closes. Its log moves to the report's
-**Run log** tab, which also shows how long each step took and the tokens it
-used. Saved responses, including rejected attempts, are in **Sources**. A
-review that fails or is cancelled keeps its console, where **Saved responses**
-reads the retained model outputs one at a time. Live previews have a size
-limit; large responses use pages, and truncated saved previews provide
-**Open full response**. Older reviews that saved no log have no **Run log**
-tab.
+- **Output** shows its response as it arrives. Markdown is formatted and JSON
+  fields expand individually. **Source** shows the text, and **Copy** copies
+  it. Some providers send text as they write; others return it only when the
+  call finishes.
+- **Activity** lists that step's log lines, with search, a level filter, and
+  clock times.
+- **Request** shows the model, tools, limits, and prompt the step sent, and
+  its token counts.
+
+The page stays on the step you opened while the review moves on; the **Now**
+row keeps showing what is running. To go back, click **Now**, the **‹ Now**
+button above the step's title, or press Esc. **All activity**, below the list,
+keeps the whole run's log. In a narrow window the steps follow the Now view,
+and an opened step fills the page.
+
+When the report opens, the log moves to the report's **Run log** tab, which
+also shows how long each step took and the tokens it used. Saved responses,
+including rejected attempts, are in **Sources**. A review that fails or is
+cancelled keeps its step list; **Read saved responses**, or **Saved
+responses** in **All activity**, reads the retained model outputs one at a
+time. Live previews have a size limit; large responses use pages, and
+truncated saved previews provide **Open full response**. Older reviews that
+saved no log have no **Run log** tab.
 
 ## Choose an input
 
@@ -357,6 +368,10 @@ response and the source material to see where a comment came from. When a
 review produces findings, you can accept, reject, or annotate each one. A
 decision applied to several selected findings adds its rationale after any
 note already there, and changes only the findings your filters are showing.
+Right-click a finding to decide on it, add a note, view its evidence, or copy
+it as Markdown with its evidence quote. With several findings selected, the
+menu decides on all of them. Right-click a heading in the report or its
+contents to copy the heading or its section.
 
 The header shows the report's status. When there is something to check, such
 as quotes that need checking, a chip beside the status lists it. A report with
@@ -423,7 +438,8 @@ page while the surrounding text keeps its print size.
 | **Word with comments on the original** | A copy of your `.docx` with each finding as a Word comment on the passage it quotes | For `.docx` inputs. Quotes in footnotes, text boxes, or headers are listed in one comment at the start |
 | **PDF with highlights** | A copy of your PDF with each quoted passage highlighted and a note attached | For PDF inputs. Scanned PDFs get notes only. Highlights are added as a new revision, so the original content and any signatures are left untouched |
 
-**Save as PDF…** shows progress and offers **Show in folder** when the file is ready.
+**Save as PDF…** shows progress and offers **Show in folder** (**Show in File
+Explorer** on Windows, **Show in Finder** on a Mac) when the file is ready.
 PDF export works offline on macOS, Windows, and Linux. Use **Print…** to open the browser's print dialog instead.
 
 Pipeline matches quotes while ignoring differences in spacing, letter case,
@@ -493,6 +509,10 @@ In **Reviews → History**, search by name, review design, or tag. Open **Filter
 to narrow the list by status, provider, review design, collection, or date. Active
 filters stay visible when the controls are closed. Choose **Compare** to
 select two reports.
+
+Right-click a review for the actions in its **…** menu. In the sidebar's
+activity list, right-click a review to open it, cancel it, take it out of the
+queue, or copy its input path or run ID.
 
 ## Customize a review
 

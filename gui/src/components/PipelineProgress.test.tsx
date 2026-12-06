@@ -232,78 +232,33 @@ describe("PipelineProgress", () => {
     expect(screen.getByText("Merge cross-agent reports")).toBeInTheDocument();
   });
 
-  it("shows the auto-detected subject and selected specialists", () => {
-    render(
-      <PipelineProgress
-        state={{ kind: "dispatching", passes: {} }}
-        reviewRouting={{
-          primaryDomain: "Economics",
-          subject: "Quantitative macroeconomics",
-          subjectIds: ["subject_economics_macro"],
-          subjectLabels: ["Economics — Macroeconomics"],
-          methodIds: ["formal_proofs"],
-          methodLabels: ["Method — Formal Proofs"],
-          specialistIds: ["subject_economics_macro", "formal_proofs"],
-          specialistLabels: [
-            "Economics — Macroeconomics",
-            "Method — Formal Proofs",
-          ],
-        }}
-      />,
-    );
-    expect(screen.getByText("Auto-detected review")).toBeInTheDocument();
-    expect(
-      screen.getByText("Economics · Quantitative macroeconomics"),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Subject:/).closest("p")).toHaveTextContent(
-      "Subject: Economics — Macroeconomics",
-    );
-    expect(screen.getByText(/Methods:/).closest("p")).toHaveTextContent(
-      "Methods: Method — Formal Proofs",
-    );
-  });
-
-  it("uses release-contrast text for elapsed status metadata", () => {
-    render(
-      <PipelineProgress
-        state={{ kind: "extracting" }}
-        runStartedAt={Date.now()}
-      />,
-    );
-    const elapsed = screen.getByText("0s elapsed");
-    expect(elapsed).toHaveClass("text-gray-500", "dark:text-gray-400");
-    expect(elapsed).not.toHaveClass("text-gray-400", "dark:text-gray-600");
-  });
-
   it("announces stage changes without reading the ticking clocks aloud", () => {
     vi.useFakeTimers();
     try {
-      const startedAt = Date.now();
       const view = render(
         <PipelineProgress
-          state={{ kind: "extracting" }}
-          runStartedAt={startedAt}
+          state={{ kind: "dispatching", passes: { technical: "running" } }}
+          passTimes={{ technical: { start: Date.now() } }}
         />,
       );
       const status = screen.getByRole("status");
       expect(status).toHaveTextContent(
-        "Document bundle preparation in progress.",
+        "Reviewers working together in progress.",
       );
       expect(document.querySelector("[aria-live]")).toBeNull();
-      expect(status).not.toContainElement(screen.getByText("0s elapsed"));
+      expect(status).not.toContainElement(screen.getByText("0s"));
 
       act(() => {
         vi.advanceTimersByTime(3_000);
       });
-      expect(screen.getByText("3s elapsed")).toBeInTheDocument();
+      expect(screen.getByText("3s")).toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Document bundle preparation in progress.",
+        "Reviewers working together in progress.",
       );
 
       view.rerender(
         <PipelineProgress
           state={{ kind: "error", message: "boom", failedAt: "extracting" }}
-          runStartedAt={startedAt}
         />,
       );
       expect(screen.getByRole("status")).toHaveTextContent(
@@ -616,9 +571,6 @@ describe("PipelineProgress", () => {
     expect(validate).toHaveAttribute("data-status", "active");
     expect(validate).toHaveAttribute("data-step", "3");
     expect(validate).toHaveTextContent("running");
-    expect(
-      screen.getByRole("button", { name: "Cancel Validate Feedback" }),
-    ).toBeInTheDocument();
   });
 
   it("numbers rows like the workflow overview: preparation, then each wave", () => {

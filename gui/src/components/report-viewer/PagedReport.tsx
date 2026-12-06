@@ -1,8 +1,10 @@
-import { prepareReportMarkdown } from "../../lib/legacyMathMarkdown";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { splitReport } from "../../lib/reportChunks";
-import type { ReportNavigationEntry } from "../../lib/reportNavigation";
-import { buildNavigationIndex } from "../../lib/reportNavigation";
+import type {
+  PreparedReport,
+  ReportNavigationEntry,
+} from "../../lib/reportNavigation";
+import { prepareReport } from "../../lib/reportNavigation";
 import { applyHighlights, clearHighlights } from "../../hooks/useFindBar";
 
 function PlainPart({ markdown, query }: { markdown: string; query?: string }) {
@@ -41,6 +43,8 @@ export default function PagedReport({
     markdown: string,
     request?: { key: number; heading: string },
     findRequest?: { key: number; query: string },
+    /** The shown part, already prepared for the contents. */
+    prepared?: PreparedReport,
   ) => ReactNode;
 }) {
   const chunks = useMemo(() => splitReport(markdown), [markdown]);
@@ -54,19 +58,22 @@ export default function PagedReport({
   const selected = Math.min(page, chunks.length - 1);
   const current = chunks[selected];
   const search = useRef<HTMLInputElement>(null);
-  const contents = useMemo(
+  // Every part is prepared once for the contents; the shown part reuses it.
+  const documents = useMemo(
     () =>
-      chunks.flatMap((chunk, page) =>
-        chunk.plain
-          ? []
-          : buildNavigationIndex(
-              prepareReportMarkdown(chunk.markdown),
-            ).entries.map((entry) => ({
-              entry,
-              page,
-            })),
+      chunks.map((chunk) =>
+        chunk.plain ? null : prepareReport(chunk.markdown),
       ),
     [chunks],
+  );
+  const contents = useMemo(
+    () =>
+      documents.flatMap((document, page) =>
+        document
+          ? document.index.entries.map((entry) => ({ entry, page }))
+          : [],
+      ),
+    [documents],
   );
   const matches = useMemo(
     () =>
@@ -243,7 +250,12 @@ export default function PagedReport({
         {current.plain ? (
           <PlainPart markdown={current.markdown} query={findRequest?.query} />
         ) : (
-          render(current.markdown, target, findRequest)
+          render(
+            current.markdown,
+            target,
+            findRequest,
+            documents[selected] ?? undefined,
+          )
         )}
       </div>
     </div>

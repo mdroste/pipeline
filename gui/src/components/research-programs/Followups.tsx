@@ -7,6 +7,9 @@ import {
   type FollowupContextReview,
 } from "../../lib/programClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { copyText } from "../../lib/clipboard";
+import { MenuGroups, MenuItem } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { button, input, muted, Field, Inspect } from "./shared";
 interface Props {
   sessionId: string;
@@ -18,6 +21,86 @@ interface Props {
   onRefresh: () => Promise<void>;
   onBranch: (id: string) => Promise<void>;
 }
+type Control = "up" | "down" | "cancel" | "dismiss";
+const CONTROL_LABELS: Record<Control, string> = {
+  up: "Move up",
+  down: "Move down",
+  cancel: "Cancel queued message",
+  dismiss: "Dismiss",
+};
+const queued = (r: Followup) => r.state === "queued";
+const checkable = (r: Followup) =>
+  ["dispatching", "running", "attention"].includes(r.state);
+
+/** A follow-up's buttons, on right-click, with a way to copy its text. */
+function FollowupMenuItems({
+  row,
+  busy,
+  active,
+  onReview,
+  onRunNext,
+  onCheck,
+  onControl,
+  onCopyToDraft,
+}: {
+  row: Followup;
+  busy: boolean;
+  /** The conversation is answering, so nothing can be sent now. */
+  active: boolean;
+  onReview: (r: Followup) => void;
+  onRunNext: (r: Followup) => void;
+  onCheck: (r: Followup) => void;
+  onControl: (r: Followup, control: Control) => void;
+  onCopyToDraft: (r: Followup) => void;
+}) {
+  const control = (value: Control, danger = false) => (
+    <MenuItem
+      danger={danger}
+      disabled={busy}
+      onSelect={() => onControl(row, value)}
+    >
+      {CONTROL_LABELS[value]}
+    </MenuItem>
+  );
+  return (
+    <MenuGroups
+      groups={[
+        [
+          queued(row) && (
+            <MenuItem disabled={busy || active} onSelect={() => onReview(row)}>
+              Review current context
+            </MenuItem>
+          ),
+          queued(row) && (
+            <MenuItem disabled={busy || active} onSelect={() => onRunNext(row)}>
+              Run next
+            </MenuItem>
+          ),
+          checkable(row) && (
+            <MenuItem disabled={busy} onSelect={() => onCheck(row)}>
+              Check message status
+            </MenuItem>
+          ),
+          <MenuItem onSelect={() => onCopyToDraft(row)}>
+            Copy to next draft
+          </MenuItem>,
+        ],
+        [
+          <MenuItem onSelect={() => void copyText(row.request.text, "message")}>
+            Copy message
+          </MenuItem>,
+        ],
+        [
+          queued(row) && control("up"),
+          queued(row) && control("down"),
+          row.state === "attention" && control("dismiss"),
+        ],
+        [queued(row) && control("cancel", true)],
+      ]}
+    />
+  );
+}
+
 export default function Followups({
   sessionId,
   active,
@@ -87,6 +170,47 @@ export default function Followups({
       /* The explicit Queue action persists to the research store. */
     }
   };
+  const reviewContext = (r: Followup) =>
+    void run(async () => {
+      const value = await programClient.queue(sessionId, {
+        action: "reviewContext",
+        id: r.id,
+        revision: r.revision,
+      });
+      if (listScope.current.sessionId === sessionId) setReview(value);
+    });
+  const runNext = (r: Followup) =>
+    void run(async () => {
+      onDispatch(true);
+      try {
+        await programClient.queue(sessionId, {
+          action: "run",
+          id: r.id,
+          fingerprint: r.fingerprint,
+        });
+        await onRefresh();
+      } finally {
+        onDispatch(false);
+      }
+    });
+  const control = (r: Followup, value: Control) =>
+    void run(() =>
+      programClient.queue(sessionId, {
+        action: "control",
+        id: r.id,
+        revision: r.revision,
+        control: value,
+      }),
+    );
+  const checkStatus = (r: Followup) =>
+    void run(async () => {
+      await programClient.queue(sessionId, {
+        action: "reconcile",
+        id: r.id,
+      });
+      await onRefresh();
+    });
+  const menu = useContextMenu<Followup>();
   return (
     <details className="space-y-2 border-t px-3 py-2 text-xs">
       <summary>
@@ -128,89 +252,49 @@ export default function Followups({
         Queue next message
       </button>
       {rows.map((r) => (
-        <div className="space-y-2 rounded border p-2" key={r.id}>
+        <div
+          className="space-y-2 rounded border p-2"
+          key={r.id}
+          onContextMenu={menu.onContextMenu(r)}
+          onKeyDown={(event) => menu.onMenuKey(r, event)}
+        >
           <p className="whitespace-pre-wrap">{r.request.text}</p>
           <p className={muted}>{r.state} · budget: one turn</p>
           <div className="flex flex-wrap gap-1">
-            {r.state === "queued" && (
+            {queued(r) && (
               <button
                 className={button}
                 disabled={busy || active}
-                onClick={() =>
-                  void run(async () => {
-                    const value = await programClient.queue(sessionId, {
-                      action: "reviewContext",
-                      id: r.id,
-                      revision: r.revision,
-                    });
-                    if (listScope.current.sessionId === sessionId)
-                      setReview(value);
-                  })
-                }
+                onClick={() => reviewContext(r)}
               >
                 Review current context
               </button>
             )}
-            {r.state === "queued" && (
+            {queued(r) && (
               <button
                 className={button}
                 disabled={busy || active}
-                onClick={() =>
-                  void run(async () => {
-                    onDispatch(true);
-                    try {
-                      await programClient.queue(sessionId, {
-                        action: "run",
-                        id: r.id,
-                        fingerprint: r.fingerprint,
-                      });
-                      await onRefresh();
-                    } finally {
-                      onDispatch(false);
-                    }
-                  })
-                }
+                onClick={() => runNext(r)}
               >
                 Run next
               </button>
             )}
-            {r.state === "queued" &&
-              (["up", "down", "cancel"] as const).map((control) => (
+            {queued(r) &&
+              (["up", "down", "cancel"] as const).map((value) => (
                 <button
                   className={button}
-                  key={control}
+                  key={value}
                   disabled={busy}
-                  onClick={() =>
-                    void run(() =>
-                      programClient.queue(sessionId, {
-                        action: "control",
-                        id: r.id,
-                        revision: r.revision,
-                        control,
-                      }),
-                    )
-                  }
+                  onClick={() => control(r, value)}
                 >
-                  {control === "up"
-                    ? "Move up"
-                    : control === "down"
-                      ? "Move down"
-                      : "Cancel queued message"}
+                  {CONTROL_LABELS[value]}
                 </button>
               ))}
-            {["dispatching", "running", "attention"].includes(r.state) && (
+            {checkable(r) && (
               <button
                 className={button}
                 disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await programClient.queue(sessionId, {
-                      action: "reconcile",
-                      id: r.id,
-                    });
-                    await onRefresh();
-                  })
-                }
+                onClick={() => checkStatus(r)}
               >
                 Check message status
               </button>
@@ -219,16 +303,7 @@ export default function Followups({
               <button
                 className={button}
                 disabled={busy}
-                onClick={() =>
-                  void run(() =>
-                    programClient.queue(sessionId, {
-                      action: "control",
-                      id: r.id,
-                      revision: r.revision,
-                      control: "dismiss",
-                    }),
-                  )
-                }
+                onClick={() => control(r, "dismiss")}
               >
                 Dismiss
               </button>
@@ -326,6 +401,20 @@ export default function Followups({
           />
         </div>
       ))}
+      <ContextMenu menu={menu} label="Follow-up message actions">
+        {menu.target && (
+          <FollowupMenuItems
+            row={menu.target}
+            busy={busy}
+            active={active}
+            onReview={reviewContext}
+            onRunNext={runNext}
+            onCheck={checkStatus}
+            onControl={control}
+            onCopyToDraft={(r) => edit(r.request.text)}
+          />
+        )}
+      </ContextMenu>
       <div className="flex gap-2">
         <button
           className={button}

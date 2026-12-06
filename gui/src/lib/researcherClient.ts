@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 
-/** What kind of writing a sample is; matches a project's Kind. */
+/**
+ * What kind of writing a sample is. A project can start its conversations
+ * with grant proposals instead of papers (Project settings → Assistants).
+ */
 export type WritingKind = "paper" | "grant" | "response" | "other";
 
 /** A finished piece of the researcher's writing kept in About you. */

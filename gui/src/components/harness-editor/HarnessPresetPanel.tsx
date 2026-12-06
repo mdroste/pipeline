@@ -249,7 +249,7 @@ function HarnessPresetPanel({
       <div
         role="tablist"
         aria-label="Profile sections"
-        className="flex gap-1 border-b border-gray-200 px-4 dark:border-gray-700"
+        className="flex gap-0.5 border-b border-line px-2.5 py-1"
       >
         {TABS.map(([id, label]) => (
           <button
@@ -262,11 +262,7 @@ function HarnessPresetPanel({
             tabIndex={tab === id ? 0 : -1}
             onClick={() => setTab(id)}
             onKeyDown={(event) => handleTabKeyDown(event, id)}
-            className={`shrink-0 rounded-t-lg border-b-2 px-3 py-2 text-ui-label font-medium transition-colors ${
-              tab === id
-                ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100"
-                : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
-            }`}
+            className="ui-tab"
           >
             {label}
           </button>

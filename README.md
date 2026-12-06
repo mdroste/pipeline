@@ -64,8 +64,9 @@ review](docs/analysis-and-writing.md), and [Automations](docs/automations.md).
 
 Download the macOS, Windows, or Linux installer from
 [Releases](https://github.com/mdroste/pipeline/releases/latest). The **Get
-started** guide checks your connections and finds research tools installed on
-your computer.
+started** guide checks your model connections and shows how reviews will read
+PDFs, where you can install the optional PDF parser. It then finds the research
+tools projects can run and ends with an example review and an example project.
 
 Open **Settings → Models** to connect a model provider:
 

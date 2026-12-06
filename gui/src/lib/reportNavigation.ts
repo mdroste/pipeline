@@ -4,6 +4,10 @@ import remarkMath from "remark-math";
 import { unified } from "unified";
 import { removeHtmlTags, replaceMathSpans } from "./mathMarkdown";
 import { latexToReadableText, remarkRepairMath } from "./mathRepair";
+import {
+  prepareReportMarkdown,
+  takeLegacyMathParse,
+} from "./legacyMathMarkdown";
 
 interface MarkdownAstNode {
   type: string;
@@ -15,6 +19,7 @@ interface MarkdownAstNode {
     hProperties?: Record<string, unknown>;
     [key: string]: unknown;
   };
+  position?: { start?: { offset?: number } };
 }
 
 interface ReportHeading {
@@ -23,6 +28,8 @@ interface ReportHeading {
   text: string;
   id: string;
   hasProse: boolean;
+  /** Where the heading starts in the Markdown, or -1 when unknown. */
+  start: number;
 }
 
 interface ReportIssue {
@@ -31,6 +38,8 @@ interface ReportIssue {
   number: string;
   text: string;
   id: string;
+  /** Where the finding card starts in the Markdown, or -1 when unknown. */
+  start: number;
 }
 
 export type ReportNavigationEntry = ReportHeading | ReportIssue;
@@ -104,7 +113,11 @@ export function buildNavigationIndex(markdown: string): {
     .use(remarkGfm)
     .use(remarkMath)
     .use(remarkRepairMath);
-  const tree = processor.runSync(processor.parse(markdown));
+  // Report preparation may already have parsed this exact text with the same
+  // syntax extensions; `remarkRepairMath` only transforms the tree.
+  const tree = processor.runSync(
+    takeLegacyMathParse(markdown) ?? processor.parse(markdown),
+  );
   const headings: ReportHeading[] = [];
   const issues: ReportIssue[] = [];
   const entries: ReportNavigationEntry[] = [];
@@ -131,6 +144,7 @@ export function buildNavigationIndex(markdown: string): {
         text,
         id: uniqueId(slugBase(text)),
         hasProse: hasNavigationProse(prose),
+        start: node.position?.start?.offset ?? -1,
       };
       headings.push(heading);
       entries.push(heading);
@@ -144,6 +158,7 @@ export function buildNavigationIndex(markdown: string): {
         number: issue.number,
         text: issue.text,
         id: uniqueId(`issue-${issue.number}-${slugBase(issue.text)}`),
+        start: node.position?.start?.offset ?? -1,
       };
       issues.push(entry);
       entries.push(entry);
@@ -151,6 +166,45 @@ export function buildNavigationIndex(markdown: string): {
   });
 
   return { headings, issues, entries };
+}
+
+/** A report part prepared for screen and its navigation index. */
+export interface PreparedReport {
+  /** The Markdown as given, before preparation. */
+  source: string;
+  /** `prepareReportMarkdown(source)`. */
+  markdown: string;
+  index: ReturnType<typeof buildNavigationIndex>;
+}
+
+/** Prepare `source` for screen and index it, as the report viewer does. */
+export function prepareReport(source: string): PreparedReport {
+  const markdown = prepareReportMarkdown(source);
+  return { source, markdown, index: buildNavigationIndex(markdown) };
+}
+
+/**
+ * The Markdown of one entry's section, from `buildNavigationIndex` of the same
+ * text. A heading's section runs to the next heading at its level or above; a
+ * finding card's runs to the next card or heading. Null for an unknown entry.
+ */
+export function sectionMarkdown(
+  markdown: string,
+  entries: readonly ReportNavigationEntry[],
+  id: string,
+): string | null {
+  const index = entries.findIndex((entry) => entry.id === id);
+  const entry = entries[index];
+  if (!entry || entry.start < 0) return null;
+  const next = entries
+    .slice(index + 1)
+    .find(
+      (other) =>
+        other.start > entry.start &&
+        (entry.kind === "issue" ||
+          (other.kind === "heading" && other.level <= entry.level)),
+    );
+  return markdown.slice(entry.start, next?.start ?? markdown.length).trim();
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type NavSection = "projects" | "reviews";
+export type NavSection = "projects" | "reviews" | "automations";
 
 const STORAGE_KEY = "pipeline.ui.navRailSections";
 
@@ -12,9 +12,9 @@ function readChoices(): Choices {
       localStorage.getItem(STORAGE_KEY) ?? "null",
     );
     if (raw && typeof raw === "object") {
-      const { projects, reviews } = raw as Choices;
+      const { projects, reviews, automations } = raw as Choices;
       return Object.fromEntries(
-        Object.entries({ projects, reviews }).filter(
+        Object.entries({ projects, reviews, automations }).filter(
           ([, open]) => typeof open === "boolean",
         ),
       );

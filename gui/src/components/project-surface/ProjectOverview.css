@@ -99,11 +99,6 @@
   min-height: var(--ui-control-height-sm);
   padding-block: var(--ui-space-1);
 }
-.overview-deadline {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  flex-shrink: 0;
-}
 .overview-brief-preview {
   min-width: 0;
   margin-left: auto;
@@ -490,14 +485,7 @@
 .overview-settings .project-section h2 {
   font-size: var(--ui-text-body);
 }
-.overview-settings[data-section="publication"]
-  .workspace-overview-details-body
-  > .grid {
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-}
-.overview-settings:not([data-section="publication"])
-  .workspace-overview-details-body
-  > .grid {
+.overview-settings .workspace-overview-details-body > .grid {
   grid-template-columns: 1fr;
 }
 .overview-note-picker {
@@ -567,9 +555,6 @@
   .overview-footer > .overview-actions {
     flex-shrink: 1;
   }
-  .overview-deadline {
-    flex-shrink: 1;
-  }
 }
 @media (max-width: 640px) {
   .overview-dialog-backdrop {
@@ -578,11 +563,6 @@
   .overview-dialog {
     max-height: calc(100dvh - 1rem);
     padding: var(--ui-space-3);
-  }
-  .overview-settings[data-section="publication"]
-    .workspace-overview-details-body
-    > .grid {
-    grid-template-columns: 1fr;
   }
   .overview-tool-grid {
     grid-template-columns: 1fr;

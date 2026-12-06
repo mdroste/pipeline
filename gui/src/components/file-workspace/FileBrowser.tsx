@@ -2,9 +2,11 @@
 // of any size opens at once. Adapters without `list` get a tree of their fixed
 // paths. Each change goes through the adapter's owner, and the tree holds no
 // file contents. Its one search box finds files by name and opens the first
-// match on Enter. Actions on a row live in that row's menu, opened by its
-// three-dot button, a right-click, or the context-menu key. With `onFileDrag`,
-// a file row can also be dragged out, for a conversation to pick it up.
+// match on Enter. Actions on a row live in that row's menu (FileMenuItems),
+// opened by its three-dot button, a right-click, or the context-menu key; a
+// search result has the same menu, and empty space has one for the top folder.
+// With `onFileDrag`, a file row can also be dragged out, for a conversation to
+// pick it up.
 import {
   memo,
   useCallback,
@@ -34,14 +36,27 @@ import {
 } from "../../lib/fileTree";
 import { unsavedDraftPaths } from "./useFileBuffers";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { isMac } from "../../lib/platform";
+import { isMac, SYSTEM_TRASH } from "../../lib/platform";
+import { keepsNativeMenu } from "../../lib/nativeContextMenu";
+import { scriptAdapter } from "../../lib/analysisSetup";
+import { copyText } from "../../lib/clipboard";
 import { followPointerDrag } from "../../lib/pointerDrag";
 import type { ProjectFileDrag } from "../../lib/appEvents";
 import { confirmDialog, notify, promptDialog } from "../DialogService";
 import type { FileLocation } from "../../lib/fileLinks";
-import { IconButton, Menu, MenuItem, MenuSeparator } from "../../ui";
+import {
+  ContextMenu,
+  IconButton,
+  Menu,
+  MenuGroups,
+  MenuItem,
+  MenuSeparator,
+  isContextMenuKey,
+  useContextMenu,
+} from "../../ui";
 import { Icon } from "../../ui/icons";
 import FileIcon from "./FileIcon";
+import FileMenuItems from "./FileMenuItems";
 import ReportIssueLink from "../ReportIssueLink";
 
 const POLL_MS = 2000;
@@ -51,8 +66,8 @@ function unsavedNote(drafts: string[]) {
   const named = drafts.slice(0, 3).join(", ");
   const more = drafts.length > 3 ? ` and ${drafts.length - 3} more` : "";
   return drafts.length === 1
-    ? ` ${named} has unsaved changes. Its draft stays open, but the file goes to the Trash.`
-    : ` ${named}${more} have unsaved changes. Their drafts stay open, but the files go to the Trash.`;
+    ? ` ${named} has unsaved changes. Its draft stays open, but the file goes to the ${SYSTEM_TRASH}.`
+    : ` ${named}${more} have unsaved changes. Their drafts stay open, but the files go to the ${SYSTEM_TRASH}.`;
 }
 const MAX_FILTERED = 200;
 const MAX_POLLED = 64;
@@ -85,6 +100,8 @@ export default memo(function FileBrowser({
   onTrashed,
   onAddToDocuments,
   onAskFile,
+  onOpenBeside,
+  onRunFile,
   onFileDrag,
   searchRef,
 }: {
@@ -98,6 +115,10 @@ export default memo(function FileBrowser({
   onTrashed?: (path: string) => void;
   onAddToDocuments?: (path: string) => Promise<void>;
   onAskFile?: (path: string) => void;
+  /** Opens a file in the other pane, splitting the editor if needed. */
+  onOpenBeside?: (path: string) => void;
+  /** Opens the run setup for a script. */
+  onRunFile?: (path: string) => void;
   onFileDrag?: (drag: ProjectFileDrag) => void;
   searchRef?: RefObject<HTMLInputElement | null>;
 }) {
@@ -141,13 +162,8 @@ export default memo(function FileBrowser({
   const [dropping, setDropping] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  const [rowMenu, setRowMenu] = useState<{
-    path: string;
-    x: number;
-    y: number;
-    pointer: boolean;
-  } | null>(null);
-  const menuAnchor = useRef<HTMLSpanElement>(null);
+  /** The row menu's path; "" is the empty space, for the top folder. */
+  const rowMenu = useContextMenu<string>();
   const focusFrame = useRef(0);
   const stamps = useRef<Record<string, string | null>>({});
   const fixedPaths = useRef(paths);
@@ -383,10 +399,10 @@ export default memo(function FileBrowser({
       (draft) => movedPath(draft, path, "") !== null,
     );
     const confirmed = await confirmDialog(
-      `Move ${path} to the Trash?${folder ? " Everything inside it goes too." : ""}${unsavedNote(drafts)}`,
+      `Move ${path} to the ${SYSTEM_TRASH}?${folder ? " Everything inside it goes too." : ""}${unsavedNote(drafts)}`,
       {
-        title: "Move to Trash",
-        confirmLabel: "Move to Trash",
+        title: `Move to ${SYSTEM_TRASH}`,
+        confirmLabel: `Move to ${SYSTEM_TRASH}`,
         destructive: true,
       },
     );
@@ -470,34 +486,37 @@ export default memo(function FileBrowser({
         ?.focus(),
     );
   };
-  const hasRowMenu = (entry: FileListEntry) =>
-    (entry.kind === "file" || entry.kind === "folder") &&
-    Boolean(
-      adapter.move ||
-      adapter.trash ||
-      (entry.kind === "file" && (onAddToDocuments || onAskFile)),
-    );
+  /** Opens the menu for `path` ("" for the top folder); focus returns to `from`. */
   const openRowMenu = (
     path: string,
-    x: number,
-    y: number,
-    pointer: boolean,
+    from: HTMLElement,
+    point: { x: number; y: number } | null,
   ) => {
     // Focus handed back to a row now would close the menu opening here.
     cancelAnimationFrame(focusFrame.current);
     setSelected(path);
-    setRowMenu({ path, x, y, pointer });
+    rowMenu.open(path, from, point);
   };
-  const closeRowMenu = () => {
-    const path = rowMenu?.path;
-    setRowMenu(null);
-    // A chosen action may have opened a dialog, which keeps the focus.
-    focusFrame.current = requestAnimationFrame(() => {
-      const focused = document.activeElement;
-      if (path && (focused === menuAnchor.current || focused === document.body))
-        focusRow(path);
-    });
-  };
+  /** A right-click on a row or result opens that path's menu at the cursor. */
+  const rightClick =
+    (path: string) => (event: React.MouseEvent<HTMLElement>) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      openRowMenu(path, event.currentTarget, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+    };
+  /** Folders inside `path`, and `path` itself, close. */
+  const collapseAll = (path: string) =>
+    setExpanded(
+      (old) =>
+        new Set(
+          [...old].filter(
+            (open) => path && open !== path && !open.startsWith(`${path}/`),
+          ),
+        ),
+    );
   /** Show a file found by name in the tree, and open it. */
   const chooseMatch = (path: string) => {
     setFilter("");
@@ -543,14 +562,9 @@ export default memo(function FileBrowser({
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       activate(entry);
-    } else if (
-      (event.key === "ContextMenu" ||
-        (event.key === "F10" && event.shiftKey)) &&
-      hasRowMenu(entry)
-    ) {
+    } else if (isContextMenuKey(event)) {
       event.preventDefault();
-      const box = event.currentTarget.getBoundingClientRect();
-      openRowMenu(entry.path, box.right, box.bottom, false);
+      openRowMenu(entry.path, event.currentTarget as HTMLElement, null);
     } else if (event.key === "F2" && adapter.move) {
       event.preventDefault();
       setSelected(entry.path);
@@ -570,8 +584,11 @@ export default memo(function FileBrowser({
     if (entry.kind === "folder") toggle(entry.path);
     else if (entry.kind === "file") onOpen({ path: entry.path });
   };
-  const menuEntry = rowMenu ? entryFor(rowMenu.path) : undefined;
-  const menuIsFile = menuEntry?.kind === "file";
+  const menuPath = rowMenu.target;
+  const menuKind =
+    menuPath === undefined || menuPath === ""
+      ? null
+      : (entryFor(menuPath)?.kind ?? "file");
   const canAdd = adapter.createFile || adapter.createFolder;
   return (
     <div
@@ -580,6 +597,21 @@ export default memo(function FileBrowser({
       aria-label="Project folder"
       role="region"
       data-dropping={dropping}
+      onContextMenu={(event) => {
+        // Empty space: actions for the top folder. Rows and results open
+        // their own menu first; the search box keeps cut, copy and paste.
+        if (event.defaultPrevented || filter.trim()) return;
+        if (keepsNativeMenu(event.target, document.getSelection())) return;
+        event.preventDefault();
+        // Focus goes back to the tree's current row, not the search box.
+        const row = event.currentTarget.querySelector<HTMLElement>(
+          '[role="treeitem"][tabindex="0"]',
+        );
+        openRowMenu("", row ?? event.currentTarget, {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }}
     >
       <div className="file-browser-tools">
         <label className="file-search">
@@ -667,6 +699,12 @@ export default memo(function FileBrowser({
                   title={path}
                   onClick={() => chooseMatch(path)}
                   onPointerDown={(event) => dragFile(path, event)}
+                  onContextMenu={rightClick(path)}
+                  onKeyDown={(event) => {
+                    if (!isContextMenuKey(event)) return;
+                    event.preventDefault();
+                    openRowMenu(path, event.currentTarget, null);
+                  }}
                 >
                   <FileIcon name={path} />
                   <span className="file-browser-name">{baseName(path)}</span>
@@ -693,6 +731,7 @@ export default memo(function FileBrowser({
             <SearchResults
               result={found}
               onOpen={({ path, line }) => onOpen({ path, line })}
+              onMenu={openRowMenu}
             />
           )}
         </div>
@@ -727,11 +766,7 @@ export default memo(function FileBrowser({
                     ? (event) => dragFile(entry.path, event)
                     : undefined
                 }
-                onContextMenu={(event) => {
-                  if (!hasRowMenu(entry)) return;
-                  event.preventDefault();
-                  openRowMenu(entry.path, event.clientX, event.clientY, true);
-                }}
+                onContextMenu={rightClick(entry.path)}
                 onKeyDown={(event) => onRowKey(event, entry, index)}
               >
                 <span
@@ -758,7 +793,7 @@ export default memo(function FileBrowser({
                     First 5,000 items
                   </span>
                 )}
-                {hasRowMenu(entry) && (
+                {
                   // Keyboard and screen reader users reach this menu with the
                   // context-menu key, so the row keeps its one tab stop.
                   <button
@@ -766,16 +801,16 @@ export default memo(function FileBrowser({
                     aria-hidden="true"
                     tabIndex={-1}
                     className="file-browser-row-menu"
-                    data-open={rowMenu?.path === entry.path}
+                    data-open={menuPath === entry.path}
                     onClick={(event) => {
                       event.stopPropagation();
-                      const box = event.currentTarget.getBoundingClientRect();
-                      openRowMenu(entry.path, box.right, box.bottom, false);
+                      const row = event.currentTarget.closest("li");
+                      if (row) openRowMenu(entry.path, row, null);
                     }}
                   >
                     <Icon name="more" className="h-4 w-4" />
                   </button>
-                )}
+                }
               </li>
             );
           })}
@@ -787,60 +822,107 @@ export default memo(function FileBrowser({
       {!filter.trim() && listings[""] && !rows.length && (
         <p className="file-status">This folder is empty.</p>
       )}
-      <span
-        ref={menuAnchor}
-        tabIndex={-1}
-        className="file-menu-anchor"
-        style={{ left: rowMenu?.x ?? 0, top: rowMenu?.y ?? 0 }}
-      />
-      <Menu
-        open={Boolean(rowMenu)}
-        onClose={closeRowMenu}
-        anchorRef={menuAnchor}
-        label={`Actions for ${rowMenu ? baseName(rowMenu.path) : "file"}`}
-        align={rowMenu?.pointer ? "start" : "end"}
+      <ContextMenu
+        menu={rowMenu}
+        label={
+          menuPath ? `Actions for ${baseName(menuPath)}` : "Project folder"
+        }
       >
-        {rowMenu && menuIsFile && onAskFile && (
-          <MenuItem onSelect={() => onAskFile(rowMenu.path)}>
-            Ask about this
-          </MenuItem>
+        {menuPath !== undefined && menuKind && (
+          <FileMenuItems
+            adapter={adapter}
+            path={menuPath}
+            kind={menuKind}
+            onError={setError}
+            actions={{
+              open: () =>
+                filter.trim()
+                  ? chooseMatch(menuPath)
+                  : onOpen({ path: menuPath }),
+              openBeside: onOpenBeside && (() => onOpenBeside(menuPath)),
+              ask: onAskFile && (() => onAskFile(menuPath)),
+              addToDocuments:
+                onAddToDocuments &&
+                (() =>
+                  void onAddToDocuments(menuPath).catch((e) =>
+                    setError(workbenchErrorMessage(e)),
+                  )),
+              run:
+                onRunFile && scriptAdapter(menuPath)
+                  ? () => onRunFile(menuPath)
+                  : undefined,
+              newFile: adapter.createFile && (() => void createFile()),
+              newFolder: adapter.createFolder && (() => void createFolder()),
+              addFiles: adapter.importFiles && (() => void addFiles()),
+              collapse: expanded.has(menuPath)
+                ? () => collapseAll(menuPath)
+                : undefined,
+              ...((menuKind === "file" || menuKind === "folder") && {
+                rename: adapter.move && (() => void rename(menuPath)),
+                move: adapter.move && (() => void moveTo(menuPath)),
+                trash: adapter.trash && (() => void trash(menuPath)),
+              }),
+            }}
+          />
         )}
-        {rowMenu && menuIsFile && onAddToDocuments && (
-          <MenuItem
-            onSelect={() =>
-              void onAddToDocuments(rowMenu.path).catch((e) =>
-                setError(workbenchErrorMessage(e)),
-              )
-            }
-          >
-            Add to Documents
-          </MenuItem>
+        {menuPath === "" && (
+          <MenuGroups
+            groups={[
+              [
+                adapter.createFile && (
+                  <MenuItem onSelect={() => void createFile()}>
+                    New file…
+                  </MenuItem>
+                ),
+                adapter.createFolder && (
+                  <MenuItem onSelect={() => void createFolder()}>
+                    New folder…
+                  </MenuItem>
+                ),
+                adapter.importFiles && (
+                  <MenuItem onSelect={() => void addFiles()}>
+                    Add files…
+                  </MenuItem>
+                ),
+              ],
+              [
+                <MenuItem onSelect={() => void refresh()}>Refresh</MenuItem>,
+                expanded.size > 0 && (
+                  <MenuItem onSelect={() => setExpanded(new Set())}>
+                    Collapse all
+                  </MenuItem>
+                ),
+              ],
+              [
+                adapter.absolutePath && (
+                  <MenuItem
+                    onSelect={() =>
+                      void copyText(adapter.absolutePath!(""), "folder path")
+                    }
+                  >
+                    Copy folder path
+                  </MenuItem>
+                ),
+              ],
+            ]}
+          />
         )}
-        {rowMenu &&
-          menuIsFile &&
-          (onAskFile || onAddToDocuments) &&
-          (adapter.move || adapter.trash) && <MenuSeparator />}
-        {rowMenu && adapter.move && (
-          <MenuItem onSelect={() => void rename(rowMenu.path)}>Rename</MenuItem>
-        )}
-        {rowMenu && adapter.move && (
-          <MenuItem onSelect={() => void moveTo(rowMenu.path)}>Move</MenuItem>
-        )}
-        {rowMenu && adapter.trash && (
-          <MenuItem danger onSelect={() => void trash(rowMenu.path)}>
-            Move to Trash
-          </MenuItem>
-        )}
-      </Menu>
+      </ContextMenu>
     </div>
   );
 });
 function SearchResults({
   result,
   onOpen,
+  onMenu,
 }: {
   result: FileSearchResult;
   onOpen: (match: FileSearchMatch) => void;
+  onMenu: (
+    path: string,
+    from: HTMLElement,
+    point: { x: number; y: number } | null,
+  ) => void;
 }) {
   // Online-only files are counted among the skipped ones too.
   const onlineOnly = result.onlineOnlyFiles;
@@ -865,7 +947,22 @@ function SearchResults({
       <ul aria-label="Search results">
         {result.matches.map((match, index) => (
           <li key={index}>
-            <button onClick={() => onOpen(match)} title={match.path}>
+            <button
+              onClick={() => onOpen(match)}
+              title={match.path}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                onMenu(match.path, event.currentTarget, {
+                  x: event.clientX,
+                  y: event.clientY,
+                });
+              }}
+              onKeyDown={(event) => {
+                if (!isContextMenuKey(event)) return;
+                event.preventDefault();
+                onMenu(match.path, event.currentTarget, null);
+              }}
+            >
               <span>
                 {match.path}:{match.line}
               </span>

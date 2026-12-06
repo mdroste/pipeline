@@ -6,6 +6,8 @@ import { REPORT_CHUNK_CHARS } from "../lib/reportChunks";
 import {
   buildNavigationIndex,
   navigationIdPlugin,
+  sectionMarkdown,
+  type PreparedReport,
   type ReportNavigationEntry,
 } from "../lib/reportNavigation";
 import {
@@ -47,6 +49,7 @@ import {
 } from "../lib/mathRepair";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 import SafeMarkdownLink from "./SafeMarkdownLink";
+import { useRichTextMenu } from "./RichTextMenu";
 
 interface Props {
   markdown: string;
@@ -59,6 +62,8 @@ interface Props {
   /** Leave out the report's own title and status line, which the page's
    *  header already shows. Exports keep them. */
   hideLeadingTitle?: boolean;
+  /** This Markdown already prepared, as a paged report's part is. */
+  prepared?: PreparedReport;
 }
 
 /**
@@ -204,6 +209,7 @@ function ReportViewerContent({
   scrollRequest = null,
   truncationNotice,
   findRequest,
+  prepared,
 }: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
   const instanceId = useId();
@@ -238,8 +244,11 @@ function ReportViewerContent({
     360,
   );
   const normalizedMarkdown = useMemo(
-    () => prepareReportMarkdown(markdown),
-    [markdown],
+    () =>
+      prepared?.source === markdown
+        ? prepared.markdown
+        : prepareReportMarkdown(markdown),
+    [markdown, prepared],
   );
   const find = useFindBar(contentRef, normalizedMarkdown);
   // The find bar mutates the rendered DOM (wrapping matches in <mark>), and
@@ -279,9 +288,25 @@ function ReportViewerContent({
   }, [hostFindRequest, find.setOpen]);
 
   const navigationIndex = useMemo(
-    () => buildNavigationIndex(normalizedMarkdown),
-    [normalizedMarkdown],
+    () =>
+      prepared?.markdown === normalizedMarkdown
+        ? prepared.index
+        : buildNavigationIndex(normalizedMarkdown),
+    [normalizedMarkdown, prepared],
   );
+  // A heading's text, and its section, from the Markdown on screen.
+  const richText = useRichTextMenu((anchor) => {
+    const entry = navigationIndex.entries.find((item) => item.id === anchor);
+    if (!entry) return null;
+    return {
+      text: entry.text,
+      markdown: sectionMarkdown(
+        normalizedMarkdown,
+        navigationIndex.entries,
+        anchor,
+      ),
+    };
+  });
 
   const requestedHeading = scrollRequest?.heading;
   const requestKey = scrollRequest?.key;
@@ -432,6 +457,7 @@ function ReportViewerContent({
           key={contentKey}
           className="report-content"
           ref={contentRef}
+          onContextMenu={richText.onContextMenu}
           style={
             {
               fontSize: `${(16 * fontScale) / 100}px`,
@@ -452,6 +478,7 @@ function ReportViewerContent({
             rehypeAnchors={rehypeAnchors}
           />
         </div>
+        {richText.menu}
       </div>
     </div>
   );
@@ -472,12 +499,13 @@ function ReportViewer({ hideLeadingTitle, ...rest }: Props) {
         <PagedReport
           markdown={props.markdown}
           scrollRequest={props.scrollRequest}
-          render={(markdown, scrollRequest, findRequest) => (
+          render={(markdown, scrollRequest, findRequest, prepared) => (
             <ReportViewerContent
               {...props}
               markdown={markdown}
               scrollRequest={scrollRequest}
               findRequest={findRequest}
+              prepared={prepared}
             />
           )}
         />

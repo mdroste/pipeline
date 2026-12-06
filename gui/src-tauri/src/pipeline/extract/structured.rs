@@ -86,8 +86,12 @@ pub(crate) fn read_paddle_structure(paper_hash: &str) -> Result<Option<PaddleStr
         return Ok(None);
     }
     let text = read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
-    let structure: PaddleStructure = serde_json::from_str(&text)
-        .map_err(|error| format!("Failed to parse {}: {error}", path.display()))?;
+    let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
+        format!(
+            "Failed to parse {}: {error}",
+            crate::file_viewer::display_path(&path)
+        )
+    })?;
     if !(1..=PADDLE_STRUCTURE_SCHEMA).contains(&structure.schema_version) {
         return Ok(None);
     }
@@ -130,8 +134,12 @@ pub(super) fn paddle_full_active_dir(paper_hash: &str) -> Result<Option<PathBuf>
         return Ok(None);
     }
     let text = read_utf8_capped(&active_path, 64 * 1024)?;
-    let value: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|error| format!("Failed to parse {}: {error}", active_path.display()))?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+        format!(
+            "Failed to parse {}: {error}",
+            crate::file_viewer::display_path(&active_path)
+        )
+    })?;
     if value.get("schema").and_then(serde_json::Value::as_u64)
         != Some(EXTRACTION_CACHE_SCHEMA as u64)
     {
@@ -158,8 +166,12 @@ pub(crate) fn read_paddle_full_structure(
         return Ok(None);
     }
     let text = read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
-    let structure: PaddleStructure = serde_json::from_str(&text)
-        .map_err(|error| format!("Failed to parse {}: {error}", path.display()))?;
+    let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
+        format!(
+            "Failed to parse {}: {error}",
+            crate::file_viewer::display_path(&path)
+        )
+    })?;
     if structure.schema_version != PADDLE_STRUCTURE_SCHEMA
         || structure.parser != "paddleocr-vl-full"
     {
@@ -194,8 +206,12 @@ pub(crate) fn read_paddle_structure_json_for_method(
         return Ok(None);
     }
     let text = read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
-    let structure: PaddleStructure = serde_json::from_str(&text)
-        .map_err(|error| format!("Failed to parse {}: {error}", path.display()))?;
+    let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
+        format!(
+            "Failed to parse {}: {error}",
+            crate::file_viewer::display_path(&path)
+        )
+    })?;
     if structure.schema_version != PADDLE_STRUCTURE_SCHEMA
         || structure.parser != "paddleocr-vl-full"
     {
@@ -506,9 +522,12 @@ pub(super) fn cache_fingerprint(value: &serde_json::Value) -> String {
 
 pub(super) fn atomic_write_cache(path: &Path, content: &[u8]) -> Result<(), String> {
     use std::io::Write as _;
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("Cache path has no parent: {}", path.display()))?;
+    let parent = path.parent().ok_or_else(|| {
+        format!(
+            "Cache path has no parent: {}",
+            crate::file_viewer::display_path(path)
+        )
+    })?;
     fs::create_dir_all(parent)
         .map_err(|error| format!("Failed to create extraction cache: {error}"))?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)

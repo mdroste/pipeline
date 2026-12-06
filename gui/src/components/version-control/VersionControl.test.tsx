@@ -284,7 +284,7 @@ it("confirms before discarding a file", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "More actions for paper.tex" }),
   );
-  fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes…" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   expect(vi.mocked(confirmDialog).mock.calls[0][0]).toContain(
     "goes to the Trash",
@@ -295,7 +295,7 @@ it("confirms before discarding a file", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "More actions for paper.tex" }),
   );
-  fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes…" }));
   await waitFor(() =>
     expect(actions()).toEqual([{ kind: "discard", paths: ["paper.tex"] }]),
   );
@@ -672,7 +672,7 @@ it("says what Discard does to a deleted file", async () => {
       name: "More actions for paper.tex",
     }),
   );
-  fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes…" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   const question = vi.mocked(confirmDialog).mock.calls[0][0];
   expect(question).toContain("Bring paper.tex back");
@@ -689,7 +689,7 @@ it("keeps a committed generated file out of Files but still offers Git's actions
     screen.getByRole("button", { name: `More actions for ${figure}` }),
   );
   expect(
-    screen.getByRole("menuitem", { name: "Discard changes" }),
+    screen.getByRole("menuitem", { name: "Discard changes…" }),
   ).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: "Open in Files" })).toBeNull();
 });

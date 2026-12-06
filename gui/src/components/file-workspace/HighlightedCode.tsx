@@ -1,6 +1,19 @@
 import { useMemo, useState } from "react";
 import { highlightedSource, languageId } from "../../lib/fileLanguages";
+import { copyText, copyToClipboard } from "../../lib/clipboard";
+import { ContextMenu, MenuItem, useContextMenu } from "../../ui";
 import "./files.css";
+
+/** A code block as fenced Markdown, with a fence longer than any inside it. */
+export function fencedCode(text: string, language: string) {
+  const longest = Math.max(
+    2,
+    ...[...text.matchAll(/`{3,}/g)].map((match) => match[0].length),
+  );
+  const fence = "`".repeat(longest + 1);
+  const info = language === "plaintext" ? "" : language;
+  return `${fence}${info}\n${text}\n${fence}`;
+}
 
 export default function HighlightedCode({
   text,
@@ -9,6 +22,7 @@ export default function HighlightedCode({
 }: {
   text: string;
   language?: string;
+  /** A code block in Markdown: a Copy button and a right-click menu. */
   copy?: boolean;
 }) {
   const html = useMemo(
@@ -16,17 +30,20 @@ export default function HighlightedCode({
     [text, language],
   );
   const [status, setStatus] = useState("");
+  const menu = useContextMenu<true>();
   return (
-    <div className="file-code-block">
+    <div
+      className="file-code-block"
+      onContextMenu={copy ? menu.onContextMenu(true) : undefined}
+    >
       {copy && (
         <div className="file-code-toolbar">
           <span>{languageId(language)}</span>
           <button
             type="button"
             onClick={() =>
-              void navigator.clipboard.writeText(text).then(
-                () => setStatus("Copied"),
-                () => setStatus("Copy unavailable"),
+              void copyToClipboard(text).then((copied) =>
+                setStatus(copied ? "Copied" : "Copy unavailable"),
               )
             }
           >
@@ -41,6 +58,20 @@ export default function HighlightedCode({
           <code dangerouslySetInnerHTML={{ __html: html }} />
         )}
       </pre>
+      {copy && (
+        <ContextMenu menu={menu} label="Code block actions">
+          <MenuItem onSelect={() => void copyText(text, "code")}>
+            Copy code
+          </MenuItem>
+          <MenuItem
+            onSelect={() =>
+              void copyText(fencedCode(text, language), "code as Markdown")
+            }
+          >
+            Copy as Markdown
+          </MenuItem>
+        </ContextMenu>
+      )}
     </div>
   );
 }

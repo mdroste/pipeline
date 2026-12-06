@@ -1,6 +1,21 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
-import { Button, Menu, MenuItem } from "../../ui";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Button,
+  ContextMenu,
+  Menu,
+  MenuGroups,
+  MenuItem,
+  useContextMenu,
+} from "../../ui";
 import { Icon } from "../../ui/icons";
+import { copyText } from "../../lib/clipboard";
 import type {
   ChangedFile,
   ConflictChoice,
@@ -29,22 +44,96 @@ const opensInFiles = (file: ChangedFile) =>
 const megabytes = (bytes: number) =>
   `${Math.round(bytes / (1024 * 1024)).toLocaleString()} MB`;
 
+/** The one action list for a changed file: its ⋯ menu and its right-click
+ * menu show these items, in this order. */
+function ChangedFileMenuItems({
+  file,
+  busy,
+  include,
+  canChooseSide,
+  onOpen,
+  onResolve,
+  onIgnore,
+  onDiscard,
+}: {
+  file: ChangedFile;
+  busy: boolean;
+  /** Whether the next commit takes the file; absent while merging. */
+  include?: { checked: boolean; toggle: () => void };
+  canChooseSide: boolean;
+  onOpen: () => void;
+  onResolve: (choice: ConflictChoice) => void;
+  onIgnore: () => void;
+  onDiscard: () => void;
+}) {
+  const conflicted = file.status === "conflicted";
+  const isNew = file.status === "untracked" || file.status === "added";
+  return (
+    <MenuGroups
+      groups={[
+        [
+          opensInFiles(file) && (
+            <MenuItem onSelect={onOpen}>Open in Files</MenuItem>
+          ),
+        ],
+        [
+          include && !file.nestedRepository && (
+            <MenuItem checked={include.checked} onSelect={include.toggle}>
+              Include in commit
+            </MenuItem>
+          ),
+          conflicted && canChooseSide && (
+            <MenuItem disabled={busy} onSelect={() => onResolve("ours")}>
+              Keep this branch&rsquo;s version…
+            </MenuItem>
+          ),
+          conflicted && canChooseSide && (
+            <MenuItem disabled={busy} onSelect={() => onResolve("theirs")}>
+              Keep incoming version…
+            </MenuItem>
+          ),
+          conflicted && (
+            <MenuItem disabled={busy} onSelect={() => onResolve("edited")}>
+              I fixed this file
+            </MenuItem>
+          ),
+        ],
+        [
+          <MenuItem onSelect={() => void copyText(file.path, "path")}>
+            Copy path
+          </MenuItem>,
+        ],
+        [
+          !conflicted && isNew && (
+            <MenuItem disabled={busy} onSelect={onIgnore}>
+              Add to .gitignore
+            </MenuItem>
+          ),
+        ],
+        [
+          !conflicted && !file.isSubmodule && (
+            <MenuItem danger disabled={busy} onSelect={onDiscard}>
+              Discard changes…
+            </MenuItem>
+          ),
+        ],
+      ]}
+    />
+  );
+}
+
 function FileActions({
   file,
   disabled,
-  onDiscard,
-  onIgnore,
-  onOpen,
+  items,
 }: {
   file: ChangedFile;
   disabled: boolean;
-  onDiscard: () => void;
-  onIgnore: () => void;
-  onOpen: () => void;
+  /** Built when the menu opens, not for every row. */
+  items: () => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const isNew = file.status === "untracked" || file.status === "added";
   return (
     <>
       <button
@@ -68,15 +157,7 @@ function FileActions({
         anchorRef={button}
         label={`Actions for ${file.path}`}
       >
-        {opensInFiles(file) && (
-          <MenuItem onSelect={onOpen}>Open in Files</MenuItem>
-        )}
-        {isNew && <MenuItem onSelect={onIgnore}>Add to .gitignore</MenuItem>}
-        {!file.isSubmodule && (
-          <MenuItem danger onSelect={onDiscard}>
-            Discard changes
-          </MenuItem>
-        )}
+        {open && items()}
       </Menu>
     </>
   );
@@ -171,6 +252,7 @@ const FileList = memo(function FileList({
   files,
   merging,
   busy,
+  canChooseSide,
   currentPath,
   leftOut,
   onToggle,
@@ -178,10 +260,12 @@ const FileList = memo(function FileList({
   onDiscard,
   onIgnore,
   onOpen,
+  onResolve,
 }: {
   files: ChangedFile[];
   merging: boolean;
   busy: boolean;
+  canChooseSide: boolean;
   currentPath: string | undefined;
   leftOut: (file: ChangedFile) => boolean;
   onToggle: (file: ChangedFile) => void;
@@ -189,44 +273,70 @@ const FileList = memo(function FileList({
   onDiscard: (file: ChangedFile) => void;
   onIgnore: (path: string) => void;
   onOpen: (path: string) => void;
+  onResolve: (path: string, choice: ConflictChoice) => void;
 }) {
+  const menu = useContextMenu<ChangedFile>();
+  const items = (file: ChangedFile) => (
+    <ChangedFileMenuItems
+      file={file}
+      busy={busy}
+      include={
+        merging
+          ? undefined
+          : { checked: !leftOut(file), toggle: () => onToggle(file) }
+      }
+      canChooseSide={canChooseSide}
+      onOpen={() => onOpen(file.path)}
+      onResolve={(choice) => onResolve(file.path, choice)}
+      onIgnore={() => onIgnore(file.path)}
+      onDiscard={() => onDiscard(file)}
+    />
+  );
   return (
-    <ul className="vc-files">
-      {files.map((file) => (
-        <li
-          key={file.path}
-          className={`vc-file${file.path === currentPath ? " is-selected" : ""}`}
-        >
-          {!merging && (
-            <input
-              type="checkbox"
-              checked={!leftOut(file) && !file.nestedRepository}
-              disabled={file.nestedRepository}
-              aria-label={`Include ${file.path}`}
-              onChange={() => onToggle(file)}
-            />
-          )}
-          <button
-            type="button"
-            className="vc-file-open"
-            aria-current={file.path === currentPath ? "true" : undefined}
-            onClick={() => onSelect(file.path)}
+    <>
+      <ul className="vc-files">
+        {files.map((file) => (
+          <li
+            key={file.path}
+            className={`vc-file${file.path === currentPath ? " is-selected" : ""}`}
+            onContextMenu={menu.onContextMenu(file)}
           >
-            <StatusMark status={file.status} />
-            <FileName path={file.path} />
-          </button>
-          {file.status !== "conflicted" && (
-            <FileActions
-              file={file}
-              disabled={busy}
-              onDiscard={() => onDiscard(file)}
-              onIgnore={() => onIgnore(file.path)}
-              onOpen={() => onOpen(file.path)}
-            />
-          )}
-        </li>
-      ))}
-    </ul>
+            {!merging && (
+              <input
+                type="checkbox"
+                checked={!leftOut(file) && !file.nestedRepository}
+                disabled={file.nestedRepository}
+                aria-label={`Include ${file.path}`}
+                onChange={() => onToggle(file)}
+              />
+            )}
+            <button
+              type="button"
+              className="vc-file-open"
+              aria-current={file.path === currentPath ? "true" : undefined}
+              onClick={() => onSelect(file.path)}
+              onKeyDown={(event) => menu.onMenuKey(file, event)}
+            >
+              <StatusMark status={file.status} />
+              <FileName path={file.path} />
+            </button>
+            {file.status !== "conflicted" && (
+              <FileActions
+                file={file}
+                disabled={busy}
+                items={() => items(file)}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      <ContextMenu
+        menu={menu}
+        label={`Actions for ${menu.target?.path ?? "this file"}`}
+      >
+        {menu.target && items(menu.target)}
+      </ContextMenu>
+    </>
   );
 });
 
@@ -346,20 +456,31 @@ export default function ChangesPane({
     });
     if (done) onMessage({ summary: "", description: "" });
   };
-  const resolve = async (path: string, choice: ConflictChoice) => {
-    if (choice !== "edited") {
-      const version =
-        choice === "ours"
-          ? "this branch\u2019s version"
-          : "the incoming version";
-      const confirmed = await confirmDialog(
-        `Keep ${version} of ${path}? Your current copy goes to the Trash, with any edits you made to it.`,
-        { title: "Keep one version", confirmLabel: "Keep", destructive: true },
-      );
-      if (!confirmed) return;
-    }
-    await onAct({ kind: "resolve", path, choice });
-  };
+  const resolve = useCallback(
+    async (path: string, choice: ConflictChoice) => {
+      if (choice !== "edited") {
+        const version =
+          choice === "ours"
+            ? "this branch\u2019s version"
+            : "the incoming version";
+        const confirmed = await confirmDialog(
+          `Keep ${version} of ${path}? Your current copy goes to the Trash, with any edits you made to it.`,
+          {
+            title: "Keep one version",
+            confirmLabel: "Keep",
+            destructive: true,
+          },
+        );
+        if (!confirmed) return;
+      }
+      await onAct({ kind: "resolve", path, choice });
+    },
+    [onAct],
+  );
+  const onResolve = useCallback(
+    (path: string, choice: ConflictChoice) => void resolve(path, choice),
+    [resolve],
+  );
 
   if (!files.length && !merging)
     return (
@@ -438,6 +559,7 @@ export default function ChangesPane({
           files={files}
           merging={merging}
           busy={busy}
+          canChooseSide={operation !== "rebase"}
           currentPath={current?.path}
           leftOut={leftOut}
           onToggle={onToggle}
@@ -445,6 +567,7 @@ export default function ChangesPane({
           onDiscard={onDiscard}
           onIgnore={onIgnore}
           onOpen={onOpenFile}
+          onResolve={onResolve}
         />
         {view.filesTruncated && (
           <p className="vc-list-note">
@@ -526,7 +649,7 @@ export default function ChangesPane({
               <ConflictActions
                 path={current.path}
                 disabled={busy}
-                onResolve={(path, choice) => void resolve(path, choice)}
+                onResolve={onResolve}
                 canChooseSide={operation !== "rebase"}
               />
             )}

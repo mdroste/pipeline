@@ -403,7 +403,7 @@ fn scan_asset_dir(run_dir: &Path, rel_dir: &str, kind: &str, method: &str) -> Ve
 }
 
 pub(crate) fn split_pages(text: &str) -> Vec<(Option<u32>, &str)> {
-    let marker = Regex::new(r"(?im)^\s*<!--\s*PAGE\s+(\d+)\s*-->\s*$").unwrap();
+    let marker = crate::regex_cache::regex(r"(?im)^\s*<!--\s*PAGE\s+(\d+)\s*-->\s*$");
     let mut output = Vec::new();
     let mut last = 0;
     let mut current_page = None;
@@ -460,12 +460,10 @@ fn node(
 
 fn add_markdown_nodes(bundle: &mut DocumentBundle, text: &str, method: &str) {
     let caption_re =
-        Regex::new(r"(?i)^\s*(figure|fig\.?|table)\s+([A-Z]?\d+(?:\.\d+)*)\s*[:.—-]?\s*(.*)$")
-            .unwrap();
+        crate::regex_cache::regex(r"(?i)^\s*(figure|fig\.?|table)\s+([A-Z]?\d+(?:\.\d+)*)\s*[:.—-]?\s*(.*)$");
     let formal_re =
-        Regex::new(r"(?i)^\s*(theorem|proposition|lemma|corollary)\s*([A-Z]?\d*(?:\.\d+)*)")
-            .unwrap();
-    let heading_re = Regex::new(r"^(#{1,6})\s+(.+)$").unwrap();
+        crate::regex_cache::regex(r"(?i)^\s*(theorem|proposition|lemma|corollary)\s*([A-Z]?\d*(?:\.\d+)*)");
+    let heading_re = crate::regex_cache::regex(r"^(#{1,6})\s+(.+)$");
 
     for (page, page_text) in split_pages(text) {
         let page_assets: Vec<String> = page

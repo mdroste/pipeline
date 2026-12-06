@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { displayPath } from "../../lib/displayPath";
 import {
   researcherClient,
   type ResearcherProfile,
@@ -425,7 +426,7 @@ function Writing({
         </div>
       )}
       <p className={`${muted} mt-3 break-all`}>
-        About you is kept in {profile.folder}.{" "}
+        About you is kept in {displayPath(profile.folder)}.{" "}
         <button
           type="button"
           className="underline"

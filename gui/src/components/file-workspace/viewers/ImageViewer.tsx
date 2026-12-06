@@ -7,7 +7,11 @@ import type {
 } from "../../../lib/fileWorkspaceClient";
 import { formatFileSize } from "../../../lib/fileKinds";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { copyImage } from "../../../lib/clipboard";
 import ReportIssueLink from "../../ReportIssueLink";
+import { notify } from "../../DialogService";
+import { ContextMenu, useContextMenu } from "../../../ui/ContextMenu";
+import { MenuGroups, MenuItem } from "../../../ui/Menu";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 16;
@@ -30,6 +34,8 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
   const [rotation, setRotation] = useState(0);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [failed, setFailed] = useState(false);
+  const image = useRef<HTMLImageElement>(null);
+  const menu = useContextMenu<"image">();
   const drag = useRef<{
     x: number;
     y: number;
@@ -56,6 +62,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
   };
   const scale = zoom ?? fitted();
   const nudge = (factor: number) => setZoom(clamp(scale * factor));
+  const rotate = () => setRotation((old) => (old + 90) % 360);
   if (failed)
     return (
       <p role="alert" className="file-error">
@@ -81,9 +88,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
         <button aria-pressed={zoom === 1} onClick={() => setZoom(1)}>
           Actual size
         </button>
-        <button onClick={() => setRotation((old) => (old + 90) % 360)}>
-          Rotate
-        </button>
+        <button onClick={rotate}>Rotate</button>
         <span className="file-image-facts">
           {natural ? `${natural.w} × ${natural.h} · ` : ""}
           {formatFileSize(bytes)}
@@ -96,17 +101,18 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
         tabIndex={0}
         role="group"
         aria-label={`Image: ${alt}`}
+        onContextMenu={menu.onContextMenu("image")}
         onWheel={(event) => {
           if (!event.ctrlKey && !event.metaKey) return;
           event.preventDefault();
           nudge(event.deltaY < 0 ? 1.1 : 1 / 1.1);
         }}
         onKeyDown={(event) => {
+          if (menu.onMenuKey("image", event)) return;
           if (event.key === "+" || event.key === "=") nudge(1.25);
           else if (event.key === "-") nudge(1 / 1.25);
           else if (event.key === "0") setZoom(null);
-          else if (event.key.toLowerCase() === "r")
-            setRotation((old) => (old + 90) % 360);
+          else if (event.key.toLowerCase() === "r") rotate();
         }}
         onPointerDown={(event) => {
           const box = frame.current;
@@ -141,6 +147,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
           }
         >
           <img
+            ref={image}
             alt={alt}
             src={src}
             draggable={false}
@@ -162,6 +169,53 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
           />
         </div>
       </div>
+      {/* Outside the frame, whose keys zoom and rotate. */}
+      <ContextMenu menu={menu} label="Image actions">
+        <MenuGroups
+          groups={[
+            [
+              <MenuItem shortcut="+" onSelect={() => nudge(1.25)}>
+                Zoom in
+              </MenuItem>,
+              <MenuItem shortcut="−" onSelect={() => nudge(1 / 1.25)}>
+                Zoom out
+              </MenuItem>,
+              <MenuItem
+                shortcut="0"
+                checked={zoom === null}
+                onSelect={() => setZoom(null)}
+              >
+                Fit
+              </MenuItem>,
+              <MenuItem checked={zoom === 1} onSelect={() => setZoom(1)}>
+                Actual size
+              </MenuItem>,
+              <MenuItem shortcut="R" onSelect={rotate}>
+                Rotate
+              </MenuItem>,
+            ],
+            [
+              natural && (
+                <MenuItem
+                  onSelect={() => {
+                    if (!image.current) return;
+                    void copyImage(image.current).then((copied) =>
+                      notify(
+                        copied
+                          ? "Copied image."
+                          : "This image could not be copied. Open it externally instead.",
+                        copied ? "success" : "error",
+                      ),
+                    );
+                  }}
+                >
+                  Copy image
+                </MenuItem>
+              ),
+            ],
+          ]}
+        />
+      </ContextMenu>
     </div>
   );
 }

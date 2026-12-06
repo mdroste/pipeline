@@ -68,14 +68,23 @@ function TutorialRail() {
 }
 const next = async (user: ReturnType<typeof userEvent.setup>, name: string) =>
   user.click(coach().getByRole("button", { name }));
+// Clicks the coach's forward button and checks which step it reached.
+async function advance(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+  name = "Next",
+) {
+  await next(user, name);
+  expect(coach().getByRole("heading", { name: title })).toBeVisible();
+}
 
 async function reachNotes(user: ReturnType<typeof userEvent.setup>) {
-  await next(user, "Next: research brief");
+  await advance(user, "Context");
   await user.click(screen.getByRole("button", { name: "Context" }));
   expect(
     screen.getByRole("group", { name: "Project context" }),
   ).toHaveTextContent(PROJECT_QUESTION);
-  await next(user, "Next: project notes");
+  await advance(user, "Suggested notes");
 }
 
 it("walks through the real project controls with local changes and the Reviews paper", async () => {
@@ -95,10 +104,6 @@ it("walks through the real project controls with local changes and the Reviews p
   expect(name).toHaveValue("port-harlan-brt");
   await user.clear(name);
   await user.type(name, "My Port Harlan study");
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "Kind of paper" }),
-    "empirical",
-  );
   await user.click(screen.getByRole("button", { name: "Choose folder…" }));
   await user.click(screen.getByRole("button", { name: "Create project" }));
   expect(
@@ -108,11 +113,8 @@ it("walks through the real project controls with local changes and the Reviews p
   expect(
     screen.getByRole("navigation", { name: "Project sections" }),
   ).toBeVisible();
-  await next(user, "Next: attention");
-  expect(
-    screen.queryByRole("combobox", { name: "Stage of the paper" }),
-  ).toBeNull();
-  await next(user, "Next: documents");
+  await advance(user, "Attention");
+  await advance(user, "Working set");
   await reachNotes(user);
   await user.click(screen.getByRole("button", { name: "Edit note" }));
   await user.clear(screen.getByRole("textbox", { name: "Edit note" }));
@@ -130,10 +132,7 @@ it("walks through the real project controls with local changes and the Reviews p
   expect(
     screen.queryByRole("button", { name: "Accept" }),
   ).not.toBeInTheDocument();
-  await next(user, "Next: action items");
-  expect(
-    screen.queryByRole("combobox", { name: "Stage of the paper" }),
-  ).toBeNull();
+  await advance(user, "Action items");
   await user.click(screen.getByRole("button", { name: /Action items/ }));
   await user.selectOptions(
     screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
@@ -148,15 +147,15 @@ it("walks through the real project controls with local changes and the Reviews p
   expect(
     await screen.findByText("Recalculate the benefit-cost ratio"),
   ).toBeVisible();
-  await next(user, "Next: conversations");
+  await advance(user, "Resume");
   await next(user, "Back");
   expect(
     screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
   ).toHaveValue("investigating");
-  await next(user, "Next: conversations");
-  await next(user, "Next: review findings");
+  await advance(user, "Resume");
+  await advance(user, "Reviews");
   await user.click(screen.getByRole("button", { name: "Open report →" }));
-  await next(user, "Explore the report");
+  await advance(user, "Set up your own project", "Explore on your own");
   await user.click(screen.getByRole("tab", { name: /^Findings/ }));
   expect(
     await within(
@@ -173,13 +172,10 @@ it("reopens the correct panels when backtracking and resets sample changes on re
   const user = userEvent.setup();
   render(<ExampleProject onClose={() => {}} />);
   await next(user, "Skip to project");
-  await next(user, "Next: attention");
-  expect(
-    screen.queryByRole("combobox", { name: "Stage of the paper" }),
-  ).toBeNull();
-  await next(user, "Next: documents");
+  await advance(user, "Attention");
+  await advance(user, "Working set");
   await reachNotes(user);
-  await next(user, "Next: action items");
+  await advance(user, "Action items");
   await next(user, "Back");
   expect(screen.getByRole("combobox", { name: "Notes filter" })).toBeVisible();
   await next(user, "Back");
@@ -188,9 +184,6 @@ it("reopens the correct panels when backtracking and resets sample changes on re
   expect(screen.getByRole("button", { name: "Context" })).toBeVisible();
   await next(user, "Restart");
   await next(user, "Skip to project");
-  expect(
-    screen.queryByRole("combobox", { name: "Stage of the paper" }),
-  ).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -207,13 +200,9 @@ it("opens from Home through the tutorial host and restores the preserved page an
           <HomePage
             projects={[]}
             projectsLoading={false}
-            hasCurrentReview={false}
-            reviewRunning={false}
-            onAssistant={() => {}}
             onNewProject={createProject}
             onOpenProject={() => {}}
             onNewReview={() => {}}
-            onContinueReview={() => {}}
             onNavigate={() => {}}
             onExampleProject={() => openGetStarted("project-example")}
           />

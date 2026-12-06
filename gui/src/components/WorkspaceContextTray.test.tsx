@@ -227,6 +227,30 @@ it("opens a source from its menu", async () => {
   off();
 });
 
+it("opens a source's menu on right-click, with Remove", async () => {
+  mocks.context.mockResolvedValue({
+    revision: 1,
+    items: [{ role: "source", object }],
+  });
+  mocks.read.mockResolvedValue({ title: "Paper" });
+  render(tray());
+  await loaded();
+  const chip = await screen.findByRole("button", { name: /^Paper, used as/ });
+  expect(fireEvent.contextMenu(chip)).toBe(false);
+  expect(screen.getByRole("menu", { name: "Role for Paper" })).toBeVisible();
+  expect(screen.getByRole("menuitemradio", { name: "Source" })).toBeChecked();
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Remove from context" }),
+  );
+  await waitFor(() =>
+    expect(mocks.saveContext).toHaveBeenLastCalledWith(
+      "a",
+      expect.objectContaining({ revision: 1 }),
+      [],
+    ),
+  );
+});
+
 it("keeps the names it could read when one source can't be read", async () => {
   const items = [paper("good"), paper("bad")].map((object, index) => ({
     object,

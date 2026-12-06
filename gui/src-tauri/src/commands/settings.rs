@@ -101,10 +101,14 @@ pub async fn discard_undecryptable_secret(provider: String) -> Result<(), String
 
 #[tauri::command]
 pub async fn save_settings(settings: crate::settings::Settings) -> Result<(), String> {
-    refuse_embedded_marker(&settings)?;
-    let persisted = crate::settings::load_persisted();
-    let settings = materialize_settings(settings, &persisted);
-    crate::settings::save_preserving_active(&settings)?;
+    // Saving waits on the settings file lock, which the CLI may hold.
+    crate::run_scope::blocking(move || {
+        refuse_embedded_marker(&settings)?;
+        let persisted = crate::settings::load_persisted();
+        let settings = materialize_settings(settings, &persisted);
+        crate::settings::save_preserving_active(&settings)
+    })
+    .await?;
     // A raised review concurrency limit starts waiting reviews now.
     run_queue::settings_changed();
     Ok(())

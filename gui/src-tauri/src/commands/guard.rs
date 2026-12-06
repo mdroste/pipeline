@@ -40,9 +40,8 @@ pub fn pipeline_is_running() -> bool {
 }
 
 fn lock_run_file() -> Result<std::fs::File, String> {
-    use fs2::FileExt as _;
     let file = crate::runs::open_run_lock(&crate::runs::run_lock_path()?)?;
-    file.try_lock_exclusive()
+    file.try_lock()
         .map_err(|e| format!("Another Pipeline process is already running a job ({e})"))?;
     Ok(file)
 }
@@ -89,7 +88,7 @@ impl RunLock {
         }
         if !self.exclusive && self.shared == 0 {
             if let Some(file) = self.file.take() {
-                let _ = fs2::FileExt::unlock(&file);
+                let _ = std::fs::File::unlock(&file);
             }
         }
     }
@@ -181,12 +180,11 @@ mod tests {
 
     #[test]
     fn shared_slots_coexist_and_exclude_exclusive_jobs() {
-        use fs2::FileExt as _;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("run.lock");
         let open = || {
             let file = crate::runs::open_run_lock(&path)?;
-            file.try_lock_exclusive().map_err(|e| e.to_string())?;
+            file.try_lock().map_err(|e| e.to_string())?;
             Ok(file)
         };
         let mut lock = RunLock {
@@ -200,7 +198,7 @@ mod tests {
         assert!(lock.enter(GuardMode::Exclusive, open).is_err());
         // Another process sees the OS lock while any slot is held.
         let other = crate::runs::open_run_lock(&path).unwrap();
-        assert!(other.try_lock_exclusive().is_err());
+        assert!(other.try_lock().is_err());
         lock.leave(GuardMode::Shared);
         assert!(lock.enter(GuardMode::Exclusive, open).is_err());
         lock.leave(GuardMode::Shared);
@@ -208,7 +206,7 @@ mod tests {
         lock.enter(GuardMode::Exclusive, open).unwrap();
         assert!(lock.enter(GuardMode::Shared, open).is_err());
         lock.leave(GuardMode::Exclusive);
-        other.try_lock_exclusive().unwrap();
+        other.try_lock().unwrap();
     }
 
     #[test]

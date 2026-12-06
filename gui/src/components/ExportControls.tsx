@@ -10,6 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useMemo, useRef, useState } from "react";
 import type { PipelineReport } from "../lib/reviewTypes";
 import ExportDialog from "./ExportDialog";
+import { SHOW_IN_FOLDER } from "../lib/platform";
 import { confirmDialog, notify } from "./DialogService";
 import ReportFormatItems from "./ReportFormatItems";
 import PdfExportResult from "./PdfExportResult";
@@ -509,7 +510,7 @@ export default function ExportControls({
               onClick={() => void reveal()}
               className="mt-2 rounded border border-line-strong bg-surface px-2 py-1 hover:bg-sunken dark:bg-transparent text-success border-success hover:bg-success-soft"
             >
-              Reveal in folder
+              {SHOW_IN_FOLDER}
             </button>
           </div>
         )}

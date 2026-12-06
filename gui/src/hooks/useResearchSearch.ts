@@ -206,9 +206,18 @@ export default function useResearchSearch(
       live = false;
     };
   }, [scopedRuns, runProjects, content.loading, attempt, limit]);
+  // Stable while nothing loads, so App search's memos hold across keys.
+  const entries = useMemo(
+    () => [...content.entries, ...findings.entries],
+    [content.entries, findings.entries],
+  );
+  const notices = useMemo(
+    () => [...content.notices, ...findings.notices],
+    [content.notices, findings.notices],
+  );
   return {
-    entries: [...content.entries, ...findings.entries],
-    notices: [...content.notices, ...findings.notices],
+    entries,
+    notices,
     loading: content.loading || findings.loading,
     runProjects,
     documents: content.documents,

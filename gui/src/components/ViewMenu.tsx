@@ -15,13 +15,11 @@ export default function ViewMenu({
   scope,
   children,
   onReset,
-  className = "",
 }: {
   label?: string;
   scope?: string;
   children?: ReactNode;
   onReset?: () => void;
-  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -39,7 +37,7 @@ export default function ViewMenu({
       <button
         ref={anchor}
         type="button"
-        className={`ui-button ui-button--quiet ui-button--sm ${className}`}
+        className="ui-button ui-button--quiet ui-button--sm"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}

@@ -70,3 +70,30 @@ describe("math repair", () => {
     ]);
   });
 });
+
+describe("remembered KaTeX checks", () => {
+  it("give the same outcome as a fresh render, including after \\gdef", async () => {
+    const { checkLatex, canRenderLatex, REPORT_KATEX_OPTIONS } =
+      await import("./mathRepair");
+    const macros = REPORT_KATEX_OPTIONS.macros as Record<string, unknown>;
+    expect(canRenderLatex("x^2")).toBe(true);
+    expect(canRenderLatex("x^2")).toBe(true);
+    expect(canRenderLatex("\\frac{1}")).toBe(false);
+    const first = checkLatex("\\frac{1}", false);
+    expect(checkLatex("\\frac{1}", false)).toBe(first);
+    expect(checkLatex("\\pipelineTestMacro", false).failed).toBe(true);
+    try {
+      // A formula that defines a macro changes later outcomes.
+      expect(checkLatex("\\gdef\\pipelineTestMacro{y}", false).failed).toBe(
+        false,
+      );
+      expect("\\pipelineTestMacro" in macros).toBe(true);
+      expect(checkLatex("\\pipelineTestMacro", false).failed).toBe(false);
+    } finally {
+      delete macros["\\pipelineTestMacro"];
+    }
+    // Removing it is a change too, so the earlier outcome is not reused.
+    expect(checkLatex("\\pipelineTestMacro", false).failed).toBe(true);
+    expect(checkLatex("x", true)).toEqual({ failed: false });
+  });
+});

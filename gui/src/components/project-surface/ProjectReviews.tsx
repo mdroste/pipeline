@@ -25,6 +25,8 @@ import Button from "../../ui/Button";
 import { button, muted } from "../../ui/classes";
 import { listedRunStatus, runFinished } from "../../lib/reportPresentation";
 import ReportIssueLink from "../ReportIssueLink";
+import RunMenuItems from "../RunMenuItems";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 
 export default function ProjectReviews({
   workspaceId,
@@ -48,6 +50,7 @@ export default function ProjectReviews({
   const [tracking, setTracking] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
   const openHistoryRun = useOpenHistoryRun();
+  const runMenu = useContextMenu<RunSummary>();
   useEffect(() => {
     let stale = false;
     void Promise.all([
@@ -247,6 +250,7 @@ export default function ProjectReviews({
                 key={run.run_id}
                 type="button"
                 onClick={() => openRun(run.run_id)}
+                onContextMenu={runMenu.onContextMenu(run)}
                 className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-900 ${index ? "border-t border-gray-200 dark:border-gray-800" : ""}`}
               >
                 <span className="min-w-0 flex-1">
@@ -272,6 +276,20 @@ export default function ProjectReviews({
                 </span>
               </button>
             ))}
+            <ContextMenu
+              menu={runMenu}
+              label={`Actions for ${runMenu.target?.title || runMenu.target?.input_name || "review"}`}
+            >
+              {runMenu.target && (
+                <RunMenuItems
+                  actions={{
+                    open: () => openRun(runMenu.target!.run_id),
+                    inputPath: runMenu.target.input_path || undefined,
+                    runId: runMenu.target.run_id,
+                  }}
+                />
+              )}
+            </ContextMenu>
           </div>
         )}
       </section>

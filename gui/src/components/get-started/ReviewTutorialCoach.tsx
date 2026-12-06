@@ -13,7 +13,7 @@ export default function ReviewTutorialCoach(
       steps={REVIEW_TUTORIAL_STEPS}
       label="Review tutorial"
       icon="review"
-      completionTitle="Ready to try your own paper?"
+      completionTitle="Try it with your own paper"
       skipLabel={
         props.step < TUTORIAL_STEP.results ? "Skip to results" : undefined
       }

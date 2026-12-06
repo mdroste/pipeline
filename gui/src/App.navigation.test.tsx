@@ -145,7 +145,7 @@ vi.mock(
 describe("App navigation", () => {
   beforeEach(reset);
 
-  it("opens on the project-centered Home and starts a review from an outcome card", async () => {
+  it("opens on Home and starts a review from its Review button", async () => {
     const user = userEvent.setup();
     localStorage.removeItem("pipeline.ui.page");
     localStorage.removeItem("pipeline.ui.preferences");
@@ -167,7 +167,7 @@ describe("App navigation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: /Get feedback on papers, slides/ }),
+      screen.getByRole("button", { name: /^Review Feedback on a document$/ }),
     );
     expect(await screen.findByTestId("run-setup-panel")).toBeVisible();
   });
@@ -315,15 +315,16 @@ describe("App navigation", () => {
         await user.click(
           await screen.findByRole("button", { name: "Browse conversations" }),
         );
+        await user.click(
+          await screen.findByRole("button", { name: "+ New conversation" }),
+        );
+      } else {
+        // Home starts conversations from the sidebar's New menu.
+        await user.click(await screen.findByRole("button", { name: "New" }));
+        await user.click(
+          screen.getByRole("menuitem", { name: /^New conversation/ }),
+        );
       }
-      await user.click(
-        await screen.findByRole("button", {
-          name:
-            page === "home"
-              ? /Work on a project with your choice of model/
-              : "+ New conversation",
-        }),
-      );
 
       await waitFor(() =>
         expect(invoke).toHaveBeenCalledWith(
@@ -407,9 +408,11 @@ describe("App navigation", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Data and privacy" }));
-    const summary = await screen.findByText("Data & privacy");
-    expect(summary).toBeVisible();
-    expect(summary.closest("details")).toHaveAttribute("open");
+    const heading = await screen.findByRole("heading", {
+      name: "Data & privacy",
+    });
+    expect(heading).toBeVisible();
+    expect(heading.closest("details")).toHaveAttribute("open");
     expect(screen.getByText(/plan and data-use terms/i)).toBeVisible();
   });
 

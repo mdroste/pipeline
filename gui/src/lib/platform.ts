@@ -13,3 +13,12 @@
 // Other platforms keep their native title bars.
 export const isMac = navigator.userAgent.includes("Mac");
 export const isWindows = navigator.userAgent.includes("Windows");
+
+/** The platform's name for showing a file in its folder. */
+export const SHOW_IN_FOLDER = isWindows
+  ? "Show in File Explorer"
+  : isMac
+    ? "Show in Finder"
+    : "Show in folder";
+/** Where deleted files go on this platform. */
+export const SYSTEM_TRASH = isWindows ? "Recycle Bin" : "Trash";

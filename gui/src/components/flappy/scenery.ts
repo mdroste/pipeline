@@ -28,11 +28,13 @@ function drawHills(context: CanvasRenderingContext2D, scroll: number) {
   context.fillStyle = "#abc5b8";
   for (let x = -((scroll * 0.055) % 720) - 720; x < WIDTH; x += 720) {
     context.beginPath();
-    context.moveTo(x, 260);
-    context.bezierCurveTo(x + 60, 258, x + 96, 197, x + 148, 204);
+    // The ridge leaves and returns level at the same height, so one tile
+    // runs into the next with no notch at the seam.
+    context.moveTo(x, 250);
+    context.bezierCurveTo(x + 60, 250, x + 96, 197, x + 148, 204);
     context.bezierCurveTo(x + 204, 207, x + 238, 255, x + 306, 240);
     context.bezierCurveTo(x + 382, 220, x + 409, 212, x + 455, 236);
-    context.bezierCurveTo(x + 524, 262, x + 648, 235, x + 720, 260);
+    context.bezierCurveTo(x + 524, 262, x + 648, 250, x + 720, 250);
     context.lineTo(x + 720, 275);
     context.lineTo(x, 275);
     context.closePath();
@@ -85,11 +87,12 @@ function drawSkyline(context: CanvasRenderingContext2D, scroll: number) {
     context.fillRect(x + 221, 238, 13, 4);
     context.fillStyle = "#83aaa2";
     context.beginPath();
-    context.moveTo(x + 190, base);
+    // The shore tapers into the water at both ends instead of stopping square.
+    context.moveTo(x + 172, base + 4);
+    context.quadraticCurveTo(x + 182, base, x + 190, base);
     context.quadraticCurveTo(x + 225, 249, x + 260, base);
-    context.lineTo(x + 555, base);
-    context.lineTo(x + 555, base + 4);
-    context.lineTo(x + 190, base + 4);
+    context.lineTo(x + 552, base);
+    context.quadraticCurveTo(x + 566, base, x + 578, base + 4);
     context.closePath();
     context.fill();
   }
@@ -99,99 +102,106 @@ function cableY(start: number, control: number, end: number, t: number) {
   return (1 - t) ** 2 * start + 2 * (1 - t) * t * control + t ** 2 * end;
 }
 
-function drawBridge(context: CanvasRenderingContext2D, x: number) {
-  const deck = 249;
-  const top = 150;
-  const left = x + 120;
-  const right = x + 380;
-  const start = x - 85;
-  const end = x + 585;
+// The bridge is one tower and the main span after it, repeated, so it runs
+// on with no ends. Hangers (13 px) and railing posts (10 px) both divide the
+// period, so the pattern has no seam where one repeat meets the next.
+const BRIDGE_PERIOD = 260;
+const BRIDGE_PARALLAX = 0.24;
+const BRIDGE_DECK = 249;
+const BRIDGE_TOP = 150;
+// The cable's control point is below the deck: the visible low point is
+// y=228, leaving short suspenders at midspan, like a real bridge.
+const BRIDGE_SAG = 306;
+// At scroll 0 the towers stand at x=105 and x=365, framing the start screen.
+const BRIDGE_PHASE = 105;
 
-  // The center control point is below the deck: the visible cable's low
-  // point is y=228, leaving short suspenders at midspan, like a real bridge.
-  const spans = [
-    [start, left, deck, 240, top],
-    [left, right, top, 306, top],
-    [right, end, top, 240, deck],
-  ];
+function drawBridge(context: CanvasRenderingContext2D, scroll: number) {
+  const shift = (scroll * BRIDGE_PARALLAX) % BRIDGE_PERIOD;
+  const first =
+    ((((BRIDGE_PHASE - shift) % BRIDGE_PERIOD) + BRIDGE_PERIOD) %
+      BRIDGE_PERIOD) -
+    BRIDGE_PERIOD;
+  const towers: number[] = [];
+  for (let x = first; x < WIDTH + 20; x += BRIDGE_PERIOD) towers.push(x);
+
   context.save();
   context.lineCap = "round";
   context.strokeStyle = "#b66c55";
   context.lineWidth = 1;
-  for (const [x1, x2, y1, control, y2] of spans) {
-    for (let hanger = x1 + 13; hanger < x2 - 6; hanger += 13) {
-      const t = (hanger - x1) / (x2 - x1);
-      context.beginPath();
-      context.moveTo(hanger, cableY(y1, control, y2, t));
-      context.lineTo(hanger, deck);
-      context.stroke();
+  context.beginPath();
+  for (const tower of towers) {
+    for (let hanger = 13; hanger < BRIDGE_PERIOD; hanger += 13) {
+      const t = hanger / BRIDGE_PERIOD;
+      context.moveTo(
+        tower + hanger,
+        cableY(BRIDGE_TOP, BRIDGE_SAG, BRIDGE_TOP, t),
+      );
+      context.lineTo(tower + hanger, BRIDGE_DECK);
     }
   }
+  context.stroke();
 
-  // The approaches meet low headlands; there are no freestanding anchor towers.
-  context.fillStyle = "#799f91";
-  for (const anchor of [start, end]) {
-    context.beginPath();
-    context.moveTo(anchor - 52, 283);
-    context.quadraticCurveTo(anchor - 28, 248, anchor, 254);
-    context.quadraticCurveTo(anchor + 32, 255, anchor + 54, 283);
-    context.closePath();
-    context.fill();
-  }
-  context.fillStyle = "#bbad91";
-  context.fillRect(start - 10, deck - 2, 18, 18);
-  context.fillRect(end - 8, deck - 2, 18, 18);
-
-  // A shaded deck and a thin railing keep the roadway legible at game scale.
+  // One continuous deck across the board: a shaded roadway and a railing.
   context.fillStyle = "#934d41";
-  context.fillRect(start, deck + 2, end - start, 5);
+  context.fillRect(0, BRIDGE_DECK + 2, WIDTH, 5);
   context.fillStyle = "#d48a67";
-  context.fillRect(start, deck - 1, end - start, 3);
+  context.fillRect(0, BRIDGE_DECK - 1, WIDTH, 3);
   context.fillStyle = "#af6150";
-  for (let post = start; post < end; post += 9) {
-    context.fillRect(post, deck - 4, 1, 3);
+  for (let post = first; post < WIDTH; post += 10) {
+    context.fillRect(post, BRIDGE_DECK - 4, 1, 3);
   }
 
   // Tapered portal towers, with three open bays and masonry feet in the water.
-  for (const tower of [left, right]) {
+  for (const tower of towers) {
     context.fillStyle = "#b9ae96";
     context.fillRect(tower - 16, 281, 32, 7);
     context.fillStyle = "#c76a50";
     for (const side of [-1, 1]) {
       const leg = tower + side * 9;
       context.beginPath();
-      context.moveTo(leg - 3, top - 4);
-      context.lineTo(leg + 3, top - 4);
+      context.moveTo(leg - 3, BRIDGE_TOP - 4);
+      context.lineTo(leg + 3, BRIDGE_TOP - 4);
       context.lineTo(leg + 5, 282);
       context.lineTo(leg - 5, 282);
       context.closePath();
       context.fill();
       context.fillStyle = "#e79b73";
-      context.fillRect(leg - 2, top - 2, 1.5, 132);
+      context.fillRect(leg - 2, BRIDGE_TOP - 2, 1.5, 132);
       context.fillStyle = "#c76a50";
     }
-    for (const y of [top + 8, top + 34, top + 65, deck + 5]) {
+    for (const y of [
+      BRIDGE_TOP + 8,
+      BRIDGE_TOP + 34,
+      BRIDGE_TOP + 65,
+      BRIDGE_DECK + 5,
+    ]) {
       context.fillStyle = "#a85544";
       context.fillRect(tower - 10, y, 20, 5);
       context.fillStyle = "#df8863";
       context.fillRect(tower - 10, y, 20, 1.5);
     }
     context.fillStyle = "#efa780";
-    context.fillRect(tower - 13, top - 5, 8, 2);
-    context.fillRect(tower + 5, top - 5, 8, 2);
+    context.fillRect(tower - 13, BRIDGE_TOP - 5, 8, 2);
+    context.fillRect(tower + 5, BRIDGE_TOP - 5, 8, 2);
     context.fillStyle = "rgba(61, 111, 113, 0.16)";
     context.fillRect(tower - 13, 292, 26, 2);
     context.fillRect(tower - 9, 298, 18, 2);
   }
 
+  // Main cables, tower top to tower top.
   context.lineWidth = 2.5;
   context.strokeStyle = "#b65d49";
-  for (const [x1, x2, y1, control, y2] of spans) {
-    context.beginPath();
-    context.moveTo(x1, y1);
-    context.quadraticCurveTo((x1 + x2) / 2, control, x2, y2);
-    context.stroke();
+  context.beginPath();
+  for (const tower of towers) {
+    context.moveTo(tower, BRIDGE_TOP);
+    context.quadraticCurveTo(
+      tower + BRIDGE_PERIOD / 2,
+      BRIDGE_SAG,
+      tower + BRIDGE_PERIOD,
+      BRIDGE_TOP,
+    );
   }
+  context.stroke();
   context.restore();
 }
 
@@ -230,9 +240,7 @@ export function drawSanFranciscoBackground(
       context.fillRect(x, 278 + row * 13, 18 + row * 5, 1.5);
     }
   }
-  for (let x = -((scroll * 0.24) % 900) - 915; x < WIDTH + 85; x += 900) {
-    drawBridge(context, x);
-  }
+  drawBridge(context, scroll);
 }
 
 export function drawGround(context: CanvasRenderingContext2D, scroll: number) {

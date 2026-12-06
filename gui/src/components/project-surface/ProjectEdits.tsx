@@ -1,5 +1,7 @@
 import WorkspaceMenu from "../WorkspaceMenu";
-import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { MenuGroups, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import { copyText } from "../../lib/clipboard";
 import { displayPath } from "../../lib/displayPath";
 import SourceDiff from "../file-workspace/SourceDiff";
 import HighlightedCode from "../file-workspace/HighlightedCode";
@@ -455,6 +457,41 @@ function StartEdit({ api }: { api: SurfaceApi }) {
   );
 }
 
+/** A file in an assistant edit, on right-click: the row's own actions, and
+ * copying its path. */
+function EditFileMenuItems({
+  path,
+  accepted,
+  onPreview,
+  onToggle,
+}: {
+  path: string;
+  accepted: boolean;
+  onPreview: (path: string) => void;
+  onToggle: (path: string, checked: boolean) => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [<MenuItem onSelect={() => onPreview(path)}>Show changes</MenuItem>],
+        [
+          <MenuItem
+            checked={accepted}
+            onSelect={() => onToggle(path, !accepted)}
+          >
+            Select to accept
+          </MenuItem>,
+        ],
+        [
+          <MenuItem onSelect={() => void copyText(path, "path")}>
+            Copy path
+          </MenuItem>,
+        ],
+      ]}
+    />
+  );
+}
+
 export default function ProjectEdits(props: Props) {
   const { data, workspaceId, act, reportError, onConversation } = props;
   const [selectedId, setSelectedId] = useState<string>(
@@ -473,6 +510,11 @@ export default function ProjectEdits(props: Props) {
   const [accepted, setAccepted] = useState<string[]>([]);
   const [preview, setPreview] = useState("");
   const [finished, setFinished] = useState("");
+  const fileMenu = useContextMenu<string>();
+  const toggleAccepted = (path: string, checked: boolean) =>
+    setAccepted((old) =>
+      checked ? [...old, path] : old.filter((p) => p !== path),
+    );
   // Any new revision clears the ticks. The open diff stays through a revision
   // of the same edit, so accepting a few changes shows what is left, until its
   // file no longer differs.
@@ -683,27 +725,38 @@ export default function ProjectEdits(props: Props) {
                       <div
                         key={path}
                         className="flex items-center gap-2 rounded-md border border-gray-200 p-2 text-xs dark:border-neutral-800"
+                        onContextMenu={fileMenu.onContextMenu(path)}
                       >
                         <input
                           type="checkbox"
                           aria-label={`Accept ${path}`}
                           checked={accepted.includes(path)}
                           onChange={(e) =>
-                            setAccepted((old) =>
-                              e.target.checked
-                                ? [...old, path]
-                                : old.filter((p) => p !== path),
-                            )
+                            toggleAccepted(path, e.target.checked)
                           }
                         />
                         <button
                           className="min-w-0 flex-1 break-all text-left font-mono"
                           onClick={() => setPreview(path)}
+                          onKeyDown={(event) => fileMenu.onMenuKey(path, event)}
                         >
                           {path}
                         </button>
                       </div>
                     ))}
+                    <ContextMenu
+                      menu={fileMenu}
+                      label={`Actions for ${fileMenu.target ?? "this file"}`}
+                    >
+                      {fileMenu.target !== undefined && (
+                        <EditFileMenuItems
+                          path={fileMenu.target}
+                          accepted={accepted.includes(fileMenu.target)}
+                          onPreview={setPreview}
+                          onToggle={toggleAccepted}
+                        />
+                      )}
+                    </ContextMenu>
                     {!paths.length && (
                       <p className={muted}>No files changed.</p>
                     )}

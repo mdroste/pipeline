@@ -21,6 +21,9 @@ export type AppPage =
 
 export type WorkspaceSurface = "chat" | "project";
 
+/** The tabs of the Automations page. */
+export type AutomationView = "active" | "scheduled" | "history";
+
 export type AppRoute =
   | { page: "home" }
   | {
@@ -57,6 +60,10 @@ export type AppRoute =
       discoveryId?: string;
       /** Prefill the automation builder with this input file. */
       automatePath?: string;
+      /** Open on this tab; omitted = Active. */
+      view?: AutomationView;
+      /** Open the starting points for a new automation. */
+      create?: boolean;
     }
   | { page: "pipeline"; stageId?: string; fromSetup?: boolean }
   | { page: "gallery" }
@@ -141,6 +148,8 @@ export function serializeRoute(route: AppRoute): string {
       if (route.taskSessionId) query.set("session", route.taskSessionId);
       if (route.discoveryId) query.set("discovery", route.discoveryId);
       if (route.automatePath) query.set("automate", route.automatePath);
+      if (route.view && route.view !== "active") query.set("view", route.view);
+      if (route.create) query.set("new", "1");
       break;
     case "projects":
       if (route.collectionId) query.set("collection", route.collectionId);
@@ -252,6 +261,11 @@ export function parseRoute(
           ...(query.get("automate")
             ? { automatePath: query.get("automate")! }
             : {}),
+          ...(query.get("view") === "scheduled" ||
+          query.get("view") === "history"
+            ? { view: query.get("view") as AutomationView }
+            : {}),
+          ...(query.get("new") === "1" ? { create: true } : {}),
         };
       case "projects":
         return {

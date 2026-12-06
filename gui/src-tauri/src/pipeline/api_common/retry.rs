@@ -330,7 +330,9 @@ mod admission_tests {
             };
             let _settings = crate::settings::freeze_for_run(settings);
             let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-            let request = reqwest::Client::new()
+            let request = crate::http_client::builder()
+                .build()
+                .unwrap()
                 .post(format!("http://{address}/chat"))
                 .body("test");
             let error = send_with_status_retry(
@@ -469,7 +471,9 @@ mod quota_tests {
             listener
         });
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-        let request = reqwest::Client::new()
+        let request = crate::http_client::builder()
+            .build()
+            .unwrap()
             .post(format!("http://{address}/chat"))
             .body("test");
         let started = std::time::Instant::now();
@@ -524,7 +528,9 @@ mod quota_tests {
         let active = crate::run_scope::ActiveScope::begin("retry-unsent-allowance");
         let _ = active.scope().allowance.set(meter.clone());
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-        let request = reqwest::Client::new()
+        let request = crate::http_client::builder()
+            .build()
+            .unwrap()
             .post(format!("http://{address}/chat"))
             .body("test");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -563,7 +569,9 @@ mod quota_tests {
             listener
         });
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-        let request = reqwest::Client::new()
+        let request = crate::http_client::builder()
+            .build()
+            .unwrap()
             .post(format!("http://{address}/chat"))
             .body("test");
         let started = std::time::Instant::now();

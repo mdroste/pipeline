@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { researchClient } from "../lib/workbench/researchClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { appEvents } from "../lib/appEvents";
@@ -9,15 +9,29 @@ export default function RememberDecision({
   conversationId,
   messageId,
   text,
+  openRequest = 0,
 }: {
   workspaceId: string;
   conversationId: string;
   messageId: string;
   text: string;
+  /** Rises each time the message's menu asks to remember it: opens the form. */
+  openRequest?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Only a new request opens the form, not one made before this mounted.
+  const seenRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === seenRequest.current) return;
+    seenRequest.current = openRequest;
+    setDraft((current) => current ?? text);
+    setStatus("");
+    // After the menu has handed focus back to the message.
+    requestAnimationFrame(() => field.current?.focus());
+  }, [openRequest, text]);
   return (
     <div className="my-2 text-xs">
       {draft === null ? (
@@ -62,6 +76,7 @@ export default function RememberDecision({
           <label>
             Decision to remember
             <textarea
+              ref={field}
               className="ui-input block w-full"
               rows={4}
               value={draft}

@@ -10,6 +10,8 @@ import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
 import { confirmDialog, notify } from "./DialogService";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
 import ReportIssueLink from "./ReportIssueLink";
+import RunMenuItems from "./RunMenuItems";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 
 interface Props {
   onDirtyChange?: (dirty: boolean) => void;
@@ -53,6 +55,10 @@ export default function ProjectsPage({
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reportMenu = useContextMenu<{
+    runId: string;
+    run: RunSummary | null;
+  }>();
   const [creating, setCreating] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createDescription, setCreateDescription] = useState("");
@@ -732,6 +738,7 @@ export default function ProjectsPage({
                 {projectRuns.map(({ runId, run }, index) => (
                   <div
                     key={runId}
+                    onContextMenu={reportMenu.onContextMenu({ runId, run })}
                     className={`flex items-center gap-4 px-4 py-3 ${index ? "border-t border-gray-200 dark:border-gray-800" : ""}`}
                   >
                     <div className="min-w-0 flex-1">
@@ -768,6 +775,34 @@ export default function ProjectsPage({
                     No reports have been added yet.
                   </p>
                 )}
+                <ContextMenu
+                  menu={reportMenu}
+                  label={`Actions for ${
+                    reportMenu.target?.run
+                      ? runLabel(reportMenu.target.run)
+                      : "this report"
+                  }`}
+                >
+                  {reportMenu.target && (
+                    <RunMenuItems
+                      actions={{
+                        open: reportMenu.target.run
+                          ? () => void openRun(reportMenu.target!.runId)
+                          : undefined,
+                        removeFromCollection: pending
+                          ? undefined
+                          : () =>
+                              void setRunMembership(
+                                reportMenu.target!.runId,
+                                false,
+                              ),
+                        inputPath:
+                          reportMenu.target.run?.input_path || undefined,
+                        runId: reportMenu.target.runId,
+                      }}
+                    />
+                  )}
+                </ContextMenu>
               </div>
             </section>
           </div>

@@ -652,7 +652,7 @@ pub fn import_archive(
                 rebased.push(component);
             }
             rebase
-                .prepare_cached(&format!("UPDATE {table} SET {column}=?2 WHERE {column}=?1"))
+                .prepare(&format!("UPDATE {table} SET {column}=?2 WHERE {column}=?1"))
                 .and_then(|mut update| {
                     update.execute(params![reference, rebased.to_string_lossy()])
                 })

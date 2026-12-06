@@ -173,4 +173,55 @@ impl Store {
         c.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
         Ok(c)
     }
+    /// Keeps `connection` open between operations until shutdown.
+    pub(crate) fn hold_idle_connection(connection: rusqlite::Connection) {
+        *IDLE_CONNECTION
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(connection);
+    }
+    /// Lets the last close fold the log into the database, so `tasks.sqlite3`
+    /// is complete on its own whenever the app is not running.
+    pub(crate) fn close_idle_connection() {
+        IDLE_CONNECTION
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+    }
+}
+
+/// Held open while this process owns task execution. When its last connection
+/// closes, SQLite folds the write-ahead log into the database and deletes it,
+/// which would otherwise happen after nearly every operation. Commits stay
+/// exactly as durable.
+static IDLE_CONNECTION: std::sync::Mutex<Option<rusqlite::Connection>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+mod idle_connection_tests {
+    use super::Store;
+
+    #[test]
+    fn the_held_connection_keeps_the_log_until_it_closes() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path()).unwrap();
+        let wal = root.path().join("tasks.sqlite3-wal");
+        assert!(!wal.exists());
+        Store::hold_idle_connection(store.connection().unwrap());
+        store
+            .connection()
+            .unwrap()
+            .execute("INSERT INTO preferences(key,value) VALUES('held','1')", [])
+            .unwrap();
+        assert!(wal.exists());
+        Store::close_idle_connection();
+        assert!(!wal.exists());
+        let value: String = store
+            .connection()
+            .unwrap()
+            .query_row("SELECT value FROM preferences WHERE key='held'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(value, "1");
+    }
 }

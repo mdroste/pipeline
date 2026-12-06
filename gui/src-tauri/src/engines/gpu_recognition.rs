@@ -327,7 +327,7 @@ async fn install_gpu_files(
         None => {
             let (plan, required) =
                 install_space_requirement(GPU_RECOGNITION_ID, false, false, false)?;
-            if let Ok(free) = fs2::available_space(&native_dir) {
+            if let Ok(free) = crate::disk_space::available_space(&native_dir) {
                 check_install_space(free, plan, required)?;
             }
             download_gpu_stage(app, &native_dir, server).await?

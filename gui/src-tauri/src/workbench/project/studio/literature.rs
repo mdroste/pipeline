@@ -479,7 +479,7 @@ pub async fn zotero_preview(
             "Choose an eight-character Zotero collection key",
         ));
     }
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .timeout(Duration::from_secs(5))
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

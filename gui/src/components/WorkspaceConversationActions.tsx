@@ -1,6 +1,8 @@
 // Per-conversation lifecycle controls for the project and unfiled chat lists: a small
 // actions menu on each row, and the shared move dialog that the menu and the
-// research panel's unfiled notice both open.
+// research panel's unfiled notice both open. ConversationMenuItems is the one
+// action list for a conversation: rows show it in their ⋯ menu and on
+// right-click, and conversation tabs add it to their own items.
 
 import { lazy, Suspense, useId, useRef, useState } from "react";
 import useModalDialog from "../hooks/useModalDialog";
@@ -8,8 +10,10 @@ import type {
   WorkbenchSession,
   Workspace,
 } from "../lib/workbench/sessionTypes";
+import { copyText } from "../lib/clipboard";
+import { SHOW_IN_FOLDER } from "../lib/platform";
 import IconButton from "../ui/IconButton";
-import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import { Menu, MenuGroups, MenuItem } from "../ui/Menu";
 import { Icon } from "../ui/icons";
 import ReportIssueLink from "./ReportIssueLink";
 
@@ -17,24 +21,117 @@ const DeliveredAutomationFiles = lazy(
   () => import("./DeliveredAutomationFiles"),
 );
 
-export function ConversationMenu({
+export interface ConversationActions {
+  onRename: () => void;
+  onGenerateTitle: () => void;
+  onMove: () => void;
+  /** Only unfiled conversations keep their own working folder. */
+  onRevealFiles?: () => void;
+  onArchive: () => void;
+  onDelete: () => void;
+}
+
+/** "Show working files in File Explorer", or Finder, or the folder. */
+const showWorkingFiles = () =>
+  SHOW_IN_FOLDER.replace("Show in", "Show working files in");
+
+/**
+ * Places that can't rename or delete, like the sidebar's recent list, leave
+ * those actions out, and their items are hidden.
+ */
+export function ConversationMenuItems({
   session,
-  disabled,
+  onOpen,
+  onOpenProject,
+  onShowAutomationFiles,
   onRename,
   onGenerateTitle,
   onMove,
   onRevealFiles,
   onArchive,
   onDelete,
+}: Partial<ConversationActions> & {
+  session: Pick<WorkbenchSession, "title" | "archivedAt">;
+  onOpen?: () => void;
+  onOpenProject?: () => void;
+  onShowAutomationFiles: () => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [
+          onOpen && <MenuItem onSelect={onOpen}>Open</MenuItem>,
+          onOpenProject && (
+            <MenuItem onSelect={onOpenProject}>Open project</MenuItem>
+          ),
+          <MenuItem onSelect={onShowAutomationFiles}>
+            Files from automations…
+          </MenuItem>,
+        ],
+        [
+          <MenuItem
+            onSelect={() => void copyText(session.title, "conversation title")}
+          >
+            Copy title
+          </MenuItem>,
+        ],
+        [
+          onRevealFiles && (
+            <MenuItem onSelect={onRevealFiles}>{showWorkingFiles()}</MenuItem>
+          ),
+        ],
+        [
+          onRename && <MenuItem onSelect={onRename}>Rename…</MenuItem>,
+          onGenerateTitle && (
+            <MenuItem onSelect={onGenerateTitle}>Generate title</MenuItem>
+          ),
+          onMove && <MenuItem onSelect={onMove}>Move to project…</MenuItem>,
+          onArchive && (
+            <MenuItem onSelect={onArchive}>
+              {session.archivedAt ? "Restore" : "Archive"}
+            </MenuItem>
+          ),
+        ],
+        [
+          onDelete && (
+            <MenuItem danger onSelect={onDelete}>
+              Delete…
+            </MenuItem>
+          ),
+        ],
+      ]}
+    />
+  );
+}
+
+/** Files that automations delivered to a conversation, in a dialog. */
+export function AutomationFilesDialog({
+  sessionId,
+  onClose,
 }: {
+  sessionId: string;
+  onClose: () => void;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <DeliveredAutomationFiles
+        key={sessionId}
+        sessionId={sessionId}
+        onClose={onClose}
+      />
+    </Suspense>
+  );
+}
+
+export function ConversationMenu({
+  session,
+  disabled,
+  onOpen,
+  ...actions
+}: ConversationActions & {
   session: WorkbenchSession;
   disabled: boolean;
-  onRename: () => void;
-  onGenerateTitle: () => void;
-  onMove: () => void;
-  onRevealFiles?: () => void;
-  onArchive: () => void;
-  onDelete: () => void;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -59,32 +156,18 @@ export function ConversationMenu({
         anchorRef={trigger}
         label={`Actions for ${session.title}`}
       >
-        {onRevealFiles && (
-          <MenuItem onSelect={onRevealFiles}>Reveal working files</MenuItem>
-        )}
-        <MenuItem onSelect={() => setFilesOpen(true)}>
-          Files from automations…
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem onSelect={onRename}>Rename…</MenuItem>
-        <MenuItem onSelect={onGenerateTitle}>Generate title</MenuItem>
-        <MenuItem onSelect={onMove}>Move to project…</MenuItem>
-        <MenuItem onSelect={onArchive}>
-          {session.archivedAt ? "Restore" : "Archive"}
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem danger onSelect={onDelete}>
-          Delete…
-        </MenuItem>
+        <ConversationMenuItems
+          session={session}
+          onOpen={onOpen}
+          onShowAutomationFiles={() => setFilesOpen(true)}
+          {...actions}
+        />
       </Menu>
       {filesOpen && (
-        <Suspense fallback={null}>
-          <DeliveredAutomationFiles
-            key={session.id}
-            sessionId={session.id}
-            onClose={() => setFilesOpen(false)}
-          />
-        </Suspense>
+        <AutomationFilesDialog
+          sessionId={session.id}
+          onClose={() => setFilesOpen(false)}
+        />
       )}
     </>
   );

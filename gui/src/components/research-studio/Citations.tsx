@@ -135,15 +135,13 @@ export default function Citations({
 }) {
   const [bibliographies, setBibliographies] = useState(paths.join("\n"));
   const [index, setIndex] = useState<CitationIndex | null>(null);
-  const [basis, setBasis] = useState("");
+  const [basis, setBasis] = useState<readonly (string | null)[] | null>(null);
   const [query, setQuery] = useState("");
   const { run, busy, error } = useAction();
-  const signature = JSON.stringify([
-    sourceText,
-    sourcePath,
-    checkpointId,
-    bibliographies,
-  ]);
+  // Compared item by item, so typing doesn't serialize the manuscript.
+  const signature = [sourceText, sourcePath, checkpointId, bibliographies];
+  const checkedThisText =
+    basis !== null && basis.every((value, at) => value === signature[at]);
   const rows =
     index?.entries.filter((entry) =>
       `${entry.key} ${entry.title} ${entry.author} ${entry.year}`
@@ -188,7 +186,7 @@ export default function Citations({
         {index && (
           <>
             <p className="text-xs">
-              {basis === signature
+              {checkedThisText
                 ? "Checked this editor text"
                 : "Text or selection changed; check again"}
               . {index.coverage}

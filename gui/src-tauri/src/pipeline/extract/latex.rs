@@ -64,7 +64,7 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
         recursive: bool,
         comma_separated: bool,
     ) {
-        let regex = Regex::new(pattern).expect("LaTeX dependency regex is invalid");
+        let regex = crate::regex_cache::regex(pattern);
         for captures in regex.captures_iter(content) {
             let Some(value) = captures.get(capture) else {
                 continue;
@@ -124,19 +124,17 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
         false,
         false,
     );
-    let graphics_paths = Regex::new(r"\\graphicspath\s*\{((?:\s*\{[^{}]*\})+)\s*\}")
-        .expect("LaTeX graphicspath regex is invalid")
+    let graphics_paths = crate::regex_cache::regex(r"\\graphicspath\s*\{((?:\s*\{[^{}]*\})+)\s*\}")
         .captures_iter(&visible)
         .flat_map(|capture| {
-            Regex::new(r"\{([^{}]+)\}")
-                .expect("LaTeX graphicspath entry regex is invalid")
+            crate::regex_cache::regex(r"\{([^{}]+)\}")
                 .captures_iter(capture.get(1).map(|value| value.as_str()).unwrap_or(""))
                 .filter_map(|entry| entry.get(1).map(|value| tex_file_name(value.as_str())))
                 .collect::<Vec<_>>()
         })
         .filter(|path| !path.is_empty() && !path.contains('#') && !path.contains('\\'))
         .collect::<Vec<_>>();
-    let graphics = Regex::new(TEX_GRAPHICS_PATTERN).expect("LaTeX graphics regex is invalid");
+    let graphics = crate::regex_cache::regex(TEX_GRAPHICS_PATTERN);
     for capture in graphics.captures_iter(&visible) {
         let Some(target) = capture.get(1).map(|value| tex_file_name(value.as_str())) else {
             continue;
@@ -154,9 +152,9 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
             });
         }
     }
-    let import =
-        Regex::new(r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}")
-            .expect("LaTeX import regex is invalid");
+    let import = crate::regex_cache::regex(
+        r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}",
+    );
     for capture in import.captures_iter(&visible) {
         let Some(directory) = capture.get(1).map(|value| tex_file_name(value.as_str())) else {
             continue;
@@ -236,9 +234,9 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
         false,
         false,
     );
-    let themes =
-        Regex::new(r"\\use(?:(outer|inner|color|font))?theme(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}")
-            .unwrap();
+    let themes = crate::regex_cache::regex(
+        r"\\use(?:(outer|inner|color|font))?theme(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}",
+    );
     for capture in themes.captures_iter(&visible) {
         let kind = capture.get(1).map_or("", |value| value.as_str());
         for name in capture[2]
@@ -352,12 +350,17 @@ pub(super) fn copy_scoped_source_file(
     let mut input = open_regular_file(source)?;
     let size = input
         .metadata()
-        .map_err(|error| format!("Failed to inspect {}: {error}", source.display()))?
+        .map_err(|error| {
+            format!(
+                "Failed to inspect {}: {error}",
+                crate::file_viewer::display_path(source)
+            )
+        })?
         .len();
     if size > per_file_cap {
         return Err(format!(
             "Source file '{}' exceeds the {} MB staging limit",
-            source.display(),
+            crate::file_viewer::display_path(source),
             per_file_cap / (1024 * 1024)
         ));
     }
@@ -371,7 +374,7 @@ pub(super) fn copy_scoped_source_file(
         fs::create_dir_all(parent).map_err(|error| {
             format!(
                 "Failed to create private source directory '{}': {error}",
-                parent.display()
+                crate::file_viewer::display_path(parent)
             )
         })?;
     }
@@ -382,23 +385,27 @@ pub(super) fn copy_scoped_source_file(
         .map_err(|error| {
             format!(
                 "Failed to create private source file '{}': {error}",
-                destination.display()
+                crate::file_viewer::display_path(destination)
             )
         })?;
     let mut limited = std::io::Read::take(&mut input, per_file_cap + 1);
-    let copied = std::io::copy(&mut limited, &mut output)
-        .map_err(|error| format!("Failed to stage '{}': {error}", source.display()))?;
+    let copied = std::io::copy(&mut limited, &mut output).map_err(|error| {
+        format!(
+            "Failed to stage '{}': {error}",
+            crate::file_viewer::display_path(source)
+        )
+    })?;
     if copied > per_file_cap {
         return Err(format!(
             "Source file '{}' exceeds the {} MB staging limit",
-            source.display(),
+            crate::file_viewer::display_path(source),
             per_file_cap / (1024 * 1024)
         ));
     }
     if copied != size {
         return Err(format!(
             "Source file '{}' changed while it was being staged",
-            source.display()
+            crate::file_viewer::display_path(source)
         ));
     }
     *total_bytes = total_bytes.saturating_add(copied);
@@ -410,12 +417,18 @@ pub(super) fn stage_latex_project(
     project_root: &Path,
     destination_root: &Path,
 ) -> Result<(), String> {
-    let main_file = main_file
-        .canonicalize()
-        .map_err(|error| format!("Failed to resolve {}: {error}", main_file.display()))?;
-    let project_root = project_root
-        .canonicalize()
-        .map_err(|error| format!("Failed to resolve {}: {error}", project_root.display()))?;
+    let main_file = main_file.canonicalize().map_err(|error| {
+        format!(
+            "Failed to resolve {}: {error}",
+            crate::file_viewer::display_path(main_file)
+        )
+    })?;
+    let project_root = project_root.canonicalize().map_err(|error| {
+        format!(
+            "Failed to resolve {}: {error}",
+            crate::file_viewer::display_path(project_root)
+        )
+    })?;
     if !main_file.starts_with(&project_root) {
         return Err("The selected LaTeX file is outside its project root".to_string());
     }
@@ -468,7 +481,7 @@ pub(super) fn stage_latex_project(
                     &mut skipped,
                     format!(
                         "Skipped referenced source file '{}' ({} MB): it exceeds the {} MB per-file staging limit",
-                        source.display(),
+                        crate::file_viewer::display_path(&source),
                         size.unwrap_or_default() / (1024 * 1024),
                         MAX_SCOPED_SOURCE_FILE_BYTES / (1024 * 1024)
                     ),
@@ -632,7 +645,7 @@ pub(crate) fn stage_selected_source(
         if !selected.is_dir() {
             return Err(format!(
                 "Selected folder '{}' is not a directory",
-                selected.display()
+                crate::file_viewer::display_path(&selected)
             ));
         }
         return Ok(ScopedSourceContext {
@@ -652,7 +665,7 @@ pub(crate) fn stage_selected_source(
     fs::create_dir_all(&destination_root).map_err(|error| {
         format!(
             "Failed to create private source root '{}': {error}",
-            destination_root.display()
+            crate::file_viewer::display_path(&destination_root)
         )
     })?;
     if let Some(main_file) = latex_main {
@@ -867,7 +880,7 @@ fn expand_latex_includes(
                         warnings,
                         format!(
                             "\\input{{{include_name}}} — read from outside the selected directory ({}).",
-                            resolved.display()
+                            crate::file_viewer::display_path(resolved)
                         ),
                     );
                 }

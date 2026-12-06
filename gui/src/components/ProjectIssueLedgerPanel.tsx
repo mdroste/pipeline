@@ -1,4 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { reportExportClient } from "../lib/reportExportClient";
 import { reviewCollectionClient } from "../lib/reviewCollectionClient";
 import { confirmDialog } from "./DialogService";
@@ -12,6 +22,9 @@ import type {
 } from "../lib/reviewCollectionTypes";
 import type { RunSummary } from "../lib/reviewTypes";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
+import { keepsNativeMenu } from "../lib/nativeContextMenu";
+import { ContextMenu, useContextMenu } from "../ui";
+import FindingMenuItems, { type FindingMenuActions } from "./FindingMenuItems";
 import ReportIssueLink from "./ReportIssueLink";
 
 interface Props {
@@ -130,6 +143,23 @@ function exportEvidence(evidence: ProjectIssueEvidence): string {
   return `${location}${description}${evidence.quote ? ` (“${evidence.quote}”)` : ""}`;
 }
 
+/** A finding as Markdown, for Copy: its latest observation and evidence. */
+function issueMarkdown(issue: ProjectIssue): string {
+  const latest = issue.occurrences[issue.occurrences.length - 1];
+  const evidence = latest?.evidence.length
+    ? `\n\n**Evidence:** ${latest.evidence.map(exportEvidence).join("; ")}`
+    : "";
+  return `## ${issue.title}${issue.severity ? ` _(${issue.severity})_` : ""}\n\n**Status:** ${issue.status}${latest?.body ? `\n\n${latest.body}` : ""}${evidence}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}`;
+}
+
+const LIFECYCLE = [
+  ["automatic", "Follow report annotations"],
+  ["open", "Open"],
+  ["addressed", "Addressed"],
+  ["dismissed", "Dismissed"],
+  ["regressed", "Regressed"],
+] as const;
+
 function exportLedger(project: Project, issues: ProjectIssue[]): string {
   const body = issues
     .map((issue, issueIndex) => {
@@ -147,6 +177,275 @@ function exportLedger(project: Project, issues: ProjectIssue[]): string {
     .join("\n\n");
   return `# ${project.name} — Findings across reviews\n\nExported ${formatDate(new Date().toISOString(), true)}. Lifecycle decisions are collection-level; observations retain their original report provenance.\n\n${body || "No findings match the current filters."}\n`;
 }
+
+interface IssueCardProps {
+  issue: ProjectIssue;
+  isExpanded: boolean;
+  /** The unsaved note, when there is one. */
+  noteDraft: string | undefined;
+  mergeTarget: string | undefined;
+  /** A lifecycle, note or merge request is in flight. */
+  pending: boolean;
+  /** Every finding in the ledger, for the Combine choices. */
+  allIssues: ProjectIssue[] | undefined;
+  runsById: Map<string, RunSummary>;
+  onOpenRun: Props["onOpenRun"];
+  onToggle: (issueId: string) => void;
+  onNoteChange: (issueId: string, note: string) => void;
+  onMergeTargetChange: (issueId: string, targetId: string) => void;
+  onUpdate: (issue: ProjectIssue, status: string, note: string) => void;
+  onMerge: (issue: ProjectIssue) => void;
+  onContextMenu: (
+    issue: ProjectIssue,
+  ) => (event: MouseEvent<HTMLElement>) => void;
+  onMenuKey: (
+    issue: ProjectIssue,
+    event: KeyboardEvent<HTMLElement>,
+  ) => boolean;
+}
+
+/** One finding card. Memoized so a note keystroke re-renders only its own
+ *  card and Combine list: each prop is this card's data or a callback that
+ *  keeps its identity. */
+const IssueCard = memo(function IssueCard({
+  issue,
+  isExpanded,
+  noteDraft,
+  mergeTarget,
+  pending,
+  allIssues,
+  runsById,
+  onOpenRun,
+  onToggle,
+  onNoteChange,
+  onMergeTargetChange,
+  onUpdate,
+  onMerge,
+  onContextMenu,
+  onMenuKey,
+}: IssueCardProps) {
+  const latest = issue.occurrences[issue.occurrences.length - 1];
+  const decisionValue = issue.decision_updated ? issue.status : "automatic";
+  return (
+    <article
+      onContextMenu={onContextMenu(issue)}
+      onKeyDown={(event) => {
+        // The note field keeps the platform's own menu key.
+        if (!keepsNativeMenu(event.target, null)) onMenuKey(issue, event);
+      }}
+      className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800"
+    >
+      <button
+        type="button"
+        aria-label={`Review ${issue.title}`}
+        aria-expanded={isExpanded}
+        onClick={() => onToggle(issue.id)}
+        className="flex w-full items-start gap-4 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-900/50"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded-full px-2 py-0.5 text-ui-meta font-semibold uppercase ${STATUS_STYLES[issue.status]}`}
+            >
+              {issue.status}
+            </span>
+            {issue.severity && (
+              <span className="text-ui-meta font-medium uppercase text-ink-muted">
+                {issue.severity}
+              </span>
+            )}
+            {issue.section && (
+              <span className="truncate text-ui-meta text-ink-muted">
+                {issue.section}
+              </span>
+            )}
+          </div>
+          <h3 className="mt-1.5 text-sm font-medium text-gray-950 dark:text-gray-50">
+            {issue.title}
+          </h3>
+          <p className="mt-1 text-ui-meta text-ink-muted">
+            {issue.occurrences.length} observation
+            {issue.occurrences.length === 1 ? "" : "s"} · first{" "}
+            {formatDate(issueFirstObserved(issue))} · last{" "}
+            {formatDate(issueLastObserved(issue))}
+            {latest ? ` · ${latest.profile_name}` : ""}
+          </p>
+        </div>
+        <span className="mt-1 text-xs text-gray-400">
+          {isExpanded ? "Hide" : "Review"}
+        </span>
+      </button>
+
+      {isExpanded && (
+        <div className="border-t border-gray-200 bg-gray-50/60 px-4 py-4 dark:border-gray-800 dark:bg-gray-900/30">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_15rem]">
+            <div>
+              <label
+                htmlFor={`project-issue-note-${issue.id}`}
+                className="text-ui-label font-medium text-gray-700 dark:text-gray-300"
+              >
+                Collection note or decision rationale
+              </label>
+              <textarea
+                id={`project-issue-note-${issue.id}`}
+                value={noteDraft ?? issue.note}
+                onChange={(event) => onNoteChange(issue.id, event.target.value)}
+                rows={3}
+                className="mt-1 w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-950"
+                placeholder="This note persists across future reports."
+              />
+              <button
+                type="button"
+                disabled={pending || (noteDraft ?? issue.note) === issue.note}
+                onClick={() =>
+                  onUpdate(issue, decisionValue, noteDraft ?? issue.note)
+                }
+                className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label disabled:opacity-40 dark:border-gray-700"
+              >
+                Save note
+              </button>
+            </div>
+            <div className="space-y-3">
+              <label className="block text-ui-label font-medium text-gray-700 dark:text-gray-300">
+                Lifecycle
+                <select
+                  aria-label={`Lifecycle for ${issue.title}`}
+                  value={decisionValue}
+                  disabled={pending}
+                  onChange={(event) =>
+                    onUpdate(issue, event.target.value, noteDraft ?? issue.note)
+                  }
+                  className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-950"
+                >
+                  {LIFECYCLE.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-ui-meta leading-4 text-ink-muted">
+                {issue.decision_updated
+                  ? `Collection decision updated ${formatDate(issue.decision_updated, true)}.`
+                  : "Based on your accept, reject, and done choices in the reports."}
+              </p>
+              {allIssues && allIssues.length > 1 && (
+                <div>
+                  <label
+                    className="text-ui-label font-medium text-gray-700 dark:text-gray-300"
+                    htmlFor={`merge-${issue.id}`}
+                  >
+                    Combine duplicate into
+                  </label>
+                  <select
+                    id={`merge-${issue.id}`}
+                    value={mergeTarget ?? ""}
+                    onChange={(event) =>
+                      onMergeTargetChange(issue.id, event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-950"
+                  >
+                    <option value="">Choose issue…</option>
+                    {allIssues
+                      .filter((candidate) => candidate.id !== issue.id)
+                      .map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.title}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!mergeTarget || pending}
+                    onClick={() => onMerge(issue)}
+                    className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label disabled:opacity-40 dark:border-gray-700"
+                  >
+                    Combine
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-5 space-y-3">
+            <h4 className="text-ui-meta font-semibold uppercase tracking-wide text-ink-muted">
+              Report observations
+            </h4>
+            {[...issue.occurrences].reverse().map((occurrence) => {
+              const run = runsById.get(occurrence.run_id);
+              return (
+                <div
+                  key={occurrence.key}
+                  className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-950"
+                >
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-gray-900 dark:text-gray-100">
+                        {occurrenceLabel(occurrence, run)}
+                      </p>
+                      <p className="mt-0.5 text-ui-meta text-ink-muted">
+                        {formatDate(occurrence.observed_at, true)} ·{" "}
+                        {occurrence.profile_name} · {occurrence.step_label}
+                        {occurrence.section ? ` · ${occurrence.section}` : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenRun(occurrence.run_id)}
+                      className="rounded-md border border-gray-300 px-2 py-1 text-ui-label dark:border-gray-700"
+                    >
+                      Open report
+                    </button>
+                  </div>
+                  {occurrence.body && (
+                    <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-gray-600 dark:text-gray-400">
+                      {occurrence.body}
+                    </p>
+                  )}
+                  {occurrence.annotation_status && (
+                    <p className="mt-2 text-ui-meta text-ink-muted">
+                      Report annotation: {occurrence.annotation_status}
+                      {occurrence.annotation_note
+                        ? ` — ${occurrence.annotation_note}`
+                        : ""}
+                    </p>
+                  )}
+                  {occurrence.evidence.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {occurrence.evidence.map((evidence, index) => {
+                        const target = evidenceTarget(evidence);
+                        const label = sourceLabel(evidence);
+                        return target ? (
+                          <button
+                            key={`${label}-${index}`}
+                            type="button"
+                            aria-label={`Open ${label} from ${occurrenceLabel(occurrence, run)}`}
+                            onClick={() => onOpenRun(occurrence.run_id, target)}
+                            className="rounded-md bg-gray-100 px-2 py-1 text-ui-label text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+                          >
+                            {label}
+                          </button>
+                        ) : (
+                          <span
+                            key={`${label}-${index}`}
+                            title={evidence.description || evidence.quote}
+                            className="rounded-md bg-gray-100 px-2 py-1 text-ui-meta text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                          >
+                            {label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </article>
+  );
+});
 
 export default function ProjectIssueLedgerPanel({
   project,
@@ -434,6 +733,94 @@ export default function ProjectIssueLedgerPanel({
     }
   };
 
+  // One menu for every card; each item mirrors a control on the card.
+  const issueMenu = useContextMenu<ProjectIssue>();
+  /** Opens the card and moves to one of its fields, once the menu has
+   *  handed focus back to the card. */
+  const openField = (issue: ProjectIssue, id: string) => {
+    setExpanded((current) => new Set([...current, issue.id]));
+    requestAnimationFrame(() => document.getElementById(id)?.focus());
+  };
+  const issueActions = (issue: ProjectIssue): FindingMenuActions => {
+    const latest = issue.occurrences[issue.occurrences.length - 1];
+    const run = latest ? runsById.get(latest.run_id) : undefined;
+    const cited = latest?.evidence.find((evidence) => evidenceTarget(evidence));
+    const decisionValue = issue.decision_updated ? issue.status : "automatic";
+    const note = noteDrafts[issue.id] ?? issue.note;
+    return {
+      openReport: latest && {
+        description: occurrenceLabel(latest, run),
+        run: () => onOpenRun(latest.run_id),
+      },
+      viewEvidence:
+        latest && cited
+          ? {
+              description: sourceLabel(cited),
+              run: () => onOpenRun(latest.run_id, evidenceTarget(cited)),
+            }
+          : undefined,
+      decisionsLabel: "Lifecycle",
+      decisions: LIFECYCLE.map(([value, label]) => ({
+        label,
+        checked: decisionValue === value,
+        run: () => {
+          if (decisionValue !== value) void updateIssue(issue, value, note);
+        },
+      })),
+      decisionsBlocked: pendingIssueId !== null ? "Saving…" : undefined,
+      note: {
+        hasNote: Boolean(issue.note),
+        run: () => openField(issue, `project-issue-note-${issue.id}`),
+      },
+      markdown: issueMarkdown(issue),
+      quotes:
+        latest?.evidence
+          .filter((evidence) => evidence.quote)
+          .map(exportEvidence) ?? [],
+      combine:
+        ledger && ledger.issues.length > 1
+          ? () => openField(issue, `merge-${issue.id}`)
+          : undefined,
+    };
+  };
+
+  // Stable callbacks for the memoized cards. Lifecycle and merge read the
+  // latest render's state through a ref, as a handler made during that
+  // render would.
+  const toggleExpanded = useCallback(
+    (issueId: string) =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (next.has(issueId)) next.delete(issueId);
+        else next.add(issueId);
+        return next;
+      }),
+    [],
+  );
+  const changeNoteDraft = useCallback(
+    (issueId: string, note: string) =>
+      setNoteDrafts((current) => ({ ...current, [issueId]: note })),
+    [],
+  );
+  const changeMergeTarget = useCallback(
+    (issueId: string, targetId: string) =>
+      setMergeTargets((current) => ({ ...current, [issueId]: targetId })),
+    [],
+  );
+  const latestActions = useRef({ updateIssue, mergeIssue });
+  useLayoutEffect(() => {
+    latestActions.current = { updateIssue, mergeIssue };
+  });
+  const updateIssueLatest = useCallback(
+    (issue: ProjectIssue, status: string, note: string) =>
+      void latestActions.current.updateIssue(issue, status, note),
+    [],
+  );
+  const mergeIssueLatest = useCallback(
+    (issue: ProjectIssue) => void latestActions.current.mergeIssue(issue),
+    [],
+  );
+
   if (loading && !ledger) {
     return (
       <div className="rounded-xl border border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">
@@ -585,265 +972,26 @@ export default function ProjectIssueLedgerPanel({
       </div>
 
       <div className="mt-4 space-y-3">
-        {visibleIssues.map((issue) => {
-          const isExpanded = expanded.has(issue.id);
-          const latest = issue.occurrences[issue.occurrences.length - 1];
-          const decisionValue = issue.decision_updated
-            ? issue.status
-            : "automatic";
-          return (
-            <article
-              key={issue.id}
-              className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800"
-            >
-              <button
-                type="button"
-                aria-label={`Review ${issue.title}`}
-                aria-expanded={isExpanded}
-                onClick={() =>
-                  setExpanded((current) => {
-                    const next = new Set(current);
-                    if (next.has(issue.id)) next.delete(issue.id);
-                    else next.add(issue.id);
-                    return next;
-                  })
-                }
-                className="flex w-full items-start gap-4 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-900/50"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-ui-meta font-semibold uppercase ${STATUS_STYLES[issue.status]}`}
-                    >
-                      {issue.status}
-                    </span>
-                    {issue.severity && (
-                      <span className="text-ui-meta font-medium uppercase text-ink-muted">
-                        {issue.severity}
-                      </span>
-                    )}
-                    {issue.section && (
-                      <span className="truncate text-ui-meta text-ink-muted">
-                        {issue.section}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="mt-1.5 text-sm font-medium text-gray-950 dark:text-gray-50">
-                    {issue.title}
-                  </h3>
-                  <p className="mt-1 text-ui-meta text-ink-muted">
-                    {issue.occurrences.length} observation
-                    {issue.occurrences.length === 1 ? "" : "s"} · first{" "}
-                    {formatDate(issueFirstObserved(issue))} · last{" "}
-                    {formatDate(issueLastObserved(issue))}
-                    {latest ? ` · ${latest.profile_name}` : ""}
-                  </p>
-                </div>
-                <span className="mt-1 text-xs text-gray-400">
-                  {isExpanded ? "Hide" : "Review"}
-                </span>
-              </button>
-
-              {isExpanded && (
-                <div className="border-t border-gray-200 bg-gray-50/60 px-4 py-4 dark:border-gray-800 dark:bg-gray-900/30">
-                  <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_15rem]">
-                    <div>
-                      <label
-                        htmlFor={`project-issue-note-${issue.id}`}
-                        className="text-ui-label font-medium text-gray-700 dark:text-gray-300"
-                      >
-                        Collection note or decision rationale
-                      </label>
-                      <textarea
-                        id={`project-issue-note-${issue.id}`}
-                        value={noteDrafts[issue.id] ?? issue.note}
-                        onChange={(event) =>
-                          setNoteDrafts((current) => ({
-                            ...current,
-                            [issue.id]: event.target.value,
-                          }))
-                        }
-                        rows={3}
-                        className="mt-1 w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-950"
-                        placeholder="This note persists across future reports."
-                      />
-                      <button
-                        type="button"
-                        disabled={
-                          pendingIssueId !== null ||
-                          (noteDrafts[issue.id] ?? issue.note) === issue.note
-                        }
-                        onClick={() =>
-                          void updateIssue(
-                            issue,
-                            decisionValue,
-                            noteDrafts[issue.id] ?? issue.note,
-                          )
-                        }
-                        className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label disabled:opacity-40 dark:border-gray-700"
-                      >
-                        Save note
-                      </button>
-                    </div>
-                    <div className="space-y-3">
-                      <label className="block text-ui-label font-medium text-gray-700 dark:text-gray-300">
-                        Lifecycle
-                        <select
-                          aria-label={`Lifecycle for ${issue.title}`}
-                          value={decisionValue}
-                          disabled={pendingIssueId !== null}
-                          onChange={(event) =>
-                            void updateIssue(
-                              issue,
-                              event.target.value,
-                              noteDrafts[issue.id] ?? issue.note,
-                            )
-                          }
-                          className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-950"
-                        >
-                          <option value="automatic">
-                            Follow report annotations
-                          </option>
-                          <option value="open">Open</option>
-                          <option value="addressed">Addressed</option>
-                          <option value="dismissed">Dismissed</option>
-                          <option value="regressed">Regressed</option>
-                        </select>
-                      </label>
-                      <p className="text-ui-meta leading-4 text-ink-muted">
-                        {issue.decision_updated
-                          ? `Collection decision updated ${formatDate(issue.decision_updated, true)}.`
-                          : "Based on your accept, reject, and done choices in the reports."}
-                      </p>
-                      {ledger && ledger.issues.length > 1 && (
-                        <div>
-                          <label
-                            className="text-ui-label font-medium text-gray-700 dark:text-gray-300"
-                            htmlFor={`merge-${issue.id}`}
-                          >
-                            Combine duplicate into
-                          </label>
-                          <select
-                            id={`merge-${issue.id}`}
-                            value={mergeTargets[issue.id] ?? ""}
-                            onChange={(event) =>
-                              setMergeTargets((current) => ({
-                                ...current,
-                                [issue.id]: event.target.value,
-                              }))
-                            }
-                            className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-950"
-                          >
-                            <option value="">Choose issue…</option>
-                            {ledger.issues
-                              .filter((candidate) => candidate.id !== issue.id)
-                              .map((candidate) => (
-                                <option key={candidate.id} value={candidate.id}>
-                                  {candidate.title}
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={
-                              !mergeTargets[issue.id] || pendingIssueId !== null
-                            }
-                            onClick={() => void mergeIssue(issue)}
-                            className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label disabled:opacity-40 dark:border-gray-700"
-                          >
-                            Combine
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-5 space-y-3">
-                    <h4 className="text-ui-meta font-semibold uppercase tracking-wide text-ink-muted">
-                      Report observations
-                    </h4>
-                    {[...issue.occurrences].reverse().map((occurrence) => {
-                      const run = runsById.get(occurrence.run_id);
-                      return (
-                        <div
-                          key={occurrence.key}
-                          className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-950"
-                        >
-                          <div className="flex flex-wrap items-start gap-2">
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-gray-900 dark:text-gray-100">
-                                {occurrenceLabel(occurrence, run)}
-                              </p>
-                              <p className="mt-0.5 text-ui-meta text-ink-muted">
-                                {formatDate(occurrence.observed_at, true)} ·{" "}
-                                {occurrence.profile_name} ·{" "}
-                                {occurrence.step_label}
-                                {occurrence.section
-                                  ? ` · ${occurrence.section}`
-                                  : ""}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => onOpenRun(occurrence.run_id)}
-                              className="rounded-md border border-gray-300 px-2 py-1 text-ui-label dark:border-gray-700"
-                            >
-                              Open report
-                            </button>
-                          </div>
-                          {occurrence.body && (
-                            <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-gray-600 dark:text-gray-400">
-                              {occurrence.body}
-                            </p>
-                          )}
-                          {occurrence.annotation_status && (
-                            <p className="mt-2 text-ui-meta text-ink-muted">
-                              Report annotation: {occurrence.annotation_status}
-                              {occurrence.annotation_note
-                                ? ` — ${occurrence.annotation_note}`
-                                : ""}
-                            </p>
-                          )}
-                          {occurrence.evidence.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {occurrence.evidence.map((evidence, index) => {
-                                const target = evidenceTarget(evidence);
-                                const label = sourceLabel(evidence);
-                                return target ? (
-                                  <button
-                                    key={`${label}-${index}`}
-                                    type="button"
-                                    aria-label={`Open ${label} from ${occurrenceLabel(occurrence, run)}`}
-                                    onClick={() =>
-                                      onOpenRun(occurrence.run_id, target)
-                                    }
-                                    className="rounded-md bg-gray-100 px-2 py-1 text-ui-label text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                                  >
-                                    {label}
-                                  </button>
-                                ) : (
-                                  <span
-                                    key={`${label}-${index}`}
-                                    title={
-                                      evidence.description || evidence.quote
-                                    }
-                                    className="rounded-md bg-gray-100 px-2 py-1 text-ui-meta text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-                                  >
-                                    {label}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </article>
-          );
-        })}
+        {visibleIssues.map((issue) => (
+          <IssueCard
+            key={issue.id}
+            issue={issue}
+            isExpanded={expanded.has(issue.id)}
+            noteDraft={noteDrafts[issue.id]}
+            mergeTarget={mergeTargets[issue.id]}
+            pending={pendingIssueId !== null}
+            allIssues={ledger?.issues}
+            runsById={runsById}
+            onOpenRun={onOpenRun}
+            onToggle={toggleExpanded}
+            onNoteChange={changeNoteDraft}
+            onMergeTargetChange={changeMergeTarget}
+            onUpdate={updateIssueLatest}
+            onMerge={mergeIssueLatest}
+            onContextMenu={issueMenu.onContextMenu}
+            onMenuKey={issueMenu.onMenuKey}
+          />
+        ))}
         {!loading && !error && visibleIssues.length === 0 && (
           <div className="rounded-xl border border-dashed border-gray-300 px-5 py-10 text-center dark:border-gray-700">
             <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -853,6 +1001,18 @@ export default function ProjectIssueLedgerPanel({
             </p>
           </div>
         )}
+        <ContextMenu
+          menu={issueMenu}
+          label={
+            issueMenu.target
+              ? `Actions for ${issueMenu.target.title}`
+              : "Finding actions"
+          }
+        >
+          {issueMenu.target && (
+            <FindingMenuItems actions={issueActions(issueMenu.target)} />
+          )}
+        </ContextMenu>
       </div>
     </section>
   );

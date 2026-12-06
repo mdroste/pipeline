@@ -21,9 +21,12 @@ const BACKGROUND_POLL_MS = 2500;
 export default function EnginesPanel({
   onSystemChange,
   onEngineStatusChange,
+  allowUninstall = true,
 }: {
   onSystemChange?: () => void;
   onEngineStatusChange?: (engines: EngineStatus[]) => void;
+  /** The setup guide installs and repairs only; Settings also removes. */
+  allowUninstall?: boolean;
 }) {
   const [engines, setEngines] = useState<EngineStatus[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -368,14 +371,16 @@ export default function EnginesPanel({
                       >
                         Repair
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => uninstall(engine.id)}
-                        disabled={actionBlocked}
-                        className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                      >
-                        Uninstall
-                      </button>
+                      {allowUninstall && (
+                        <button
+                          type="button"
+                          onClick={() => uninstall(engine.id)}
+                          disabled={actionBlocked}
+                          className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                        >
+                          Uninstall
+                        </button>
+                      )}
                     </>
                   ) : (
                     <button
@@ -429,8 +434,8 @@ export default function EnginesPanel({
                       className="text-xs text-blue-700 dark:text-blue-300"
                       role="status"
                     >
-                      Installation continues in the background if you leave
-                      Settings.
+                      Installation continues in the background if you leave this
+                      page.
                     </p>
                   )}
                   {(isBusy || (error && logLines.length > 0)) && (

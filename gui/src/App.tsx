@@ -4,6 +4,7 @@ import { useAppController } from "./hooks/useAppController";
 import ProviderLimitBanner from "./components/ProviderLimitBanner";
 import {
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -34,17 +35,19 @@ import { HistoryRunOpener } from "./hooks/app/historyRunOpener";
 import WindowControls from "./components/WindowControls";
 import { isMac, isWindows } from "./lib/platform";
 import { router } from "./lib/router";
+import { showsRunWorkspace } from "./lib/runInspector";
 import { confirmUpdateRestart } from "./lib/updateRestart";
 import { confirmDialog, notify } from "./components/DialogService";
 import { appEvents } from "./lib/appEvents";
 import type { QueuedRun } from "./lib/reviewTypes";
 import ReportIssueLink from "./components/ReportIssueLink";
 import { workbenchErrorMessage } from "./lib/workbenchError";
+import type { ReviewHandoff } from "./lib/workbench/releaseTypes";
 
 import {
   ReviewRunView,
   SettingsPage,
-  HomePage,
+  HomeRoute,
   TasksPage,
   ProjectIndexPage,
   AppSearch,
@@ -99,6 +102,10 @@ function AppShell() {
     taskId,
     discoveryId,
     automatePath,
+    automationView,
+    createAutomation,
+    openAutomations,
+    newAutomation,
     taskEntryRequest,
     setTasksDirty,
     setWorkflowDirty,
@@ -200,7 +207,6 @@ function AppShell() {
     retryResult,
     seenRuns,
     runningReviews,
-    continueRunKey,
     dismissRuns,
     cancelRun,
     activeRunPlan,
@@ -316,6 +322,45 @@ function AppShell() {
       ),
     );
   };
+  // The Workspace page is memoized, so a background review event that redraws
+  // the shell leaves it alone. Its callbacks keep one identity and call this
+  // render's handlers, as inline handlers made during this render would.
+  const workspaceHandlers = useRef({
+    openConversation,
+    handleNavigate,
+    openTask,
+    handleWorkspaceReviewHandoff,
+  });
+  useLayoutEffect(() => {
+    workspaceHandlers.current = {
+      openConversation,
+      handleNavigate,
+      openTask,
+      handleWorkspaceReviewHandoff,
+    };
+  });
+  const openWorkspaceConversation = useCallback(
+    (id: string) => workspaceHandlers.current.openConversation(id),
+    [],
+  );
+  const showAllWorkspaceProjects = useCallback(
+    () => void workspaceHandlers.current.handleNavigate("project-index"),
+    [],
+  );
+  const handleNewProjectRequest = useCallback(
+    () => setNewProjectRequest(0),
+    [setNewProjectRequest],
+  );
+  const openWorkspaceTasks = useCallback(
+    (session: string, id?: string) =>
+      void workspaceHandlers.current.openTask(session, id),
+    [],
+  );
+  const handOffWorkspaceReview = useCallback(
+    (handoff: ReviewHandoff) =>
+      void workspaceHandlers.current.handleWorkspaceReviewHandoff(handoff),
+    [],
+  );
 
   const setupReads = useMemo(createReviewSetupReads, [configVersion, page]);
   // The window itself never scrolls. Relative and clip contain visually hidden
@@ -464,6 +509,8 @@ function AppShell() {
           }}
           onNewConversation={newConversation}
           onNewProject={() => void createWorkspaceProject()}
+          onNewAutomation={() => void newAutomation()}
+          onOpenAutomationView={(view) => void openAutomations(view)}
           onOpenConversations={() =>
             waitingSession
               ? openConversation(waitingSession)
@@ -549,9 +596,14 @@ function AppShell() {
           )}
           <ConsoleWorkspace
             console={
-              // A finished report has its own Run log and Sources tabs.
+              // A finished report has its own Run log and Sources tabs, and
+              // a running or stopped review shows its log per step.
               page === "main" &&
               state.kind !== "done" &&
+              !(
+                hasCurrentRun &&
+                showsRunWorkspace(selectedRun, state, stageHistory)
+              ) &&
               (logs.length > 0 || selectedRun?.runId) ? (
                 <Console
                   key={selectedRun?.key ?? "review"}
@@ -577,21 +629,17 @@ function AppShell() {
                 }
               >
                 {page === "home" ? (
-                  <HomePage
+                  <HomeRoute
+                    runs={runQueue.runs}
+                    seenRuns={seenRuns}
+                    batchActive={batchActive}
                     projects={recentProjects}
                     projectsLoading={projectsLoading}
-                    hasCurrentReview={continueRunKey !== null || batchActive}
-                    reviewRunning={isRunning}
-                    runningReviews={runningReviews}
-                    onAssistant={newConversation}
+                    onOpenRun={(key) => void openRun(key)}
+                    onOpenConversation={openConversation}
                     onNewProject={() => void createWorkspaceProject()}
                     onOpenProject={(id) => void openWorkspaceProject(id)}
                     onNewReview={() => void handleNewRun()}
-                    onContinueReview={() =>
-                      continueRunKey
-                        ? void openRun(continueRunKey)
-                        : setPage(batchActive ? "batch" : "main")
-                    }
                     onNavigate={(next) => void handleNavigate(next)}
                     onSetUp={() => openGetStarted("setup")}
                     onExampleReview={() => openGetStarted("example")}
@@ -609,18 +657,16 @@ function AppShell() {
                   // through the shell, like the other review entry points.
                   <HistoryRunOpener.Provider value={openHistoryRun}>
                     <WorkspacePage
-                      onOpenConversation={openConversation}
-                      onAllProjects={() => void handleNavigate("project-index")}
+                      onOpenConversation={openWorkspaceConversation}
+                      onAllProjects={showAllWorkspaceProjects}
                       onSaveHandlerChange={registerWorkspaceSave}
                       entryTarget={workspaceEntry.target}
                       entryRequest={workspaceEntry.request}
                       entrySurface={workspaceEntry.surface}
                       newProjectRequest={newProjectRequest}
-                      onNewProjectRequestHandled={() => setNewProjectRequest(0)}
-                      onTasks={(session, id) => void openTask(session, id)}
-                      onReviewHandoff={(handoff) =>
-                        void handleWorkspaceReviewHandoff(handoff)
-                      }
+                      onNewProjectRequestHandled={handleNewProjectRequest}
+                      onTasks={openWorkspaceTasks}
+                      onReviewHandoff={handOffWorkspaceReview}
                     />
                   </HistoryRunOpener.Provider>
                 ) : page === "tasks" ? (
@@ -636,6 +682,8 @@ function AppShell() {
                     initialTaskId={taskId}
                     onDirtyChange={setTasksDirty}
                     initialAutomatePath={automatePath}
+                    initialView={automationView}
+                    initialCreate={createAutomation}
                     onConversation={async (id) => {
                       await openWorkspaceSession(id);
                     }}
@@ -751,6 +799,8 @@ function AppShell() {
                     runStartedAt={runStartedAt}
                     passTimes={passTimes}
                     reviewRouting={reviewRouting}
+                    logs={logs}
+                    usage={usage}
                     onCancel={() =>
                       selectedRun && void cancelReview(selectedRun)
                     }

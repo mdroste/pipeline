@@ -2,6 +2,8 @@ import { Icon } from "../../ui/icons";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import ResizeHandle from "../ResizeHandle";
 import type { ReportNavigationEntry } from "../../lib/reportNavigation";
+import { copyText } from "../../lib/clipboard";
+import { ContextMenu, MenuItem, useContextMenu } from "../../ui";
 interface Props {
   compact: boolean;
   contents: ReportNavigationEntry[];
@@ -32,6 +34,8 @@ export default function ReportContents({
   contentsOpen,
   setContentsOpen,
 }: Props) {
+  const entryMenu = useContextMenu<ReportNavigationEntry>();
+  const menuEntry = entryMenu.target;
   return (
     <>
       {/* Table of contents */}
@@ -74,6 +78,8 @@ export default function ReportContents({
               <li key={entry.id}>
                 <a
                   href={`#${anchorPrefix}${entry.id}`}
+                  onContextMenu={entryMenu.onContextMenu(entry)}
+                  onKeyDown={(event) => entryMenu.onMenuKey(entry, event)}
                   aria-current={
                     activeAnchor === anchorPrefix + entry.id
                       ? "location"
@@ -95,6 +101,27 @@ export default function ReportContents({
               </li>
             ))}
           </ul>
+          <ContextMenu menu={entryMenu} label="Contents entry actions">
+            {menuEntry && (
+              <>
+                <MenuItem
+                  onSelect={() => {
+                    // The entry's own link scrolls the report and moves focus
+                    // there, once the menu has handed focus back to the link.
+                    const link = entryMenu.anchor.current;
+                    requestAnimationFrame(() => link?.click());
+                  }}
+                >
+                  Go to
+                </MenuItem>
+                <MenuItem
+                  onSelect={() => void copyText(menuEntry.text, "heading")}
+                >
+                  Copy heading text
+                </MenuItem>
+              </>
+            )}
+          </ContextMenu>
           {!compact && (
             <ResizeHandle
               minRemaining={420}

@@ -31,21 +31,36 @@ pub(in crate::pipeline_config) fn migrate_renamed_builtin_ids(
         if destination.exists() {
             archive_retired_profile(profiles, renamed.old_id)?;
         } else {
-            let content = read_profile_file(&source)
-                .map_err(|error| format!("Failed to read '{}': {error}", source.display()))?;
+            let content = read_profile_file(&source).map_err(|error| {
+                format!(
+                    "Failed to read '{}': {error}",
+                    crate::file_viewer::display_path(&source)
+                )
+            })?;
             let content = match serde_json::from_str::<ProfileData>(&content) {
                 Ok(mut profile) if profile.name == renamed.old_name => {
                     profile.name = renamed.name.to_string();
                     serde_json::to_string_pretty(&profile).map_err(|error| {
-                        format!("Failed to serialize '{}': {error}", source.display())
+                        format!(
+                            "Failed to serialize '{}': {error}",
+                            crate::file_viewer::display_path(&source)
+                        )
                     })?
                 }
                 _ => content,
             };
-            restore_profile_bytes(&destination, content.as_bytes())
-                .map_err(|error| format!("Failed to write '{}': {error}", destination.display()))?;
-            fs::remove_file(&source)
-                .map_err(|error| format!("Failed to remove '{}': {error}", source.display()))?;
+            restore_profile_bytes(&destination, content.as_bytes()).map_err(|error| {
+                format!(
+                    "Failed to write '{}': {error}",
+                    crate::file_viewer::display_path(&destination)
+                )
+            })?;
+            fs::remove_file(&source).map_err(|error| {
+                format!(
+                    "Failed to remove '{}': {error}",
+                    crate::file_viewer::display_path(&source)
+                )
+            })?;
         }
         // Do not leave Settings pointing at the former ID.
         let _ = crate::settings::replace_active_profile_if(renamed.old_id, renamed.id);
@@ -53,7 +68,7 @@ pub(in crate::pipeline_config) fn migrate_renamed_builtin_ids(
     fs::write(&marker, b"paper-review-profile-ids\n").map_err(|error| {
         format!(
             "Failed to record the built-in profile rename '{}': {error}",
-            marker.display()
+            crate::file_viewer::display_path(&marker)
         )
     })
 }
@@ -83,7 +98,7 @@ pub(in crate::pipeline_config) fn archive_profile_file(
     fs::create_dir_all(&archive_dir).map_err(|error| {
         format!(
             "Failed to create retired-profile archive '{}': {error}",
-            archive_dir.display()
+            crate::file_viewer::display_path(&archive_dir)
         )
     })?;
     let destination = (1..=1000)
@@ -101,8 +116,8 @@ pub(in crate::pipeline_config) fn archive_profile_file(
     fs::rename(source, &destination).map_err(|error| {
         format!(
             "Failed to archive retired profile '{}' as '{}': {error}",
-            source.display(),
-            destination.display()
+            crate::file_viewer::display_path(source),
+            crate::file_viewer::display_path(&destination)
         )
     })
 }

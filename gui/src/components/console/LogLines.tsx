@@ -1,19 +1,74 @@
-import type { ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { MenuGroups, MenuItem } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import { copyText as copyWithNotice } from "../../lib/clipboard";
 import { fmtClock, isError, logLineClass } from "../../lib/consolePresentation";
 import type { LogEntry } from "../../lib/reviewRuntimeTypes";
 
 /**
+ * One line. Memoized: a flush that appends lines, or a parent's clock tick,
+ * leaves unchanged lines alone. Its output depends only on these props.
+ */
+const LogLine = memo(function LogLine({
+  entry,
+  timestamps,
+  onContextMenu,
+  onMenuKey,
+  copy,
+}: {
+  entry: LogEntry;
+  timestamps: boolean;
+  onContextMenu: (target: LogEntry) => (event: MouseEvent<HTMLElement>) => void;
+  onMenuKey: (target: LogEntry, event: KeyboardEvent<HTMLElement>) => boolean;
+  copy: (text: string) => void;
+}) {
+  return (
+    <span
+      data-error={isError(entry) ? "1" : undefined}
+      className={`group flex gap-2 ${logLineClass(entry)}`}
+      onContextMenu={onContextMenu(entry)}
+      onKeyDown={(event) => onMenuKey(entry, event)}
+    >
+      {timestamps && (
+        <span className="shrink-0 select-none text-gray-400 dark:text-gray-600">
+          {fmtClock(entry.t)}
+        </span>
+      )}
+      <span className="flex-1 min-w-0">{entry.line}</span>
+      <IconButton
+        label="Copy this line"
+        size="sm"
+        onClick={() => copy(entry.line)}
+        className="opacity-0 focus:opacity-100 group-hover:opacity-100"
+      >
+        <Icon name="copy" className="h-3.5 w-3.5" />
+      </IconButton>
+    </span>
+  );
+});
+
+/**
  * Log lines as the console draws them: coloured by level, with optional
  * clock times and a copy button per line. Errors carry `data-error` so a
- * view can scroll to the first one.
+ * view can scroll to the first one. Right-click a line to copy it, or every
+ * line the view shows.
  */
 export default function LogLines({
   lines,
   firstKey = 0,
   timestamps,
   copyText,
+  allText,
   children,
 }: {
   lines: LogEntry[];
@@ -21,33 +76,58 @@ export default function LogLines({
   firstKey?: number;
   timestamps: boolean;
   copyText: (text: string) => Promise<boolean> | void;
+  /** The text the view's own Copy button takes, for "Copy all lines". */
+  allText?: () => string;
   children?: ReactNode;
 }) {
+  const menu = useContextMenu<LogEntry>();
+  const target = menu.target;
+  // A stable copy action for the memoized lines that calls the latest
+  // `copyText`, as a handler made during the last render would.
+  const latestCopy = useRef(copyText);
+  useLayoutEffect(() => {
+    latestCopy.current = copyText;
+  });
+  const copy = useCallback((text: string) => {
+    void latestCopy.current(text);
+  }, []);
   return (
-    <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap">
-      {lines.map((entry, i) => (
-        <span
-          key={firstKey + i}
-          data-error={isError(entry) ? "1" : undefined}
-          className={`group flex gap-2 ${logLineClass(entry)}`}
-        >
-          {timestamps && (
-            <span className="shrink-0 select-none text-gray-400 dark:text-gray-600">
-              {fmtClock(entry.t)}
-            </span>
-          )}
-          <span className="flex-1 min-w-0">{entry.line}</span>
-          <IconButton
-            label="Copy this line"
-            size="sm"
-            onClick={() => void copyText(entry.line)}
-            className="opacity-0 focus:opacity-100 group-hover:opacity-100"
-          >
-            <Icon name="copy" className="h-3.5 w-3.5" />
-          </IconButton>
-        </span>
-      ))}
-      {children}
-    </pre>
+    <>
+      <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap">
+        {lines.map((entry, i) => (
+          <LogLine
+            key={firstKey + i}
+            entry={entry}
+            timestamps={timestamps}
+            onContextMenu={menu.onContextMenu}
+            onMenuKey={menu.onMenuKey}
+            copy={copy}
+          />
+        ))}
+        {children}
+      </pre>
+      <ContextMenu menu={menu} label="Log line actions">
+        {target && (
+          <MenuGroups
+            groups={[
+              [
+                <MenuItem
+                  onSelect={() => void copyWithNotice(target.line, "line")}
+                >
+                  Copy line
+                </MenuItem>,
+                allText && (
+                  <MenuItem
+                    onSelect={() => void copyWithNotice(allText(), "lines")}
+                  >
+                    Copy all lines
+                  </MenuItem>
+                ),
+              ],
+            ]}
+          />
+        )}
+      </ContextMenu>
+    </>
   );
 }

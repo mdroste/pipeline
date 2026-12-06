@@ -71,12 +71,13 @@ const MAX_CACHED_SOURCES: usize = 8;
 /// Pieces folded at one level and joined by single spaces. `starts[i]` is
 /// where piece `i` begins, so a match is attributed without a per-byte map.
 /// A piece's folded-to-original map is built the first time a match lands
-/// in it and then reused.
+/// in it and then reused, as are the text's word byte ranges.
 struct Scope {
     text: String,
     starts: Vec<usize>,
     mode: Fold,
     maps: Vec<OnceCell<Vec<usize>>>,
+    words: OnceCell<Vec<(usize, usize)>>,
 }
 
 impl Scope {
@@ -95,6 +96,7 @@ impl Scope {
             starts,
             mode,
             maps: pieces.iter().map(|_| OnceCell::new()).collect(),
+            words: OnceCell::new(),
         }
     }
 
@@ -106,6 +108,16 @@ impl Scope {
 
     fn map(&self, pieces: &[Piece<'_>], index: usize) -> &[usize] {
         self.maps[index].get_or_init(|| fold(pieces[index].text, self.mode).map)
+    }
+
+    /// The byte range of each of `tokens(&self.text)`, in order.
+    fn words(&self) -> &[(usize, usize)] {
+        self.words.get_or_init(|| {
+            tokens(&self.text)
+                .into_iter()
+                .map(|(start, word)| (start, start + word.len()))
+                .collect()
+        })
     }
 }
 
@@ -539,10 +551,11 @@ fn overlap(
     if width < MIN_OVERLAP_TOKENS {
         return None;
     }
-    let words = tokens(&scope.text);
+    let words = scope.words();
     if words.len() < width {
         return None;
     }
+    let word = |index: usize| &scope.text[words[index].0..words[index].1];
     let mut wanted: HashMap<&str, i64> = HashMap::new();
     for (_, token) in &wanted_tokens {
         *wanted.entry(token).or_default() += 1;
@@ -550,14 +563,15 @@ fn overlap(
     let mut window: HashMap<&str, i64> = HashMap::new();
     let mut shared = 0i64;
     let mut best = (0i64, 0usize);
-    for (index, (_, word)) in words.iter().enumerate() {
-        let count = window.entry(word).or_default();
+    for index in 0..words.len() {
+        let entering = word(index);
+        let count = window.entry(entering).or_default();
         *count += 1;
-        if *count <= wanted.get(word).copied().unwrap_or(0) {
+        if *count <= wanted.get(entering).copied().unwrap_or(0) {
             shared += 1;
         }
         if index >= width {
-            let leaving = words[index - width].1;
+            let leaving = word(index - width);
             let count = window.entry(leaving).or_default();
             if *count <= wanted.get(leaving).copied().unwrap_or(0) {
                 shared -= 1;
@@ -572,17 +586,12 @@ fn overlap(
         return None;
     }
     let start = words[best.1].0;
-    let (last_start, last_word) = words[best.1 + width - 1];
+    let last_end = words[best.1 + width - 1].1;
     Some(Outcome {
         status: PARTIAL,
         method: "overlap",
         reason: "paraphrase_suspected",
-        matched: Some(locate(
-            pieces,
-            scope,
-            (start, last_start + last_word.len()),
-            label,
-        )),
+        matched: Some(locate(pieces, scope, (start, last_end), label)),
     })
 }
 

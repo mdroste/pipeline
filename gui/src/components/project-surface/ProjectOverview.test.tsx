@@ -309,17 +309,6 @@ it("keeps a conversation-only project to its conversations and loads nothing", (
   );
 });
 
-it("shows an optional target date only when one is set", () => {
-  backend({});
-  const data = home();
-  data.settings.body.targetDate = "2099-01-15";
-  data.settings.body.targetLabel = "Resubmission";
-  mount(data);
-  expect(
-    screen.getByText(/^Resubmission · .*2099.* · in \d+ days$/),
-  ).toBeVisible();
-});
-
 it("checks the Git remote only when asked and shows what a coauthor pushed", async () => {
   const repository = {
     branch: "main",

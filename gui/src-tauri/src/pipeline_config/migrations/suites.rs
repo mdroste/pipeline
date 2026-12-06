@@ -46,10 +46,18 @@ pub(in crate::pipeline_config) fn refresh_stale_grant_review_suite(
     archive_retired_profile(profiles, id)?;
     let replacement = grant_review_profile();
     validate_profile_data(&replacement)?;
-    let json = serde_json::to_string_pretty(&replacement)
-        .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-    restore_profile_bytes(&path, json.as_bytes())
-        .map_err(|error| format!("Failed to write '{}': {error}", path.display()))?;
+    let json = serde_json::to_string_pretty(&replacement).map_err(|error| {
+        format!(
+            "Failed to serialize '{}': {error}",
+            crate::file_viewer::display_path(&path)
+        )
+    })?;
+    restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
+        format!(
+            "Failed to write '{}': {error}",
+            crate::file_viewer::display_path(&path)
+        )
+    })?;
     Ok(vec![id])
 }
 
@@ -94,10 +102,18 @@ pub(in crate::pipeline_config) fn refresh_stale_auto_review_suites(
             continue;
         }
         archive_retired_profile(profiles, id)?;
-        let json = serde_json::to_string_pretty(&replacement)
-            .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-        restore_profile_bytes(&path, json.as_bytes())
-            .map_err(|error| format!("Failed to write '{}': {error}", path.display()))?;
+        let json = serde_json::to_string_pretty(&replacement).map_err(|error| {
+            format!(
+                "Failed to serialize '{}': {error}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
+        restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
+            format!(
+                "Failed to write '{}': {error}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
         replaced.push(id);
     }
     Ok(replaced)
@@ -146,10 +162,18 @@ pub(in crate::pipeline_config) fn refresh_builtin_auto_review_contracts(
         if !validated_for_migration(&path, &profile, "structured-contract") {
             continue;
         }
-        let json = serde_json::to_string_pretty(&profile)
-            .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-        restore_profile_bytes(&path, json.as_bytes())
-            .map_err(|error| format!("Failed to update '{}': {error}", path.display()))?;
+        let json = serde_json::to_string_pretty(&profile).map_err(|error| {
+            format!(
+                "Failed to serialize '{}': {error}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
+        restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
+            format!(
+                "Failed to update '{}': {error}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
     }
     Ok(())
 }
@@ -180,10 +204,18 @@ pub(in crate::pipeline_config) fn compact_builtin_auto_review_prompts(
         if !validated_for_migration(&path, &profile, "compact-prompt") {
             continue;
         }
-        let json = serde_json::to_string_pretty(&profile)
-            .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-        restore_profile_bytes(&path, json.as_bytes())
-            .map_err(|error| format!("Failed to update '{}': {error}", path.display()))?;
+        let json = serde_json::to_string_pretty(&profile).map_err(|error| {
+            format!(
+                "Failed to serialize '{}': {error}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
+        restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
+            format!(
+                "Failed to update '{}': {error}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
     }
     Ok(())
 }
@@ -248,10 +280,18 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
             }
         }
         if changed && validated_for_migration(&path, &profile, "prompt-parsimony") {
-            let json = serde_json::to_string_pretty(&profile)
-                .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-            restore_profile_bytes(&path, json.as_bytes())
-                .map_err(|error| format!("Failed to update '{}': {error}", path.display()))?;
+            let json = serde_json::to_string_pretty(&profile).map_err(|error| {
+                format!(
+                    "Failed to serialize '{}': {error}",
+                    crate::file_viewer::display_path(&path)
+                )
+            })?;
+            restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
+                format!(
+                    "Failed to update '{}': {error}",
+                    crate::file_viewer::display_path(&path)
+                )
+            })?;
         }
     }
 
@@ -289,10 +329,18 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
             }
         }
         if changed && validated_for_migration(&path, &profile, "prompt-parsimony") {
-            let json = serde_json::to_string_pretty(&profile)
-                .map_err(|error| format!("Failed to serialize '{}': {error}", path.display()))?;
-            restore_profile_bytes(&path, json.as_bytes())
-                .map_err(|error| format!("Failed to update '{}': {error}", path.display()))?;
+            let json = serde_json::to_string_pretty(&profile).map_err(|error| {
+                format!(
+                    "Failed to serialize '{}': {error}",
+                    crate::file_viewer::display_path(&path)
+                )
+            })?;
+            restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
+                format!(
+                    "Failed to update '{}': {error}",
+                    crate::file_viewer::display_path(&path)
+                )
+            })?;
         }
     }
 

@@ -1,14 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import type { DepsReport } from "../../lib/settingsTypes";
-import { executionClient } from "../../lib/workbench/executionClient";
-import type {
-  DetectedToolchain,
-  ToolchainReport,
-} from "../../lib/workbench/toolchains";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { useEffect } from "react";
+import type { DetectedToolchain } from "../../lib/workbench/toolchains";
 import { Badge, Button } from "../../ui";
-import { pdfRows, REPLICATION_NOTE, TOOL_NOTES, type Tone } from "./guide";
 import ReportIssueLink from "../ReportIssueLink";
+import { TOOL_NOTES, TOOL_ORDER, type Tone } from "./guide";
+import type { GuideStatus } from "./useGuideStatus";
 
 function Row({
   tone,
@@ -25,8 +20,8 @@ function Row({
 }) {
   return (
     <li className="flex items-start gap-3 rounded-ui-md border border-line px-3 py-2.5">
-      <span className="mt-2">
-        <Badge kind={tone} label={status} />
+      <span aria-hidden="true" className="mt-2">
+        <Badge kind={tone} label="" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-ui-label">
@@ -57,49 +52,31 @@ function ToolRow({ tool }: { tool: DetectedToolchain }) {
   );
 }
 
-/** Runs read-only toolchain detection only when asked. */
+/**
+ * Lists the research programs projects can run, and which of them this
+ * computer has. Detection is read-only: it installs nothing and does not start
+ * Stata or MATLAB.
+ */
 export default function ToolsStep({
-  dependencies,
-  onOpenPdfSettings,
+  status: {
+    tools: { report, detecting, error },
+    detectTools,
+  },
   headingId,
-  goal = "project",
 }: {
-  dependencies: DepsReport | null;
-  onOpenPdfSettings: () => void;
+  status: GuideStatus;
   headingId: string;
-  goal?: "review" | "project";
 }) {
-  const [report, setReport] = useState<ToolchainReport | null>(null);
-  const [detecting, setDetecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const mounted = useRef(true);
+  // Look once when the step first opens; Check again repeats it.
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    if (!report && !detecting && !error) detectTools();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const detect = () => {
-    setDetecting(true);
-    setError(null);
-    executionClient
-      .detectToolchains(null)
-      .then((next) => {
-        if (!mounted.current) return;
-        if (next) setReport(next);
-        else setError("No result was returned.");
-      })
-      .catch((caught: unknown) => {
-        if (mounted.current) setError(workbenchErrorMessage(caught));
-      })
-      .finally(() => {
-        if (mounted.current) setDetecting(false);
-      });
-  };
-
-  const pdf = pdfRows(dependencies);
-
+  const found = report?.tools ?? [];
+  const missing = TOOL_ORDER.filter(
+    (kind) => !found.some((tool) => tool.kind === kind),
+  ).map((kind) => TOOL_NOTES[kind].name);
   return (
     <section aria-labelledby={headingId} className="space-y-4">
       <div>
@@ -108,79 +85,68 @@ export default function ToolsStep({
           tabIndex={-1}
           className="text-ui-body font-semibold outline-none"
         >
-          {goal === "review"
-            ? "Reading your document"
-            : "Tools on this computer"}
+          Tools for your projects
         </h3>
         <p className="mt-1 text-ui-label text-ink-muted">
-          {goal === "review" ? (
-            "Choose a PDF reading method during review setup. Preview a page to check equations, tables, or scans before starting."
-          ) : (
-            <>
-              Pipeline can run scripts in a project and record the software
-              versions they used. {REPLICATION_NOTE}
-            </>
-          )}
+          In a project, Pipeline can build your paper and run your analysis with
+          the programs already on this computer, and record the versions each
+          run used. It doesn't install them.
         </p>
       </div>
-      {goal === "project" && (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" disabled={detecting} onClick={detect}>
-              {detecting
-                ? "Checking this computer…"
-                : report
-                  ? "Check again"
-                  : "Check this computer"}
-            </Button>
-            {!report && (
-              <span className="text-ui-meta text-ink-muted">
-                Finds installed programs for optional script checks.
-              </span>
-            )}
-          </div>
-          {error && (
-            <p role="alert" className="text-ui-label text-danger">
-              The check did not finish: {error}
-              <ReportIssueLink />
-            </p>
-          )}
-          {report && (
-            <div className="space-y-3" aria-live="polite">
-              {report.tools.length > 0 && (
-                <ul aria-label="Tools found" className="space-y-2">
-                  {report.tools.map((tool) => (
-                    <ToolRow key={`${tool.kind}:${tool.path}`} tool={tool} />
-                  ))}
+
+      {error && (
+        <p role="alert" className="text-ui-label text-danger">
+          The check did not finish: {error}
+          <ReportIssueLink />
+        </p>
+      )}
+
+      <div aria-live="polite" aria-busy={detecting || undefined}>
+        {detecting && !report ? (
+          <p role="status" className="text-ui-label text-ink-muted">
+            Looking for research tools on this computer…
+          </p>
+        ) : (
+          report && (
+            <div className="space-y-3">
+              {found.length > 0 && (
+                <ul aria-label="Research tools" className="space-y-2">
+                  {TOOL_ORDER.flatMap((kind) =>
+                    found
+                      .filter((tool) => tool.kind === kind)
+                      .map((tool) => (
+                        <ToolRow
+                          key={`${tool.kind}:${tool.path}`}
+                          tool={tool}
+                        />
+                      )),
+                  )}
                 </ul>
               )}
               <p className="text-ui-label text-ink-muted">
-                {report.tools.length > 0
-                  ? "If a program is missing, you can still enter its path when you set up a local check."
-                  : "No research tools were found. You can still enter a program's path when you set up a local check."}
+                {missing.length > 0 && (
+                  <>
+                    {found.length ? "Not found" : "No research tools found"}:{" "}
+                    {missing.join(", ")}.{" "}
+                  </>
+                )}
+                You can still use a program Pipeline didn't find: enter its path
+                when you set up a run in a project.
               </p>
-              <p className="text-ui-meta text-ink-muted">{report.boundary}</p>
             </div>
-          )}
-        </>
-      )}
-      <div>
-        <h4 className="text-ui-label font-semibold">Reading PDFs</h4>
-        {pdf.length ? (
-          <ul aria-label="PDF tools" className="mt-2 space-y-2">
-            {pdf.map((row) => (
-              <Row key={row.name} {...row} />
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-1 text-ui-meta text-ink-muted">
-            PDF tool status appears after Pipeline checks its connections.
-          </p>
+          )
         )}
-        <Button variant="link" className="mt-2" onClick={onOpenPdfSettings}>
-          PDF reading settings
-        </Button>
       </div>
+
+      {report && (
+        <p className="text-ui-meta text-ink-muted">{report.boundary}</p>
+      )}
+
+      {(report || error) && (
+        <Button disabled={detecting} onClick={detectTools}>
+          {detecting ? "Checking this computer…" : "Check again"}
+        </Button>
+      )}
     </section>
   );
 }

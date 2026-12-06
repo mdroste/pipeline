@@ -57,23 +57,26 @@ http-body-util = "0.1"
 bytes = "1"
 mxc-sdk = { version = "=1.0.1", default-features = false }
 tempfile = "3"
-dirs = "6"
+dirs = "7"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10.4"
 regex = "1"
+memchr = "2"
 quick-xml = "0.41"
 sha2 = "0.10"
-pulldown-cmark = "0.13.5"
-reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+pulldown-cmark = { version = "0.13.5", default-features = false, features = ["html"] }
+# Same reqwest and TLS stack as tauri-plugin-updater: one reqwest, ring as the
+# only crypto provider (installed by `http_client::builder`), OS trust roots.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 base64 = "0.22"
 minisign-verify = "0.3"
 aes-gcm = "0.11"
 getrandom = "0.4"
 flate2 = "1"
 tar = "0.4"
-fs2 = "0.4"
-zip = { version = "9", default-features = false, features = ["deflate"] }
-rusqlite = { version = "0.41.0", features = ["backup", "bundled"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+rusqlite = { version = "0.41.0", default-features = false, features = ["backup", "bundled"] }
 lopdf = { version = "0.46", default-features = false }
 trash = "5.2"
 tiff = "0.11"

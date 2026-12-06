@@ -10,7 +10,6 @@ import {
   documentRole,
   type DocumentType,
 } from "../lib/documentTypes";
-import { projectKinds } from "../lib/workspaceNavigation";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import {
@@ -45,7 +44,6 @@ export default function WorkspaceProjectDialog({
   const {
     workspaceClient,
     researchClient,
-    projectClient,
     harnessClient,
     choose: open,
     embeddedDialogs,
@@ -60,8 +58,6 @@ export default function WorkspaceProjectDialog({
   const [scanNotice, setScanNotice] = useState("");
   const [paper, setPaper] = useState<string | null>(null);
   const [documentType, setDocumentType] = useState<DocumentType>("paper");
-  const [kind, setKind] = useState("");
-  const kindSaved = useRef(false);
   const [access, setAccess] = useState<AssistantAccess>("inspect");
   const accessChosen = useRef(false);
   const accessSaved = useRef(false);
@@ -137,15 +133,6 @@ export default function WorkspaceProjectDialog({
           operationId: `project-access-${crypto.randomUUID()}`,
         });
         accessSaved.current = true;
-      }
-      if (documentType === "paper" && kind && !kindSaved.current) {
-        const home = await projectClient.home(workspace.id);
-        await projectClient.mutate(workspace.id, {
-          action: "saveHome",
-          expectedRevision: home.settings.revision,
-          settings: { ...home.settings.body, kind },
-        });
-        kindSaved.current = true;
       }
       if (paper && !paperImported.current) {
         await researchClient.importPaper({
@@ -249,30 +236,6 @@ export default function WorkspaceProjectDialog({
             disabled={busy || Boolean(created.current)}
           />
         </label>
-        {documentType === "paper" && (
-          <details>
-            <summary className="text-ui-label cursor-pointer">
-              Publication details
-            </summary>
-            <label className="block text-ui-label">
-              Kind of paper <span className="text-gray-500">(optional)</span>
-              <select
-                aria-label="Kind of paper"
-                className={`${field} mt-1`}
-                value={kind}
-                onChange={(event) => setKind(event.target.value)}
-                disabled={busy || kindSaved.current}
-              >
-                <option value="">Not set</option>
-                {projectKinds.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </details>
-        )}
         <div className="text-xs">
           <span className="block">
             Folder <span className="text-gray-500">(required)</span>

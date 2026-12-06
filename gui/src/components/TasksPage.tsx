@@ -6,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -28,6 +29,8 @@ import { ResearchStatus, Status } from "./tasks/shared";
 import PageHeader from "../ui/PageHeader";
 import ProjectBreadcrumb from "./ProjectBreadcrumb";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
+import { router, type AutomationView } from "../lib/router";
+import { useNavRailSlot } from "./nav-rail/navRailSlot";
 import "./TasksPage.css";
 import ReportIssueLink from "./ReportIssueLink";
 const MissionDetail = lazy(() => import("./research-missions/Detail"));
@@ -43,6 +46,8 @@ export default function TasksPage({
   initialTaskId,
   initialDiscoveryId,
   initialAutomatePath,
+  initialView,
+  initialCreate = false,
 }: {
   entryRequest?: number;
   initialSessionId?: string | null;
@@ -52,6 +57,10 @@ export default function TasksPage({
   initialDiscoveryId?: string | null;
   /** Open the builder prefilled to automate this input file. */
   initialAutomatePath?: string | null;
+  /** The tab to open on; omitted = Active. */
+  initialView?: AutomationView;
+  /** Open the starting points for a new automation. */
+  initialCreate?: boolean;
 }) {
   const { route } = useRouteSnapshot();
   const [filters, setFilters] = useState({
@@ -66,8 +75,15 @@ export default function TasksPage({
     setFilters((old) => ({ ...old, [key]: value }));
     setOffset(0);
   };
-  const [view, setView] = useState("active");
-  const views = ["active", "scheduled", "history"];
+  const [view, setView] = useState<AutomationView>(initialView ?? "active");
+  const views: AutomationView[] = ["active", "scheduled", "history"];
+  // Type and status filters differ between schedules and runs.
+  const showView = (id: AutomationView) => {
+    setView(id);
+    if ((id === "scheduled") !== (view === "scheduled"))
+      setFilters((old) => ({ ...old, kind: "", state: "" }));
+    setOffset(0);
+  };
   const tabList = useTabList(
     views,
     view,
@@ -75,10 +91,7 @@ export default function TasksPage({
       void leaveSetup().then((ok) => {
         if (!ok) return;
         setCreating(false);
-        setView(id);
-        if ((id === "scheduled") !== (view === "scheduled"))
-          setFilters((old) => ({ ...old, kind: "", state: "" }));
-        setOffset(0);
+        showView(id);
       });
     },
     "manual",
@@ -95,9 +108,11 @@ export default function TasksPage({
         ? { kind: "task", id: initialTaskId }
         : null,
   );
-  const [creating, setCreating] = useState(
-    Boolean((initialSessionId || initialAutomatePath) && !initialTaskId),
+  const opensSetup = Boolean(
+    initialCreate ||
+    ((initialSessionId || initialAutomatePath) && !initialTaskId),
   );
+  const [creating, setCreating] = useState(opensSetup);
   const contentRef = useRef<HTMLDivElement>(null);
   const handleDirtyChange = useCallback(
     (dirty: boolean) => {
@@ -173,15 +188,12 @@ export default function TasksPage({
         ? { kind: "task", id: initialTaskId }
         : null;
     setSelected(null);
-    setCreating(
-      Boolean((initialSessionId || initialAutomatePath) && !initialTaskId),
-    );
-    setView("active");
+    setCreating(opensSetup);
+    showView(initialView ?? "active");
     setUseEntryContext(true);
-    setOffset(0);
     void refresh();
-    // Only new entry identities replace local selection; refresh is kept current
-    // by the subscription effect below.
+    // Only new entry identities replace local selection; a later refresh
+    // identity refreshes through the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     entryRequest,
@@ -189,18 +201,37 @@ export default function TasksPage({
     initialSessionId,
     initialAutomatePath,
     initialDiscoveryId,
+    initialView,
+    initialCreate,
   ]);
+  // Events queue a refresh with the current view and filters. The listeners
+  // stay subscribed while those change, so typing a filter doesn't unlisten
+  // and relisten four events on every key.
+  const latestRefresh = useRef(refresh);
+  useLayoutEffect(() => {
+    latestRefresh.current = refresh;
+  });
+  const queuedRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshedOnEntry = useRef(false);
+  useEffect(() => {
+    // The entry effect above has already refreshed for the first render.
+    if (!refreshedOnEntry.current) {
+      refreshedOnEntry.current = true;
+      return;
+    }
+    if (queuedRefresh.current) clearTimeout(queuedRefresh.current);
+    queuedRefresh.current = null;
+    void refresh();
+  }, [refresh]);
   useEffect(() => {
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
     const queue = () => {
-      if (!disposed && !timer)
-        timer = setTimeout(() => {
-          timer = null;
-          if (!disposed) void refresh();
+      if (!disposed && !queuedRefresh.current)
+        queuedRefresh.current = setTimeout(() => {
+          queuedRefresh.current = null;
+          if (!disposed) void latestRefresh.current();
         }, 180);
     };
-    void refresh();
     const listeners = [
       "tasks:changed",
       "missions:changed",
@@ -210,17 +241,34 @@ export default function TasksPage({
     return () => {
       disposed = true;
       refreshVersion.current++;
-      if (timer) clearTimeout(timer);
+      if (queuedRefresh.current) clearTimeout(queuedRefresh.current);
+      queuedRefresh.current = null;
       for (const unlisten of listeners) void unlisten.then((f) => f());
       void errors.then((f) => f());
     };
-  }, [refresh]);
+  }, []);
   useEffect(() => {
     void taskClient
       .background()
       .then(setBackground)
       .catch((e) => setError(String(e)));
   }, []);
+  // The sidebar marks the open tab, and a relaunch returns to it.
+  const setRailReport = useNavRailSlot()?.setAutomations;
+  useEffect(() => {
+    setRailReport?.({ view, creating });
+  }, [setRailReport, view, creating]);
+  useEffect(() => () => setRailReport?.(null), [setRailReport]);
+  useEffect(() => {
+    const current = router.route;
+    if (current.page !== "tasks") return;
+    const { view: _view, create: _create, ...entry } = current;
+    router.remember({
+      ...entry,
+      ...(view !== "active" ? { view } : {}),
+      ...(creating ? { create: true } : {}),
+    });
+  }, [view, creating]);
   const create = () => {
     setUseEntryContext(false);
     setCreationRequest((value) => value + 1);

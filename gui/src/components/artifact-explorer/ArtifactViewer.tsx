@@ -46,7 +46,7 @@ export const Viewer = memo(function Viewer({
         <PdfReader
           documentKey={`${runId}:${entry?.rel_path}`}
           title={entry?.label ?? "PDF artifact"}
-          load={() => artifactClient.pdfBytes(runId, entry?.rel_path)}
+          load={() => artifactClient.pdfRaw(runId, entry?.rel_path)}
           fallback={
             <PdfView
               key={`${runId}:${entry?.rel_path}`}

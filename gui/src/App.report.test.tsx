@@ -131,11 +131,14 @@ it("closes the console once the report opens and hands it the log", async () => 
     expect(await screen.findByText("Report run-b · 1 log lines")).toBeVisible();
     expect(screen.queryByTestId("console-panel")).not.toBeInTheDocument();
 
-    // A review still running keeps the console.
+    // A review still running shows its log per step on the run page.
     await act(async () => {
       await router.navigate({ page: "main", runKey: "c" });
     });
-    expect(await screen.findByTestId("console-panel")).toBeVisible();
+    expect(
+      await screen.findByRole("complementary", { name: "Review steps" }),
+    ).toBeVisible();
+    expect(screen.queryByTestId("console-panel")).not.toBeInTheDocument();
   } finally {
     localStorage.clear();
   }

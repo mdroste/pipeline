@@ -387,3 +387,48 @@ it("regenerates a title on request and refreshes it from a background title even
   await screen.findByRole("heading", { name: "Automatic title" });
   expect(mocks.sendTurn).not.toHaveBeenCalled();
 });
+
+it("leaves a conversation that was opened and never used out of the sidebar", async () => {
+  mocks.listSessions.mockImplementation(async () => ({
+    sessions: [
+      { ...snapshot.session, started: false },
+      {
+        ...snapshot.session,
+        id: "earlier",
+        title: "Earlier discussion",
+        started: true,
+      },
+    ],
+  }));
+  await mount();
+  const list = screen.getByRole("navigation", { name: "Conversations" });
+  await within(list).findByText("Earlier discussion");
+  // The open conversation is still on screen; only its row is left out.
+  expect(within(list).queryByText("Policy discussion")).not.toBeInTheDocument();
+});
+
+it("lists the open conversation once it has a message, before the list reloads", async () => {
+  snapshot = {
+    ...snapshot,
+    turns: [
+      {
+        id: "turn-1",
+        bindingId: "binding",
+        clientSubmissionId: "submission",
+        providerTurnId: null,
+        state: "completed",
+        error: null,
+        createdAt: "now",
+        updatedAt: "now",
+        terminalAt: "now",
+      },
+    ],
+  };
+  // The list was read before the first message.
+  mocks.listSessions.mockImplementation(async () => ({
+    sessions: [{ ...snapshot.session, started: false }],
+  }));
+  await mount();
+  const list = screen.getByRole("navigation", { name: "Conversations" });
+  await within(list).findByText("Policy discussion");
+});

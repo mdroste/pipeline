@@ -317,7 +317,7 @@ pub(super) async fn run_parallel_wave(
                     _permit,
                     super::parallel_prepare::PreparedUnit {
                         output_schema,
-                        resolved,
+                        mut resolved,
                         shared_context,
                         task_write_dir,
                         tools,
@@ -334,7 +334,8 @@ pub(super) async fn run_parallel_wave(
                     .map(|_| crate::pipeline::editorial::Inputs {
                         paper_path: resolved.paper_text_path.clone(),
                         orientation_path: resolved.orientation_path.clone(),
-                        prior_outputs: resolved.prior_outputs.clone(),
+                        // Nothing reads them from `resolved` after this.
+                        prior_outputs: std::mem::take(&mut resolved.prior_outputs),
                         view_dir: resolved._view.path().to_path_buf(),
                     });
                 let task_cwd = if resolved.source_path.is_empty() {

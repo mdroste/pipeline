@@ -13,6 +13,9 @@ import GetStartedHost from "./GetStartedHost";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: () => Promise.resolve(() => {}),
+}));
 
 const dep = (overrides: Partial<DepStatus>): DepStatus => ({
   name: "Claude CLI",
@@ -79,6 +82,25 @@ function respond(command: string) {
       });
     case "workbench_detect_toolchains":
       return Promise.resolve(toolchains);
+    case "list_engines":
+      return Promise.resolve([
+        {
+          id: "paddleocr-vl-parser",
+          label: "PaddleOCR-VL 1.6 Full Parser",
+          description: "Reads PDFs on this computer.",
+          installed: false,
+          version: "",
+          entry_path: "",
+          system_path: "",
+          est_download_mb: 2900,
+          est_disk_mb: 3800,
+          managed_stack_mb: 0,
+          installing: false,
+          install_progress: null,
+        },
+      ]);
+    case "install_engine":
+      return Promise.resolve();
     default:
       return Promise.reject(new Error(`unexpected ${command}`));
   }
@@ -107,18 +129,31 @@ beforeEach(() => {
   invoke.mockReset().mockImplementation(respond);
 });
 
+const step = (name: string) =>
+  within(screen.getByRole("dialog")).getByRole("heading", { name });
+
 describe("Get started sheet", () => {
   it("opens once on a first launch and stays closed after it is dismissed", async () => {
     const user = userEvent.setup();
     const { unmount } = renderHost();
     const dialog = await sheet();
     expect(
-      within(dialog).getByRole("heading", { name: "Choose your first task" }),
+      within(dialog).getByRole("heading", { name: "Models" }),
     ).toBeVisible();
-    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .filter((button) => /^\d\. /.test(button.textContent ?? ""))
+        .map((button) => button.textContent),
+    ).toEqual([
+      "1. Models",
+      "2. Reading PDFs",
+      "3. Project tools",
+      "4. Try it out",
+    ]);
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: "Check models" }),
+        within(dialog).getByRole("button", { name: "Next: Reading PDFs" }),
       ).toHaveFocus(),
     );
     await user.keyboard("{Escape}");
@@ -147,9 +182,6 @@ describe("Get started sheet", () => {
     const navigate = vi.spyOn(router, "navigate").mockResolvedValue(true);
     renderHost();
     const dialog = await sheet();
-    await user.click(
-      within(dialog).getByRole("button", { name: /^Review a document/ }),
-    );
     const list = within(dialog).getByRole("list", {
       name: "Model connections",
     });
@@ -159,11 +191,8 @@ describe("Get started sheet", () => {
     expect(within(list).getByText("Installed and signed in")).toBeVisible();
     expect(within(list).getByText("Saved: Anthropic")).toBeVisible();
     expect(within(list).getByText("Not running")).toBeVisible();
-    expect(
-      within(dialog).queryByText(/Conversations and Reviews/i),
-    ).not.toBeInTheDocument();
     expect(within(dialog).getByRole("status")).toHaveTextContent(
-      "You're ready to get started.",
+      /A model is connected/,
     );
 
     await user.click(
@@ -181,35 +210,54 @@ describe("Get started sheet", () => {
     navigate.mockRestore();
   });
 
-  it("checks this computer only when asked and explains what each tool enables", async () => {
+  it("explains how reviews read PDFs and installs the Full Parser in place", async () => {
     const user = userEvent.setup();
     renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: /^Start a project/ }),
+      within(dialog).getByRole("button", { name: "Next: Reading PDFs" }),
     );
+    expect(step("Reading PDFs")).toHaveFocus();
+    // The fixture settings chose the selected model in Settings.
+    await waitFor(() =>
+      expect(within(dialog).getByRole("status")).toHaveTextContent(
+        "Reviews read PDFs with your selected model.",
+      ),
+    );
+    const methods = within(dialog).getByRole("list", {
+      name: "Ways to read a PDF",
+    });
+    expect(within(methods).getByText("Full Parser")).toBeVisible();
+    expect(within(methods).getByText("pdftotext")).toBeVisible();
+
     await user.click(
-      within(dialog).getByRole("button", { name: "3. Optional tools" }),
+      await within(dialog).findByRole("button", {
+        name: /Install \(~2\.9 GB\)/,
+      }),
     );
-    expect(
-      within(dialog).getByRole("heading", { name: "Tools on this computer" }),
-    ).toHaveFocus();
+    expect(invoke).toHaveBeenCalledWith("install_engine", {
+      engineId: "paddleocr-vl-parser",
+    });
+    expect(invoke).not.toHaveBeenCalledWith("save_settings", expect.anything());
+  });
+
+  it("looks for project tools when the step opens and explains each one", async () => {
+    const user = userEvent.setup();
+    renderHost();
+    const dialog = await sheet();
     expect(invoke).not.toHaveBeenCalledWith(
       "workbench_detect_toolchains",
       expect.anything(),
     );
-    const pdf = within(dialog).getByRole("list", { name: "PDF tools" });
-    expect(within(pdf).getByText(/PDF text tools/)).toBeVisible();
-    expect(within(pdf).getByText(/Full Parser/)).toBeVisible();
-
     await user.click(
-      within(dialog).getByRole("button", { name: "Check this computer" }),
+      within(dialog).getByRole("button", { name: "3. Project tools" }),
     );
+    expect(step("Tools for your projects")).toHaveFocus();
     expect(invoke).toHaveBeenCalledWith("workbench_detect_toolchains", {
       workspaceId: null,
     });
     const tools = await within(dialog).findByRole("list", {
-      name: "Tools found",
+      name: "Research tools",
     });
     expect(within(tools).getByText("Python 3.12")).toBeVisible();
     expect(within(tools).getByText("/usr/bin/python3")).toBeVisible();
@@ -218,45 +266,127 @@ describe("Get started sheet", () => {
         /Run Python scripts in your project’s environment/,
       ),
     ).toBeVisible();
-    expect(within(dialog).getByText(/If a program is missing/)).toBeVisible();
+    // Tools that weren't found are named once, together.
+    expect(
+      within(dialog).getByText(
+        /Not found: TeX, Stata, R, Jupyter, Julia, Quarto, MATLAB\./,
+      ),
+    ).toBeVisible();
     expect(within(dialog).getByText(/Detection looked only/)).toBeVisible();
+
+    // Moving between steps doesn't look again.
+    await user.click(within(dialog).getByRole("button", { name: "Back" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next: Project tools" }),
+    );
+    expect(
+      invoke.mock.calls.filter(
+        ([name]) => name === "workbench_detect_toolchains",
+      ),
+    ).toHaveLength(1);
   });
 
-  it("preserves the task and step while visiting Settings", async () => {
+  it("ends with a summary and the example review and project", async () => {
     const user = userEvent.setup();
-    const navigate = vi.spyOn(router, "navigate").mockResolvedValue(true);
     const { props } = renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: /^Start a project/ }),
+      within(dialog).getByRole("button", { name: "3. Project tools" }),
     );
+    await within(dialog).findByRole("list", { name: "Research tools" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next: Try it out" }),
+    );
+    expect(step("Try it out")).toHaveFocus();
+    const summary = within(dialog).getByRole("list", { name: "Setup summary" });
+    await waitFor(() =>
+      expect(summary).toHaveTextContent("Models · Claude Code, API keys"),
+    );
+    expect(summary).toHaveTextContent(
+      "Reading PDFs · With your selected model",
+    );
+    expect(summary).toHaveTextContent("Project tools · Found Python");
+
+    await user.click(
+      within(summary).getByRole("button", { name: "Change Reading PDFs" }),
+    );
+    expect(step("Reading PDFs")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "4. Try it out" }),
+    );
+
     await user.click(
       within(dialog).getByRole("button", {
-        name: /(?:Connect|Manage) ChatGPT in Settings/,
+        name: /^Explore an example project/,
       }),
     );
+    expect(
+      screen.queryByRole("dialog", { name: "Get started with Pipeline" }),
+    ).toBeNull();
+    expect(readGetStarted()?.dismissedAt).toEqual(expect.any(String));
+    expect(props.onNewProject).not.toHaveBeenCalled();
+  });
+
+  it("finishes with Done and starts the researcher's own work from the end", async () => {
+    const user = userEvent.setup();
+    const { props } = renderHost();
+    const dialog = await sheet();
+    await user.click(
+      within(dialog).getByRole("button", { name: "4. Try it out" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "New review" }),
+    );
+    expect(props.onNewReview).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(readGetStarted()?.dismissedAt).toEqual(expect.any(String));
+
+    act(() => openGetStarted());
+    await user.click(
+      within(await sheet()).getByRole("button", { name: "Done" }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("preserves the step while visiting Settings", async () => {
+    const user = userEvent.setup();
+    const navigate = vi.spyOn(router, "navigate").mockResolvedValue(true);
+    renderHost();
+    const dialog = await sheet();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next: Reading PDFs" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "PDF settings" }),
+    );
+    expect(navigate).toHaveBeenCalledWith({
+      page: "settings",
+      section: "extraction",
+      targetId: "workflow-extraction",
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Continue setting up Pipeline.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Return to setup" }));
     expect(
-      within(await sheet()).getByRole("heading", { name: "Models" }),
+      within(await sheet()).getByRole("heading", { name: "Reading PDFs" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Create project" }));
-    expect(props.onNewProject).toHaveBeenCalledOnce();
     expect(readGetStarted()).toMatchObject({
       step: 1,
-      goal: "project",
       pendingSettings: false,
     });
     expect(invoke).not.toHaveBeenCalledWith("save_settings", expect.anything());
     navigate.mockRestore();
   });
 
-  it("opens the example review and returns to the same step", async () => {
+  it("opens the example review from the end and returns to the same step", async () => {
     const user = userEvent.setup();
     renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: "Explore an example review" }),
+      within(dialog).getByRole("button", { name: "4. Try it out" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /^See an example review/ }),
     );
     const example = await screen.findByRole("dialog", {
       name: "Example review",
@@ -268,11 +398,39 @@ describe("Get started sheet", () => {
       within(example).getByRole("button", { name: "Back to setup" }),
     );
     expect(
-      within(await sheet()).getByRole("heading", {
-        name: "Choose your first task",
-      }),
+      within(await sheet()).getByRole("heading", { name: "Try it out" }),
     ).toBeVisible();
     // Visiting the example is not a dismissal.
     expect(readGetStarted()?.dismissedAt ?? null).toBeNull();
+  });
+
+  it("keeps the tool check across a visit to the example review", async () => {
+    const user = userEvent.setup();
+    renderHost();
+    const dialog = await sheet();
+    await user.click(
+      within(dialog).getByRole("button", { name: "3. Project tools" }),
+    );
+    await within(dialog).findByRole("list", { name: "Research tools" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next: Try it out" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /^See an example review/ }),
+    );
+    await user.click(
+      within(
+        await screen.findByRole("dialog", { name: "Example review" }),
+      ).getByRole("button", { name: "Back to setup" }),
+    );
+    const summary = within(await sheet()).getByRole("list", {
+      name: "Setup summary",
+    });
+    expect(summary).toHaveTextContent("Project tools · Found Python");
+    expect(
+      invoke.mock.calls.filter(
+        ([name]) => name === "workbench_detect_toolchains",
+      ),
+    ).toHaveLength(1);
   });
 });

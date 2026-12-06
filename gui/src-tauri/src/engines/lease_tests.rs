@@ -11,7 +11,7 @@ fn detached_extraction_owner_keeps_maintenance_locked() {
         .write(true)
         .open(&path)
         .unwrap();
-    fs2::FileExt::try_lock_exclusive(&lock).unwrap();
+    std::fs::File::try_lock(&lock).unwrap();
     let lease = std::sync::Arc::new(InstallGuard {
         lock_file: lock,
         installing: false,
@@ -22,9 +22,9 @@ fn detached_extraction_owner_keeps_maintenance_locked() {
         .write(true)
         .open(&path)
         .unwrap();
-    assert!(fs2::FileExt::try_lock_exclusive(&maintenance).is_err());
+    assert!(std::fs::File::try_lock(&maintenance).is_err());
     drop(lease); // cancellation drops the caller; the blocking worker remains.
-    assert!(fs2::FileExt::try_lock_exclusive(&maintenance).is_err());
+    assert!(std::fs::File::try_lock(&maintenance).is_err());
     drop(sidecar);
-    fs2::FileExt::try_lock_exclusive(&maintenance).unwrap();
+    std::fs::File::try_lock(&maintenance).unwrap();
 }

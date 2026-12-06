@@ -8,6 +8,8 @@ import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { ResearchNote } from "../../lib/workbench/researchTypes";
 import { useEffect, useRef } from "react";
 import useRouteSnapshot from "../../hooks/useRouteSnapshot";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import NoteMenuItems from "../project-surface/NoteMenuItems";
 
 type Panel = ReturnType<typeof useResearchPanelController>;
 type Props = Pick<
@@ -44,6 +46,27 @@ export default function MemoryTab({
       : undefined;
   const root = useRef<HTMLDivElement>(null);
   const followed = useRef(-1);
+  const noteMenu = useContextMenu<ResearchNote>();
+  const review = (note: ResearchNote, state: "accepted" | "rejected") =>
+    void act(async () => {
+      await researchClient.updateNote({
+        noteId: note.id,
+        expectedRevision: note.revision,
+        state,
+        operationId: operation(
+          state === "accepted" ? "accept-note" : "reject-note",
+        ),
+      });
+    });
+  const togglePin = (note: ResearchNote) =>
+    void act(async () => {
+      await researchClient.updateNote({
+        noteId: note.id,
+        expectedRevision: note.revision,
+        pinned: !note.pinned,
+        operationId: operation("pin-note"),
+      });
+    });
   useEffect(() => {
     if (!target || followed.current === revision) return;
     const element = Array.from(
@@ -117,6 +140,8 @@ export default function MemoryTab({
             key={note.id}
             data-note-id={note.id}
             tabIndex={-1}
+            onContextMenu={noteMenu.onContextMenu(note)}
+            onKeyDown={(event) => noteMenu.onMenuKey(note, event)}
             aria-current={note.id === target ? "location" : undefined}
             className={`rounded-ui-md border border-line bg-surface p-3 ${note.id === target ? "ui-search-target" : ""}`}
           >
@@ -139,32 +164,14 @@ export default function MemoryTab({
                 <>
                   <button
                     type="button"
-                    onClick={() =>
-                      void act(async () => {
-                        await researchClient.updateNote({
-                          noteId: note.id,
-                          expectedRevision: note.revision,
-                          state: "accepted",
-                          operationId: operation("accept-note"),
-                        });
-                      })
-                    }
+                    onClick={() => review(note, "accepted")}
                     className="rounded border px-2 py-1 text-ui-label"
                   >
                     Accept
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      void act(async () => {
-                        await researchClient.updateNote({
-                          noteId: note.id,
-                          expectedRevision: note.revision,
-                          state: "rejected",
-                          operationId: operation("reject-note"),
-                        });
-                      })
-                    }
+                    onClick={() => review(note, "rejected")}
                     className="rounded border px-2 py-1 text-ui-label"
                   >
                     Reject
@@ -173,16 +180,7 @@ export default function MemoryTab({
               )}
               <button
                 type="button"
-                onClick={() =>
-                  void act(async () => {
-                    await researchClient.updateNote({
-                      noteId: note.id,
-                      expectedRevision: note.revision,
-                      pinned: !note.pinned,
-                      operationId: operation("pin-note"),
-                    });
-                  })
-                }
+                onClick={() => togglePin(note)}
                 className="rounded border px-2 py-1 text-ui-label"
               >
                 {note.pinned ? "Unpin" : "Pin"}
@@ -190,6 +188,28 @@ export default function MemoryTab({
             </div>
           </div>
         ))}
+        <ContextMenu menu={noteMenu} label="Note actions">
+          {noteMenu.target && (
+            <NoteMenuItems
+              actions={{
+                accept:
+                  noteMenu.target.state === "proposed"
+                    ? () => review(noteMenu.target!, "accepted")
+                    : undefined,
+                reject:
+                  noteMenu.target.state === "proposed"
+                    ? () => review(noteMenu.target!, "rejected")
+                    : undefined,
+                text: noteMenu.target.body,
+                // The Pin button: a pinned note leads the project brief.
+                brief: {
+                  checked: noteMenu.target.pinned,
+                  toggle: () => togglePin(noteMenu.target!),
+                },
+              }}
+            />
+          )}
+        </ContextMenu>
       </div>
     </div>
   );

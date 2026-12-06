@@ -78,7 +78,7 @@ impl Store {
                 ))
             }
         };
-        let mut c = self.connection()?;
+        let mut c = self.pooled_connection()?;
         // Also waits for any concurrent deletion that already created its marker.
         let tx = c
             .transaction_with_behavior(TransactionBehavior::Immediate)

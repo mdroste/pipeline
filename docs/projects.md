@@ -9,6 +9,13 @@ using the fictional Port Harlan paper from the Reviews tutorial. Try the
 project controls, edit sample notes, and track action items without a model
 connection. Sample changes are discarded when you close the tutorial.
 
+Right-click a row, tab, or card for its actions. The menu matches its **…**
+button and adds items to copy its name, path, or text. Right-click a project in
+the sidebar or on **Projects** to open it, go to one of its sections, copy its
+folder path, or pin it. To open the same menu from the keyboard, press the menu
+key or Shift+F10 on a focused row. Text fields and selected text keep your
+computer's own menu.
+
 ## Create a project
 
 Open **Projects** and choose **New project**. Choose a folder and enter a name.
@@ -20,7 +27,7 @@ let them create and change files. Before allowing edits, make sure the folder
 is backed up, for example with Git or Dropbox, so you can undo any changes an
 assistant makes. Then choose **Create project**.
 
-Choose **Open folder** to start from an existing research folder or local Git repository. Pipeline proposes a name and inspects nearby documents. If several possible roots are found, choose one or browse the folder. Opening it does not build or execute its code. Publication details are optional.
+Choose **Open folder** to start from an existing research folder or local Git repository. Pipeline proposes a name and inspects nearby documents. If several possible roots are found, choose one or browse the folder. Opening it does not build or execute its code.
 
 A folder lets you browse and edit files, run your own code, and see Git
 status. Git is optional. Projects saved by an older version without a folder
@@ -32,17 +39,17 @@ stops after the project is created, choose
 **Projects** lists projects under **Pinned** and **Recently active**. Search
 by project name, research brief, or folder. Choose a project row to open its
 last working view. Choose **Overview** on the row to open the dashboard. **Pin** keeps it at the top on this computer; **Unpin** returns it
-to the recent list. When projects have deadlines, choose **Deadline** in
-**Sort projects** to put the nearest first and see each deadline. Approaching deadlines and interrupted edits also appear on the row.
+to the recent list. An interrupted edit that needs recovery also appears on
+the row.
 
 Inside a project, navigation starts as a compact icon rail to leave more room
-for your work. Files, Documents, Changes, Project reviews, and Notes open
-directly from the rail. **Projects** opens the full project navigation and
-conversation list. Expand the sidebar if you prefer labels; Pipeline remembers
+for your work. Files, Documents, Changes, Project reviews, Notes, and
+Conversations open directly from the rail. **Projects** opens the full project
+navigation. Expand the sidebar if you prefer labels; Pipeline remembers
 that choice separately from the rest of the app. **All reviews** opens reviews
 across projects.
 
-The project has six areas:
+The project has seven areas:
 
 | Area | What it holds |
 | --- | --- |
@@ -52,6 +59,7 @@ The project has six areas:
 | **Reviews** | Reviews, their findings, and replies to referees |
 | **Changes** | Edits the assistant proposed, and version control |
 | **Notes** | Notes the assistant can use, and action items |
+| **Conversations** | Conversations with the assistant in this project |
 
 Each area's views appear at the top of the page. **Changes** has **Assistant
 edits**, **Working tree**, and **History**. Choose the project's name in
@@ -95,7 +103,8 @@ the **No project** and **Archived** filters. Choose a chat to resume it, or its 
 **Move to project…** adds a standalone chat to a project; **Change project…**
 lets you move it elsewhere or choose **Unfiled** to remove its project.
 The transcript stays with the conversation. Choose **Conversations** in a project to search its conversations, open **Archived**,
-or **Show older conversations**. A chat’s actions menu offers rename, move,
+or **Show older conversations**. A conversation joins these lists once you send
+it a message or leave an unsent draft; one you only opened stays out of them. A chat’s actions menu offers rename, move,
 archive, restore, and delete. Choose **Browse conversations** above a conversation to
 return to the list. Standalone conversations use a separate list marked **No project**.
 
@@ -104,6 +113,12 @@ switch conversations, drag tabs to reorder them, or close a tab to put the
 conversation away. Closing a tab deletes nothing; reopen the conversation from
 the conversation menu or the conversation list. A reply keeps running when you
 switch to another tab. Each project remembers its open tabs.
+
+Right-click a conversation in a list, in the sidebar, or on its tab to rename,
+move, archive, or delete it, or to copy its title. A tab's menu also closes
+it, the other tabs, or the tabs to its right. Right-click a message to quote it
+in your reply, copy it as Markdown or plain text, or remember it as a decision.
+A table, equation, code block, or link inside a message has its own copy menu.
 
 The conversation’s **Outline** searches the messages loaded so far. In a long
 chat, choose **Search older messages** to include the preceding page.
@@ -230,7 +245,10 @@ in the project stops once, until you review the new context.
 Your background from [About you](settings.md#about-you) is sent with every
 conversation too, before the project's field and conventions, and assistants
 follow the project where the two differ. To leave it out of this project, turn
-off **Use About you in this project** under **Assistants**.
+off **Use About you in this project** under **Assistants**. For a grant
+project, choose **Grant proposals** under **Start with** so conversations read
+your proposals from **Your writing** first. The choice appears once a grant
+proposal there is marked **Use as style example**.
 
 An assistant's instructions start from a base prompt. ChatGPT conversations
 use Codex's built-in prompt, and Claude Code conversations use Claude Code's.
@@ -284,8 +302,6 @@ without the chat history or edit permission.
 ## Overview
 
 The Overview keeps your research artifacts and next actions close at hand.
-Publication stage, kind, and venue live in **Options**. Stage never hides
-Responses or determines which blockers you see.
 
 | Section | What it shows |
 | --- | --- |
@@ -325,7 +341,7 @@ and choose **Ask about selected source** to carry that passage to a conversation
 ### Project settings
 
 Choose **Options** at the top of the Overview to set up the project. Its
-**Project**, **Documents**, **Folder**, **Exclusions**, and **Git** sections
+**Assistants**, **Documents**, **Folder**, **Exclusions**, and **Git** sections
 keep common settings within the panel. **More tools** opens command settings,
 sharing, version control, and review tools. **Full project settings** opens the
 complete settings page, including earlier research records.
@@ -336,13 +352,14 @@ complete settings page, including earlier research records.
 
 - **Add document** and **Import LaTeX folder**, also available under **Add** on the dashboard, add papers, decks, and other documents.
 - **Main paper** selects an optional reference version for the project. Each document has its own current version and history in **Documents**.
-- **Publication details (optional)** sets the **Kind**, **Stage**, and **Venue**. These are optional publication metadata.
+- **Assistants** sets the access mode, field and conventions, and use of About
+  you for every conversation in the project. See
+  [Set assistant instructions](#set-assistant-instructions).
 - **Folder** has **Attach folder**, **Refresh file list**,
   **Check for changes every 30 seconds**, and
   **Folders and files to leave out**. **Refresh file list** reads every file.
   The 30-second check, and the check when you return to Pipeline, compare each
   file's size and modified time.
-- **Target date** shows a deadline under the project name.
 - **Earlier research records** appears only in a project that has some. See
   [Earlier research records](#earlier-research-records).
 
@@ -400,12 +417,15 @@ only** from the layout menu when you need the full editor width.
 
 The **+** button offers **New file**, **New folder**, and **Add files**, which
 act on the folder you selected. You can also drop files from your desktop onto
-the list. Right-click an item, or use the **…** button on its row, to **Ask about
-this**, **Add to Documents**, **Rename**, **Move**, or **Move to Trash**. A
-rename or move offers **Undo**, and open tabs and unsaved drafts follow the file.
-Items go to your computer's Trash and are never deleted permanently. On Windows,
-a network or removable drive has no Recycle Bin, so Pipeline says so and leaves
-the item in place. **Add to Documents** copies a file into [Saved versions](analysis-and-writing.md#documents-and-versions), where you can keep notes on it. File
+the list. Right-click an item, or use the **…** button on its row, to open it
+to the side or in another program, **Ask about this**, or **Add to
+Documents**. The same menu copies its path and offers **Rename…**, **Move…**,
+and **Move to Trash** (**Move to Recycle Bin** on Windows). Right-click a folder or an empty part of the list to create
+or add files there. Right-click a tab to close it, the other tabs, or the tabs
+to its right. A rename or move offers **Undo**, and open tabs and unsaved
+drafts follow the file. Items go to your computer's Trash and are never
+deleted permanently. On Windows, a network or removable drive has no Recycle
+Bin, so Pipeline says so and leaves the item in place. **Add to Documents** copies a file into [Saved versions](analysis-and-writing.md#documents-and-versions), where you can keep notes on it. File
 changes wait while a response is running.
 
 For a file larger than 64 KiB, **Ask about this** adds its path, size, and
@@ -426,7 +446,8 @@ Files opens these types:
 | Word (.docx) | The text, without the page layout |
 | Audio and video | A player, if your computer can decode the format |
 
-Other files show their size, with **Open externally** and **Reveal in folder**.
+Other files show their size, with **Open externally** and **Show in folder**
+(**Show in File Explorer** on Windows, **Show in Finder** on a Mac).
 This includes Stata (.dta) files, which are usually too large to read here.
 A changed spreadsheet keeps its worksheet and page if both still exist. If the
 worksheet was removed, Pipeline opens the first one. **Reload table**
@@ -440,7 +461,7 @@ share, which can't mark a file as a program, Pipeline reads the start of the
 file instead, and also won't open a file with no extension. A file in an edit
 conversation's copy opens externally as a read-only snapshot, because the
 conversation can still change the copy. Edit it in Pipeline instead, or use
-**Reveal in folder**.
+**Show in folder**.
 
 The editor handles LaTeX, BibTeX, Markdown, Stata, Python, R, Julia, MATLAB,
 and other common languages. Markdown has **Source** and **Preview** views, and

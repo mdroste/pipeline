@@ -25,6 +25,11 @@ import type { MutableRefObject, ReactNode, RefObject } from "react";
 import TranscriptMessage, {
   TranscriptMarkdown,
 } from "./WorkspaceTranscriptMessage";
+import MessageMenuItems, {
+  quotedReply,
+  type MessageMenuTarget,
+} from "./MessageMenuItems";
+import { ContextMenu, useContextMenu, type ContextMenuController } from "../ui";
 import useTranscriptFollow from "../hooks/workspace/useTranscriptFollow";
 import type { StreamStore } from "../hooks/workspace/streamStore";
 import WorkspaceIcon from "./WorkspaceIcon";
@@ -91,26 +96,39 @@ interface Props {
   /** Shared with the controller: whether the latest message stays in view. */
   followLatestRef: MutableRefObject<boolean>;
 }
+type MessageMenu = ContextMenuController<MessageMenuTarget>["onContextMenu"];
 /** Why a turn did not finish. Saved with the turn, so it stays in the transcript. */
-function TurnFailure({ text }: { text: string }) {
-  return <p className="my-2 text-sm text-danger">{text}</p>;
+function TurnFailure({ text, onMenu }: { text: string; onMenu?: MessageMenu }) {
+  return (
+    <p
+      className="my-2 text-sm text-danger"
+      onContextMenu={onMenu?.({ kind: "failure", text })}
+    >
+      {text}
+    </p>
+  );
 }
 /** The answer as it arrives. Flushes re-render this message and nothing else. */
 function LiveMessage({
   store,
   assistantName,
   active,
+  onMenu,
 }: {
   store: StreamStore;
   assistantName: string;
   active: boolean;
+  onMenu?: MessageMenu;
 }) {
   const stream = useSyncExternalStore(store.subscribe, store.get);
   // Streamed Markdown may lag a frame behind so typing stays responsive.
   const deferredStream = useDeferredValue(stream);
   if (!stream) return null;
   return (
-    <article className="workspace-message workspace-message--assistant">
+    <article
+      className="workspace-message workspace-message--assistant"
+      onContextMenu={onMenu?.({ kind: "streaming", text: stream })}
+    >
       <div className="workspace-message-author">
         <span className="workspace-assistant-mark">
           <WorkspaceIcon name="message" size={14} />
@@ -195,6 +213,26 @@ export default function WorkspaceConversationView({
     () => turnFailures(snapshot?.turns ?? [], renderedItems),
     [snapshot?.turns, renderedItems],
   );
+  // One menu for every message. Its handlers keep their identity, so saved
+  // messages do not render again while the researcher types.
+  const messageMenu = useContextMenu<MessageMenuTarget>();
+  const quote =
+    canEditDraft && !onNewConversation
+      ? (text: string) => {
+          onDraft(
+            draft.trim()
+              ? `${draft.trimEnd()}\n\n${quotedReply(text)}`
+              : quotedReply(text),
+          );
+          // After the menu has handed focus back to the message.
+          requestAnimationFrame(() => {
+            const field = messageRef.current;
+            if (!field) return;
+            field.focus();
+            field.setSelectionRange(field.value.length, field.value.length);
+          });
+        }
+      : undefined;
   // WebKit ends an input-method composition before the Enter keydown that
   // confirms it, so that keydown alone does not report isComposing.
   const composing = useRef(false);
@@ -338,17 +376,33 @@ export default function WorkspaceConversationView({
                       selected={selectedMessage === item.id}
                       workspaceId={snapshot?.session.workspaceId ?? undefined}
                       conversationId={snapshot?.session.id}
+                      onMenu={messageMenu.onContextMenu}
+                      onMenuKey={messageMenu.onMenuKey}
                     />
                   )}
-                  {failure && <TurnFailure text={failure} />}
+                  {failure && (
+                    <TurnFailure
+                      text={failure}
+                      onMenu={messageMenu.onContextMenu}
+                    />
+                  )}
                 </Fragment>
               );
             })}
             {failures.atEnd && transcriptEnd >= totalItems && (
-              <TurnFailure text={failures.atEnd} />
+              <TurnFailure
+                text={failures.atEnd}
+                onMenu={messageMenu.onContextMenu}
+              />
             )}
             {pendingUser && (
-              <article className="workspace-message workspace-message--user">
+              <article
+                className="workspace-message workspace-message--user"
+                onContextMenu={messageMenu.onContextMenu({
+                  kind: "pending",
+                  text: pendingUser,
+                })}
+              >
                 <div className="workspace-message-author">You</div>
                 <div className="workspace-message-body whitespace-pre-wrap">
                   {pendingUser}
@@ -360,8 +414,18 @@ export default function WorkspaceConversationView({
                 store={streamStore}
                 assistantName={assistantName}
                 active={active}
+                onMenu={messageMenu.onContextMenu}
               />
             )}
+            <ContextMenu menu={messageMenu} label="Message actions">
+              {messageMenu.target && (
+                <MessageMenuItems
+                  target={messageMenu.target}
+                  quote={quote}
+                  stop={active ? { run: onStop, stopping } : undefined}
+                />
+              )}
+            </ContextMenu>
             {taskCards}
             {transcriptEnd < totalItems && (
               <button

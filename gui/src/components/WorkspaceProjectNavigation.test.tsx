@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
 import { loadWorkspacePins } from "../lib/workspaceNavigation";
 beforeEach(() => localStorage.clear());
-it("exposes six stable project areas and routes each to its default view", () => {
+it("exposes seven stable project areas and routes each to its default view", () => {
   const navigate = vi.fn();
   render(
     <WorkspaceProjectNavigation
@@ -19,13 +19,23 @@ it("exposes six stable project areas and routes each to its default view", () =>
     sections
       .getAllByRole("button")
       .map((button) => button.querySelector("span")?.textContent),
-  ).toEqual(["Overview", "Documents", "Files", "Reviews", "Changes", "Notes"]);
+  ).toEqual([
+    "Overview",
+    "Documents",
+    "Files",
+    "Reviews",
+    "Changes",
+    "Notes",
+    "Conversations",
+  ]);
   expect(sections.getByRole("button", { name: /Reviews/ })).toHaveAttribute(
     "aria-current",
     "page",
   );
   fireEvent.click(sections.getByRole("button", { name: /Notes/ }));
   expect(navigate).toHaveBeenCalledWith("memory");
+  fireEvent.click(sections.getByRole("button", { name: /Conversations/ }));
+  expect(navigate).toHaveBeenCalledWith("conversations");
 });
 it("rejects corrupt destinations, duplicates, and unsupported preference versions", () => {
   localStorage.setItem(

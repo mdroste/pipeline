@@ -208,8 +208,7 @@ pub(super) fn acquire_settings_write_lock(
         .write(true)
         .open(&lock_path)
         .map_err(|e| format!("Failed to open settings lock: {e}"))?;
-    fs2::FileExt::lock_exclusive(&lock_file)
-        .map_err(|e| format!("Failed to lock settings: {e}"))?;
+    std::fs::File::lock(&lock_file).map_err(|e| format!("Failed to lock settings: {e}"))?;
     Ok((process_guard, lock_file))
 }
 
@@ -217,7 +216,7 @@ pub fn save(settings: &Settings) -> Result<(), String> {
     let path = settings_path()?;
     let (_process_guard, lock_file) = acquire_settings_write_lock(&path)?;
     let result = save_unlocked(&path, settings);
-    let _ = fs2::FileExt::unlock(&lock_file);
+    let _ = std::fs::File::unlock(&lock_file);
     result
 }
 
@@ -235,7 +234,7 @@ pub fn save_preserving_active(settings: &Settings) -> Result<(), String> {
         }
         Err(e) => Err(e),
     };
-    let _ = fs2::FileExt::unlock(&lock_file);
+    let _ = std::fs::File::unlock(&lock_file);
     result
 }
 
@@ -249,7 +248,7 @@ pub fn set_active_profile(active_profile: &str) -> Result<(), String> {
         current.active_profile = active_profile.to_string();
         save_raw_unlocked(&path, &current)
     });
-    let _ = fs2::FileExt::unlock(&lock_file);
+    let _ = std::fs::File::unlock(&lock_file);
     result
 }
 
@@ -275,7 +274,7 @@ pub fn heal_active_profile(aliases: &[(&str, &str)]) -> Result<bool, String> {
         }
         Ok(changed)
     });
-    let _ = fs2::FileExt::unlock(&lock_file);
+    let _ = std::fs::File::unlock(&lock_file);
     result
 }
 

@@ -303,14 +303,14 @@ function AddStepDialog({
           <div
             role="tablist"
             aria-label="Add step method"
-            className="mt-4 flex gap-5"
+            className="-mx-2.5 mt-4 flex flex-wrap gap-0.5"
           >
             <button
               type="button"
               role="tab"
               aria-selected={mode === "guided"}
               onClick={() => setMode("guided")}
-              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "guided" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
+              className="ui-tab"
             >
               Guided setup
             </button>
@@ -319,7 +319,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "adaptive"}
               onClick={() => setMode("adaptive")}
-              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "adaptive" ? "border-selection-indicator text-selection font-semibold" : "border-transparent text-gray-500"}`}
+              className="ui-tab"
             >
               Adaptive agent
             </button>
@@ -328,7 +328,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "blank"}
               onClick={() => setMode("blank")}
-              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "blank" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
+              className="ui-tab"
             >
               Blank step
             </button>
@@ -337,7 +337,7 @@ function AddStepDialog({
               role="tab"
               aria-selected={mode === "check"}
               onClick={() => setMode("check")}
-              className={`border-b-2 pb-2 text-ui-label font-medium ${mode === "check" ? "border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100" : "border-transparent text-gray-500"}`}
+              className="ui-tab"
             >
               Pipeline check
             </button>

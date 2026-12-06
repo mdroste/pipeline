@@ -104,16 +104,19 @@
   background: transparent;
   transition: background 0.15s;
 }
-.ui-page .ui-page-tabs button:hover,
-.ui-page .ui-page-tabs [aria-selected="true"],
-.ui-page .ui-page-tabs [aria-pressed="true"] {
+.ui-page .ui-page-tabs button:hover {
   background: var(--ui-page-soft);
 }
-.ui-page .ui-page-tabs [aria-selected="true"],
-.ui-page .ui-page-tabs [aria-pressed="true"] {
+/* A chosen filter is a raised chip, like a chosen segment (.ui-segmented). */
+.ui-page
+  .ui-page-tabs
+  button:is([aria-selected="true"], [aria-pressed="true"]) {
   color: var(--ui-selection);
   font-weight: 600;
-  box-shadow: inset 0 -2px var(--ui-selection-indicator);
+  background: var(--ui-raised);
+  box-shadow:
+    0 0 0 1px var(--ui-border-strong),
+    var(--ui-shadow-1);
 }
 .ui-page-button {
   border: 1px solid var(--ui-page-line);
@@ -194,26 +197,24 @@
   justify-content: center;
   gap: var(--ui-space-2);
 }
-/* Real tabs use an underline; filters keep their pressed/choice treatment. */
+/* Real tabs take the soft fill of .ui-tabs; filters keep the raised chip. */
 .ui-page .ui-page-tabs[role="tablist"] {
-  gap: var(--ui-space-4);
+  gap: 2px;
+  padding-block: var(--ui-space-1);
   border-bottom: 1px solid var(--ui-border);
 }
 .ui-page .ui-page-tabs[role="tablist"] button {
-  min-height: var(--ui-control-height);
-  border-radius: 0;
-  padding: var(--ui-space-2) 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-}
-.ui-page .ui-page-tabs[role="tablist"] button[aria-selected="true"] {
-  border-bottom-color: var(--ui-inverse);
-  background: transparent;
+  min-height: var(--ui-control-height-sm);
+  padding: 0 0.625rem;
   font-weight: 500;
 }
 .ui-page .ui-page-tabs[role="tablist"] button:hover {
-  background: transparent;
   color: var(--ui-text);
+}
+.ui-page .ui-page-tabs[role="tablist"] button[aria-selected="true"] {
+  color: var(--ui-selection);
+  background: var(--ui-border);
+  box-shadow: none;
 }
 
 /* Identity slots are shared across index, setup, workspace and settings shells.

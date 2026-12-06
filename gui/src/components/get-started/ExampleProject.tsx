@@ -16,9 +16,14 @@ import ProjectPage from "../project-surface/ProjectPage";
 import type { SurfaceApi } from "../project-surface/shared";
 import { ProjectEnvironment } from "../../lib/projectEnvironment";
 import ReportWorkspace from "../ReportWorkspace";
-import { useExampleReviewSurface } from "./ExampleReviewSurface";
+import {
+  useExampleReviewSurface,
+  useHomeSnapshot,
+  useMatchHomeScroll,
+} from "./ExampleReviewSurface";
 import TutorialCoach from "./TutorialCoach";
 import ProjectTutorialNavigation from "./ProjectTutorialNavigation";
+import useContainedShortcuts from "./useContainedShortcuts";
 import {
   PROJECT_TUTORIAL_STEPS,
   PROJECT_STEP as S,
@@ -50,6 +55,9 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
   const surface = useExampleReviewSurface();
   const setPage = surface?.setPage;
   const setProjectNavigation = surface?.setProjectNavigation;
+  const home = useHomeSnapshot();
+  const screen = useRef<HTMLDivElement>(null);
+  useMatchHomeScroll(screen);
   const opener = useRef(document.activeElement);
   const goTo = useCallback((next: number) => {
     setError(null);
@@ -95,22 +103,7 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
     },
     [setPage, setProjectNavigation],
   );
-  useEffect(() => {
-    const containShortcuts = (event: KeyboardEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.matches("input, textarea, [contenteditable=true]") &&
-        /^[acvxyz]$/i.test(event.key)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    document.addEventListener("keydown", containShortcuts, true);
-    return () =>
-      document.removeEventListener("keydown", containShortcuts, true);
-  }, []);
+  useContainedShortcuts();
   const api: SurfaceApi = {
     workspaceId: sample.workspace.id,
     workspace: sample.workspace,
@@ -157,19 +150,19 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
       className={`review-tutorial project-tutorial ${surface ? "" : "review-tutorial-standalone"}`}
     >
       <ProjectEnvironment.Provider value={environment}>
-        <div className="review-tutorial-screen">
+        <div ref={screen} className="review-tutorial-screen">
           {step <= S.create && (
             <HomePage
-              projects={[]}
-              projectsLoading={false}
-              hasCurrentReview={false}
-              reviewRunning={false}
-              onAssistant={noop}
+              projects={home?.projects ?? []}
+              projectsLoading={home?.projectsLoading ?? false}
+              pickUp={home?.pickUp ?? []}
               onNewProject={() => goTo(S.create)}
               onOpenProject={noop}
               onNewReview={noop}
-              onContinueReview={noop}
               onNavigate={noop}
+              onSetUp={noop}
+              onExampleReview={noop}
+              onExampleProject={noop}
             />
           )}
           {step === S.create && (
@@ -247,7 +240,7 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
         step={step}
         label="Projects tutorial"
         icon="project"
-        completionTitle="Ready to start your own project?"
+        completionTitle="Set up your own project"
         skipLabel={
           step < S.overview
             ? "Skip to project"

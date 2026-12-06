@@ -1,5 +1,9 @@
 import Popover from "../../ui/Popover";
-import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import DocumentMenuItems, {
+  type DocumentMenuActions,
+} from "./DocumentMenuItems";
 import { flushDrafts } from "../../lib/flushDrafts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -133,6 +137,57 @@ export default function DocumentControls({
         operationId: op(),
       }),
     );
+  // The More menu acts on the open document; the picker's rows and its
+  // trigger open the same items on right-click.
+  const documentMenu = useContextMenu<PaperWithRevision>();
+  const addVersion =
+    revisionId && onAddVersion
+      ? () => {
+          setBrowse(false);
+          onAddVersion();
+        }
+      : undefined;
+  const documentActions = (
+    document: PaperWithRevision,
+  ): DocumentMenuActions => {
+    const { paper } = document;
+    const open = paper.id === selected?.paper.id;
+    return {
+      read:
+        !open && document.revision
+          ? () => onSelect(document.revision!.id)
+          : undefined,
+      title: paper.title,
+      addVersion: open ? addVersion : undefined,
+      makeCurrent:
+        open && revisionId && paper.currentRevisionId !== revisionId
+          ? () => void update(paper, { currentRevisionId: revisionId })
+          : undefined,
+      details: open
+        ? () => {
+            setBrowse(false);
+            setDetails(true);
+          }
+        : undefined,
+      archive: {
+        archived: Boolean(paper.archived),
+        toggle: () => void update(paper, { archived: !paper.archived }),
+      },
+    };
+  };
+  const moreActions = selected ? documentActions(selected) : { addVersion };
+  // Rendered inside the picker while it is open, so a press in the menu
+  // counts as inside the picker and leaves it open.
+  const documentContextMenu = (
+    <ContextMenu
+      menu={documentMenu}
+      label={`Actions for ${documentMenu.target?.paper.title ?? "document"}`}
+    >
+      {documentMenu.target && (
+        <DocumentMenuItems actions={documentActions(documentMenu.target)} />
+      )}
+    </ContextMenu>
+  );
   const selectedVersion = versions.find((version) => version.id === revisionId);
   const versionLabel =
     selected?.paper.currentRevisionId === revisionId
@@ -149,6 +204,9 @@ export default function DocumentControls({
         aria-haspopup="dialog"
         aria-expanded={browse}
         onClick={() => setBrowse(!browse)}
+        onContextMenu={
+          selected ? documentMenu.onContextMenu(selected) : undefined
+        }
       >
         <span className="truncate">
           {selected?.paper.title ?? "Choose a document"}
@@ -166,6 +224,7 @@ export default function DocumentControls({
           className="ui-button ui-button--quiet"
           aria-haspopup="menu"
           aria-expanded={menu}
+          disabled={!selected && !addVersion}
           onClick={() => setMenu(!menu)}
         >
           More
@@ -177,43 +236,9 @@ export default function DocumentControls({
         anchorRef={moreRef}
         label="Document actions"
       >
-        <MenuItem
-          disabled={!revisionId || !onAddVersion}
-          onSelect={onAddVersion}
-        >
-          Add version…
-        </MenuItem>
-        <MenuItem disabled={!selected} onSelect={() => setDetails(true)}>
-          Document details…
-        </MenuItem>
-        {selected &&
-          revisionId &&
-          selected.paper.currentRevisionId !== revisionId && (
-            <MenuItem
-              onSelect={() =>
-                void update(selected.paper, { currentRevisionId: revisionId })
-              }
-            >
-              Make current version
-            </MenuItem>
-          )}
-        {selected && (
-          <>
-            <MenuSeparator />
-            <MenuItem
-              onSelect={() =>
-                void update(selected.paper, {
-                  archived: !selected.paper.archived,
-                })
-              }
-            >
-              {selected.paper.archived
-                ? "Restore document"
-                : "Archive document"}
-            </MenuItem>
-          </>
-        )}
+        <DocumentMenuItems actions={moreActions} />
       </Menu>
+      {!browse && documentContextMenu}
       <Popover
         open={browse}
         onClose={() => setBrowse(false)}
@@ -259,6 +284,7 @@ export default function DocumentControls({
                 key={document.paper.id}
                 className={`flex w-full items-center justify-between gap-3 rounded px-3 py-2 text-left text-ui-label hover:bg-raised ${selected?.paper.id === document.paper.id ? "bg-raised font-medium" : ""}`}
                 onClick={() => onSelect(document.revision!.id)}
+                onContextMenu={documentMenu.onContextMenu(document)}
               >
                 <span className="truncate">{document.paper.title}</span>
                 <span className="shrink-0 text-ui-meta text-ink-muted">
@@ -307,6 +333,7 @@ export default function DocumentControls({
               Add document
             </button>
           </footer>
+          {documentContextMenu}
         </section>
       </Popover>
       <Popover

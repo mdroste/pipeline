@@ -15,6 +15,9 @@ import type {
   ResearchExecution,
 } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { copyText } from "../../lib/clipboard";
+import { MenuGroups, MenuItem } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { plainLabel } from "../research-panel/format";
 import { button, panel, ErrorNotice, Inspect, useAction } from "./shared";
 import JobLog, { ACTIVE_JOB_STATES } from "./JobLog";
@@ -108,6 +111,50 @@ function staleOutputs(job: JobStatus): string[] {
   const outputs = job.execution.validation.unchangedPreexistingOutputs;
   return Array.isArray(outputs) ? outputs.map(String) : [];
 }
+const stoppable = (job: JobStatus) => ["queued", "running"].includes(job.state);
+/** A job's buttons on right-click, with a way to copy its command. */
+function JobMenuItems({
+  job,
+  onShowLog,
+  onStop,
+  onReconcile,
+}: {
+  job: JobStatus;
+  onShowLog: (id: string) => void;
+  onStop: (job: JobStatus) => void;
+  onReconcile: (job: JobStatus) => void;
+}) {
+  return (
+    <MenuGroups
+      groups={[
+        [
+          <MenuItem onSelect={() => onShowLog(job.execution.id)}>
+            Show log
+          </MenuItem>,
+        ],
+        [
+          stoppable(job) && (
+            <MenuItem onSelect={() => onStop(job)}>Stop job</MenuItem>
+          ),
+          job.canReconcile && (
+            <MenuItem onSelect={() => onReconcile(job)}>
+              Reconcile adopted outputs
+            </MenuItem>
+          ),
+        ],
+        [
+          <MenuItem
+            onSelect={() =>
+              void copyText(job.execution.command.join(" "), "command")
+            }
+          >
+            Copy command
+          </MenuItem>,
+        ],
+      ]}
+    />
+  );
+}
 export default function Jobs({
   workspaceId,
   onCompleted,
@@ -124,6 +171,11 @@ export default function Jobs({
   const [selected, setSelected] = useState("");
   const [open, setOpen] = useState(false);
   const { error, run, setError } = useAction();
+  const menu = useContextMenu<JobStatus>();
+  const stop = (job: JobStatus) =>
+    void run(() => executionClient.cancelExecution(job.execution.id));
+  const reconcile = (job: JobStatus) =>
+    void run(() => studioClient.reconcile(workspaceId, job.execution.id));
   // Survives hiding, so a job that ended meanwhile still triggers a refresh.
   const completed = useRef<{ workspaceId: string; key: string } | null>(null);
   const callback = useRef(onCompleted);
@@ -208,10 +260,12 @@ export default function Jobs({
           <div
             key={j.execution.id}
             className="flex flex-wrap items-center gap-2 border-b py-2 text-xs"
+            onContextMenu={menu.onContextMenu(j)}
           >
             <button
               className="min-w-0 flex-1 truncate text-left"
               onClick={() => setSelected(j.execution.id)}
+              onKeyDown={(event) => menu.onMenuKey(j, event)}
             >
               {j.execution.command.join(" ")}
             </button>
@@ -219,15 +273,8 @@ export default function Jobs({
               {plainLabel(j.state)} · {OWNER_LABELS[j.owner]} ·{" "}
               {j.durationSeconds ?? 0}s
             </span>
-            {["queued", "running"].includes(j.state) && (
-              <button
-                className={button}
-                onClick={() =>
-                  void run(() =>
-                    executionClient.cancelExecution(j.execution.id),
-                  )
-                }
-              >
+            {stoppable(j) && (
+              <button className={button} onClick={() => stop(j)}>
                 Stop job
               </button>
             )}
@@ -240,14 +287,7 @@ export default function Jobs({
               </span>
             )}
             {j.canReconcile && (
-              <button
-                className={button}
-                onClick={() =>
-                  void run(() =>
-                    studioClient.reconcile(workspaceId, j.execution.id),
-                  )
-                }
-              >
+              <button className={button} onClick={() => reconcile(j)}>
                 Reconcile adopted outputs
               </button>
             )}
@@ -284,6 +324,16 @@ export default function Jobs({
           </div>
         ))}
       </div>
+      <ContextMenu menu={menu} label="Job actions">
+        {menu.target && (
+          <JobMenuItems
+            job={menu.target}
+            onShowLog={setSelected}
+            onStop={stop}
+            onReconcile={reconcile}
+          />
+        )}
+      </ContextMenu>
       {selected && (
         <>
           <JobLog

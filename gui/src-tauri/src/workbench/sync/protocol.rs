@@ -144,6 +144,12 @@ pub type Entity = (String, String);
 pub fn value_hash(value: &Value) -> String {
     digest(&serde_json::to_vec(&canonical(value.clone())).unwrap_or_default())
 }
+/// `value_hash` of a value from its compact `serde_json::to_vec` bytes. The
+/// same: objects are `BTreeMap`s (no `preserve_order`), so `canonical` changes
+/// nothing; `canonical_is_the_identity` guards that.
+pub fn value_hash_of_encoded(encoded: &[u8]) -> String {
+    digest(encoded)
+}
 /// The fingerprint of a deletion.
 pub static NULL_HASH: LazyLock<String> = LazyLock::new(|| value_hash(&Value::Null));
 
@@ -218,4 +224,27 @@ pub fn complete(id: &str, versions: &HashMap<&str, &Meta>) -> bool {
         pending.extend(value.parents.iter().map(String::as_str));
     }
     true
+}
+
+#[cfg(test)]
+mod encoding_tests {
+    use super::*;
+
+    /// `value_hash_of_encoded` relies on this. It fails if a dependency turns
+    /// on serde_json's `preserve_order`, which keeps insertion order.
+    #[test]
+    fn canonical_is_the_identity() {
+        let value: Value = serde_json::from_str(
+            r#"{"z":1,"a":{"y":[{"b":2,"a":1}],"x":null},"m":"é","k":1.5e300}"#,
+        )
+        .unwrap();
+        let encoded = serde_json::to_vec(&value).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&canonical(value.clone())).unwrap(),
+            encoded
+        );
+        assert_eq!(value_hash(&value), value_hash_of_encoded(&encoded));
+        assert_eq!(value.to_string().len(), encoded.len());
+        assert!(String::from_utf8(encoded).unwrap().starts_with(r#"{"a":"#));
+    }
 }

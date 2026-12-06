@@ -12,6 +12,9 @@ import {
   resolveFileLink,
   type FileLocation,
 } from "../../lib/fileLinks";
+import { copyImage, copyText } from "../../lib/clipboard";
+import { notify } from "../DialogService";
+import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../../ui";
 
 export interface FileNavigation {
   path: string;
@@ -51,6 +54,11 @@ export function MarkdownImage({
   const navigation = useFileNavigation();
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const menu = useContextMenu<HTMLImageElement>();
+  const location =
+    typeof src === "string" && navigation
+      ? resolveFileLink(navigation.path, src, navigation.root)
+      : null;
   useEffect(() => {
     let live = true;
     setUrl(null);
@@ -80,7 +88,59 @@ export function MarkdownImage({
       live = false;
     };
   }, [src, navigation]);
-  if (url) return <img {...props} src={url} alt={alt} />;
+  if (url)
+    return (
+      <>
+        <img
+          {...props}
+          src={url}
+          alt={alt}
+          onContextMenu={(event) =>
+            menu.onContextMenu(event.currentTarget)(event)
+          }
+        />
+        <ContextMenu menu={menu} label="Image actions">
+          <MenuGroups
+            groups={[
+              [
+                location && navigation && (
+                  <MenuItem onSelect={() => void navigation.open(location)}>
+                    Open in Pipeline
+                  </MenuItem>
+                ),
+              ],
+              [
+                menu.target && (
+                  <MenuItem
+                    onSelect={() => {
+                      const image = menu.target;
+                      if (!image) return;
+                      void copyImage(image).then((copied) =>
+                        notify(
+                          copied
+                            ? "Copied image."
+                            : "This image could not be copied. Open it in Pipeline or on your computer instead.",
+                          copied ? "success" : "error",
+                        ),
+                      );
+                    }}
+                  >
+                    Copy image
+                  </MenuItem>
+                ),
+                location && (
+                  <MenuItem
+                    onSelect={() => void copyText(location.path, "path")}
+                  >
+                    Copy path
+                  </MenuItem>
+                ),
+              ],
+            ]}
+          />
+        </ContextMenu>
+      </>
+    );
   return (
     <span className="file-missing-image" title={error}>
       {alt || "Image"} · {error || "Loading…"}

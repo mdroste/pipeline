@@ -1,0 +1,8 @@
+# reqwest is built without a bundled crypto provider. A client made any other
+# way than `crate::http_client::builder` panics when it first uses TLS.
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
+    { path = "reqwest::Client::builder", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
+    { path = "reqwest::ClientBuilder::new", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
+    { path = "reqwest::get", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
+]

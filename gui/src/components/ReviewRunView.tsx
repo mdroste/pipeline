@@ -1,18 +1,21 @@
 import PageHeader from "../ui/PageHeader";
 import WorkStatus from "../ui/WorkStatus";
 import type { ReactNode } from "react";
-import PipelineProgress from "./PipelineProgress";
 import ReportIssueLink from "./ReportIssueLink";
+import ReviewRunWorkspace from "./review-run/ReviewRunWorkspace";
 import { Button, EmptyState, Spinner } from "../ui";
 import type {
+  LogEntry,
   PassTiming,
   PipelineState,
   ReviewRoutingSummary,
   RuntimeStage,
+  UsageState,
 } from "../lib/reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
 import type { QueuedRun } from "../lib/reviewTypes";
 import { queuedExplanation } from "../lib/reviewRuns";
+import { showsRunWorkspace } from "../lib/runInspector";
 
 interface Props {
   /** The queue entry; null when the review is no longer listed. */
@@ -27,6 +30,9 @@ interface Props {
   runStartedAt: number | null;
   passTimes: Record<string, PassTiming>;
   reviewRouting: ReviewRoutingSummary | null;
+  /** The run's console lines and token usage, shown per step. */
+  logs?: LogEntry[];
+  usage?: UsageState;
   onCancel: () => void;
   allowPassCancellation?: boolean;
   onNewReview: () => void;
@@ -61,6 +67,8 @@ function ReviewRunBody({
   runStartedAt,
   passTimes,
   reviewRouting,
+  logs,
+  usage,
   allowPassCancellation = true,
   onOpenHistory,
   onNewReview,
@@ -129,44 +137,40 @@ function ReviewRunBody({
     );
   }
 
-  const failed = state.kind === "error";
+  if (showsRunWorkspace(run, state, stageHistory))
+    return (
+      <ReviewRunWorkspace
+        key={run.key}
+        run={run}
+        state={state}
+        plan={plan}
+        stageHistory={stageHistory}
+        runStartedAt={runStartedAt}
+        passTimes={passTimes}
+        reviewRouting={reviewRouting}
+        logs={logs}
+        usage={usage}
+        allowPassCancellation={allowPassCancellation}
+      />
+    );
+
   // A run known only from its queue entry (after a reload) has no stage
   // history; show its outcome without inventing which stages finished.
-  const showProgress = !(
-    failed &&
-    stageHistory.length === 0 &&
-    state.failedAt === undefined
-  );
   return (
     <Centered>
-      {showProgress && (
-        <PipelineProgress
-          runKey={run.key}
-          allowPassCancellation={allowPassCancellation}
-          state={state}
-          plan={plan ?? undefined}
-          stageHistory={stageHistory}
-          runStartedAt={runStartedAt}
-          runEndedAt={run.finishedAt}
-          passTimes={passTimes}
-          reviewRouting={reviewRouting}
-        />
-      )}
-      {failed ? (
-        <div className={showProgress ? "mt-6" : ""}>
-          <div
-            role={run.status === "cancelled" ? "status" : "alert"}
-            className={
-              run.status === "cancelled"
-                ? "rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-5 text-gray-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-                : "rounded-lg border border-danger bg-danger-soft px-3 py-2.5 text-sm leading-5 text-danger"
-            }
-          >
-            {state.message}
-            {run.status !== "cancelled" && <ReportIssueLink />}
-          </div>
+      {state.kind === "error" && (
+        <div
+          role={run.status === "cancelled" ? "status" : "alert"}
+          className={
+            run.status === "cancelled"
+              ? "rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-5 text-gray-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+              : "rounded-lg border border-danger bg-danger-soft px-3 py-2.5 text-sm leading-5 text-danger"
+          }
+        >
+          {state.message}
+          {run.status !== "cancelled" && <ReportIssueLink />}
         </div>
-      ) : null}
+      )}
     </Centered>
   );
 }
@@ -177,7 +181,7 @@ export default function ReviewRunView(props: Props) {
   const running =
     run && !failed && run.status !== "queued" && run.status !== "done";
   return (
-    <section className="ui-layout-workspace flex min-h-full flex-col text-ink">
+    <section className="ui-layout-workspace flex h-full flex-col text-ink">
       <PageHeader
         variant="workspace"
         title={props.run?.label || "Review"}
@@ -236,7 +240,13 @@ export default function ReviewRunView(props: Props) {
           )
         }
       />
-      <div className="min-h-0 flex-1">
+      <div
+        className={`min-h-0 flex-1 ${
+          run && showsRunWorkspace(run, props.state, props.stageHistory)
+            ? ""
+            : "overflow-auto"
+        }`}
+      >
         <ReviewRunBody {...props} />
       </div>
     </section>

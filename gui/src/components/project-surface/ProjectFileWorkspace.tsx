@@ -12,7 +12,7 @@ const ResearchPanel = lazy(() => import("../WorkspaceResearchPanel"));
 
 type Props = Omit<
   ComponentProps<typeof ProjectFiles>,
-  "onRunFile" | "onShowRun"
+  "onRunFile" | "onShowRun" | "root"
 > & {
   workspace: Workspace | null;
   snapshot: ConversationSnapshot | null;
@@ -50,6 +50,7 @@ export default function ProjectFileWorkspace({
         <Suspense fallback={<p>Loading files…</p>}>
           <ProjectFiles
             {...files}
+            root={workspace?.root}
             onRunFile={(path) => setSetup({ path, request: Date.now() })}
             onShowRun={showOutput}
           />

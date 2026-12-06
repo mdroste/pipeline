@@ -1,7 +1,6 @@
 use crate::agent_runtime::codex::chatgpt;
 use crate::agent_runtime::codex::session::{private_directory, private_write, NativeSession};
 use crate::agent_runtime::codex::AccountState;
-use fs2::FileExt;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -98,7 +97,7 @@ impl Connection {
                 options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
             }
             let lock = options.open(lock_path).map_err(|e| e.to_string())?;
-            lock.try_lock_exclusive().map_err(|_| {
+            lock.try_lock().map_err(|_| {
                 "The ChatGPT connection for reviews is in use by another Pipeline process"
                     .to_string()
             })?;

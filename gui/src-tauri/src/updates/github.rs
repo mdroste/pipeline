@@ -126,7 +126,7 @@ struct GithubAsset {
 /// `Ok(None)` means GitHub has no stable release to offer.
 pub(super) async fn fetch_latest() -> Result<Option<Release>, CheckError> {
     let url = format!("https://api.github.com/repos/{OWNER}/{REPO}/releases/latest");
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .timeout(REQUEST_TIMEOUT)
         .user_agent(concat!("pipeline-gui/", env!("CARGO_PKG_VERSION")))
         .build()

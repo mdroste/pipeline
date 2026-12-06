@@ -9,6 +9,8 @@ import {
   type WorkflowGalleryItem,
 } from "../lib/workflowGallery";
 import PageHeader from "../ui/PageHeader";
+import { MenuItem } from "../ui/Menu";
+import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import ReportIssueLink from "./ReportIssueLink";
 
 interface Props {
@@ -39,6 +41,17 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
   const [installing, setInstalling] = useState<string | null>(null);
   const [installed, setInstalled] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const menu = useContextMenu<WorkflowGalleryItem>();
+  const previouslyInstalled = (item: WorkflowGalleryItem) =>
+    profiles.some(
+      (profile) =>
+        profile.name === item.name || profile.name.startsWith(`${item.name} (`),
+    );
+  const target = menu.target;
+  const addLabel = (item: WorkflowGalleryItem) =>
+    previouslyInstalled(item)
+      ? "Add and use another copy"
+      : "Add and use design";
 
   useEffect(() => {
     workflowProfileClient
@@ -145,11 +158,6 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
 
       <div className="grid gap-4 md:grid-cols-2">
         {visible.map((item) => {
-          const previouslyInstalled = profiles.some(
-            (profile) =>
-              profile.name === item.name ||
-              profile.name.startsWith(`${item.name} (`),
-          );
           return (
             <article
               key={item.id}
@@ -157,6 +165,8 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
               id={`gallery-${item.id}`}
               tabIndex={-1}
               aria-labelledby={`gallery-${item.id}-name`}
+              onContextMenu={menu.onContextMenu(item)}
+              onKeyDown={(event) => menu.onMenuKey(item, event)}
               className="ui-page-card flex min-h-72 flex-col outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
             >
               <div className="flex items-start gap-4">
@@ -193,7 +203,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
                 </div>
               </dl>
               <div className="mt-auto flex items-center gap-3 pt-6">
-                {previouslyInstalled && (
+                {previouslyInstalled(item) && (
                   <span className="text-ui-meta text-ink-muted">
                     Installed locally
                   </span>
@@ -204,17 +214,26 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
                   onClick={() => void install(item)}
                   className="ui-page-button primary ml-auto"
                 >
-                  {installing === item.id
-                    ? "Adding…"
-                    : previouslyInstalled
-                      ? "Add and use another copy"
-                      : "Add and use design"}
+                  {installing === item.id ? "Adding…" : addLabel(item)}
                 </button>
               </div>
             </article>
           );
         })}
       </div>
+      <ContextMenu
+        menu={menu}
+        label={`Actions for ${target?.name ?? "this design"}`}
+      >
+        {target && (
+          <MenuItem
+            disabled={installing !== null}
+            onSelect={() => void install(target)}
+          >
+            {addLabel(target)}
+          </MenuItem>
+        )}
+      </ContextMenu>
     </div>
   );
 }

@@ -37,6 +37,7 @@ import ReportIssueLink from "./ReportIssueLink";
 import ImportDocumentDialog from "./project-surface/ImportDocumentDialog";
 import { documentExtensions, documentType } from "../lib/documentTypes";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
+import { displayPath } from "../lib/displayPath";
 
 /** A saved or linked view the project no longer offers opens the overview. */
 const offered = (tab: string): ProjectTab =>
@@ -435,7 +436,7 @@ function WorkspaceProjectSurface({
             </h1>
             <p
               className={`truncate ${muted}`}
-              title={workspace?.root ?? undefined}
+              title={displayPath(workspace?.root) ?? undefined}
             >
               {subtitle}
             </p>
@@ -470,7 +471,7 @@ function WorkspaceProjectSurface({
                 setTab(event.target.value as ProjectTab);
               }}
             >
-              {sectionTabs(tab, data.settings.body.stage).map((id) => (
+              {sectionTabs(tab).map((id) => (
                 <option key={id} value={id}>
                   {workspaceDestinations[id].label}
                 </option>
@@ -503,12 +504,8 @@ function WorkspaceProjectSurface({
       {!object &&
         tab !== "edits" &&
         tab !== "version-control" &&
-        sectionTabs(tab, data.settings.body.stage).length > 1 && (
-          <ProjectSubnav
-            tab={tab}
-            stage={data.settings.body.stage}
-            onSelect={setTab}
-          />
+        sectionTabs(tab).length > 1 && (
+          <ProjectSubnav tab={tab} onSelect={setTab} />
         )}
       <ProjectDestination
         api={api}

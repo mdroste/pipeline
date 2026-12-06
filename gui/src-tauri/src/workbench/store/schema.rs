@@ -166,6 +166,10 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/031_search_history_index.sql"),
         "Failed to index project record history for search",
     ),
+    (
+        include_str!("../migrations/032_sync_metadata_indexes.sql"),
+        "Failed to index Dropbox synchronization metadata",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

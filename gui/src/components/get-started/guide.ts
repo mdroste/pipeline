@@ -4,17 +4,11 @@ import type { AccountStatus } from "../../lib/chatgptAccountClient";
 import type { DepsReport, DepStatus, Settings } from "../../lib/settingsTypes";
 import type { ToolchainKind } from "../../lib/workbench/toolchains";
 
-export const STARTER_TEMPLATES = [
-  "reference-check",
-  "replication-package-readiness",
-] as const;
-export type StarterTemplate = (typeof STARTER_TEMPLATES)[number];
-
 export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
   {
     latex: {
       name: "TeX",
-      use: "Build manuscripts with your installed TeX tools and preview their PDFs in Projects.",
+      use: "Build your manuscript and preview its PDF in Projects.",
     },
     stata: {
       name: "Stata",
@@ -42,12 +36,28 @@ export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
     },
     matlab: {
       name: "MATLAB",
-      use: "Run it as a general command check. Pipeline checks only the expected outputs.",
+      use: "Run MATLAB scripts as commands. Pipeline checks only the outputs you list.",
     },
   };
 
-export const REPLICATION_NOTE =
-  "Rerun saved checks in a fresh folder to compare the results.";
+/** The order the Project tools step lists tools in. */
+export const TOOL_ORDER: readonly ToolchainKind[] = [
+  "latex",
+  "stata",
+  "r",
+  "python",
+  "jupyter",
+  "julia",
+  "quarto",
+  "matlab",
+];
+
+/** Names of the kinds of tool found, in TOOL_ORDER, each once. */
+export function foundToolNames(kinds: readonly ToolchainKind[]): string[] {
+  return TOOL_ORDER.filter((kind) => kinds.includes(kind)).map(
+    (kind) => TOOL_NOTES[kind].name,
+  );
+}
 
 export type Tone = "ok" | "attention" | "error" | "idle";
 
@@ -219,56 +229,124 @@ export function connectionSummary(rows: ConnectionRow[]) {
     rows.some((row) => row.id === id && row.tone === "ok");
   const conversations =
     ready("chatgpt") || ready("claude") || ready("api") || ready("local");
-  if (conversations) return "You're ready to get started.";
-  return "Connect at least one provider before your first Review. The example review needs no connection.";
+  if (conversations)
+    return "A model is connected, so reviews and conversations can run.";
+  return "Connect at least one model before your first review. The examples at the end of this guide need no connection.";
 }
 
-export interface PdfRow {
-  name: string;
-  status: string;
-  tone: Tone;
+/** Names of the connections that are ready to use. */
+export function readyConnections(rows: ConnectionRow[]): string[] {
+  return rows.filter((row) => row.tone === "ok").map((row) => row.name);
+}
+
+/** Whether the PDF tools bundled with Pipeline are present; null before the check. */
+export function bundledPdfTools(
+  report: DepsReport | null,
+): "ready" | "missing" | null {
+  const tools = ["pdftoppm", "pdftotext"].map((name) => dep(report, name));
+  if (!tools.some(Boolean)) return null;
+  return tools.every((item) => item?.found) ? "ready" : "missing";
+}
+
+/** Whether the Full Parser is installed; undefined before the check. */
+export function fullParserInstalled(
+  report: DepsReport | null,
+): boolean | undefined {
+  return dep(report, "PaddleOCR-VL Full Parser")?.found;
+}
+
+export interface PdfMethodStatus {
+  /** True while settings or the parser check are still loading. */
+  checking?: boolean;
+  /** Completes "Reviews read PDFs with …". */
+  method: string;
   detail: string;
+  tone: Tone;
 }
 
-export function pdfRows(report: DepsReport | null): PdfRow[] {
-  if (!report) return [];
-  const poppler = ["pdftoppm", "pdftotext"].map((name) => dep(report, name));
-  const full = dep(report, "PaddleOCR-VL Full Parser");
-  const rows: PdfRow[] = [];
-  if (poppler.some(Boolean))
-    rows.push(
-      poppler.every((item) => item?.found)
+/**
+ * How reviews will read a PDF, from the saved method and whether the Full
+ * Parser is installed. Mirrors settings::resolve_pdf_extractor: Automatic uses
+ * the Full Parser when it is installed and the selected model otherwise.
+ */
+export function pdfMethodStatus({
+  settings,
+  parserInstalled,
+}: {
+  /** undefined while loading; null when settings could not be read. */
+  settings:
+    Pick<Settings, "pdf_extractor" | "preferred_provider"> | null | undefined;
+  parserInstalled: boolean | undefined;
+}): PdfMethodStatus {
+  if (settings === undefined)
+    return {
+      checking: true,
+      method: "",
+      detail: "Checking your PDF settings.",
+      tone: "idle",
+    };
+  if (!settings)
+    return {
+      method: "the method chosen in Settings",
+      detail: "Pipeline could not read your PDF settings.",
+      tone: "idle",
+    };
+  const automatic = settings.pdf_extractor === "auto";
+  if (automatic && parserInstalled === undefined)
+    return {
+      checking: true,
+      method: "",
+      detail: "Checking whether the Full Parser is installed.",
+      tone: "idle",
+    };
+  const method = automatic
+    ? parserInstalled
+      ? "paddleocr-vl-full"
+      : "llm"
+    : settings.pdf_extractor;
+  const chosen = automatic ? "" : "You chose this in Settings. ";
+  switch (method) {
+    case "paddleocr-vl-full":
+      return parserInstalled === false
         ? {
-            name: "PDF text tools",
-            status: "Ready",
-            tone: "ok",
+            method: "the Full Parser, which isn't installed",
             detail:
-              "Bundled with Pipeline. Extracts text locally; equations and tables may be incomplete.",
+              "You chose it in Settings. Reviews of PDFs stop with an error until you install it.",
+            tone: "attention",
           }
         : {
-            name: "PDF text tools",
-            status: "Unavailable",
-            tone: "error",
-            detail: "The bundled PDF tools are missing. Reinstall Pipeline.",
-          },
-    );
-  if (full)
-    rows.push(
-      full.found
-        ? {
-            name: "Full Parser",
-            status: "Installed",
+            method: "the Full Parser on this computer",
+            detail: `${chosen}It keeps equations, tables, and reading order, and the PDF stays on this computer while it's read.`,
             tone: "ok",
+          };
+    case "llm":
+      return settings.preferred_provider === "local"
+        ? {
+            method: "your selected model, which can't read PDFs",
             detail:
-              "Reads text, layout, formulas, tables, and figures on this computer.",
+              "A local model server can't read PDFs. Install the Full Parser, or choose pdftotext in Settings.",
+            tone: "attention",
           }
         : {
-            name: "Full Parser",
-            status: "Not installed",
-            tone: full.required ? "attention" : "idle",
-            detail:
-              "Optional. Reads formulas, tables, and figures on this computer; needs several gigabytes. Install it from Settings → Reviews → PDF extraction.",
-          },
-    );
-  return rows;
+            method: "your selected model",
+            detail: `${chosen}The PDF is sent to your model's provider, and reading it uses model calls.${
+              automatic
+                ? " Install the Full Parser to read PDFs on this computer instead."
+                : ""
+            }`,
+            tone: automatic ? "idle" : "ok",
+          };
+    case "pdftotext":
+      return {
+        method: "pdftotext",
+        detail: `${chosen}It's fast, but it loses page layout and usually loses equations.`,
+        tone: "ok",
+      };
+    default:
+      return {
+        method: "a method Pipeline doesn't recognize",
+        detail: "Choose a PDF extraction method in Settings.",
+        tone: "attention",
+      };
+  }
 }

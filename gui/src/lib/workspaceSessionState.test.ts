@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ConversationSnapshot } from "./workbench/sessionTypes";
-import { keepNewerSession } from "./workspaceSessionState";
+import { keepNewerSession, listedSessions } from "./workspaceSessionState";
 
 const snapshot = (
   items: string[],
@@ -54,4 +54,16 @@ it("keeps newer session fields while merging earlier pages", () => {
   expect(merged.session).toBe(onScreen.session);
   expect(ids(merged)).toEqual(["a", "b", "c", "d"]);
   expect(merged.olderCursor).toBeNull();
+});
+
+it("lists only conversations that were used, or are known to be in use now", () => {
+  const sessions = [
+    { id: "unmarked" },
+    { id: "used", started: true },
+    { id: "opened", started: false },
+    { id: "just-sent", started: false },
+  ];
+  expect(
+    listedSessions(sessions, ["just-sent", null, undefined]).map((s) => s.id),
+  ).toEqual(["unmarked", "used", "just-sent"]);
 });

@@ -317,7 +317,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("button", { name: /Shareable report/ }));
     await userEvent
       .setup()
-      .click(await screen.findByRole("button", { name: "Reveal in folder" }));
+      .click(await screen.findByRole("button", { name: "Show in folder" }));
     expect(invoke).toHaveBeenLastCalledWith("reveal_export_in_folder", {
       path: "/tmp/exports/package",
     });

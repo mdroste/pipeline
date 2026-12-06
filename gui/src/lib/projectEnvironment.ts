@@ -5,6 +5,7 @@ import { workspaceClient } from "./workbench/workspaceClient";
 import { researchClient } from "./workbench/researchClient";
 import { projectClient } from "./projectClient";
 import { harnessClient } from "./workbench/harnessClient";
+import { researcherClient } from "./researcherClient";
 import { router } from "./router";
 import { readActivitySince as recordVisit } from "./project-overview/visits";
 import type { ProjectSignals } from "./project-overview/types";
@@ -24,6 +25,8 @@ export interface ProjectEnvironmentValue {
     typeof harnessClient,
     "getWorkspaceConfig" | "saveWorkspaceConfig"
   >;
+  /** Reads About you; a project never changes it. */
+  researcherClient: Pick<typeof researcherClient, "profile">;
   choose: typeof open;
   navigate: typeof router.navigate;
   openExternal: typeof openExternal;
@@ -37,6 +40,7 @@ export const defaultProjectEnvironment: ProjectEnvironmentValue = {
   researchClient,
   projectClient,
   harnessClient,
+  researcherClient,
   choose: open,
   // Router methods read `this`; consumers destructure this field and call it bare.
   navigate: (route) => router.navigate(route),

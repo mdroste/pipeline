@@ -1,29 +1,59 @@
 import type { AppPage, RecentProject } from "./NavRail";
+import { Badge, Button } from "../ui";
 import PageHeader from "../ui/PageHeader";
-import { Icon } from "../ui/icons";
+import { Icon, type IconName } from "../ui/icons";
+import {
+  pickUpTime,
+  type PickUpEntry,
+  type PickUpTarget,
+} from "../lib/homePickUp";
+import "./HomePage.css";
 
-function projectLocation(project: RecentProject) {
-  if (project.missingRootAt) return "Folder unavailable";
-  if (!project.root) return "No folder attached";
+/** Projects shown under Recent projects; the Projects button lists them all. */
+const RECENT_PROJECTS = 4;
+
+function pickUpIcon(target: PickUpTarget): IconName {
+  switch (target.kind) {
+    case "run":
+    case "batch":
+      return "review";
+    case "conversation":
+      return "assistant";
+    case "work":
+      if (target.work.tab === "files") return "file";
+      if (target.work.tab === "responses") return "notes";
+      if (target.work.tab === "documents" || target.work.tab === "writing")
+        return "manuscript";
+      return "project";
+  }
+}
+
+function RowTime({ at }: { at: string }) {
+  return <time dateTime={at}>{pickUpTime(at)}</time>;
+}
+
+/** "Saturday, December 5" in the reader's locale. */
+function Today() {
+  const now = new Date();
   return (
-    project.root
-      .replace(/[\\/]+$/, "")
-      .split(/[\\/]/)
-      .pop() || project.root
+    <time dateTime={now.toISOString().slice(0, 10)}>
+      {now.toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      })}
+    </time>
   );
 }
 
 export default function HomePage({
   projects,
   projectsLoading,
-  hasCurrentReview,
-  reviewRunning,
-  runningReviews = reviewRunning ? 1 : 0,
-  onAssistant,
+  pickUp = [],
+  onPickUp,
   onNewProject,
   onOpenProject,
   onNewReview,
-  onContinueReview,
   onNavigate,
   onSetUp,
   onExampleReview,
@@ -31,15 +61,13 @@ export default function HomePage({
 }: {
   projects: RecentProject[];
   projectsLoading: boolean;
-  hasCurrentReview: boolean;
-  reviewRunning: boolean;
-  /** Reviews running right now (several can run at once). */
-  runningReviews?: number;
-  onAssistant: () => void;
+  /** Live and unread reviews, recent conversations, and each project's last
+   * opened item, live first and then newest first. */
+  pickUp?: PickUpEntry[];
+  onPickUp?: (entry: PickUpEntry) => void;
   onNewProject: () => void;
   onOpenProject: (projectId: string) => void;
   onNewReview: () => void;
-  onContinueReview: () => void;
   onNavigate: (page: AppPage) => void;
   /** Reopen the Get started guide. */
   onSetUp?: () => void;
@@ -50,218 +78,214 @@ export default function HomePage({
 }) {
   const actions = [
     {
-      title: "Conversation",
-      description: "Work on a project with your choice of model.",
-      label: "New conversation",
-      icon: "assistant" as const,
-      accent:
-        "from-blue-500/15 via-blue-500/5 to-transparent text-blue-700 dark:text-blue-300",
-      onClick: onAssistant,
+      title: "Projects",
+      description: "Open or start a project",
+      icon: "project" as const,
+      tone: "bg-blue-50 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
+      onClick: () => onNavigate("project-index"),
     },
     {
       title: "Review",
-      description: "Get feedback on papers, slides, and other documents.",
-      // Reviews run side by side, so this always sets up a new one; the
-      // banner above returns to running reviews.
-      label: "New review",
+      description: "Feedback on a document",
       icon: "review" as const,
-      accent:
-        "from-violet-500/15 via-violet-500/5 to-transparent text-violet-700 dark:text-violet-300",
+      tone: "bg-violet-50 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
+      tour: "new-review",
       onClick: onNewReview,
     },
     {
       title: "Automate",
-      description: "Run tasks in sequence or on a schedule.",
-      label: "Open automations",
+      description: "Sequences and schedules",
       icon: "tasks" as const,
-      accent:
-        "from-emerald-500/15 via-emerald-500/5 to-transparent text-success dark:from-neutral-400/15 dark:via-neutral-400/5 dark:text-neutral-300",
+      tone: "bg-success-soft text-success dark:bg-neutral-400/15 dark:text-neutral-300",
       onClick: () => onNavigate("tasks"),
     },
   ];
+  // The walkthrough points at the first live review.
+  const resumeTarget = pickUp.find(
+    (entry) => entry.live && entry.target.kind === "run",
+  );
 
   return (
-    <div className="min-h-full bg-surface text-ink [container-type:inline-size]">
+    <div className="home-page min-h-full">
       <div className="ui-page ui-page--index">
-        <PageHeader id="start-heading" title="What would you like to do?" />
-        {hasCurrentReview && (
-          <button
-            type="button"
-            onClick={onContinueReview}
-            data-review-tour="resume-review"
-            className="flex w-full items-center gap-3 rounded-ui-md border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-left transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 dark:border-blue-900/80 dark:bg-blue-950/25 dark:hover:border-blue-800 dark:hover:bg-blue-950/40"
-          >
-            <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ${reviewRunning ? "animate-pulse bg-running motion-reduce:animate-none" : "bg-success"}`}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">
-                {runningReviews > 1
-                  ? `${runningReviews} reviews are running`
-                  : reviewRunning
-                    ? "A review is running"
-                    : "Your latest review is ready"}
-              </span>
-              <span className="mt-0.5 block text-xs text-gray-500 dark:text-neutral-400">
-                {runningReviews > 1
-                  ? "Open the earliest review · View all in Activity"
-                  : "Open review"}
-              </span>
-            </span>
-            <Icon
-              name="arrow"
-              className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-300"
-            />
-          </button>
-        )}
-
-        <section
-          aria-labelledby="start-heading"
-          className={hasCurrentReview ? "mt-10" : undefined}
-        >
-          <div className="mt-4 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
+        <div className="home-column">
+          <PageHeader
+            id="start-heading"
+            title="What would you like to do?"
+            context={<Today />}
+          />
+          <section aria-labelledby="start-heading" className="home-actions">
             {actions.map((action) => (
               <button
                 key={action.title}
                 type="button"
                 onClick={action.onClick}
-                data-review-tour={
-                  action.label === "New review" ? "new-review" : undefined
-                }
-                className="group relative min-h-48 overflow-hidden rounded-ui-lg border border-gray-200 bg-white p-5 text-left shadow-ui-1 transition duration-200 hover:border-gray-300 hover:shadow-ui-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-neutral-800 dark:bg-neutral-900/70 dark:hover:border-neutral-700 dark:hover:shadow-black/30"
+                data-review-tour={action.tour}
+                className="home-action"
               >
-                <span
-                  className={`absolute inset-0 bg-gradient-to-br ${action.accent}`}
-                  aria-hidden="true"
-                />
-                <span className="relative flex h-full flex-col">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[color:color-mix(in_srgb,currentColor_15%,transparent)] bg-white/75 shadow-sm backdrop-blur dark:bg-neutral-950/60">
-                    <Icon name={action.icon} />
-                  </span>
-                  <span className="mt-5 block text-base font-semibold tracking-[-0.01em] text-gray-950 dark:text-neutral-50">
-                    {action.title}
-                  </span>
-                  <span className="mt-2 block text-sm leading-6 text-gray-500 dark:text-neutral-400">
-                    {action.description}
-                  </span>
-                  <span className="mt-auto flex items-center gap-2 pt-5 text-xs font-semibold text-gray-700 dark:text-neutral-200">
-                    {action.label}
-                    <Icon
-                      name="arrow"
-                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
-                    />
-                  </span>
+                <span className={`home-action-well ${action.tone}`}>
+                  <Icon name={action.icon} className="home-action-icon" />
                 </span>
+                <span className="home-action-text">
+                  <span className="home-action-title">{action.title}</span>{" "}
+                  <span className="home-action-hint">{action.description}</span>
+                </span>
+                <Icon name="chevron-right" className="home-action-arrow" />
               </button>
             ))}
-          </div>
-          {(onSetUp || onExampleReview || onExampleProject) && (
-            <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-neutral-400">
-              <span>New to Pipeline?</span>
-              {onSetUp && (
-                <button
-                  type="button"
-                  onClick={onSetUp}
-                  className="font-semibold text-gray-700 underline decoration-gray-300 underline-offset-2 hover:text-gray-950 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-200 dark:decoration-neutral-600 dark:hover:text-neutral-50"
-                >
-                  Set up Pipeline
-                </button>
-              )}
-              {onExampleReview && (
-                <button
-                  type="button"
-                  onClick={onExampleReview}
-                  className="font-semibold text-gray-700 underline decoration-gray-300 underline-offset-2 hover:text-gray-950 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-200 dark:decoration-neutral-600 dark:hover:text-neutral-50"
-                >
-                  See an example review
-                </button>
-              )}
-              {onExampleProject && (
-                <button
-                  type="button"
-                  onClick={onExampleProject}
-                  className="font-semibold text-gray-700 underline decoration-gray-300 underline-offset-2 hover:text-gray-950 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-200 dark:decoration-neutral-600 dark:hover:text-neutral-50"
-                >
-                  Explore an example project
-                </button>
-              )}
-            </p>
-          )}
-        </section>
+          </section>
 
-        <div className="mt-12 max-w-3xl">
-          <section aria-labelledby="projects-heading">
-            <div className="flex items-center justify-between gap-4">
-              <h2 id="projects-heading" className="text-base font-semibold">
+          {pickUp.length > 0 && (
+            <section aria-labelledby="pick-up-heading" className="home-section">
+              <div className="home-label-row">
+                <h2 id="pick-up-heading" className="home-label">
+                  Pick up where you left off
+                </h2>
+              </div>
+              <ul className="home-panel">
+                {pickUp.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      className="home-row"
+                      onClick={() => onPickUp?.(entry)}
+                      data-live={entry.live ?? undefined}
+                      data-review-tour={
+                        entry === resumeTarget ? "resume-review" : undefined
+                      }
+                    >
+                      <span className="home-row-well">
+                        <Icon
+                          name={pickUpIcon(entry.target)}
+                          className="home-row-icon"
+                        />
+                      </span>
+                      <span className="home-row-name">
+                        <span className="home-row-title" title={entry.title}>
+                          {entry.title}
+                        </span>{" "}
+                        <span
+                          className="home-row-detail"
+                          data-tone={entry.warning ? "warning" : undefined}
+                        >
+                          {entry.detail}
+                        </span>
+                      </span>{" "}
+                      <span className="home-row-meta">
+                        {entry.live ? (
+                          <Badge
+                            kind={entry.live === "running" ? "running" : "idle"}
+                            label={
+                              entry.live === "running" ? "Running" : "Queued"
+                            }
+                            showLabel
+                            className="home-pill"
+                          />
+                        ) : (
+                          entry.at && <RowTime at={entry.at} />
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section aria-labelledby="projects-heading" className="home-section">
+            <div className="home-label-row">
+              <h2 id="projects-heading" className="home-label">
                 Recent projects
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate("project-index")}
-                className="rounded-lg px-2.5 py-1.5 text-ui-label font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+              <Button
+                size="sm"
+                onClick={onNewProject}
+                data-project-tour="new-project"
+                className="home-button"
               >
-                View all
-              </button>
+                <Icon name="plus" className="home-button-icon" />
+                New project
+              </Button>
             </div>
-            <div className="mt-4 overflow-hidden rounded-ui-md border border-line">
-              {projects.slice(0, 4).map((project, index) => (
-                <button
-                  key={project.id}
-                  type="button"
-                  onClick={() => onOpenProject(project.id)}
-                  className={`group flex w-full items-center gap-4 px-4 py-4 text-left transition hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-400 dark:hover:bg-neutral-900 ${index ? "border-t border-gray-200 dark:border-neutral-800" : ""}`}
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-neutral-800 dark:text-neutral-300">
-                    <Icon name="project" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className="block truncate text-sm font-semibold"
-                      title={project.name}
+            {projects.length > 0 ? (
+              <ul className="home-panel">
+                {projects.slice(0, RECENT_PROJECTS).map((project) => (
+                  <li key={project.id}>
+                    <button
+                      type="button"
+                      className="home-row"
+                      onClick={() => onOpenProject(project.id)}
                     >
-                      {project.name}
-                    </span>
-                    <span
-                      className={`mt-1 block truncate text-xs ${project.missingRootAt ? "text-warning" : "text-ink-muted"}`}
-                    >
-                      {projectLocation(project)}
-                    </span>
-                  </span>
-                  <Icon
-                    name="arrow"
-                    className="h-4 w-4 shrink-0 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-gray-500 dark:text-neutral-700 dark:group-hover:text-neutral-400"
-                  />
-                </button>
-              ))}
-              {!projects.length && (
-                <div className="px-5 py-8 text-center">
-                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-gray-100 text-gray-500 dark:bg-neutral-800 dark:text-neutral-400">
-                    <Icon name="project" />
-                  </div>
-                  <p className="mt-3 text-sm font-semibold">
-                    {projectsLoading
-                      ? "Loading projects…"
-                      : "Start your first project"}
-                  </p>
-                  <p className="mt-1 text-xs leading-5 text-ink-muted">
-                    Projects keep conversations, files, and research decisions
-                    together.
-                  </p>
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onNewProject}
-              data-project-tour="new-project"
-              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-ui-label font-semibold text-gray-700 transition hover:border-gray-300 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800"
-            >
-              <span aria-hidden="true" className="text-base leading-none">
-                +
-              </span>{" "}
-              New project
-            </button>
+                      <span className="home-row-well">
+                        <Icon name="project" className="home-row-icon" />
+                      </span>
+                      <span className="home-row-name">
+                        <span className="home-row-title" title={project.name}>
+                          {project.name}
+                        </span>
+                        {/* The folder itself is listed on Projects; Home only
+                            flags a folder that has gone missing. */}
+                        {project.missingRootAt && (
+                          <>
+                            {" "}
+                            <span
+                              className="home-row-detail"
+                              data-tone="warning"
+                            >
+                              Folder unavailable
+                            </span>
+                          </>
+                        )}
+                      </span>{" "}
+                      <span className="home-row-meta">
+                        <RowTime at={project.updatedAt} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="home-empty">
+                {projectsLoading
+                  ? "Loading projects…"
+                  : "No projects yet. A project keeps a paper's conversations, files, and research decisions together."}
+              </p>
+            )}
           </section>
+
+          {(onSetUp || onExampleReview || onExampleProject) && (
+            <div className="home-onboarding">
+              <p className="home-onboarding-label">New to Pipeline?</p>
+              <div className="home-onboarding-actions">
+                {onSetUp && (
+                  <Button size="sm" onClick={onSetUp} className="home-button">
+                    <Icon name="settings" className="home-button-icon" />
+                    Set up Pipeline
+                  </Button>
+                )}
+                {onExampleReview && (
+                  <Button
+                    size="sm"
+                    onClick={onExampleReview}
+                    className="home-button"
+                  >
+                    <Icon name="review" className="home-button-icon" />
+                    See an example review
+                  </Button>
+                )}
+                {onExampleProject && (
+                  <Button
+                    size="sm"
+                    onClick={onExampleProject}
+                    className="home-button"
+                  >
+                    <Icon name="project" className="home-button-icon" />
+                    Explore an example project
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

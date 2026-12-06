@@ -53,16 +53,28 @@ pub(in crate::commands) fn copy_export_file(
         return Err("Artifact size changed or exceeds the export limit".into());
     }
     let target = destination_root.join(&relative);
-    let parent = target
-        .parent()
-        .ok_or_else(|| format!("Export path has no parent: {}", target.display()))?;
-    std::fs::create_dir_all(parent)
-        .map_err(|error| format!("Could not create '{}': {error}", parent.display()))?;
+    let parent = target.parent().ok_or_else(|| {
+        format!(
+            "Export path has no parent: {}",
+            crate::file_viewer::display_path(&target)
+        )
+    })?;
+    std::fs::create_dir_all(parent).map_err(|error| {
+        format!(
+            "Could not create '{}': {error}",
+            crate::file_viewer::display_path(parent)
+        )
+    })?;
     let mut output = std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&target)
-        .map_err(|error| format!("Could not create '{}': {error}", target.display()))?;
+        .map_err(|error| {
+            format!(
+                "Could not create '{}': {error}",
+                crate::file_viewer::display_path(&target)
+            )
+        })?;
     let mut digest = Sha256::new();
     let mut bytes = 0;
     let mut buffer = [0u8; 65536];
@@ -135,8 +147,12 @@ pub(in crate::commands) fn write_export_json(
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Could not create export directory: {error}"))?;
     }
-    std::fs::write(&target, bytes)
-        .map_err(|error| format!("Could not write '{}': {error}", target.display()))
+    std::fs::write(&target, bytes).map_err(|error| {
+        format!(
+            "Could not write '{}': {error}",
+            crate::file_viewer::display_path(&target)
+        )
+    })
 }
 
 pub(in crate::commands) fn create_export_stage(
@@ -145,13 +161,13 @@ pub(in crate::commands) fn create_export_stage(
     std::fs::create_dir_all(destination).map_err(|error| {
         format!(
             "Failed to create export destination '{}': {error}",
-            destination.display()
+            crate::file_viewer::display_path(destination)
         )
     })?;
     if !destination.is_dir() {
         return Err(format!(
             "Export destination '{}' is not a directory",
-            destination.display()
+            crate::file_viewer::display_path(destination)
         ));
     }
     tempfile::Builder::new()
@@ -181,7 +197,7 @@ pub(in crate::commands) fn finish_export_stage(
             Err(error) => {
                 return Err(format!(
                     "Failed to finalize export '{}': {error}",
-                    candidate.display()
+                    crate::file_viewer::display_path(&candidate)
                 ));
             }
         }
@@ -202,13 +218,13 @@ pub(in crate::commands) fn copy_export_tree(
         std::fs::create_dir_all(&destination_dir).map_err(|error| {
             format!(
                 "Failed to create export directory '{}': {error}",
-                destination_dir.display()
+                crate::file_viewer::display_path(&destination_dir)
             )
         })?;
         let entries = std::fs::read_dir(&source_dir).map_err(|error| {
             format!(
                 "Failed to read run directory '{}': {error}",
-                source_dir.display()
+                crate::file_viewer::display_path(&source_dir)
             )
         })?;
         for entry in entries {
@@ -219,7 +235,7 @@ pub(in crate::commands) fn copy_export_tree(
             if file_type.is_symlink() {
                 return Err(format!(
                     "Run export refused symbolic link '{}'",
-                    entry.path().display()
+                    crate::file_viewer::display_path(&entry.path())
                 ));
             }
             let target = destination_dir.join(entry.file_name());
@@ -236,7 +252,7 @@ pub(in crate::commands) fn copy_export_tree(
             if !file_type.is_file() {
                 return Err(format!(
                     "Run export refused non-regular file '{}'",
-                    entry.path().display()
+                    crate::file_viewer::display_path(&entry.path())
                 ));
             }
             file_count = file_count.saturating_add(1);
@@ -270,7 +286,7 @@ pub(in crate::commands) fn copy_export_tree(
                 .map_err(|error| {
                     format!(
                         "Failed to create exported artifact '{}': {error}",
-                        target.display()
+                        crate::file_viewer::display_path(&target)
                     )
                 })?;
             let remaining = MAX_RUN_EXPORT_BYTES.saturating_sub(total_bytes);
@@ -280,7 +296,7 @@ pub(in crate::commands) fn copy_export_tree(
             if copied != size || copied > remaining {
                 return Err(format!(
                     "Run artifact '{}' changed or exceeded limits during export",
-                    entry.path().display()
+                    crate::file_viewer::display_path(&entry.path())
                 ));
             }
             total_bytes = total_bytes.saturating_add(copied);

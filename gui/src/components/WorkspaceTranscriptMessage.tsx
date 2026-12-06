@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
@@ -12,6 +12,10 @@ import { MathErrorBoundary } from "./report-viewer/RenderBoundaries";
 import WorkspaceMessageActions from "./WorkspaceMessageActions";
 import WorkspaceIcon from "./WorkspaceIcon";
 import RememberDecision from "./RememberDecision";
+import { useRichTextMenu } from "./RichTextMenu";
+import type { MessageMenuTarget } from "./MessageMenuItems";
+import type { ContextMenuController } from "../ui";
+import { keepsNativeMenu } from "../lib/nativeContextMenu";
 import { normalizeMathDelimiters } from "../lib/mathMarkdown";
 import {
   rehypeValidateMath,
@@ -72,6 +76,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   selected,
   workspaceId,
   conversationId,
+  onMenu,
+  onMenuKey,
 }: {
   id: string;
   text: string;
@@ -79,12 +85,33 @@ const TranscriptMessage = memo(function TranscriptMessage({
   selected: boolean;
   workspaceId?: string;
   conversationId?: string;
+  /** The transcript's message menu, shared by every message. */
+  onMenu?: ContextMenuController<MessageMenuTarget>["onContextMenu"];
+  onMenuKey?: ContextMenuController<MessageMenuTarget>["onMenuKey"];
 }) {
   const user = role === "You";
+  const richText = useRichTextMenu();
+  const remembers = Boolean(workspaceId && conversationId);
+  // Rises each time the message menu asks for Remember this decision.
+  const [rememberRequest, setRememberRequest] = useState(0);
+  const target: MessageMenuTarget = {
+    kind: "message",
+    text,
+    remember: remembers
+      ? () => setRememberRequest((count) => count + 1)
+      : undefined,
+  };
   return (
     <article
       id={`workspace-message-${id}`}
       tabIndex={-1}
+      // Runs after the menus of a table, math, code, link or image inside,
+      // and opens only when none of them did.
+      onContextMenu={onMenu?.(target)}
+      onKeyDown={(event) => {
+        if (onMenuKey && !keepsNativeMenu(event.target, null))
+          onMenuKey(target, event);
+      }}
       aria-label={`${role} message`}
       className={`workspace-message workspace-message--${user ? "user" : "assistant"}${selected ? " ring-2 ring-blue-300 ring-offset-4 dark:ring-offset-neutral-950" : ""}`}
     >
@@ -96,9 +123,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
         )}
         {role}
       </div>
-      <div className="workspace-message-body">
+      <div
+        className="workspace-message-body"
+        onContextMenu={richText.onContextMenu}
+      >
         <TranscriptMarkdown text={text} messageId={id} />
       </div>
+      {richText.menu}
       <WorkspaceMessageActions
         text={text}
         label={user ? "prompt" : "response"}
@@ -109,6 +140,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           conversationId={conversationId}
           messageId={id}
           text={text}
+          openRequest={rememberRequest}
         />
       )}
     </article>

@@ -170,7 +170,7 @@ export function settingsSearchEntries(
     "general",
     "guided-setup",
     "Guided setup",
-    "Get started, set up Pipeline, check connections and installed tools, example review",
+    "Get started, set up Pipeline, check connections, PDF parser, Full Parser, research tools, Stata, R, Python, TeX, example review, example project",
     "Set up Pipeline",
   );
   add(

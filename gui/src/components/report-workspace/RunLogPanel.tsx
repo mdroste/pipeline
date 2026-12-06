@@ -25,6 +25,7 @@ import {
 import { formatRunDuration, type RunProvenance } from "../../lib/runProvenance";
 import type { LogEntry } from "../../lib/reviewRuntimeTypes";
 import { LOG_MAX } from "../../lib/runViews";
+import { SHOW_IN_FOLDER } from "../../lib/platform";
 import type { PipelineReport, StepOutput } from "../../lib/reviewTypes";
 import { RUN_LOG_PATH, type LiveRunLog } from "./types";
 
@@ -457,7 +458,7 @@ export default function RunLogPanel({
               onClick={reveal}
             >
               <Icon name="folder-open" className="h-3.5 w-3.5" />
-              Show in folder
+              {SHOW_IN_FOLDER}
             </button>
           )}
         </div>
@@ -473,7 +474,7 @@ export default function RunLogPanel({
           }`}
         >
           {problem ??
-            "This log is long, so only its first part is shown. Show in folder opens the whole file."}
+            `This log is long, so only its first part is shown. ${SHOW_IN_FOLDER} opens the whole file.`}
         </div>
       )}
 

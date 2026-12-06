@@ -267,7 +267,7 @@ fn retention_plan_from_sized_runs(
     keep: usize,
     max_bytes: u64,
 ) -> Result<RetentionPlan, String> {
-    let projects = crate::projects::list_projects()?;
+    let projects = crate::projects::load_projects()?;
     let project_runs = projects
         .projects
         .iter()

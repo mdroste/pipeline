@@ -442,6 +442,13 @@ fn read_stored_artifact(
 
 /// Full PDF bytes, checked against the retained artifact identity.
 pub fn read_pdf_artifact_bytes(run_id: &str, rel_path: &str) -> Result<String, String> {
+    let bytes = read_pdf_artifact_raw(run_id, rel_path)?;
+    use base64::Engine as _;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// The same checked PDF bytes, unencoded, for a raw IPC response.
+pub fn read_pdf_artifact_raw(run_id: &str, rel_path: &str) -> Result<Vec<u8>, String> {
     let manifest = load_manifest(run_id)?;
     let entry = manifest
         .artifacts
@@ -457,8 +464,7 @@ pub fn read_pdf_artifact_bytes(run_id: &str, rel_path: &str) -> Result<String, S
         return Err("PDF exceeds the 32 MiB interactive viewer limit; use page previews".into());
     }
     verify_pdf_identity(&bytes, &entry.sha256)?;
-    use base64::Engine as _;
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    Ok(bytes)
 }
 
 fn verify_pdf_identity(bytes: &[u8], identity: &str) -> Result<(), String> {

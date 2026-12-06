@@ -430,6 +430,7 @@ export default function Console({
             firstKey={windowStart}
             timestamps={showTimestamps}
             copyText={copyText}
+            allText={visibleText}
           >
             <span ref={endRef} className="block" />
           </LogLines>

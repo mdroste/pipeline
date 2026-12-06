@@ -118,8 +118,7 @@ and account, and project notes stay out of it. See [Reviews](reviews.md).
 
 ### Responses
 
-**Responses** organizes your replies to referees and editors. The tab appears
-once the paper's stage is past **Drafting**, and always when no stage is set.
+**Responses** organizes your replies to referees and editors.
 
 1. Under **Import referee or editor comments**, choose
    **Import local report**, then **Preview paragraph split**. Check the
@@ -198,6 +197,11 @@ in [Files](projects.md#files). They also wait for a local job, which the message
 goes ahead if it leaves out the job's files. Git uses saved files, so Pipeline asks first if a file it would
 touch has an unsaved draft in **Files** or **Editor**. Your commit message and a running push stay in place
 when you leave the page and come back.
+
+Right-click a changed file to open it, include or leave it out of the commit,
+copy its path, add it to `.gitignore`, or discard its changes. Right-click a
+commit in **History** to show its changes, copy its SHA or message, or open it
+on GitHub or Bitbucket.
 
 A folder's own Git settings can name programs, such as filters or an SSH
 command, and can decide where a connection goes. Pipeline ignores them when it

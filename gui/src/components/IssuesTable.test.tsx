@@ -670,6 +670,54 @@ describe("IssuesTable bulk decisions", () => {
     ).toBeDisabled();
   });
 
+  it("updates only the edited row, and each row's controls act on it", async () => {
+    const user = userEvent.setup();
+    render(<IssuesTable issues={two} runId="run-a" />);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Select finding: First issue" }),
+      ).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: /^First issue/ }));
+    await user.click(screen.getByRole("button", { name: /^Second issue/ }));
+    const note = (title: string) =>
+      screen.getByRole("textbox", { name: `Note for finding: ${title}` });
+
+    await user.type(note("First issue"), " (done)");
+    expect(note("First issue")).toHaveValue("Check with Ana first (done)");
+    expect(note("Second issue")).toHaveValue("Keep this one");
+
+    await user.click(
+      screen.getByRole("button", { name: "accept finding: Second issue" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "accept finding: Second issue" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "accept finding: First issue" }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    await select(user, "First issue");
+    expect(
+      screen.getByRole("checkbox", { name: "Select finding: First issue" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Select finding: Second issue" }),
+    ).not.toBeChecked();
+    expect(screen.getByText("1 selected")).toBeVisible();
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "save_annotations",
+        expect.objectContaining({ runId: "run-a" }),
+      ),
+    );
+    expect(savedAnnotations()).toEqual({
+      i1: { status: "", note: "Check with Ana first (done)" },
+      i2: { status: "accept", note: "Keep this one" },
+    });
+  });
+
   it("does not repeat a rationale the note already holds", async () => {
     invoke.mockImplementation((command: string) =>
       command === "get_annotations"

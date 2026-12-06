@@ -1,15 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  chatgptAccountClient,
-  type AccountStatus,
-} from "../../lib/chatgptAccountClient";
-import { settingsClient } from "../../lib/settingsClient";
-import type { DepsReport, Settings } from "../../lib/settingsTypes";
+import type { DepsReport } from "../../lib/settingsTypes";
 import { Button } from "../../ui";
 import { connectionRows, connectionSummary } from "./guide";
-
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+import type { GuideStatus } from "./useGuideStatus";
 
 /** Read-only connection overview; every change happens in Settings. */
 export default function ConnectionsStep({
@@ -17,49 +9,16 @@ export default function ConnectionsStep({
   dependenciesLoading,
   onCheckDependencies,
   onOpenConnections,
+  status: { account, accountError, settings, reload: load },
   headingId,
 }: {
   dependencies: DepsReport | null;
   dependenciesLoading: boolean;
   onCheckDependencies: () => void;
   onOpenConnections: (target?: string) => void;
+  status: GuideStatus;
   headingId: string;
 }) {
-  const [account, setAccount] = useState<AccountStatus | null>();
-  const [accountError, setAccountError] = useState<string | null>(null);
-  const [settings, setSettings] = useState<Settings | null>();
-  const generation = useRef(0);
-
-  const load = useCallback(() => {
-    const request = ++generation.current;
-    setAccountError(null);
-    chatgptAccountClient
-      .status()
-      .then((next) => {
-        if (request === generation.current) setAccount(next ?? null);
-      })
-      .catch((error: unknown) => {
-        if (request === generation.current) setAccountError(message(error));
-      });
-    settingsClient
-      .load()
-      .then((response) => {
-        if (request === generation.current)
-          setSettings(response?.settings ?? null);
-      })
-      .catch(() => {
-        // Only the API-key row depends on settings.
-        if (request === generation.current) setSettings(null);
-      });
-  }, []);
-
-  useEffect(() => {
-    load();
-    return () => {
-      generation.current += 1;
-    };
-  }, [load]);
-
   const rows = connectionRows({
     dependencies,
     dependenciesLoading,
@@ -79,8 +38,8 @@ export default function ConnectionsStep({
           Models
         </h3>
         <p className="mt-1 text-ui-label text-ink-muted">
-          Pipeline uses your own model accounts. Connect ChatGPT, Claude Code,
-          an API key, or a local model server.
+          Reviews and conversations run on your own model accounts. Connect one
+          of these; you can add others later.
         </p>
       </div>
       <p

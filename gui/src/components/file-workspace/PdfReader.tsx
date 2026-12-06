@@ -3,6 +3,12 @@ import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import PdfToolbar from "./PdfToolbar";
 import PdfThumbnails from "./PdfThumbnails";
+import {
+  PdfLinkMenuItems,
+  PdfPageMenuItems,
+  usePageText,
+} from "./PdfMenuItems";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { pdfAssetOptions } from "../../lib/pdfAssets";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -78,6 +84,9 @@ type OutlineEntry = {
   dest: string | unknown[] | null;
   depth: number;
 };
+/** What a right-click on the pages is about. */
+type PdfMenuTarget =
+  { kind: "page"; page: number } | { kind: "link"; href: string };
 // Zoom values PDF.js derives from the container size.
 const FITTED_SCALES = new Set([
   "page-width",
@@ -125,7 +134,12 @@ export const pdfBytes = (pdf: string | Uint8Array) =>
   typeof pdf === "string" ? decodePdf(pdf) : pdf;
 export function decodePdf(base64: string): Uint8Array {
   const value = atob(base64);
-  return Uint8Array.from(value, (c) => c.charCodeAt(0));
+  // An indexed loop: `Uint8Array.from` with a map callback runs one callback
+  // per byte through the iterator protocol, about 60 times slower.
+  const bytes = new Uint8Array(value.length);
+  for (let index = 0; index < value.length; index++)
+    bytes[index] = value.charCodeAt(index);
+  return bytes;
 }
 /** Earlier positions saved per version, under `pipeline.pdf.<positionKey>:<hash>`. */
 function forgetVersionPositions(positionKey: string) {
@@ -174,6 +188,11 @@ export default function PdfReader(props: Props) {
   } | null>(null);
   const drag = useRef<{ page: number; x: number; y: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const pageMenu = useContextMenu<PdfMenuTarget>();
+  const pageMenuText = usePageText(
+    pdf,
+    pageMenu.target?.kind === "page" ? pageMenu.target.page : null,
+  );
   const go = (number: number) => {
     const target = pdf && pageWithin(number, pdf.numPages);
     if (instance.current && target)
@@ -317,7 +336,10 @@ export default function PdfReader(props: Props) {
     bus.on("updatefindcontrolstate", updateMatches);
     bus.on("pagerendered", (event: { error?: unknown }) => {
       if (live && event.error) setError(workbenchErrorMessage(event.error));
-      else if (live) setRenderEpoch((n) => n + 1);
+      // Only the highlight effect reads the epoch; without a highlight a
+      // re-render of the whole reader would do nothing.
+      else if (live && callbacks.current.highlight)
+        setRenderEpoch((n) => n + 1);
     });
     const stream = callbacks.current.stream;
     const capture = callbacks.current.capture;
@@ -511,10 +533,47 @@ export default function PdfReader(props: Props) {
     });
     findButton.current?.focus();
   };
+  // The toolbar's controls, which the page menu repeats.
+  const zoom = (direction: number) => {
+    const v = instance.current?.viewer;
+    if (v)
+      v.currentScale = Math.max(
+        0.25,
+        Math.min(4, v.currentScale * 1.2 ** direction),
+      );
+  };
+  const setScaleValue = (value: string) => {
+    if (instance.current) instance.current.viewer.currentScaleValue = value;
+  };
+  const rotate = () => {
+    const v = instance.current?.viewer;
+    if (v) {
+      setSelectionRect(null);
+      v.pagesRotation = (v.pagesRotation + 90) % 360;
+    }
+  };
+  const toggleRegion = props.onSelection
+    ? () => setRegionMode(!regionMode)
+    : undefined;
   const pageAt = (target: EventTarget | null) =>
     target instanceof Element
       ? target.closest<HTMLElement>(".page[data-page-number]")
       : null;
+  /** A link to a web page, or else the page under the pointer. */
+  const menuTarget = (target: EventTarget | null): PdfMenuTarget | null => {
+    const href =
+      target instanceof Element
+        ? target.closest("a")?.getAttribute("href")
+        : null;
+    const safe = href && !href.startsWith("#") ? safeExternalHref(href) : null;
+    if (safe) return { kind: "link", href: safe };
+    const element = pageAt(target);
+    return element
+      ? { kind: "page", page: Number(element.dataset.pageNumber) }
+      : null;
+  };
+  const openHref = (safe: string) =>
+    void openExternal(safe).catch((e) => setError(workbenchErrorMessage(e)));
   const selection = (
     element: HTMLElement,
     rect: { left: number; top: number; right: number; bottom: number },
@@ -628,8 +687,7 @@ export default function PdfReader(props: Props) {
     event.preventDefault();
     event.stopPropagation();
     const safe = safeExternalHref(href);
-    if (safe)
-      void openExternal(safe).catch((e) => setError(workbenchErrorMessage(e)));
+    if (safe) openHref(safe);
   };
   if (fallbackMode)
     return (
@@ -668,25 +726,9 @@ export default function PdfReader(props: Props) {
           sidebarOpen={sidebar !== "none"}
           onSidebar={() => setSidebar(sidebar === "none" ? "pages" : "none")}
           onPage={go}
-          onZoom={(direction) => {
-            const v = instance.current?.viewer;
-            if (v)
-              v.currentScale = Math.max(
-                0.25,
-                Math.min(4, v.currentScale * 1.2 ** direction),
-              );
-          }}
-          onScale={(value) => {
-            if (instance.current)
-              instance.current.viewer.currentScaleValue = value;
-          }}
-          onRotate={() => {
-            const v = instance.current?.viewer;
-            if (v) {
-              setSelectionRect(null);
-              v.pagesRotation = (v.pagesRotation + 90) % 360;
-            }
-          }}
+          onZoom={zoom}
+          onScale={setScaleValue}
+          onRotate={rotate}
           finding={finding}
           findButton={findButton}
           onFind={() => {
@@ -694,9 +736,7 @@ export default function PdfReader(props: Props) {
             else openFind();
           }}
           regionMode={regionMode}
-          onRegion={
-            props.onSelection ? () => setRegionMode(!regionMode) : undefined
-          }
+          onRegion={toggleRegion}
           onFallback={fallback ? () => setFallbackMode(true) : undefined}
         />
         {finding && (
@@ -861,6 +901,13 @@ export default function PdfReader(props: Props) {
             tabIndex={0}
             onClickCapture={openLink}
             onAuxClickCapture={openLink}
+            onContextMenu={(event) => {
+              const target = menuTarget(event.target);
+              if (target) pageMenu.onContextMenu(target)(event);
+            }}
+            onKeyDown={(event) => {
+              if (pdf) pageMenu.onMenuKey({ kind: "page", page }, event);
+            }}
             onDoubleClick={(event) => {
               if (!props.onSource) return;
               const element = pageAt(event.target);
@@ -933,6 +980,41 @@ export default function PdfReader(props: Props) {
           >
             <div ref={pages} className="pdfViewer" />
           </div>
+          <ContextMenu
+            menu={pageMenu}
+            label={
+              pageMenu.target?.kind === "link"
+                ? "Link actions"
+                : `Page ${pageMenu.target?.page ?? page} actions`
+            }
+          >
+            {pageMenu.target?.kind === "link" ? (
+              <PdfLinkMenuItems
+                href={pageMenu.target.href}
+                open={() => {
+                  if (pageMenu.target?.kind === "link")
+                    openHref(pageMenu.target.href);
+                }}
+              />
+            ) : (
+              pageMenu.target && (
+                <PdfPageMenuItems
+                  text={pageMenuText}
+                  actions={{
+                    find: openFind,
+                    region: toggleRegion && {
+                      active: regionMode,
+                      toggle: toggleRegion,
+                    },
+                    zoom,
+                    scale,
+                    onScale: setScaleValue,
+                    rotate,
+                  }}
+                />
+              )
+            )}
+          </ContextMenu>
         </div>
       </div>
     </section>

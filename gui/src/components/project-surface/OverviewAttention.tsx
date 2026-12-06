@@ -10,9 +10,13 @@ import {
   priorityPinned,
   type AttentionPreferences,
 } from "../../lib/project-overview/attention";
-import { OverviewRowView } from "./OverviewRows";
+import {
+  OverviewRowMenuItems,
+  OverviewRowView,
+  type RowPriority,
+} from "./OverviewRows";
 import WorkspaceMenu from "../WorkspaceMenu";
-import { MenuItem } from "../../ui/Menu";
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 
 export default function OverviewAttention({
   rows,
@@ -31,6 +35,29 @@ export default function OverviewAttention({
   const [later, setLater] = useState(false);
   const [focused, setFocused] = useState(false);
   const order = useRef<string[]>([]);
+  const menu = useContextMenu<OverviewRow>();
+  const priority = (row: OverviewRow): RowPriority => ({
+    pinned: priorityPinned(row, preferences),
+    deferred: deferred(row, preferences),
+    blocker: row.category === "blocker",
+    togglePin: () =>
+      onPreferences({
+        ...preferences,
+        [row.id]: {
+          version: attentionVersion(row),
+          pinned: !priorityPinned(row, preferences),
+          pinnedUntil: new Date().setHours(24, 0, 0, 0),
+        },
+      }),
+    toggleLater: () =>
+      onPreferences({
+        ...preferences,
+        [row.id]: {
+          version: attentionVersion(row),
+          laterUntil: deferred(row, preferences) ? 0 : Date.now() + 86_400_000,
+        },
+      }),
+  });
   const ranked = orderAttention(rows, preferences);
   if (!focused) order.current = ranked.map((row) => row.id);
   const stable = focused
@@ -79,55 +106,33 @@ export default function OverviewAttention({
         </div>
       )}
       {(preview ? visible.slice(0, 3) : visible).map((row) => (
-        <div className="overview-attention-item" key={row.id}>
+        <div
+          className="overview-attention-item"
+          key={row.id}
+          onContextMenu={menu.onContextMenu(row)}
+        >
           <OverviewRowView row={row} onAction={onAction} />
           {priorityPinned(row, preferences) && (
             <span className="overview-meta">Pinned</span>
           )}
-          <WorkspaceMenu label={`Priority for ${row.text}`}>
-            {row.category !== "blocker" && (
-              <MenuItem
-                onSelect={() =>
-                  onPreferences({
-                    ...preferences,
-                    [row.id]: {
-                      version: attentionVersion(row),
-                      pinned: !priorityPinned(row, preferences),
-                      pinnedUntil: new Date().setHours(24, 0, 0, 0),
-                    },
-                  })
-                }
-              >
-                {priorityPinned(row, preferences)
-                  ? "Unpin priority"
-                  : "Pin for today"}
-              </MenuItem>
-            )}
-            {row.category !== "blocker" && (
-              <MenuItem
-                onSelect={() =>
-                  onPreferences({
-                    ...preferences,
-                    [row.id]: {
-                      version: attentionVersion(row),
-                      laterUntil: deferred(row, preferences)
-                        ? 0
-                        : Date.now() + 86_400_000,
-                    },
-                  })
-                }
-              >
-                {deferred(row, preferences)
-                  ? "Bring back now"
-                  : "Later · 24 hours"}
-              </MenuItem>
-            )}
-            {row.category === "blocker" && (
-              <MenuItem disabled>Resolve this blocker to clear it.</MenuItem>
-            )}
+          <WorkspaceMenu label={`Actions for ${row.text}`}>
+            <OverviewRowMenuItems
+              row={row}
+              onAction={onAction}
+              priority={priority(row)}
+            />
           </WorkspaceMenu>
         </div>
       ))}
+      <ContextMenu menu={menu} label={`Actions for ${menu.target?.text ?? ""}`}>
+        {menu.target && (
+          <OverviewRowMenuItems
+            row={menu.target}
+            onAction={onAction}
+            priority={priority(menu.target)}
+          />
+        )}
+      </ContextMenu>
       {!preview && !visible.length && (
         <p className="overview-meta">
           {later

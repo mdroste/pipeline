@@ -1079,7 +1079,7 @@ fn global_conversation_index_pages_ties_and_matches_old_titles() {
     let tx = c.transaction().unwrap();
     for i in 0..201 {
         tx.execute(
-            "INSERT INTO sessions(id,title,created_at,updated_at) VALUES(?1,?2,'now','now')",
+            "INSERT INTO sessions(id,title,draft,created_at,updated_at) VALUES(?1,?2,'Draft','now','now')",
             params![format!("chat-{i:03}"), format!("Résumé {i}")],
         )
         .unwrap();

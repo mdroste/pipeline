@@ -25,6 +25,9 @@ const MAX_INSTRUCTIONS_BYTES: usize = 256 * 1024;
 /// researcher's field and its conventions, on every connection.
 const FIELD_CONVENTIONS_KEY: &str = "fieldConventions";
 const MAX_FIELD_CONVENTIONS_BYTES: usize = 4 * 1024;
+/// The project setting that picks which of the researcher's writing examples
+/// from About you its conversations start with: `"paper"` or `"grant"`.
+pub(crate) const WRITING_EXAMPLES_KEY: &str = "writingExamples";
 const DEFAULT_CONTEXT_BYTES: usize = 64 * 1024;
 const MAX_CONTEXT_BYTES: usize = 512 * 1024;
 const MAX_IMPORT_BYTES: u64 = 200 * 1024 * 1024;

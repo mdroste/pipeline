@@ -9,7 +9,7 @@ pub(super) struct ProfileMutationGuard {
 
 impl Drop for ProfileMutationGuard {
     fn drop(&mut self) {
-        let _ = fs2::FileExt::unlock(&self.file);
+        let _ = std::fs::File::unlock(&self.file);
     }
 }
 
@@ -30,8 +30,7 @@ pub(super) fn lock_profile_mutations() -> Result<ProfileMutationGuard, String> {
         .write(true)
         .open(root.join("profiles.lock"))
         .map_err(|error| format!("Failed to open profile lock: {error}"))?;
-    fs2::FileExt::lock_exclusive(&file)
-        .map_err(|error| format!("Failed to lock profiles: {error}"))?;
+    std::fs::File::lock(&file).map_err(|error| format!("Failed to lock profiles: {error}"))?;
     Ok(ProfileMutationGuard {
         _process: process,
         file,
@@ -40,21 +39,34 @@ pub(super) fn lock_profile_mutations() -> Result<ProfileMutationGuard, String> {
 
 pub(super) fn read_profile_file(path: &Path) -> Result<String, String> {
     use std::io::Read as _;
-    let file = crate::safety::open_regular_file(path)
-        .map_err(|e| format!("Failed to read profile '{}': {e}", path.display()))?;
+    let file = crate::safety::open_regular_file(path).map_err(|e| {
+        format!(
+            "Failed to read profile '{}': {e}",
+            crate::file_viewer::display_path(path)
+        )
+    })?;
     let mut bytes = Vec::with_capacity(64 * 1024);
     file.take(MAX_PROFILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("Failed to read profile '{}': {e}", path.display()))?;
+        .map_err(|e| {
+            format!(
+                "Failed to read profile '{}': {e}",
+                crate::file_viewer::display_path(path)
+            )
+        })?;
     if bytes.len() > MAX_PROFILE_BYTES {
         return Err(format!(
             "Profile '{}' exceeds the {} MB safety limit",
-            path.display(),
+            crate::file_viewer::display_path(path),
             MAX_PROFILE_BYTES / 1024 / 1024
         ));
     }
-    String::from_utf8(bytes)
-        .map_err(|e| format!("Profile '{}' is not valid UTF-8: {e}", path.display()))
+    String::from_utf8(bytes).map_err(|e| {
+        format!(
+            "Profile '{}' is not valid UTF-8: {e}",
+            crate::file_viewer::display_path(path)
+        )
+    })
 }
 
 /// A profile file's contents and whether they are in the legacy format,
@@ -132,8 +144,12 @@ pub(super) fn save_profile_unlocked_at(path: &Path, profile: &ProfileData) -> Re
     validate_profile_data(profile)?;
     let json =
         serde_json::to_string_pretty(profile).map_err(|e| format!("Failed to serialize: {e}"))?;
-    restore_profile_bytes(path, json.as_bytes())
-        .map_err(|e| format!("Failed to save profile '{}': {e}", path.display()))
+    restore_profile_bytes(path, json.as_bytes()).map_err(|e| {
+        format!(
+            "Failed to save profile '{}': {e}",
+            crate::file_viewer::display_path(path)
+        )
+    })
 }
 
 pub fn save_profile(id: &str, profile: &ProfileData) -> Result<(), String> {

@@ -147,7 +147,7 @@ Each module's header comment has the details.
 | `gui/src/lib/` | Feature clients, transport records, and pure helpers |
 | `gui/src/lib/project-overview/` | Project source selection, changes since the last visit, and related work |
 | `gui/src/hooks/workspace/` | Conversation runtime in the UI |
-| `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections. WorkspacePage supplies project navigation through a slot and owns the save and busy checks |
+| `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections. WorkspacePage supplies project navigation through a slot and owns the save and busy checks. TasksPage reports its open tab there so the Automations section can mark it |
 | `gui/src/components/pipeline-editor/` | **Review designer** |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
 

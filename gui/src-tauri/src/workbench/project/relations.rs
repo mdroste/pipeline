@@ -436,7 +436,8 @@ fn changed(
         _=>{let newer:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM desk_records WHERE supersedes=?1 AND workspace_id=?2)",params![o.id,ws],|r|r.get(0)).map_err(err)?;newer.then(||"input_changed".into())}
     };
     if status.is_none() && o.kind == "execution" {
-        let e = crate::workbench::research::get_execution(store, &o.id)?;
+        // Only the manifest and folder are read, so skip the saved output.
+        let e = crate::workbench::research::get_execution_summary(store, &o.id)?;
         let original = e.input_manifest["planId"]
             .as_str()
             .and_then(|id| desk::record(store, ws, id).ok())

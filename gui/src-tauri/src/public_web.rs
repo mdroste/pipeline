@@ -6,7 +6,7 @@ type WebResult<T> = Result<T, String>;
 fn invalid(message: impl Into<String>) -> String {
     message.into()
 }
-use reqwest::{Client, Url};
+use reqwest::Url;
 mod search;
 mod text;
 pub(crate) use search::search;
@@ -85,7 +85,7 @@ async fn download_inner(value: &str, maximum: usize) -> WebResult<Download> {
                 "Web tools cannot access private, local, or reserved network addresses",
             ));
         }
-        let client = Client::builder()
+        let client = crate::http_client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(30))

@@ -248,3 +248,26 @@ it("opens files from the list into the pane last used, and closing a pane keeps 
   fireEvent.click(closeSecond);
   expect(panes()).toEqual([["a.do", "b.do", "c.do"]]);
 });
+
+it("closes other tabs, and tabs to the right, from a tab's menu", async () => {
+  open(["a.do", "b.do", "c.do", "d.do"]);
+  await screen.findByText("text of a.do");
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "b.do" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Close tabs to the right" }),
+  );
+  await waitFor(() => expect(order()).toEqual(["a.do", "b.do"]));
+  fireEvent.keyDown(screen.getByRole("tab", { name: "b.do" }), {
+    key: "F10",
+    shiftKey: true,
+  });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Close others" }));
+  await waitFor(() => expect(order()).toEqual(["b.do"]));
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "b.do" }));
+  // One tab: nothing else to close, and no other pane to open it in.
+  expect(screen.queryByRole("menuitem", { name: "Close others" })).toBeNull();
+  expect(
+    screen.queryByRole("menuitem", { name: "Open to the side" }),
+  ).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+});

@@ -1,0 +1,48 @@
+/* A project's Conversations section: a toolbar, then flat rows divided by
+   hairlines, like the other project pages. */
+.workspace-chat-page > * + * {
+  margin-top: var(--ui-space-3);
+}
+.workspace-chat-list {
+  margin: var(--ui-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ui-page-line);
+}
+.workspace-chat-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-row-padding) var(--ui-space-1);
+  border-bottom: 1px solid var(--ui-page-line);
+}
+.workspace-chat-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.workspace-chat-title {
+  display: block;
+  color: var(--ui-text);
+  font-size: var(--ui-text-label);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.workspace-chat-open:hover:not(:disabled) .workspace-chat-title {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.workspace-chat-meta {
+  display: block;
+  margin-top: 0.1875rem;
+  color: var(--ui-page-muted);
+  font-size: var(--ui-text-meta);
+}
+.workspace-chat-open:disabled {
+  opacity: 0.5;
+}
+.workspace-chat-note {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+}

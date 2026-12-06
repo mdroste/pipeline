@@ -72,7 +72,7 @@ pub async fn install_engine(app: &crate::emit::EventBus, engine_id: &str) -> Res
         parser_target_present,
         lightweight_parser_refresh,
     )?;
-    if let Ok(free) = fs2::available_space(&home) {
+    if let Ok(free) = crate::disk_space::available_space(&home) {
         if let Err(error) = check_install_space(free, space_plan, required_mb) {
             emit_phase(app, engine_id, "runtime", "failed");
             return Err(format!("{} ({})", error, spec.label));

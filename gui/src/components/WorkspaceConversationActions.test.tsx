@@ -43,7 +43,7 @@ describe("ConversationMenu", () => {
     );
     openMenu();
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Reveal working files" }),
+      screen.getByRole("menuitem", { name: "Show working files in folder" }),
     );
     expect(onRevealFiles).toHaveBeenCalledOnce();
   });
@@ -52,7 +52,7 @@ describe("ConversationMenu", () => {
     render(<ConversationMenu session={session} {...actions} />);
     openMenu();
     expect(
-      screen.queryByRole("menuitem", { name: "Reveal working files" }),
+      screen.queryByRole("menuitem", { name: "Show working files in folder" }),
     ).toBeNull();
   });
 });

@@ -378,8 +378,12 @@ pub(super) fn write_builtin_if_missing(path: &Path, profile: &ProfileData) -> Re
     }
     let json =
         serde_json::to_string_pretty(profile).map_err(|e| format!("Serialize error: {e}"))?;
-    restore_profile_bytes(path, json.as_bytes())
-        .map_err(|e| format!("Failed to write {}: {e}", path.display()))
+    restore_profile_bytes(path, json.as_bytes()).map_err(|e| {
+        format!(
+            "Failed to write {}: {e}",
+            crate::file_viewer::display_path(path)
+        )
+    })
 }
 
 /// Stock Grant Proposal Review — document input, panel-reviewer framing.

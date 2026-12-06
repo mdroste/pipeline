@@ -167,6 +167,42 @@ describe("HistoryPage", () => {
     expect(onRerun).toHaveBeenCalledWith("cancelled_run", true);
   });
 
+  it("shows a run's ⋯ actions on right-click too", async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === "list_runs")
+        return Promise.resolve([run({ title: "Second draft" })]);
+      if (command === "runs_disk_usage")
+        return Promise.resolve({ count: 1, bytes: 1024 });
+      return Promise.reject(new Error(`unexpected command: ${command}`));
+    });
+    const onRerun = vi.fn();
+    render(<HistoryPage onClose={vi.fn()} onRerun={onRerun} />);
+    const names = () =>
+      within(screen.getByRole("menu"))
+        .getAllByRole("menuitem")
+        .map((item) => item.querySelector("span > span")?.textContent);
+
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /More actions for/ }),
+    );
+    const fromButton = names();
+    await user.keyboard("{Escape}");
+    fireEvent.contextMenu(screen.getByText("Second draft"));
+    expect(names()).toEqual(fromButton);
+    expect(fromButton).toEqual([
+      "Open report",
+      "Compare with…",
+      "Regenerate",
+      "Copy input path",
+      "Copy run ID",
+      "Rename and tag…",
+      "Move to Trash",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: /Regenerate/ }));
+    expect(onRerun).toHaveBeenCalledWith("abc_run", false);
+  });
+
   it("disables Resume and Regenerate while a run is already in progress", async () => {
     const resumable = run({
       run_id: "cancelled_run",

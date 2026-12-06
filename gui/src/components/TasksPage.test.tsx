@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import TasksPage from "./TasksPage";
+import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
+import { router } from "../lib/router";
 import { template } from "../lib/taskTemplates";
 import { type TaskRun, type Receipt } from "../lib/taskTypes";
 const mocks = vi.hoisted(() => ({
@@ -180,6 +182,58 @@ it("keeps recurring schedules separate from active occurrences", async () => {
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_schedules"),
   );
+});
+it("opens on the tab or setup the sidebar asked for and reports it back", async () => {
+  const reports: unknown[] = [];
+  function Rail() {
+    const automations = useNavRailSlot()?.automations;
+    reports.push(automations);
+    return null;
+  }
+  const page = (props: Parameters<typeof TasksPage>[0]) => (
+    <NavRailSlotProvider>
+      <Rail />
+      <TasksPage {...props} />
+    </NavRailSlotProvider>
+  );
+  router.init({ page: "tasks", view: "history" });
+  const saved = () => localStorage.getItem("pipeline.ui.route");
+  const { rerender, unmount } = render(
+    page({ entryRequest: 1, initialView: "history" }),
+  );
+  await screen.findByText("Completed work will appear here.");
+  expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(reports.at(-1)).toEqual({ view: "history", creating: false });
+  expect(saved()).toBe("#/automations?view=history");
+
+  rerender(page({ entryRequest: 2, initialCreate: true }));
+  expect(
+    await screen.findByRole("region", { name: "New automation" }),
+  ).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Active" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(reports.at(-1)).toEqual({ view: "active", creating: true });
+  expect(saved()).toBe("#/automations?new=1");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
+  await screen.findByText("Make time for recurring work.");
+  await waitFor(() =>
+    expect(reports.at(-1)).toEqual({ view: "scheduled", creating: false }),
+  );
+  expect(saved()).toBe("#/automations?view=scheduled");
+  rerender(
+    <NavRailSlotProvider>
+      <Rail />
+    </NavRailSlotProvider>,
+  );
+  expect(reports.at(-1)).toBeNull();
+  unmount();
+  router.init({ page: "home" });
 });
 it("handles task errors emitted by the native coordinator", async () => {
   render(<TasksPage />);
@@ -747,4 +801,31 @@ it("clears incompatible type and status filters when switching to schedules", as
   expect(
     screen.getByRole("combobox", { name: "Automation status" }),
   ).toHaveValue("");
+});
+
+it("keeps its event listeners while filters change, and refreshes with them", async () => {
+  const { listen } = await import("@tauri-apps/api/event");
+  render(<TasksPage />);
+  await screen.findByRole("textbox", { name: "Search automations" });
+  const lists = () =>
+    mocks.invoke.mock.calls.filter(
+      ([command]) => command === "automation_list",
+    );
+  await waitFor(() => expect(lists()).toHaveLength(1));
+  const subscribed = vi.mocked(listen).mock.calls.length;
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Search automations" }),
+    { target: { value: "Follow-up" } },
+  );
+  await waitFor(() => expect(lists()).toHaveLength(2));
+  expect(lists()[1][1]).toMatchObject({
+    filters: expect.objectContaining({ query: "Follow-up" }),
+  });
+  expect(vi.mocked(listen).mock.calls).toHaveLength(subscribed);
+  // An event after the change refreshes with the current filter.
+  act(() => mocks.listeners.get("tasks:changed")?.({ payload: null }));
+  await waitFor(() => expect(lists()).toHaveLength(3));
+  expect(lists()[2][1]).toMatchObject({
+    filters: expect.objectContaining({ query: "Follow-up" }),
+  });
 });

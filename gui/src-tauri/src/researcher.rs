@@ -226,13 +226,22 @@ pub fn samples(folder: &Path) -> Result<Vec<Sample>, String> {
 /// Copies a finished piece of writing into the folder and reads its text.
 /// Adding a file that is already there returns the existing sample.
 pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
-    let source = fs::canonicalize(source)
-        .map_err(|error| format!("Could not find {}: {error}", source.display()))?;
+    let source = fs::canonicalize(source).map_err(|error| {
+        format!(
+            "Could not find {}: {error}",
+            crate::file_viewer::display_path(source)
+        )
+    })?;
     let extension = sample_extension(&source)?;
     let mut file = crate::safety::open_regular_file(&source)?;
     let size = file
         .metadata()
-        .map_err(|error| format!("Could not inspect {}: {error}", source.display()))?
+        .map_err(|error| {
+            format!(
+                "Could not inspect {}: {error}",
+                crate::file_viewer::display_path(&source)
+            )
+        })?
         .len();
     if size > MAX_SAMPLE_FILE_BYTES {
         return Err("Files over 200 MB can't be added to Your writing.".into());
@@ -247,9 +256,12 @@ pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
     let mut buffer = [0u8; 64 * 1024];
     let mut copied = 0u64;
     loop {
-        let count = file
-            .read(&mut buffer)
-            .map_err(|error| format!("Could not read {}: {error}", source.display()))?;
+        let count = file.read(&mut buffer).map_err(|error| {
+            format!(
+                "Could not read {}: {error}",
+                crate::file_viewer::display_path(&source)
+            )
+        })?;
         if count == 0 {
             break;
         }

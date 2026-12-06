@@ -33,6 +33,23 @@ const PROTECTED = new Set([
   "definition",
 ]);
 
+type MarkdownTree = ReturnType<typeof parser.parse>;
+/**
+ * A parse of the exact text `promoteLegacyMath` returned, when it made no
+ * edits. `buildNavigationIndex` parses with the same syntax extensions, so it
+ * takes this tree instead of parsing the same text again. Taken at most once,
+ * and dropped after the current task, so no tree outlives the render.
+ */
+let unchangedParse: { markdown: string; tree: MarkdownTree } | null = null;
+
+/** The parse of `markdown` left by `promoteLegacyMath`, once, or null. */
+export function takeLegacyMathParse(markdown: string): MarkdownTree | null {
+  if (unchangedParse?.markdown !== markdown) return null;
+  const { tree } = unchangedParse;
+  unchangedParse = null;
+  return tree;
+}
+
 export function promoteLegacyMath(markdown: string): string {
   // Avoid another parse for the ordinary prose and explicitly delimited case.
   if (!/[Α-Ωα-ω\u0302\u0303_^⁰¹²³⁴⁵⁶⁷⁸⁹ᴸîŶ]/u.test(markdown)) return markdown;
@@ -53,7 +70,17 @@ export function promoteLegacyMath(markdown: string): string {
       }
     } else node.children?.forEach(visit);
   }
-  visit(parser.parse(markdown));
+  const tree = parser.parse(markdown);
+  visit(tree);
+  if (!edits.length) {
+    // This function only reads the tree, so it is a fresh parse of the text.
+    const parsed = { markdown, tree };
+    unchangedParse = parsed;
+    queueMicrotask(() => {
+      if (unchangedParse === parsed) unchangedParse = null;
+    });
+    return markdown;
+  }
   let output = "";
   let cursor = 0;
   for (const edit of edits) {

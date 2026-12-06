@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { storageClient, type StorageLocation } from "../lib/storageClient";
+import { displayPath } from "../lib/displayPath";
 import { open } from "@tauri-apps/plugin-dialog";
 import ReportIssueLink from "./ReportIssueLink";
 
@@ -83,7 +84,7 @@ export default function StorageSettings({
           <input
             id="research-data-folder"
             readOnly
-            value={location.configuredDirectory}
+            value={displayPath(location.configuredDirectory)}
             className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-800"
           />
           <div className="flex flex-wrap gap-2">
@@ -128,7 +129,8 @@ export default function StorageSettings({
               Saved. Quit and reopen Pipeline to use this folder.
               {location.activeDirectory && (
                 <p className="break-all">
-                  Until then, data is saved in {location.activeDirectory}.
+                  Until then, data is saved in{" "}
+                  {displayPath(location.activeDirectory)}.
                 </p>
               )}
             </div>

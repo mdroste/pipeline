@@ -474,21 +474,52 @@ fn a_conversation_outside_a_project_uses_your_writing_too() {
     assert!(tool_names(&effective).contains(&"writing_sample_read"));
 }
 
-#[test]
-fn a_grant_project_leads_with_proposals() {
+/// A fixture with one paper and one grant proposal as examples, and a
+/// conversation on the Writing profile.
+fn paper_and_proposal() -> Fixture {
     let fixture = fixture();
     add_example(&fixture, "paper.md", "The voice of a paper.", "paper");
     add_example(&fixture, "grant.md", "The voice of a proposal.", "grant");
     set_session(&fixture, &fixture.session_id, "writing", json!({}));
-    let papers_first = |effective: &EffectiveHarness| {
-        let section = writing_section(effective).unwrap();
-        section.find("of a paper").unwrap() < section.find("of a proposal").unwrap()
-    };
-    let effective = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
-    assert!(
-        papers_first(&effective),
-        "a paper project leads with papers"
+    fixture
+}
+
+fn papers_first(effective: &EffectiveHarness) -> bool {
+    let section = writing_section(effective).unwrap();
+    section.find("of a paper").unwrap() < section.find("of a proposal").unwrap()
+}
+
+#[test]
+fn a_project_chooses_whether_proposals_come_first() {
+    let fixture = paper_and_proposal();
+    let before = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert!(papers_first(&before), "a project starts with papers");
+
+    // Choosing what already comes first changes nothing a conversation sees.
+    set_project(&fixture, WRITING_EXAMPLES_KEY, json!("paper")).unwrap();
+    let papers = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert_eq!(papers.fingerprint, before.fingerprint);
+    assert!(papers.value_sources.get(WRITING_EXAMPLES_KEY).is_none());
+
+    set_project(&fixture, WRITING_EXAMPLES_KEY, json!("grant")).unwrap();
+    let proposals = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert!(!papers_first(&proposals));
+    assert_ne!(proposals.fingerprint, before.fingerprint);
+
+    // A conversation can't override the project's choice.
+    set_session(
+        &fixture,
+        &fixture.session_id,
+        "writing",
+        json!({ WRITING_EXAMPLES_KEY: "paper" }),
     );
+    let effective = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert!(!papers_first(&effective));
+}
+
+#[test]
+fn a_project_marked_as_a_grant_keeps_proposals_first_until_it_chooses() {
+    let fixture = paper_and_proposal();
     crate::workbench::project::mutate(
         &fixture.store,
         serde_json::from_value(json!({
@@ -501,9 +532,44 @@ fn a_grant_project_leads_with_proposals() {
         .unwrap(),
     )
     .unwrap();
-    let effective = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    let retired = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert!(!papers_first(&retired), "the retired Kind still applies");
+
+    // Carrying it over as the project's choice leaves the conversation as it was.
+    set_project(&fixture, WRITING_EXAMPLES_KEY, json!("grant")).unwrap();
+    let chosen = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert_eq!(chosen.fingerprint, retired.fingerprint);
+
+    set_project(&fixture, WRITING_EXAMPLES_KEY, json!("paper")).unwrap();
+    let papers = resolve_harness(&fixture.store, &fixture.session_id).unwrap();
+    assert!(papers_first(&papers), "the project's choice wins");
+}
+
+#[test]
+fn only_a_project_chooses_papers_or_proposals() {
+    let fixture = fixture();
+    let global = save_config(
+        &fixture.store,
+        SaveWorkspaceConfigRequest {
+            workspace_id: None,
+            expected_revision: Some(0),
+            body: json!({ WRITING_EXAMPLES_KEY: "grant" }),
+            operation_id: "global-writing-examples".into(),
+        },
+    )
+    .unwrap_err();
     assert!(
-        !papers_first(&effective),
-        "a grant project leads with proposals"
+        global.message.contains("each project"),
+        "{}",
+        global.message
     );
+    for value in [json!("slides"), json!(true), json!(["grant"])] {
+        let error = set_project(&fixture, WRITING_EXAMPLES_KEY, value).unwrap_err();
+        assert!(
+            error.message.contains("papers or with grant proposals"),
+            "{}",
+            error.message
+        );
+    }
+    set_project(&fixture, WRITING_EXAMPLES_KEY, Value::Null).unwrap();
 }

@@ -235,7 +235,7 @@ const projectHome =
       ? { ...emptyHome, notes: [note("q1", "question", "Do county-pair minimum wage comparisons identify employment effects under spillovers?")] }
       : {
           ...emptyHome,
-          settings: { ...emptyHome.settings, body: { ...emptyHome.settings.body, manuscriptRevisionId: "rev-v8", targetDate: "2026-11-15", targetLabel: "AEJ: Applied resubmission" } },
+          settings: { ...emptyHome.settings, body: { ...emptyHome.settings.body, manuscriptRevisionId: "rev-v8" } },
           notes: [
             note("q1", "question", "Do county-pair minimum wage comparisons identify employment effects under spillovers?"),
             note("n1", "next_step", "Re-estimate Table 4 with commuting-zone clusters before answering Referee 2."),
@@ -508,6 +508,7 @@ const commandData: Record<string, unknown> = {
     }
     return {};
   },
+  workbench_project_check_for_changes: 1,
   workbench_project_capabilities: { fileAcceptance: false, hostExecution: false },
   workbench_list_papers: projectKind === "rich" ? [
     manuscript,

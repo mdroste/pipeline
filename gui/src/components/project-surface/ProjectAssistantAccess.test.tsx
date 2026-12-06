@@ -11,6 +11,7 @@ import {
   ProjectEnvironment,
 } from "../../lib/projectEnvironment";
 import type { WorkspaceConfig } from "../../lib/workbench/harnessTypes";
+import type { WritingKind, WritingSample } from "../../lib/researcherClient";
 import ProjectAssistantAccess, {
   FIELD_CONVENTIONS_MAX_BYTES,
 } from "./ProjectAssistantAccess";
@@ -30,9 +31,26 @@ const config = (
   updatedAt: "now",
 });
 
+const sample = (kind: WritingKind, useAsExample = true): WritingSample => ({
+  id: kind,
+  title: kind,
+  year: 2025,
+  kind,
+  fileName: `${kind}.pdf`,
+  extension: "pdf",
+  contentHash: kind,
+  words: 1000,
+  useAsExample,
+  addedAt: "now",
+});
+
 function mount(
   project: Record<string, unknown>,
   global: Record<string, unknown>,
+  {
+    samples = [],
+    retiredGrant = false,
+  }: { samples?: WritingSample[]; retiredGrant?: boolean } = {},
 ) {
   const harnessClient = {
     getWorkspaceConfig: vi.fn(async (id: string | null) =>
@@ -42,15 +60,29 @@ function mount(
       config(workspaceId, body, 5),
     ),
   };
+  const researcherClient = {
+    profile: vi.fn(async () => ({
+      about: "",
+      style: "",
+      samples,
+      folder: "",
+      maxNoteBytes: 0,
+      maxSamples: 0,
+    })),
+  };
   const reportError = vi.fn();
   render(
     <ProjectEnvironment.Provider
-      value={{ ...defaultProjectEnvironment, harnessClient }}
+      value={{ ...defaultProjectEnvironment, harnessClient, researcherClient }}
     >
-      <ProjectAssistantAccess workspaceId="ws" reportError={reportError} />
+      <ProjectAssistantAccess
+        workspaceId="ws"
+        reportError={reportError}
+        retiredGrant={retiredGrant}
+      />
     </ProjectEnvironment.Provider>,
   );
-  return { harnessClient, reportError };
+  return { harnessClient, researcherClient, reportError };
 }
 
 it("shows the inherited access until the project chooses its own", async () => {
@@ -187,4 +219,69 @@ it("turning About you back on leaves the project with no setting of its own", as
     ),
   );
   await waitFor(() => expect(aboutYou()).toBeChecked());
+});
+
+const startWith = () => screen.queryByRole("group", { name: "Start with" });
+const proposals = () => screen.getByRole("radio", { name: "Grant proposals" });
+const papers = () => screen.getByRole("radio", { name: "Papers" });
+
+it("offers grant proposals first once About you has one as an example", async () => {
+  const { harnessClient } = mount(
+    { mode: "edit" },
+    {},
+    {
+      samples: [sample("paper"), sample("grant")],
+    },
+  );
+  await waitFor(() => expect(startWith()).toBeEnabled());
+  expect(papers()).toBeChecked();
+  expect(startWith()).toHaveAccessibleDescription(/writing examples/);
+  fireEvent.click(proposals());
+  await waitFor(() =>
+    expect(harnessClient.saveWorkspaceConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws",
+        expectedRevision: 4,
+        body: { mode: "edit", writingExamples: "grant" },
+      }),
+    ),
+  );
+  await waitFor(() => expect(proposals()).toBeChecked());
+});
+
+it("has nothing to choose without a grant proposal used as an example", async () => {
+  const { researcherClient } = mount(
+    {},
+    {},
+    {
+      samples: [sample("paper"), sample("grant", false)],
+    },
+  );
+  await waitFor(() => expect(aboutYou()).toBeEnabled());
+  await waitFor(() => expect(researcherClient.profile).toHaveBeenCalled());
+  expect(startWith()).toBeNull();
+});
+
+it("keeps a retired grant Kind until the project chooses papers", async () => {
+  const { harnessClient } = mount({}, {}, { retiredGrant: true });
+  await waitFor(() => expect(startWith()).toBeEnabled());
+  expect(proposals()).toBeChecked();
+  fireEvent.click(papers());
+  await waitFor(() =>
+    expect(harnessClient.saveWorkspaceConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { writingExamples: "paper" } }),
+    ),
+  );
+});
+
+it("hides the choice while the project leaves About you out", async () => {
+  mount(
+    { aboutYou: false, writingExamples: "grant" },
+    {},
+    {
+      samples: [sample("grant")],
+    },
+  );
+  await waitFor(() => expect(aboutYou()).not.toBeChecked());
+  expect(startWith()).toBeNull();
 });

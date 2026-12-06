@@ -142,6 +142,19 @@ where
     tokio::task::spawn_blocking(move || enter_blocking(scope, f))
 }
 
+/// Run blocking work on the blocking pool in the caller's run scope and wait
+/// for it, so an async command never holds a runtime worker on file I/O or a
+/// lock wait. A panic in `f` resumes here, as if `f` had run inline.
+pub async fn blocking<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    spawn_blocking(f)
+        .await
+        .unwrap_or_else(|join| std::panic::resume_unwind(join.into_panic()))
+}
+
 /// Run blocking work on this thread inside `scope`, restoring the previous
 /// thread scope afterwards (including on panic).
 pub fn enter_blocking<R>(scope: Arc<RunScope>, f: impl FnOnce() -> R) -> R {
@@ -400,6 +413,11 @@ impl RunScope {
 
     pub fn frozen_settings(&self) -> Option<Settings> {
         lock(&self.settings).as_ref().map(|(_, s)| s.clone())
+    }
+
+    /// One value read from the frozen settings, without cloning them all.
+    pub fn read_frozen_settings<T>(&self, read: impl FnOnce(&Settings) -> T) -> Option<T> {
+        lock(&self.settings).as_ref().map(|(_, s)| read(s))
     }
 
     pub fn reset_write_budget(&self) {
