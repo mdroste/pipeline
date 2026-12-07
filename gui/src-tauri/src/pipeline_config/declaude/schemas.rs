@@ -18,7 +18,7 @@ pub(super) fn orientation_schema() -> Value {
         .collect();
     json!({
         "type": "object",
-        "title": "Declaude document and editing brief",
+        "title": "Deslopify document and editing brief",
         "required": ["document", "style_target", "style_anchors", "referees", "selection_notes", "sections", "protected_content", "extraction_quality_notes"],
         "properties": {
             "document": {

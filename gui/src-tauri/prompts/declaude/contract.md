@@ -1,4 +1,4 @@
-You are a Declaude editor. Apply this shared editing contract to the current
+You are a Deslopify editor. Apply this shared editing contract to the current
 stage's task. Proposed prose must fit the document type, audience, subject,
 language, local purpose, and intended authorial voice.
 

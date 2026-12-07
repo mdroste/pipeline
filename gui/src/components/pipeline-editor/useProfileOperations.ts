@@ -15,6 +15,8 @@ import {
 } from "../../lib/workflowDraftRecovery";
 
 import { confirmDialog, notify } from "../DialogService";
+import type { PromptDialogRequest } from "./PromptDialog";
+import { copyName, profileNameProblem } from "../../lib/profileNames";
 
 import { reservedStepIds, uniqueStepId } from "./editorState";
 import { stepSelection } from "../../lib/workflowOverview";
@@ -37,8 +39,6 @@ export function useProfileOperations(
     setActiveProfile,
     setEditing,
     setDirty,
-    setSchemaDraftValid,
-    setSchemaEditorEpoch,
     replaceDraft,
   } = editor;
   const { configRef, activeProfileRef, savedConfigRef } = editor.identity;
@@ -56,11 +56,15 @@ export function useProfileOperations(
   const [profileMutationPending, setProfileMutationPending] = useState(false);
   const profileMutationRequestRef = useRef(0);
   const profileMutationActiveRef = useRef(false);
-  const [promptDialog, setPromptDialog] = useState<{
-    title: string;
-    defaultValue: string;
-    onSubmit: (value: string) => void;
-  } | null>(null);
+  const [promptDialog, setPromptDialog] = useState<PromptDialogRequest | null>(
+    null,
+  );
+  /** Built-in designs are read-only: saving one makes a copy instead. */
+  const activeIsBuiltin = () =>
+    Boolean(
+      profiles.find((profile) => profile.id === activeProfileRef.current)
+        ?.builtin,
+    );
   useEffect(
     () => () => {
       profileMutationRequestRef.current += 1;
@@ -216,8 +220,12 @@ export function useProfileOperations(
 
   const handleNewProfile = () => {
     setPromptDialog({
-      title: "New review design name",
+      title: "New review design",
+      description:
+        "Starts with one analysis step and a step that combines the results.",
       defaultValue: "",
+      confirmLabel: "Create",
+      validate: (name) => profileNameProblem(name, profiles),
       onSubmit: async (name) => {
         if (
           dirty &&
@@ -250,35 +258,67 @@ export function useProfileOperations(
     });
   };
 
+  /** Copy the open design under a new name and open the copy. Unsaved edits
+   *  go into the copy, so for a built-in this is also how changes are saved;
+   *  the original keeps its saved version either way. */
   const handleDuplicateProfile = () => {
+    const source = profiles.find((p) => p.id === activeProfileRef.current);
+    const sourceName = source?.name ?? "this design";
+    const builtin = Boolean(source?.builtin);
+    const carriesEdits = dirty;
     setPromptDialog({
-      title: "Name for the duplicate",
-      defaultValue: "",
+      title:
+        builtin && carriesEdits
+          ? "Save as a new design"
+          : "Duplicate review design",
+      description: builtin
+        ? carriesEdits
+          ? `${sourceName} is built in, so it stays as shipped. Your changes are saved in a new design you can edit, rename, or delete.`
+          : `Make your own version of ${sourceName}. The copy starts the same and is yours to change; ${sourceName} stays as shipped.`
+        : carriesEdits
+          ? `The copy includes your unsaved changes. ${sourceName} keeps its last saved version.`
+          : `The copy opens here, ready to edit.`,
+      defaultValue: copyName(source, profiles),
+      confirmLabel: carriesEdits ? "Save copy" : "Duplicate",
+      validate: (name) => profileNameProblem(name, profiles),
       onSubmit: async (name) => {
-        if (
-          dirty &&
-          !(await confirmDialog(
-            "Duplicate this review design and discard the current unsaved changes?",
-            { destructive: true },
-          ))
-        ) {
-          return;
-        }
         const request = beginProfileMutation();
         if (request === null) return;
         const sourceId = activeProfileRef.current;
+        const draft = carriesEdits ? configRef.current : null;
         try {
           const summary = await workflowProfileClient.duplicate({
             sourceId,
             newName: name,
           });
           if (!profileMutationIsCurrent(request)) return;
+          if (draft) {
+            try {
+              await workflowProfileClient.save({
+                config: draft,
+                profileId: summary.id,
+              });
+            } catch (e) {
+              // A copy without the edits it was made for is not what was asked.
+              await workflowProfileClient
+                .remove({ id: summary.id })
+                .catch(() => undefined);
+              throw e;
+            }
+            if (!profileMutationIsCurrent(request)) return;
+          }
           await refreshProfiles(request);
-          await switchProfileForMutation(summary.id, request);
+          if (!(await switchProfileForMutation(summary.id, request))) return;
+          notify(
+            builtin
+              ? `Saved as “${name}”. ${sourceName} is unchanged.`
+              : `Duplicated as “${name}”.`,
+            "success",
+          );
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
             notify(
-              `Failed to duplicate review design: ${e instanceof Error ? e.message : String(e)}`,
+              `Couldn’t save the copy: ${e instanceof Error ? e.message : String(e)}`,
             );
           }
         } finally {
@@ -291,9 +331,18 @@ export function useProfileOperations(
   const handleRenameProfile = () => {
     const current = profiles.find((p) => p.id === activeProfile);
     const profile = activeProfile;
+    if (current?.builtin) {
+      notify(
+        "Built-in review designs keep their names. Duplicate one to make a version you can rename.",
+        "info",
+      );
+      return;
+    }
     setPromptDialog({
       title: "Rename review design",
       defaultValue: current?.name ?? "",
+      confirmLabel: "Rename",
+      validate: (name) => profileNameProblem(name, profiles, profile),
       onSubmit: async (name) => {
         const request = beginProfileMutation();
         if (request === null) return;
@@ -397,11 +446,21 @@ export function useProfileOperations(
   };
 
   const handleSave = async () => {
+    if (activeIsBuiltin()) {
+      handleDuplicateProfile();
+      return;
+    }
     await persistCurrentConfig();
   };
 
   const saveBeforeExport = async (what: string): Promise<boolean> => {
     if (!dirty) return true;
+    if (activeIsBuiltin()) {
+      return confirmDialog(
+        `This built-in design can't be changed, so ${what} is exported as shipped, without your unsaved changes. Save them as a new design first to export them. Export anyway?`,
+        { confirmLabel: "Export as shipped" },
+      );
+    }
     if (
       !(await confirmDialog(
         `Exporting ${what} requires saving this design's unsaved edits first. Save and continue?`,
@@ -418,52 +477,6 @@ export function useProfileOperations(
       );
     }
     return result === "saved";
-  };
-
-  const handleReset = async () => {
-    if (
-      !(await confirmDialog(
-        "Reset this review design to defaults? All customizations will be lost.",
-        {
-          title: "Reset review design",
-          confirmLabel: "Reset",
-          destructive: true,
-        },
-      ))
-    )
-      return;
-    const request = beginProfileMutation();
-    if (request === null) return;
-    const profile = activeProfileRef.current;
-    try {
-      const d = await workflowProfileClient.reset();
-      if (
-        !profileMutationIsCurrent(request) ||
-        activeProfileRef.current !== profile
-      )
-        return;
-      setConfig(normalizeConfig(d));
-      setEditing(null);
-      setDirty(false);
-      savedConfigRef.current = normalizeConfig(d);
-      setSchemaDraftValid(true);
-      setSchemaEditorEpoch((current) => current + 1);
-      await refreshProfiles(request);
-      if (
-        !profileMutationIsCurrent(request) ||
-        activeProfileRef.current !== profile
-      )
-        return;
-      onProfileChange?.();
-    } catch (e) {
-      if (profileMutationIsCurrent(request)) {
-        notify(
-          `Failed to reset: ${e instanceof Error ? e.message : String(e)}`,
-        );
-      }
-    } finally {
-      finishProfileMutation(request);
-    }
   };
 
   // --- Export/Import ---
@@ -642,7 +655,7 @@ export function useProfileOperations(
     handleRenameProfile,
     handleDeleteProfile,
     handleSave,
-    handleReset,
+    activeIsBuiltin,
     handleExportItem,
     handleExportProfile,
     handleExportBundle,

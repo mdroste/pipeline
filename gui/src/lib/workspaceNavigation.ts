@@ -1,11 +1,14 @@
 /** Presentation routes only. None of these preferences grants assistant access. */
 export const workspaceDestinations = {
   overview: { label: "Project overview", section: "overview" },
+  checks: { label: "Checks", section: "overview" },
+  journal: { label: "Journal", section: "overview" },
   "project-settings": { label: "Project settings", section: "overview" },
   execution: { label: "Command settings", section: "overview" },
   exchange: { label: "Share project", section: "overview" },
   documents: { label: "Documents", section: "paper" },
   writing: { label: "Editor", section: "paper" },
+  exhibits: { label: "Tables & figures", section: "paper" },
   files: { label: "Files", section: "files" },
   reviews: { label: "Reviews & findings", section: "reviews" },
   responses: { label: "Responses", section: "reviews" },
@@ -103,18 +106,28 @@ export const destinationHints: Partial<Record<WorkspaceDestination, string>> = {
   tasks: "What still needs doing in this project.",
   memory: "Notes the assistant can use in this project.",
   conversations: "This project's conversations with the assistant.",
+  journal:
+    "What happened in this project, day by day, read from Git and Pipeline's records.",
 };
 
+/** A tab's name where it is shorter than the view's own. */
+export const tabLabel = (destination: WorkspaceDestination) =>
+  destination === "overview"
+    ? "Overview"
+    : workspaceDestinations[destination].label;
+
 /**
- * The tabs under a project section, always in the same order. Project setup
- * pages appear only once one of them is open.
+ * The tabs under a project section, always in the same order. The overview
+ * sits beside its checks and its journal. Project setup pages appear only once
+ * one of them is open, and then without the overview's own tabs.
  */
+const overviewTabs: WorkspaceDestination[] = ["overview", "checks", "journal"];
 export function sectionTabs(
   destination: WorkspaceDestination,
 ): WorkspaceDestination[] {
-  if (destination === "overview") return ["overview"];
+  if (overviewTabs.includes(destination)) return overviewTabs;
   return destinationsInSection(destination).filter(
-    (id) => id === destination || id !== "overview",
+    (id) => id === destination || !overviewTabs.includes(id),
   );
 }
 

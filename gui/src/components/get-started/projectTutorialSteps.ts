@@ -84,7 +84,7 @@ export const PROJECT_TUTORIAL_STEPS = [
     id: "conversation",
     title: "Resume",
     body: "Your latest conversation opens from here, with any unsent draft still in place.",
-    target: ".overview-resume",
+    target: '[aria-label="Resume work"]',
     next: "Next",
   },
   {

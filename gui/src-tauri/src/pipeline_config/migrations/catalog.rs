@@ -399,6 +399,9 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     }
 
     super::declaude::migrate(profiles)?;
+    // Last: every upgrade above has brought stock built-ins to the current
+    // definition, so what still differs is the researcher's own edit.
+    super::read_only::migrate(profiles)?;
     Ok(())
 }
 
@@ -426,6 +429,7 @@ pub(in crate::pipeline_config) const CATALOG_MIGRATION_MARKERS: &[&str] = &[
     ".structured-grant-review-contract-v2",
     RENAMED_BUILTIN_IDS_MARKER,
     super::declaude::MARKER,
+    super::read_only::MARKER,
 ];
 
 pub(in crate::pipeline_config) fn record_fresh_install_markers(

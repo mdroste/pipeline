@@ -142,23 +142,24 @@ fn declaude_dependencies_wait_for_all_slots_and_require_verification() {
 }
 
 #[test]
-fn declaude_install_preserves_customizations_and_reset_restores_stock() {
+fn declaude_install_keeps_an_existing_file_and_refresh_restores_stock() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("declaude.json");
     let profile = declaude_profile();
     super::super::builtins::write_builtin_if_missing(&path, &profile).unwrap();
     let mut customized = profile.clone();
-    customized.steps[0]
-        .prompt
-        .push_str("\nRetain British spelling.");
+    customized.steps[0].prompt.push_str(
+        "
+Retain British spelling.",
+    );
     save_profile_unlocked_at(&path, &customized).unwrap();
     super::super::builtins::write_builtin_if_missing(&path, &profile).unwrap();
     let saved: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved.steps[0].prompt, customized.steps[0].prompt);
-    super::super::profiles::reset_defaults_at(directory.path(), DECLAUDE_ID).unwrap();
-    let reset: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    super::super::builtins::refresh_builtin_profiles(directory.path()).unwrap();
+    let refreshed: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(
-        serde_json::to_value(reset).unwrap(),
+        serde_json::to_value(refreshed).unwrap(),
         serde_json::to_value(profile).unwrap()
     );
 }
@@ -166,7 +167,7 @@ fn declaude_install_preserves_customizations_and_reset_restores_stock() {
 #[test]
 fn declaude_markdown_is_primary_and_failed_verification_never_publishes_candidates() {
     let profile = declaude_profile();
-    let markdown = "# Declaude review\n\n## Recommended edits\n\n**Original**\n> Importantly, employment falls by 2%.\n\n**Replacement**\n> Employment falls by 2%.";
+    let markdown = "# Deslopify review\n\n## Recommended edits\n\n**Original**\n> Importantly, employment falls by 2%.\n\n**Replacement**\n> Employment falls by 2%.";
     let mut report: crate::models::PipelineReport = serde_json::from_value(json!({
         "orientation": brief(), "products": {"primary_step_id": profile.outputs.primary_step},
         "step_outputs": [

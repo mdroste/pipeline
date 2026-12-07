@@ -196,10 +196,9 @@ describe("AboutPage", () => {
 
     for (const name of [
       "Paper Review",
-      "Paper Review (Fast)",
       "Slide Review",
       "Grant Proposal Review",
-      "Declaude",
+      "Deslopify",
     ])
       expect(screen.getByText(name, { selector: "dt" })).toBeInTheDocument();
     expect(

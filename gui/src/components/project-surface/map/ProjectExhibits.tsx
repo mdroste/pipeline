@@ -1,0 +1,555 @@
+import { useEffect, useMemo, useState } from "react";
+import useProjectMap from "../../../hooks/useProjectMap";
+import { copyText } from "../../../lib/clipboard";
+import type { FileLocation } from "../../../lib/fileLinks";
+import { projectMapClient } from "../../../lib/project-map/client";
+import {
+  coverageSentence,
+  exhibitFile,
+  exhibitName,
+  exhibitPlace,
+  isBehind,
+  lineage,
+  cellName,
+  matchLabel,
+  numbersFor,
+  producerOf,
+  readmeTable,
+  stateSentence,
+} from "../../../lib/project-map/derive";
+import type { MapExhibit, ProjectMap } from "../../../lib/project-map/types";
+import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { Icon } from "../../../ui/icons";
+import IconButton from "../../../ui/IconButton";
+import SegmentedControl from "../../../ui/SegmentedControl";
+import EarlierCompare from "./EarlierCompare";
+import ExhibitGlyph, { ExhibitStateBadge } from "./ExhibitGlyph";
+import { CheckMark } from "./OverviewChecks";
+import ProjectFlow from "./ProjectFlow";
+import RerunPlanDialog from "./RerunPlanDialog";
+import "./ProjectMap.css";
+
+type Filter = "all" | "behind" | "not_in_code";
+type Order = "paper" | "script";
+type View = "list" | "flow";
+
+const STEP_ICON = {
+  data: "data",
+  code: "code",
+  output: "result",
+  paper: "manuscript",
+} as const;
+
+interface Props {
+  workspaceId: string;
+  root: string | null;
+  /** Changes when the project's files or records change. */
+  stamp: unknown;
+  active: boolean;
+  /** An exhibit another view asked to show, and a counter for asking again. */
+  targetId?: string;
+  targetRequest?: number;
+  onOpenFile: (location: FileLocation) => void;
+  onAsk: (prompt: string) => void;
+  onAttachFolder: () => void;
+  reportError: (message: string) => void;
+}
+
+/** Every table and figure in the paper, the file it shows and what writes it. */
+export default function ProjectExhibits({
+  workspaceId,
+  root,
+  stamp,
+  active,
+  targetId,
+  targetRequest,
+  onOpenFile,
+  onAsk,
+  onAttachFolder,
+  reportError,
+}: Props) {
+  const { map, loading, error, reload } = useProjectMap({
+    workspaceId,
+    root,
+    enabled: active,
+    stamp,
+  });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [order, setOrder] = useState<Order>("paper");
+  const [view, setView] = useState<View>("list");
+  const [rerun, setRerun] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => {
+    if (!targetId) return;
+    setFilter("all");
+    setView("list");
+    setSelected(targetId);
+  }, [targetId, targetRequest]);
+  const exhibits = map?.exhibits ?? [];
+  const counts = {
+    all: exhibits.length,
+    behind: exhibits.filter(isBehind).length,
+    not_in_code: exhibits.filter(
+      (exhibit) => exhibit.state.state === "not_in_code",
+    ).length,
+  };
+  const shown = exhibits.filter((exhibit) =>
+    filter === "behind"
+      ? isBehind(exhibit)
+      : filter === "not_in_code"
+        ? exhibit.state.state === "not_in_code"
+        : true,
+  );
+  const groups = useMemo(() => {
+    if (order === "paper") return [{ title: null, rows: shown }];
+    const byScript = new Map<string, MapExhibit[]>();
+    for (const exhibit of shown) {
+      const script = producerOf(exhibit)?.script ?? "";
+      byScript.set(script, [...(byScript.get(script) ?? []), exhibit]);
+    }
+    // Scripts in the order they run, then by name; what no script writes last.
+    const place = (script: string) =>
+      map?.scripts.find((item) => item.path === script)?.order ?? 1e6;
+    return [...byScript.entries()]
+      .sort(
+        ([a], [b]) =>
+          Number(!a) - Number(!b) || place(a) - place(b) || a.localeCompare(b),
+      )
+      .map(([script, rows]) => ({
+        title: script || "Not written by any script",
+        rows,
+      }));
+  }, [order, shown, map]);
+  const chosen = exhibits.find((exhibit) => exhibit.id === selected) ?? null;
+
+  if (!root)
+    return (
+      <Empty>
+        <p>
+          Attach the project’s folder to list the paper’s tables and figures.
+        </p>
+        <button type="button" className="ui-button" onClick={onAttachFolder}>
+          Attach folder
+        </button>
+      </Empty>
+    );
+  if (!map)
+    return (
+      <Empty>
+        <p role="status">
+          {error ?? (loading ? "Reading the folder…" : "Nothing read yet.")}
+        </p>
+        {error && (
+          <button type="button" className="ui-button" onClick={reload}>
+            Read again
+          </button>
+        )}
+      </Empty>
+    );
+  if (!map.paper || !exhibits.length)
+    return (
+      <Empty>
+        <p>
+          {map.paper
+            ? `${map.paper.root} has no table or figure environments.`
+            : "No LaTeX paper was found in this folder, so there are no tables or figures to list."}
+        </p>
+        <button type="button" className="ui-button" onClick={reload}>
+          Read again
+        </button>
+      </Empty>
+    );
+  return (
+    <div className="exhibits-host">
+      <div className="exhibits-page" data-detail={chosen ? "" : undefined}>
+        <div className="exhibits-main">
+          <div className="exhibits-toolbar">
+            <div>
+              <SegmentedControl<View>
+                label="View"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "list", label: "List" },
+                  { value: "flow", label: "Flow" },
+                ]}
+              />
+              {view === "list" && (
+                <>
+                  <SegmentedControl<Filter>
+                    label="Which tables and figures"
+                    value={filter}
+                    onChange={setFilter}
+                    options={[
+                      { value: "all", label: `All ${counts.all}` },
+                      {
+                        value: "behind",
+                        label: `Behind ${counts.behind}`,
+                        disabled: !counts.behind,
+                      },
+                      {
+                        value: "not_in_code",
+                        label: `Not in code ${counts.not_in_code}`,
+                        disabled: !counts.not_in_code,
+                      },
+                    ]}
+                  />
+                  <SegmentedControl<Order>
+                    label="Order"
+                    value={order}
+                    onChange={setOrder}
+                    options={[
+                      { value: "paper", label: "Paper order" },
+                      { value: "script", label: "By script" },
+                    ]}
+                  />
+                </>
+              )}
+            </div>
+            <div>
+              {counts.behind > 0 && (
+                <button
+                  type="button"
+                  className="ui-button ui-button--primary"
+                  onClick={() => setRerun(true)}
+                >
+                  Bring {counts.behind} up to date…
+                </button>
+              )}
+              <button
+                type="button"
+                className="ui-button"
+                onClick={() =>
+                  void copyText(readmeTable(map), "the list as a README table")
+                }
+              >
+                <Icon name="copy" />
+                Copy as README table
+              </button>
+              <button
+                type="button"
+                className="ui-button"
+                disabled={loading}
+                onClick={reload}
+              >
+                {loading ? "Reading…" : "Read again"}
+              </button>
+            </div>
+          </div>
+          {view === "flow" ? (
+            <ProjectFlow
+              map={map}
+              onOpenFile={onOpenFile}
+              onShowExhibit={(id) => {
+                setView("list");
+                setFilter("all");
+                setSelected(id);
+              }}
+            />
+          ) : (
+            <>
+              <p className="exhibits-hint">
+                Every table and figure in{" "}
+                <span className="map-mono">{map.paper.root}</span>, the file it
+                shows, and the code that writes that file.
+              </p>
+              <table className="exhibits-table">
+                <thead>
+                  <tr>
+                    <th aria-hidden="true" />
+                    <th scope="col">Exhibit</th>
+                    <th scope="col">In the paper</th>
+                    <th scope="col">Written by</th>
+                    <th scope="col">State</th>
+                  </tr>
+                </thead>
+                {groups.map((group) => (
+                  <tbody key={group.title ?? "all"}>
+                    {group.title && (
+                      <tr className="exhibits-group">
+                        <th colSpan={5} scope="colgroup">
+                          <span className="map-mono">{group.title}</span>
+                        </th>
+                      </tr>
+                    )}
+                    {group.rows.map((exhibit) => (
+                      <ExhibitRow
+                        key={exhibit.id}
+                        exhibit={exhibit}
+                        map={map}
+                        selected={exhibit.id === selected}
+                        onSelect={() => setSelected(exhibit.id)}
+                      />
+                    ))}
+                  </tbody>
+                ))}
+              </table>
+              <p className="exhibits-note">{coverageSentence(map)}</p>
+            </>
+          )}
+        </div>
+        {chosen && view === "list" && (
+          <ExhibitInspector
+            workspaceId={workspaceId}
+            exhibit={chosen}
+            map={map}
+            onClose={() => setSelected(null)}
+            onOpenFile={onOpenFile}
+            onAsk={onAsk}
+            onDismiss={(key, dismissed) =>
+              void projectMapClient
+                .dismiss(workspaceId, key, dismissed)
+                .then(reload)
+                .catch((cause: unknown) =>
+                  reportError(workbenchErrorMessage(cause)),
+                )
+            }
+          />
+        )}
+      </div>
+      <RerunPlanDialog
+        workspaceId={workspaceId}
+        map={map}
+        open={rerun}
+        onClose={() => setRerun(false)}
+        onOpenFile={onOpenFile}
+        onFinished={reload}
+      />
+    </div>
+  );
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="exhibits-host">
+      <div className="exhibits-page">
+        <div className="exhibits-main space-y-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function ExhibitRow({
+  exhibit,
+  map,
+  selected,
+  onSelect,
+}: {
+  exhibit: MapExhibit;
+  map: ProjectMap;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const producer = producerOf(exhibit);
+  const file = exhibitFile(exhibit);
+  return (
+    <tr aria-selected={selected} onClick={onSelect}>
+      <td className="exhibits-cell-thumb">
+        <span className="map-thumb">
+          <ExhibitGlyph kind={exhibit.kind} />
+        </span>
+      </td>
+      <th scope="row">
+        <button
+          type="button"
+          className="exhibits-name"
+          aria-pressed={selected}
+          onClick={onSelect}
+        >
+          {exhibitName(exhibit)}
+        </button>
+        <small>{exhibit.caption ?? exhibit.label ?? "No caption"}</small>
+      </th>
+      <td>
+        <span className="map-mono">
+          {exhibit.path}:{exhibit.line}
+        </span>
+        <small>{exhibitPlace(exhibit, map)}</small>
+      </td>
+      <td>
+        <span className="map-mono">
+          {producer
+            ? `${producer.script}:${producer.line}`
+            : (file?.path ?? "In the paper’s own source")}
+        </span>
+        <small>
+          {producer
+            ? matchLabel(producer.match)
+            : file
+              ? "Not written by any script"
+              : "Typed, not generated"}
+        </small>
+      </td>
+      <td>
+        <ExhibitStateBadge state={exhibit.state.state} />
+      </td>
+    </tr>
+  );
+}
+
+function ExhibitInspector({
+  workspaceId,
+  exhibit,
+  map,
+  onClose,
+  onOpenFile,
+  onAsk,
+  onDismiss,
+}: {
+  workspaceId: string;
+  exhibit: MapExhibit;
+  map: ProjectMap;
+  onClose: () => void;
+  onOpenFile: (location: FileLocation) => void;
+  onAsk: (prompt: string) => void;
+  onDismiss: (key: string, dismissed: boolean) => void;
+}) {
+  const now = Date.now();
+  const producer = producerOf(exhibit);
+  const file = exhibitFile(exhibit);
+  const numbers = numbersFor(map, exhibit.id);
+  const name = exhibitName(exhibit);
+  const [comparing, setComparing] = useState(false);
+  useEffect(() => setComparing(false), [exhibit.id]);
+  return (
+    <aside className="exhibit-inspector" aria-label={`${name} details`}>
+      <header>
+        <div>
+          <h2>{name}</h2>
+          {exhibit.caption && <p>{exhibit.caption}</p>}
+        </div>
+        <IconButton label="Close details" onClick={onClose}>
+          <Icon name="close" />
+        </IconButton>
+      </header>
+      <span className="map-thumb">
+        <ExhibitGlyph kind={exhibit.kind} />
+      </span>
+      <p className="exhibit-state">
+        <ExhibitStateBadge state={exhibit.state.state} />
+        <span>{stateSentence(exhibit, now)}</span>
+        {exhibit.state.basis === "git" && <span>Compared by commit time.</span>}
+      </p>
+      <section>
+        <h3>Where it comes from</h3>
+        <ol className="lineage">
+          {lineage(exhibit, map, now).map((step) => (
+            <li key={`${step.kind}:${step.path}`}>
+              <span className="lineage-icon">
+                <Icon name={STEP_ICON[step.kind]} />
+              </span>
+              <div>
+                <button
+                  type="button"
+                  className="map-mono"
+                  title={`Open ${step.path}`}
+                  onClick={() =>
+                    onOpenFile({ path: step.path, line: step.line })
+                  }
+                >
+                  {step.path}
+                  {step.line ? `:${step.line}` : ""}
+                </button>
+                <p>{step.detail}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+      {numbers.length > 0 && (
+        <section>
+          <h3>Numbers the text takes from it</h3>
+          <ul className="exhibit-numbers">
+            {numbers.map((note) => (
+              <li key={note.key}>
+                <CheckMark
+                  status={note.status === "changed" ? "attention" : "pass"}
+                />
+                <span>
+                  <strong>{note.value}</strong>{" "}
+                  <button
+                    type="button"
+                    className="map-mono map-path"
+                    onClick={() =>
+                      onOpenFile({ path: note.path, line: note.line })
+                    }
+                  >
+                    {note.path.split("/").at(-1)}:{note.line}
+                  </button>
+                </span>
+                {note.status === "changed" && (
+                  <button
+                    type="button"
+                    className="project-home-link"
+                    onClick={() => onDismiss(note.key, true)}
+                  >
+                    Dismiss
+                  </button>
+                )}
+                <p>
+                  {note.status === "changed"
+                    ? `Equalled ${cellName(note)} before the table last changed. That cell is now ${note.now ?? "different"}.`
+                    : `Equals ${cellName(note)}.`}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p className="exhibits-note">
+            Candidates, not verdicts: a number is listed when it equals a cell
+            of this table, now or before its last change.
+          </p>
+        </section>
+      )}
+      <div className="exhibit-actions">
+        <button
+          type="button"
+          className="ui-button ui-button--primary"
+          onClick={() => onOpenFile({ path: exhibit.path, line: exhibit.line })}
+        >
+          Open in the paper
+        </button>
+        {producer && (
+          <button
+            type="button"
+            className="ui-button"
+            onClick={() =>
+              onOpenFile({ path: producer.script, line: producer.line })
+            }
+          >
+            <Icon name="code" />
+            Open script
+          </button>
+        )}
+        {file?.exists && (
+          <button
+            type="button"
+            className="ui-button"
+            onClick={() => setComparing(true)}
+          >
+            Compare with earlier copy
+          </button>
+        )}
+        <button
+          type="button"
+          className="ui-button"
+          onClick={() =>
+            onAsk(
+              `Help me with ${name}${exhibit.caption ? ` (${exhibit.caption})` : ""}. It is at ${exhibit.path}:${exhibit.line}${file ? ` and shows ${file.path}` : ""}${producer ? `, which ${producer.script}:${producer.line} writes` : ""}. `,
+            )
+          }
+        >
+          Ask
+        </button>
+      </div>
+      {file && (
+        <EarlierCompare
+          workspaceId={workspaceId}
+          path={file.path}
+          name={name}
+          open={comparing}
+          onClose={() => setComparing(false)}
+        />
+      )}
+    </aside>
+  );
+}

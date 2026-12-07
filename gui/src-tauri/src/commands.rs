@@ -46,7 +46,7 @@ pub use maintenance::{
 pub use profiles::{
     create_profile, delete_profile, duplicate_profile, export_bundle, export_item, export_profile,
     get_active_profile, get_pipeline_config, import_bundle, import_item, import_profile,
-    list_profiles, rename_profile, reset_pipeline_config, save_pipeline_config, switch_profile,
+    list_profiles, rename_profile, save_pipeline_config, switch_profile,
 };
 pub use rerun::*;
 pub use review_setup::{

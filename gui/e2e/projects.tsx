@@ -12,7 +12,10 @@ import type {
   WorkbenchSession,
   Workspace,
 } from "../src/lib/workbench/sessionTypes";
-import type { WorkspaceDestination } from "../src/lib/workspaceNavigation";
+import {
+  isWorkspaceDestination,
+  type WorkspaceDestination,
+} from "../src/lib/workspaceNavigation";
 import type { WorkspaceConfig } from "../src/lib/workbench/harnessTypes";
 import type {
   ResearcherProfile,
@@ -422,11 +425,18 @@ function Fixture() {
   const [view, setView] = useState<"index" | "project" | "conversation">(
     documentPreview ? "project" : "index",
   );
+  // `?overview&view=exhibits&dark` opens one view of the sample project.
+  const query = new URLSearchParams(location.search);
+  const requested = query.get("view");
   const [destination, setDestination] = useState<WorkspaceDestination>(
-    documentPreview && !overviewPreview ? "documents" : "overview",
+    isWorkspaceDestination(requested)
+      ? requested
+      : documentPreview && !overviewPreview
+        ? "documents"
+        : "overview",
   );
   const [width, setWidth] = useState(1400);
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(query.has("dark"));
   const [resumed, setResumed] = useState("");
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -495,7 +505,6 @@ function Fixture() {
           onDependencies={() => {}}
           recentProjects={projects}
           onOpenProject={(id) => void open(id)}
-          onOpenConversation={(id) => void resume(id)}
           onNewConversation={() => void resume("new-unfiled")}
         />
         <main className="min-w-0 flex-1 overflow-auto bg-white dark:bg-neutral-950 dark:text-neutral-100">

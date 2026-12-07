@@ -77,7 +77,7 @@ describe("PipelinePage persistence", () => {
     });
     const availableProfiles: ProfileSummary[] = [
       ...profiles,
-      { id: "quick", name: "Quick Review", step_count: 1, builtin: true },
+      { id: "quick", name: "Quick Review", step_count: 1, builtin: false },
     ];
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "get_pipeline_config") return Promise.resolve(makeConfig());
@@ -99,9 +99,7 @@ describe("PipelinePage persistence", () => {
     expect(selector).toBeDisabled();
     expect(selector.parentElement).toHaveAttribute("aria-busy", "true");
     await user.click(screen.getByRole("button", { name: "Design" }));
-    expect(
-      screen.getByRole("menuitem", { name: "Reset to defaults" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Duplicate…" })).toBeDisabled();
     expect(
       invoke.mock.calls.filter((call) => call[0] === "switch_profile"),
     ).toHaveLength(1);
@@ -117,18 +115,17 @@ describe("PipelinePage persistence", () => {
     });
   });
 
-  it("invalidates a pending reset when the editor unmounts", async () => {
+  it("invalidates a pending duplicate when the editor unmounts", async () => {
     const user = userEvent.setup();
-    confirmDialog.mockResolvedValueOnce(true);
-    let finishReset!: (config: PipelineConfig) => void;
-    const resetResult = new Promise<PipelineConfig>((resolve) => {
-      finishReset = resolve;
+    let finishDuplicate!: (summary: ProfileSummary) => void;
+    const duplicateResult = new Promise<ProfileSummary>((resolve) => {
+      finishDuplicate = resolve;
     });
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "get_pipeline_config") return Promise.resolve(makeConfig());
       if (cmd === "list_profiles") return Promise.resolve(profiles);
       if (cmd === "get_active_profile") return Promise.resolve("deep-review");
-      if (cmd === "reset_pipeline_config") return resetResult;
+      if (cmd === "duplicate_profile") return duplicateResult;
       if (cmd === "get_settings")
         return Promise.reject(new Error("not needed"));
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
@@ -140,13 +137,22 @@ describe("PipelinePage persistence", () => {
     await screen.findAllByText("Technical");
 
     await user.click(screen.getByRole("button", { name: "Design" }));
-    await user.click(
-      screen.getByRole("menuitem", { name: "Reset to defaults" }),
-    );
+    await user.click(screen.getByRole("menuitem", { name: "Duplicate…" }));
+    await user.click(screen.getByRole("button", { name: "Duplicate" }));
     unmount();
-    await act(async () => finishReset(makeConfig()));
+    await act(async () =>
+      finishDuplicate({
+        id: "copy",
+        name: "Paper Review (Full) copy",
+        step_count: 2,
+        builtin: false,
+      }),
+    );
 
     expect(onProfileChange).not.toHaveBeenCalled();
+    expect(
+      invoke.mock.calls.some(([command]) => command === "switch_profile"),
+    ).toBe(false);
   });
 
   it("keeps profile controls locked through deletion and fallback activation", async () => {
@@ -194,13 +200,11 @@ describe("PipelinePage persistence", () => {
     expect(selector).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Design" }));
     expect(
-      screen.getByRole("menuitem", { name: "New review design" }),
+      screen.getByRole("menuitem", { name: "New review design…" }),
     ).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Duplicate" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeDisabled();
-    expect(
-      screen.getByRole("menuitem", { name: "Reset to defaults" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Duplicate…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
     expect(
       invoke.mock.calls.some(([command]) => command === "switch_profile"),
     ).toBe(false);

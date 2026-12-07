@@ -157,24 +157,8 @@ it("lists a tab's conversation actions after its tab actions", () => {
   expect(actions.onGenerateTitle).toHaveBeenCalledOnce();
 });
 
-it("gives a recent conversation in the sidebar the actions it can take there", async () => {
+it("keeps conversations out of the sidebar's Projects section", async () => {
   const user = userEvent.setup();
-  index.mockResolvedValue({
-    items: [
-      {
-        session: {
-          id: "r",
-          title: "Draft intro",
-          workspaceId: "p",
-          archivedAt: null,
-          updatedAt: "2026-12-01",
-        },
-        projectName: "Paper",
-      },
-    ],
-    nextCursor: null,
-  });
-  const openProject = vi.fn();
   render(
     <NavRail
       activePage="home"
@@ -186,22 +170,12 @@ it("gives a recent conversation in the sidebar the actions it can take there", a
       onNewRun={vi.fn()}
       onNavigate={vi.fn()}
       onDependencies={vi.fn()}
-      onOpenProject={openProject}
-      onOpenConversation={vi.fn()}
     />,
   );
   await user.click(screen.getByRole("button", { name: "Expand Projects" }));
-  fireEvent.contextMenu(
-    await screen.findByRole("button", { name: "Draft intro" }),
-  );
-  expect(labels()).toEqual([
-    "Open",
-    "Open project",
-    "Files from automations…",
-    "Copy title",
-  ]);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Open project" }));
-  expect(openProject).toHaveBeenCalledWith("p");
+  const projects = screen.getByRole("group", { name: "Projects" });
+  expect(within(projects).queryByText("Recent conversations")).toBeNull();
+  expect(index).not.toHaveBeenCalled();
 });
 
 it("gives a recent project in the sidebar the project's actions", async () => {

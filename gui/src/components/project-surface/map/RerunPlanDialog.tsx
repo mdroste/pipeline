@@ -1,0 +1,289 @@
+// Bring N up to date: the scripts that would bring the tables and figures that
+// are behind up to date, in order, each with the exact command it runs. Nothing
+// runs until the researcher reviews the plan and presses Run; commands not
+// yet authorized are authorized by that same press, as Play would ask.
+
+import { useEffect, useRef, useState } from "react";
+import "./ProjectTools.css";
+import type { FileLocation } from "../../../lib/fileLinks";
+import { projectClient } from "../../../lib/projectClient";
+import type { HostExecutionPreview } from "../../../lib/projectTypes";
+import { exhibitList } from "../../../lib/project-map/catchup";
+import { isBehind } from "../../../lib/project-map/derive";
+import {
+  duration,
+  rerunPlan,
+  type RerunPlan,
+} from "../../../lib/project-map/rerun";
+import type { ProjectMap } from "../../../lib/project-map/types";
+import { executionClient } from "../../../lib/workbench/executionClient";
+import type {
+  ExecutionProfile,
+  ResearchExecution,
+} from "../../../lib/workbench/executionTypes";
+import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { profileFor } from "../ScriptRunControls";
+import OverviewDialog from "../OverviewDialog";
+
+type StepState = "waiting" | "running" | "completed" | "failed" | "skipped";
+interface Step {
+  script: string;
+  reason: string;
+  lastSeconds: number | null;
+  profile: ExecutionProfile | null;
+  preview: HostExecutionPreview | null;
+  state: StepState;
+  runId?: string;
+}
+const ENDED: ReadonlySet<ResearchExecution["outcome"]> = new Set([
+  "completed",
+  "failed",
+  "interrupted",
+  "timed_out",
+  "outcome_unknown",
+]);
+const POLL_MS = 1500;
+const STATE_TEXT: Record<StepState, string> = {
+  waiting: "",
+  running: "Running…",
+  completed: "Finished",
+  failed: "Did not finish",
+  skipped: "Not run",
+};
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+export default function RerunPlanDialog({
+  workspaceId,
+  map,
+  open,
+  onClose,
+  onOpenFile,
+  onFinished,
+}: {
+  workspaceId: string;
+  map: ProjectMap;
+  open: boolean;
+  onClose: () => void;
+  onOpenFile: (location: FileLocation) => void;
+  /** Called after the last step ends, so the map is read again. */
+  onFinished: () => void;
+}) {
+  const [plan, setPlan] = useState<RerunPlan | null>(null);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const stopping = useRef(false);
+
+  useEffect(() => {
+    if (!open || running) return;
+    let live = true;
+    setError(null);
+    void Promise.all([
+      executionClient.listExecutionProfiles(workspaceId),
+      executionClient.listExecutions(workspaceId),
+    ])
+      .then(async ([profiles, executions]) => {
+        const next = rerunPlan(map, executions);
+        const found = await Promise.all(
+          (next?.steps ?? []).map(async (step) => {
+            const profile = profileFor(profiles, step.script);
+            const preview = profile
+              ? await projectClient
+                  .previewExecution(profile.id)
+                  .catch(() => null)
+              : null;
+            return { ...step, profile, preview, state: "waiting" as const };
+          }),
+        );
+        if (!live) return;
+        setPlan(next);
+        setSteps(found);
+      })
+      .catch(
+        (cause: unknown) => live && setError(workbenchErrorMessage(cause)),
+      );
+    return () => {
+      live = false;
+    };
+    // Read again each time the dialog opens, not while it runs.
+  }, [open, workspaceId, map]);
+
+  const needsSetup = steps.filter((step) => !step.profile);
+  const untested = steps.filter(
+    (step) => step.profile && step.profile.testStatus !== "passed",
+  );
+  const unauthorized = steps.filter(
+    (step) => step.preview && !step.preview.authorized,
+  );
+  const ready =
+    Boolean(plan?.ordered) &&
+    steps.length > 0 &&
+    !needsSetup.length &&
+    !untested.length &&
+    steps.every((step) => step.preview);
+  const done =
+    steps.length > 0 &&
+    steps.every((step) => step.state !== "waiting" && step.state !== "running");
+
+  const update = (index: number, patch: Partial<Step>) =>
+    setSteps((current) =>
+      current.map((step, at) => (at === index ? { ...step, ...patch } : step)),
+    );
+
+  const run = async () => {
+    setRunning(true);
+    setError(null);
+    stopping.current = false;
+    let failed = false;
+    for (const [index, step] of steps.entries()) {
+      if (failed || stopping.current) {
+        update(index, { state: "skipped" });
+        continue;
+      }
+      try {
+        if (!step.preview!.authorized)
+          await projectClient.authorizeExecution(
+            step.profile!.id,
+            step.preview!.fingerprint,
+          );
+        const started = await executionClient.runExecution({
+          profileId: step.profile!.id,
+          sessionId: null,
+          testOnly: false,
+          operationId: `rerun-${crypto.randomUUID()}`,
+        });
+        update(index, { state: "running", runId: started.id });
+        let outcome = started.outcome;
+        while (!ENDED.has(outcome)) {
+          await pause(POLL_MS);
+          const runs = await executionClient.listExecutions(workspaceId);
+          outcome =
+            runs.find((item) => item.id === started.id)?.outcome ?? outcome;
+        }
+        failed = outcome !== "completed";
+        update(index, { state: failed ? "failed" : "completed" });
+      } catch (cause) {
+        failed = true;
+        update(index, { state: "failed" });
+        setError(workbenchErrorMessage(cause));
+      }
+    }
+    setRunning(false);
+    onFinished();
+  };
+
+  const count = plan?.exhibits.length ?? map.exhibits.filter(isBehind).length;
+  return (
+    <OverviewDialog
+      title={`Bring ${count} ${count === 1 ? "table or figure" : "tables and figures"} up to date`}
+      open={open}
+      onClose={onClose}
+      error={error}
+      onDismissError={() => setError(null)}
+      busy={running}
+    >
+      {!plan ? (
+        !error && (
+          <p role="status" className="text-xs">
+            Reading what would run…
+          </p>
+        )
+      ) : (
+        <div className="rerun-plan">
+          <p>
+            {exhibitList(plan.exhibits)}{" "}
+            {plan.exhibits.length === 1 ? "is" : "are"} older than the code or
+            data behind {plan.exhibits.length === 1 ? "it" : "them"}.{" "}
+            {plan.steps.length
+              ? `Running ${plan.steps.length === 1 ? "this script" : `these ${plan.steps.length} scripts`} would write ${plan.exhibits.length === 1 ? "it" : "them"} again. ${plan.basis}`
+              : plan.basis}
+          </p>
+          {!plan.ordered && plan.steps.length > 1 && (
+            <p className="rerun-warning">
+              Pipeline will not choose an order for you. Run the scripts from
+              their own files, or set the main script that runs them.
+            </p>
+          )}
+          <ol>
+            {steps.map((step) => (
+              <li key={step.script} data-state={step.state}>
+                <div>
+                  <button
+                    type="button"
+                    className="map-mono map-path"
+                    onClick={() => onOpenFile({ path: step.script })}
+                  >
+                    {step.script}
+                  </button>
+                  <small>
+                    {step.reason} · {duration(step.lastSeconds)}
+                  </small>
+                </div>
+                {step.preview ? (
+                  <code>{step.preview.command.join(" ")}</code>
+                ) : (
+                  <p className="rerun-warning">
+                    {step.profile
+                      ? "Its command could not be read."
+                      : "No run is set up for it. Open the script and use Run… to set one up."}
+                  </p>
+                )}
+                {step.profile && step.profile.testStatus !== "passed" && (
+                  <p className="rerun-warning">
+                    Its run has not passed a test. Press Play in the script once
+                    to test it.
+                  </p>
+                )}
+                {step.state !== "waiting" && (
+                  <span className="rerun-state">{STATE_TEXT[step.state]}</span>
+                )}
+              </li>
+            ))}
+          </ol>
+          {unauthorized.length > 0 && !running && !done && (
+            <p>
+              {unauthorized.length === steps.length
+                ? "None of these commands has been"
+                : `${unauthorized.length} of these commands ${unauthorized.length === 1 ? "has" : "have"} not been`}{" "}
+              authorized on this computer. Running the plan authorizes{" "}
+              {unauthorized.length === 1 ? "it" : "them"} as shown.
+            </p>
+          )}
+          <div className="flex gap-2">
+            {running ? (
+              <button
+                type="button"
+                className="ui-button"
+                onClick={() => {
+                  stopping.current = true;
+                }}
+              >
+                Stop after this script
+              </button>
+            ) : done ? (
+              <button type="button" className="ui-button" onClick={onClose}>
+                Close
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="ui-button ui-button--primary"
+                  disabled={!ready}
+                  onClick={() => void run()}
+                >
+                  {unauthorized.length ? "Authorize and run" : "Run"}{" "}
+                  {steps.length === 1 ? "1 script" : `${steps.length} scripts`}
+                </button>
+                <button type="button" className="ui-button" onClick={onClose}>
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </OverviewDialog>
+  );
+}

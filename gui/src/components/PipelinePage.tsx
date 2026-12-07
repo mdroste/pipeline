@@ -176,8 +176,7 @@ export default function PipelinePage({
       {/* Prompt dialog */}
       {promptDialog && (
         <PromptDialog
-          title={promptDialog.title}
-          defaultValue={promptDialog.defaultValue}
+          {...promptDialog}
           onSubmit={(value) => {
             promptDialog.onSubmit(value);
             setPromptDialog(null);

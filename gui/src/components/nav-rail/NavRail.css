@@ -139,7 +139,8 @@
   transform: rotate(-90deg);
   transition: transform 0.14s;
 }
-.nav-row[aria-expanded="true"] .nav-chevron {
+/* Projects' chevron is its own button beside the row, so key on data-open. */
+.nav-chevron[data-open] {
   transform: none;
 }
 .nav-children {

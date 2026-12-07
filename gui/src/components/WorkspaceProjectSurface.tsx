@@ -504,7 +504,9 @@ function WorkspaceProjectSurface({
       {!object &&
         tab !== "edits" &&
         tab !== "version-control" &&
-        sectionTabs(tab).length > 1 && (
+        sectionTabs(tab).length > 1 &&
+        // Checks read the folder; a project without one has only its overview.
+        (tab !== "overview" || Boolean(workspace?.root)) && (
           <ProjectSubnav tab={tab} onSelect={setTab} />
         )}
       <ProjectDestination

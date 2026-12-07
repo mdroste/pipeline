@@ -15,8 +15,7 @@ export interface CalibrationDraft {
 // Keep the standard review workflows first in every workflow picker.
 const profileOrder = new Map([
   ["auto-paper-review", 0],
-  ["auto-paper-review-fast", 1],
-  ["slide-review", 2],
+  ["slide-review", 1],
 ]);
 
 export const workflowProfileClient = {
@@ -42,7 +41,6 @@ export const workflowProfileClient = {
   remove: (args: { id: string }) => invoke<unknown>("delete_profile", args),
   save: (args: { config: PipelineConfig; profileId: string }) =>
     invoke<unknown>("save_pipeline_config", args),
-  reset: () => invoke<PipelineConfig>("reset_pipeline_config"),
   exportItem: (args: { json: string; suggestedName: string }) =>
     invoke<unknown>("export_item", args),
   exportProfile: (args: { id: string; suggestedName: string }) =>

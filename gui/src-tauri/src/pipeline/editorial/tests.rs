@@ -244,7 +244,7 @@ fn accepted_text_is_literal_through_report_render_and_export() {
     let clean = crate::output::clean_export_markdown(&exported);
     assert!(clean.contains(original));
     assert!(clean.contains(&replacement));
-    assert!(clean.contains("# Declaude review"));
+    assert!(clean.contains("# Deslopify review"));
 }
 
 #[test]

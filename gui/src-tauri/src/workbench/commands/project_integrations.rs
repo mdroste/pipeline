@@ -103,6 +103,54 @@ pub async fn workbench_citations(
 ) -> WorkbenchResult<serde_json::Value> {
     run_store(move |store| project::citations::inspect(&store, &workspace_id, request)).await
 }
+/// The paper's outline, its tables and figures, and the code that writes
+/// them, read from the project folder as it is now.
+#[tauri::command]
+pub async fn workbench_project_map(
+    workspace_id: String,
+) -> WorkbenchResult<project::map::ProjectMapView> {
+    run_store(move |store| project::map::inspect(&store, &workspace_id)).await
+}
+/// What changed in the project's folder since `since`, an RFC 3339 time, read
+/// from Git. Nothing reaches the remote.
+#[tauri::command]
+pub async fn workbench_project_since(
+    workspace_id: String,
+    since: String,
+) -> WorkbenchResult<project::history::HistorySince> {
+    run_store(move |store| project::history::since(&store, &workspace_id, &since)).await
+}
+/// One page of the project's commits, newest first.
+#[tauri::command]
+pub async fn workbench_project_history(
+    workspace_id: String,
+    skip: usize,
+) -> WorkbenchResult<project::history::HistoryPage> {
+    run_store(move |store| project::history::page(&store, &workspace_id, skip)).await
+}
+/// A file as it was before its last change, read from Git, with the copy in
+/// the folder now.
+#[tauri::command]
+pub async fn workbench_project_earlier(
+    workspace_id: String,
+    path: String,
+) -> WorkbenchResult<project::history::earlier::EarlierCopy> {
+    run_store(move |store| project::history::earlier::earlier(&store, &workspace_id, &path)).await
+}
+#[tauri::command]
+pub async fn workbench_project_map_dismiss(
+    workspace_id: String,
+    key: String,
+    dismissed: bool,
+) -> WorkbenchResult<()> {
+    run_store(move |store| project::map::dismiss(&store, &workspace_id, &key, dismissed)).await
+}
+#[tauri::command]
+pub async fn workbench_project_checks(
+    workspace_id: String,
+) -> WorkbenchResult<project::map::ProjectChecksView> {
+    run_store(move |store| project::map::inspect_checks(&store, &workspace_id)).await
+}
 #[tauri::command]
 pub async fn workbench_zotero_preview(
     collection: Option<String>,

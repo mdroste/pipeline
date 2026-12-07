@@ -3,6 +3,54 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## Unreleased
+
+- Make the built-in review designs read-only. **Duplicate to edit** copies one,
+  and changes made in the designer save as a new design, so a built-in always
+  runs as shipped and picks up each release's improvements. Edits saved into a
+  built-in by an earlier release move to a copy named "… (customized)", which
+  stays active if the built-in was. Removes **Reset to defaults**, which
+  replaced a custom design with Paper Review's steps.
+- Retire Paper Review (Fast). Its ID now runs Paper Review; a customized copy
+  stays as an ordinary design.
+- Rename Declaude to Deslopify. Its ID, `declaude`, is unchanged.
+- Show where the paper stands on a project's Overview: its sections, tables,
+  and figures, read from the LaTeX and code in the folder. **Tables & figures**
+  ties each one to the script line that writes it and says when it is older
+  than its code or data. **Checks** lists undefined references, numbers in the
+  text whose table cell changed, and replication-package gaps, and fills in
+  the README's list of tables and programs.
+- Say what changed since your last visit, by who changed it, and name each
+  change by section, table, and figure. Coauthors' commits, commits on the
+  remote branch not merged yet, your runs, and the assistant's work each get a
+  line. The
+  Paper card marks the sections that changed. **File by file** lists each
+  change and what follows from it, such as tables now behind a changed script.
+- Add **Overview → Journal**, the project's history by day from Git and
+  Pipeline's records, with filters, search, the decisions kept, and what is
+  left open.
+- Replace **Resume** with **Pick up** tiles for the last conversation, place in
+  the code, and place in the paper.
+- Add Ask, opened with Command/Ctrl+J in a project. Type `@` to mention a
+  section, table, figure, or file and attach what Pipeline read about it. Ask
+  also suggests questions drawn from where the project stands.
+- Add **Flow** to **Tables & figures**: data, code, tables and figures, and the
+  paper in four lanes, with a selection's inputs and dependents highlighted.
+- Add **Bring N up to date**, which lists the scripts to rerun for stale
+  tables and figures, in order, with each command. Nothing runs until you
+  review the plan and choose **Run**.
+- Add **Compare with earlier copy** for a table or figure, read from Git.
+- Add **Theory** and **Responses** cards to the Overview. Theory marks proofs
+  to reread after a statement they rely on changed. Responses shows which
+  referee comments have no reply and where each change landed.
+- On **Checks**, watch a check to hear when it stops holding, see whether
+  slides show the paper's current tables and figures, and write a project map
+  for coding assistants into `AGENTS.md` on request.
+- Draft a session note from a day in the Journal and save it to Notes.
+- Put a project area's tabs in the desk toolbar, beside the project's name,
+  and start the Overview at the paper's status line. The tab row and the
+  repeated project name no longer take two rows above the page.
+
 ## 1.7.1 — 2026-12-03
 
 - Review batches before queueing them, choose the model for AI comparisons,

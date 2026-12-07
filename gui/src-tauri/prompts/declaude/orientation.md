@@ -1,4 +1,4 @@
-Read the supplied document and prepare an editing brief for Declaude.
+Read the supplied document and prepare an editing brief for Deslopify.
 Return only data matching the orientation schema.
 
 1. Classify the document by its content and structure, not its extension.

@@ -169,16 +169,96 @@ pub(crate) const PAPER_REVIEW_FAST_ID: &str = "auto-paper-review-fast";
 pub(crate) const SLIDE_REVIEW_ID: &str = "slide-review";
 pub(crate) const GRANT_REVIEW_ID: &str = "grant-review";
 
-/// Profile IDs that cannot be deleted.
-// All are recreated by create_builtin_profiles() on startup, so
-// deleting any of them would silently "undo" itself — block deletion for all.
+/// The built-in review designs. They are read-only: they can't be saved,
+/// renamed, or deleted, and every launch rewrites their files to the shipped
+/// definition. A researcher changes one by duplicating it.
 pub(super) const BUILTIN_PROFILES: &[&str] = &[
     PAPER_REVIEW_ID,
-    PAPER_REVIEW_FAST_ID,
     SLIDE_REVIEW_ID,
     GRANT_REVIEW_ID,
     DECLAUDE_ID,
 ];
+
+/// The shipped definition of a built-in, or `None` for any other ID.
+pub(super) fn builtin_stock(id: &str) -> Option<ProfileData> {
+    match id {
+        PAPER_REVIEW_ID => Some(auto_review_profile()),
+        SLIDE_REVIEW_ID => Some(slide_review_profile()),
+        GRANT_REVIEW_ID => Some(grant_review_profile()),
+        DECLAUDE_ID => Some(declaude_profile()),
+        _ => None,
+    }
+}
+
+/// Display names built-ins shipped under before a rename that kept their ID.
+const FORMER_STOCK_NAMES: &[(&str, &str)] = &[(DECLAUDE_ID, "Declaude")];
+
+/// Whether `name` is, or was, the shipped display name of built-in `id`.
+fn is_stock_name(id: &str, name: &str, stock: &ProfileData) -> bool {
+    name == stock.name
+        || FORMER_STOCK_NAMES
+            .iter()
+            .any(|&(former_id, former)| former_id == id && former == name)
+}
+
+/// Whether a saved copy of built-in `id` is its shipped definition, allowing
+/// for a display name it shipped under before.
+pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData) -> bool {
+    let mut profile = profile.clone();
+    if is_stock_name(id, &profile.name, stock) {
+        profile.name = stock.name.clone();
+    }
+    match (serde_json::to_value(&profile), serde_json::to_value(stock)) {
+        (Ok(saved), Ok(stock)) => saved == stock,
+        _ => false,
+    }
+}
+
+/// A customized copy of built-in `id`, named so it can be told apart from the
+/// built-in in every design list. A name the researcher chose is kept.
+pub(super) fn customized_copy(
+    id: &str,
+    mut profile: ProfileData,
+    stock: &ProfileData,
+) -> ProfileData {
+    if is_stock_name(id, &profile.name, stock) {
+        profile.name = format!("{} (customized)", stock.name);
+    }
+    profile
+}
+
+/// The error for a change to a built-in, which only a copy can take.
+pub(super) fn builtin_read_only_error(name: &str) -> String {
+    format!("“{name}” is a built-in review design and can't be changed. Duplicate it to make a copy you can edit.")
+}
+
+/// Rewrite every built-in file that differs from its shipped definition.
+/// Built-ins can't be saved, so a difference is an older release's definition
+/// (or a hand edit) and the shipped one replaces it.
+pub(super) fn refresh_builtin_profiles(profiles: &Path) -> Result<(), String> {
+    for id in BUILTIN_PROFILES {
+        let Some(stock) = builtin_stock(id) else {
+            continue;
+        };
+        let path = profiles.join(format!("{id}.json"));
+        let current = read_profile_file(&path)
+            .ok()
+            .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok());
+        let shipped = serde_json::to_value(&stock).map_err(|e| format!("Serialize error: {e}"))?;
+        if current.as_ref() == Some(&shipped) {
+            continue;
+        }
+        let json =
+            serde_json::to_string_pretty(&stock).map_err(|e| format!("Serialize error: {e}"))?;
+        restore_profile_bytes(&path, json.as_bytes()).map_err(|e| {
+            format!(
+                "Failed to write {}: {e}",
+                crate::file_viewer::display_path(&path)
+            )
+        })?;
+    }
+    Ok(())
+}
 
 /// Built-ins that existed before the version-marked catalog migrations below.
 /// Those upgrades apply only to these; a built-in added later (Slide Review)
@@ -222,12 +302,35 @@ pub(super) const RENAMED_BUILTIN_PROFILES: &[RenamedBuiltin] = &[
 /// references (Task chains, missions, CLI scripts) keep working, but a file
 /// that has since claimed the old ID always wins.
 pub(super) fn resolve_renamed_profile_id<'a>(profiles: &Path, id: &'a str) -> &'a str {
-    match RENAMED_BUILTIN_PROFILES
+    let unclaimed = |id: &str| !profiles.join(format!("{id}.json")).exists();
+    let id = match RENAMED_BUILTIN_PROFILES
         .iter()
         .find(|renamed| renamed.old_id == id)
     {
-        Some(renamed) if !profiles.join(format!("{id}.json")).exists() => renamed.id,
+        Some(renamed) if unclaimed(id) => renamed.id,
         _ => id,
+    };
+    match RESOLVED_RETIRED_PROFILES
+        .iter()
+        .find(|(retired, _)| *retired == id)
+    {
+        Some((_, replacement)) if unclaimed(id) => replacement,
+        _ => id,
+    }
+}
+
+/// Retired built-ins whose ID still resolves, while no file claims it, to the
+/// built-in that replaced it. Paper Review (Fast) is the first: Task chains
+/// and scripts that name it keep running, as Paper Review.
+pub(super) const RESOLVED_RETIRED_PROFILES: &[(&str, &str)] =
+    &[(PAPER_REVIEW_FAST_ID, PAPER_REVIEW_ID)];
+
+/// The last shipped definition of a retired built-in in
+/// `RESOLVED_RETIRED_PROFILES`, with the built-in that replaced it.
+pub(super) fn retired_builtin_stock(id: &str) -> Option<(ProfileData, &'static str)> {
+    match id {
+        PAPER_REVIEW_FAST_ID => Some((quick_auto_review_profile(), PAPER_REVIEW_ID)),
+        _ => None,
     }
 }
 
@@ -493,25 +596,15 @@ pub(super) fn grant_review_profile() -> ProfileData {
 /// Built-in profiles created on first run.
 pub(super) fn create_builtin_profiles() -> Result<(), String> {
     let profiles = profiles_dir()?;
-
-    // Paper Review and Slide Review use validated orientation, core reviews,
-    // and a bounded set of selected subject/method specialists.
-    for (id, profile) in [
-        (PAPER_REVIEW_ID, auto_review_profile as fn() -> ProfileData),
-        (
-            PAPER_REVIEW_FAST_ID,
-            quick_auto_review_profile as fn() -> ProfileData,
-        ),
-        (SLIDE_REVIEW_ID, slide_review_profile as fn() -> ProfileData),
-        (GRANT_REVIEW_ID, grant_review_profile as fn() -> ProfileData),
-        (DECLAUDE_ID, declaude_profile as fn() -> ProfileData),
-    ] {
+    for id in BUILTIN_PROFILES {
         let path = profiles.join(format!("{id}.json"));
-        if !path.exists() {
-            write_builtin_if_missing(&path, &profile())?;
+        if path.exists() {
+            continue;
+        }
+        if let Some(stock) = builtin_stock(id) {
+            write_builtin_if_missing(&path, &stock)?;
         }
     }
-
     Ok(())
 }
 

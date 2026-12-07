@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { DeskToolbarContext } from "../deskToolbar";
 import ProjectSubnav from "./ProjectSubnav";
 
 const labels = () =>
@@ -40,4 +41,32 @@ it("groups project setup pages apart from the overview", () => {
     "Command settings",
     "Share project",
   ]);
+});
+
+it("sits in the desk's top bar when the desk offers a place", () => {
+  const slot = document.createElement("div");
+  document.body.append(slot);
+  const { container, rerender } = render(
+    <DeskToolbarContext.Provider value={{ slot, disabled: true }}>
+      <ProjectSubnav tab="overview" onSelect={vi.fn()} />
+    </DeskToolbarContext.Provider>,
+  );
+  expect(container).toBeEmptyDOMElement();
+  const tabs = within(slot).getAllByRole("button");
+  expect(tabs.map((tab) => tab.textContent)).toEqual([
+    "Overview",
+    "Checks",
+    "Journal",
+  ]);
+  // The desk stops view changes while the project is busy.
+  for (const tab of tabs) expect(tab).toBeDisabled();
+  // A hidden project pane takes its tabs back.
+  rerender(
+    <DeskToolbarContext.Provider value={{ slot: null, disabled: false }}>
+      <ProjectSubnav tab="overview" onSelect={vi.fn()} />
+    </DeskToolbarContext.Provider>,
+  );
+  expect(slot).toBeEmptyDOMElement();
+  expect(within(container).getAllByRole("button")).toHaveLength(3);
+  slot.remove();
 });

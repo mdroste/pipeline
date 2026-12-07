@@ -45,12 +45,6 @@ export const BUILTIN_REVIEWS = [
       "Assesses the argument, presentation, and contribution. It adds subject and method specialists, combines their comments, and checks them against the paper.",
   },
   {
-    id: "auto-paper-review-fast",
-    name: "Paper Review (Fast)",
-    description:
-      "A shorter Paper Review with fewer specialists and no separate assessment of contribution and literature.",
-  },
-  {
     id: "slide-review",
     name: "Slide Review",
     description:
@@ -64,7 +58,7 @@ export const BUILTIN_REVIEWS = [
   },
   {
     id: "declaude",
-    name: "Declaude",
+    name: "Deslopify",
     description:
       "Finds formulaic prose and suggests replacements that fit the document's subject, audience, and style.",
   },
@@ -561,6 +555,10 @@ function ShortcutsBody() {
             "Search projects, conversations, reviews, documents, notes, findings, and files",
           ],
           [[MOD, "P"], "Find a file by name in Files"],
+          [
+            [MOD, "J"],
+            "In a project, ask a question; type @ to mention a table, section, or file",
+          ],
           [[MOD, "S"], "Save the open file"],
           [
             ["Enter"],

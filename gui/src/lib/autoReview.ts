@@ -6,7 +6,6 @@ export const DEFAULT_PROFILE_ID = "auto-paper-review";
 /** Built-in profiles that use the adaptive review contract. */
 export const ADAPTIVE_REVIEW_PROFILE_IDS: readonly string[] = [
   DEFAULT_PROFILE_ID,
-  "auto-paper-review-fast",
   "slide-review",
 ];
 export const ADAPTIVE_AGENT_COUNT_KEY = "x-pipeline-adaptive-agent-count";

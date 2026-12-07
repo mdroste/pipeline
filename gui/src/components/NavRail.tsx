@@ -5,17 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import useConversationIndex, {
-  type IndexedConversation,
-} from "../hooks/useConversationIndex";
-import { conversationClient } from "../lib/workbench/conversationClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
-import { notify } from "./DialogService";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
-import {
-  AutomationFilesDialog,
-  ConversationMenuItems,
-} from "./WorkspaceConversationActions";
 import type { AppPage, AutomationView } from "../lib/router";
 import Badge from "../ui/Badge";
 import IconButton from "../ui/IconButton";
@@ -71,72 +61,7 @@ interface Props extends Partial<
   recentProjects?: RecentProject[];
   recentProjectsLoading?: boolean;
   onOpenProject?: (projectId: string) => void;
-  onOpenConversation?: (sessionId: string) => void;
   onDependencies: () => void;
-}
-
-/** The newest conversations, read only while their section is open. */
-function RecentConversations({
-  onOpen,
-  onOpenProject,
-}: {
-  onOpen?: (sessionId: string) => void;
-  onOpenProject?: (projectId: string) => void;
-}) {
-  const { conversations, loading } = useConversationIndex();
-  const menu = useContextMenu<IndexedConversation["session"]>();
-  const target = menu.target;
-  const [filesFor, setFilesFor] = useState<string | null>(null);
-  const projectId = target?.workspaceId;
-  if (!conversations.length)
-    return (
-      <p className="nav-empty">
-        {loading ? "Loading conversations…" : "No conversations yet."}
-      </p>
-    );
-  return (
-    <>
-      {conversations.slice(0, 3).map(({ session, projectName }) => (
-        <div key={session.id} onContextMenu={menu.onContextMenu(session)}>
-          <NavChild
-            label={session.title}
-            title={
-              projectName ? `${session.title} · ${projectName}` : session.title
-            }
-            onClick={() => onOpen?.(session.id)}
-          />
-        </div>
-      ))}
-      {target && (
-        <ContextMenu menu={menu} label={`Actions for ${target.title}`}>
-          <ConversationMenuItems
-            session={target}
-            onOpen={onOpen && (() => onOpen(target.id))}
-            onOpenProject={
-              projectId && onOpenProject
-                ? () => onOpenProject(projectId)
-                : undefined
-            }
-            onShowAutomationFiles={() => setFilesFor(target.id)}
-            onRevealFiles={
-              projectId
-                ? undefined
-                : () =>
-                    void conversationClient
-                      .revealConversationFolder(target.id)
-                      .catch((cause) => notify(workbenchErrorMessage(cause)))
-            }
-          />
-        </ContextMenu>
-      )}
-      {filesFor && (
-        <AutomationFilesDialog
-          sessionId={filesFor}
-          onClose={() => setFilesFor(null)}
-        />
-      )}
-    </>
-  );
 }
 
 const NO_RUNS: NonNullable<Props["runs"]> = [];
@@ -182,7 +107,6 @@ export default function NavRail({
   recentProjects = [],
   recentProjectsLoading = false,
   onOpenProject,
-  onOpenConversation,
   onDependencies,
   onOpenConversations,
   onOpenAutomations,
@@ -336,28 +260,7 @@ export default function NavRail({
       <p className="nav-empty">Your projects will appear here.</p>
     );
   const projectChildren =
-    transientProjectNavigation ??
-    (workspace ? (
-      slot
-    ) : (
-      <>
-        {recentProjectChildren}
-        <div className="nav-label">Recent conversations</div>
-        <RecentConversations
-          onOpen={(id) => {
-            setFlyout(null);
-            onOpenConversation?.(id);
-          }}
-          onOpenProject={
-            onOpenProject &&
-            ((id) => {
-              setFlyout(null);
-              onOpenProject(id);
-            })
-          }
-        />
-      </>
-    ));
+    transientProjectNavigation ?? (workspace ? slot : recentProjectChildren);
   const reviewChildren = (
     <>
       <NavChild

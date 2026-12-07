@@ -1,0 +1,483 @@
+import { describe, expect, it } from "vitest";
+import { projectMapFixture } from "../../../e2e/projectMapFixture";
+import type { Application, ProjectRecord } from "../projectTypes";
+import type { ResponseRecord } from "../studioTypes";
+import type { ResearchExecution } from "../workbench/executionTypes";
+import type { ResearchRecipe } from "../workbench/releaseTypes";
+import {
+  BLOCK_END,
+  BLOCK_START,
+  MAX_LINES,
+  agentsBlock,
+  mergeAgents,
+} from "./agentsMap";
+import { askEntries, typedMention, withoutTypedMention } from "./ask";
+import { cellChanges, changedLines, earlierSource } from "./earlier";
+import { flowOf, reachedExhibits, related } from "./flow";
+import type { JournalDay } from "./journal";
+import { rerunPlan } from "./rerun";
+import { responseCoverage } from "./responses";
+import { sessionNote } from "./sessionNote";
+import { deckReports } from "./slides";
+import { mentionPrompt, mentions, suggestions } from "./suggest";
+import {
+  rereadPrompt,
+  statementName,
+  theoryRows,
+  theorySummary,
+} from "./theory";
+import type {
+  EarlierCopy,
+  HistorySince,
+  MapCheck,
+  ProjectChecks,
+} from "./types";
+import { fallen, markWatchSeen, observe, toggleWatch } from "./watch";
+
+const { map } = projectMapFixture();
+
+describe("flow", () => {
+  it("lays the map out in four lanes and follows a selection both ways", () => {
+    const flow = flowOf(map);
+    const lane = (id: string) =>
+      flow.nodes.filter((node) => node.lane === id).map((node) => node.label);
+    expect(lane("code")).toHaveLength(6);
+    expect(lane("data")).toEqual([
+      "call_reports.dta",
+      "compustat.dta",
+      "panel.dta",
+    ]);
+    expect(lane("exhibits")).toHaveLength(11);
+    expect(lane("paper")[0]).toBe("2 Data");
+    const lit = related(flow.edges, "exhibit:e5");
+    expect(lit.has("code:code/05_event_study.R")).toBe(true);
+    expect(lit.has("data:data/derived/panel.dta")).toBe(true);
+    expect(lit.has("code:code/01_build_panel.do")).toBe(true);
+    expect(lit.has("section:s4")).toBe(true);
+    // A sibling table of the same section is not upstream or downstream.
+    expect(lit.has("exhibit:e4")).toBe(false);
+    expect(reachedExhibits(map, lit).map((item) => item.id)).toEqual(["e5"]);
+  });
+
+  it("keeps what leads to a stale exhibit when a lane is cut short", () => {
+    const flow = flowOf(map, 3);
+    const exhibits = flow.nodes.filter((node) => node.lane === "exhibits");
+    expect(exhibits.map((node) => node.targetId)).toEqual(["e5", "e6", "e8"]);
+    expect(flow.hidden.exhibits).toBe(8);
+  });
+});
+
+describe("rerun plan", () => {
+  const timed = {
+    ...map,
+    exhibits: map.exhibits.map((item) =>
+      item.id === "e8"
+        ? { ...item, state: { ...item.state, becauseMs: 1_000 } }
+        : item,
+    ),
+    scripts: map.scripts.map((script) =>
+      script.path === "code/01_build_panel.do"
+        ? { ...script, changedMs: 2_000 }
+        : script,
+    ),
+  };
+  const run = (script: string, seconds: number) =>
+    ({
+      outcome: "completed",
+      command: ["Rscript", script],
+      startedAt: "2026-12-01T10:00:00Z",
+      endedAt: new Date(
+        Date.parse("2026-12-01T10:00:00Z") + seconds * 1000,
+      ).toISOString(),
+    }) as unknown as ResearchExecution;
+
+  it("orders the scripts as the main script runs them", () => {
+    const plan = rerunPlan(timed, [run("code/05_event_study.R", 150)])!;
+    expect(plan.exhibits.map((item) => item.id)).toEqual(["e5", "e6", "e8"]);
+    expect(plan.steps.map((step) => step.script)).toEqual([
+      "code/01_build_panel.do",
+      "code/05_event_study.R",
+      "code/06_leave_one_out.do",
+    ]);
+    expect(plan.steps[0].reason).toBe("Changed since it last wrote panel.dta");
+    expect(plan.steps[1].reason).toBe("Writes Figures 2 and 3");
+    expect(plan.steps[1].lastSeconds).toBe(150);
+    expect(plan.ordered).toBe(true);
+    expect(plan.basis).toContain("00_master.do");
+  });
+
+  it("falls back on the files' links, and says when they loop", () => {
+    const unordered = {
+      ...timed,
+      scripts: timed.scripts.map((script) => ({ ...script, order: null })),
+    };
+    const plan = rerunPlan(unordered)!;
+    expect(plan.steps[0].script).toBe("code/01_build_panel.do");
+    expect(plan.ordered).toBe(true);
+    const loop = {
+      ...unordered,
+      scripts: unordered.scripts.map((script) =>
+        script.path === "code/01_build_panel.do"
+          ? {
+              ...script,
+              reads: [
+                ...script.reads,
+                {
+                  path: "output/figures/leave_one_out.pdf",
+                  line: 9,
+                  match: "path" as const,
+                },
+              ],
+            }
+          : script,
+      ),
+    };
+    const looped = rerunPlan(loop)!;
+    expect(looped.ordered).toBe(false);
+    expect(looped.basis).toContain("loop");
+    expect(rerunPlan({ ...map, exhibits: [] })).toBeNull();
+  });
+});
+
+describe("theory", () => {
+  const history = (path: string, line: number) =>
+    ({
+      changes: [{ path, hunks: [{ line, added: 1, removed: 1 }] }],
+    }) as unknown as HistorySince;
+
+  it("names statements and finds the proofs to reread", () => {
+    const rows = theoryRows(map, history("paper/strategy.tex", 25));
+    expect(rows.map((row) => row.name)).toEqual([
+      "Assumption 1",
+      "Lemma 1",
+      "Proposition 1",
+    ]);
+    expect(rows[0].edited).toBe(true);
+    expect(rows[0].usedBy.map((item) => item.id)).toEqual(["st2", "st3"]);
+    expect(rows[1].reread.map(statementName)).toEqual(["Assumption 1"]);
+    expect(rows[2].reread.map(statementName)).toEqual(["Assumption 1"]);
+    expect(theorySummary(rows)).toBe("1 assumption, 1 lemma, 1 proposition");
+    expect(rereadPrompt(rows[2])).toContain(
+      "paper/appendix_a.tex, lines 92–130",
+    );
+    expect(rereadPrompt(rows[2])).toContain(
+      "do not say whether the proof is correct",
+    );
+  });
+
+  it("does not ask to reread a proof that was edited too", () => {
+    const rows = theoryRows(map, {
+      changes: [
+        {
+          path: "paper/strategy.tex",
+          hunks: [{ line: 25, added: 1, removed: 0 }],
+        },
+        {
+          path: "paper/appendix_a.tex",
+          hunks: [{ line: 100, added: 2, removed: 2 }],
+        },
+      ],
+    } as unknown as HistorySince);
+    expect(rows[1].reread).toHaveLength(1);
+    expect(rows[2].reread).toEqual([]);
+    expect(theoryRows(map, null).every((row) => !row.reread.length)).toBe(true);
+    expect(statementName({ ...map.statements![1], number: null })).toBe(
+      "Lemma “lem:exposure”",
+    );
+  });
+});
+
+describe("slides", () => {
+  it("holds each deck's files against the paper's", () => {
+    const [report] = deckReports(map);
+    expect(report.rows.map((row) => [row.tone, row.text])).toEqual([
+      ["ok", "Shows Table 2, as the paper does"],
+      ["attention", "Shows Figure 2, which is behind its script"],
+      [
+        "attention",
+        "Shows output/figures/leave_one_out_v2.pdf; the paper's Figure 4 uses output/figures/leave_one_out.pdf",
+      ],
+      ["error", "Shows figures/photo_branch.jpg, which is not in the folder"],
+    ]);
+    expect(report.attention).toBe(3);
+  });
+});
+
+describe("response coverage", () => {
+  const record = (
+    id: string,
+    disposition: string,
+    draft = "",
+    applicationId: string | null = null,
+  ) =>
+    ({
+      id,
+      body: {
+        source: {
+          kind: "comment",
+          comment: { number: id, text: `Comment ${id}` },
+        },
+        decision: { number: id, disposition, draft, applicationId },
+      },
+    }) as unknown as ProjectRecord<ResponseRecord>;
+  it("says which comments have no reply and where changes landed", () => {
+    const coverage = responseCoverage(
+      [
+        record("R1.1", "addressed", "Done.", "a1"),
+        record("R1.2", "open"),
+        record("R1.3", "investigating", "We will add the test."),
+        record("R2.1", "addressed", "Done."),
+      ],
+      [
+        {
+          id: "a1",
+          body: { files: [{ path: "paper/results.tex" }] },
+        } as unknown as ProjectRecord<Application>,
+      ],
+      map,
+    );
+    expect(
+      coverage.rows.map((row) => [row.number, row.state, row.landed]),
+    ).toEqual([
+      ["R1.1", "addressed", ["4 Main results"]],
+      ["R1.2", "none", []],
+      ["R1.3", "drafted", []],
+      ["R2.1", "addressed", []],
+    ]);
+    expect(coverage.unanswered).toBe(1);
+    expect(coverage.unplaced).toBe(1);
+  });
+
+  it("reads records saved without a source or a draft", () => {
+    const partial = {
+      id: "old",
+      body: { decision: { number: "7", disposition: "open" } },
+    } as unknown as ProjectRecord<ResponseRecord>;
+    expect(responseCoverage([partial], [], map).rows).toEqual([
+      { id: "old", number: "7", text: "", state: "none", landed: [] },
+    ]);
+  });
+});
+
+describe("assistants' map", () => {
+  it("writes a short block and keeps the rest of AGENTS.md", () => {
+    const block = agentsBlock(map);
+    expect(block.split("\n").length).toBeLessThanOrEqual(MAX_LINES);
+    expect(block).toContain("- Paper: `paper/main.tex`");
+    expect(block).toContain(
+      "Run `stata-mp -b do code/00_master.do` from the project folder",
+    );
+    expect(block).toContain(
+      "| Table 2 | `output/tables/t2_main.tex` | `code/03_regressions.do`:142 |",
+    );
+    const created = mergeAgents(null, block);
+    expect(created.startsWith(BLOCK_START)).toBe(true);
+    const own = "# Our rules\n\nUse tabs.\n";
+    const added = mergeAgents(own, block);
+    expect(added.startsWith(own.trimEnd())).toBe(true);
+    const replaced = mergeAgents(`${added}\nMore of ours.\n`, "new block");
+    expect(replaced).toContain(`${BLOCK_START}\nnew block\n${BLOCK_END}`);
+    expect(replaced).toContain("Use tabs.");
+    expect(replaced).toContain("More of ours.");
+    expect(replaced).not.toContain("## Project map");
+  });
+});
+
+describe("standing checks", () => {
+  const check = (status: MapCheck["status"]): MapCheck =>
+    ({
+      id: "refs",
+      title: "References resolve",
+      status,
+      detail: status,
+    }) as MapCheck;
+  const reading = (status: MapCheck["status"], checkedAt: string) =>
+    ({ checkedAt, checks: [check(status)] }) as unknown as ProjectChecks;
+  it("notes a watched check that stops holding until it is seen", () => {
+    let watched = toggleWatch({}, check("pass"), "2026-12-01T09:00:00.000Z");
+    expect(observe(watched, reading("pass", "2026-12-01T10:00:00+00:00"))).toBe(
+      watched,
+    );
+    watched = observe(
+      watched,
+      reading("attention", "2026-12-02T10:00:00+00:00"),
+    );
+    const later = reading("attention", "2026-12-02T11:00:00+00:00");
+    expect(fallen(watched, later).map((item) => item.change?.at)).toEqual([
+      "2026-12-02T10:00:00+00:00",
+    ]);
+    watched = markWatchSeen(watched, "2026-12-02T12:00:00.000Z");
+    expect(fallen(watched, later)).toEqual([]);
+    // Holding again ends it, and unwatching forgets it.
+    watched = observe(watched, reading("pass", "2026-12-03T10:00:00+00:00"));
+    expect(
+      fallen(watched, reading("pass", "2026-12-03T10:00:00+00:00")),
+    ).toEqual([]);
+    expect(toggleWatch(watched, check("pass"), "now")).toEqual({});
+  });
+});
+
+describe("session note", () => {
+  it("drafts one day from its journal entries", () => {
+    const at = Date.parse("2026-12-02T15:00:00Z");
+    const day: JournalDay = {
+      key: "2026-12-02",
+      label: "Wednesday",
+      entries: [
+        {
+          id: "c2",
+          kind: "commit",
+          at: at + 2,
+          who: "A. Rivera",
+          title: "Tighten the intro",
+          tags: [],
+        },
+        {
+          id: "r1",
+          kind: "run",
+          at: at + 1,
+          who: "You",
+          title: "Ran 03_regressions.do",
+          tags: [],
+        },
+        {
+          id: "c1",
+          kind: "commit",
+          at,
+          who: "J. Okafor",
+          title: "Add size split",
+          tags: [],
+        },
+      ],
+    };
+    const note = sessionNote(day).split("\n");
+    expect(note[0]).toMatch(/^Session note for /);
+    expect(note[1]).toBe(
+      "Commits (J. Okafor and A. Rivera): Add size split; Tighten the intro.",
+    );
+    expect(note[2]).toBe("Ran 03_regressions.do.");
+    expect(note.at(-1)).toBe("Next: ");
+  });
+});
+
+describe("earlier copies", () => {
+  it("shows changed lines with a little context", () => {
+    expect(
+      changedLines("a\nb\nc\nd\ne\nf\ng", "a\nb\nc\nX\ne\nf\ng", 1),
+    ).toEqual([
+      { kind: "gap", count: 2 },
+      { kind: "same", text: "c", before: 3, after: 3 },
+      { kind: "del", text: "d", before: 4 },
+      { kind: "add", text: "X", after: 4 },
+      { kind: "same", text: "e", before: 5, after: 5 },
+      { kind: "gap", count: 2 },
+    ]);
+    expect(changedLines("same", "same")).toEqual([]);
+  });
+
+  it("lists the cells that moved", () => {
+    const grid = (first: string) => ({
+      columns: ["(1)", "(2)"],
+      rows: [{ label: "Exposure", line: 0, cells: [first, "0.12"] }],
+    });
+    expect(cellChanges(grid("0.31"), grid("0.29"))).toEqual([
+      {
+        label: "Exposure",
+        line: 0,
+        column: "(1)",
+        before: "0.31",
+        after: "0.29",
+      },
+    ]);
+  });
+
+  it("says where the earlier copy comes from", () => {
+    const copy = {
+      repository: true,
+      uncommitted: true,
+      commit: {
+        sha: "a",
+        author: "A. Rivera",
+        date: "2026-11-20T10:00:00Z",
+        subject: "Rerun",
+      },
+    } as EarlierCopy;
+    expect(earlierSource(copy)).toMatch(
+      /^The folder’s copy, which is not committed/,
+    );
+    expect(earlierSource({ ...copy, commit: null })).toContain(
+      "no earlier copy",
+    );
+    expect(earlierSource({ ...copy, repository: false })).toContain(
+      "not in Git",
+    );
+  });
+});
+
+describe("ask", () => {
+  const recipe = {
+    id: "manuscript_consistency",
+    name: "Manuscript consistency",
+    description: "Check the paper against its tables",
+    instructions: "Read every table.",
+  } as ResearchRecipe;
+  const all = mentions(map);
+
+  it("finds the mention being typed", () => {
+    expect(typedMention("compare @tab")).toEqual({ query: "tab", start: 8 });
+    expect(typedMention("@")).toEqual({ query: "", start: 0 });
+    expect(typedMention("mail a@b")).toBeNull();
+    expect(withoutTypedMention("why did @Tab")).toBe("why did ");
+  });
+
+  it("offers the question, suggestions, places and recipes", () => {
+    const found = suggestions({ map });
+    expect(found.map((item) => item.title)).toEqual([
+      "Update the text for Table 3's new estimate",
+      "Fix the undefined reference in B Additional results",
+      "Explain what changed behind Figure 2",
+    ]);
+    const empty = askEntries({
+      text: "",
+      suggestions: found,
+      mentions: all,
+      recipes: [recipe],
+    });
+    expect(empty.map((entry) => entry.group)).toEqual([
+      "Suggested",
+      "Suggested",
+      "Suggested",
+      "Recipes",
+    ]);
+    const typed = askEntries({
+      text: "Table 3",
+      suggestions: found,
+      mentions: all,
+      recipes: [recipe],
+    });
+    expect(typed[0]).toMatchObject({ kind: "ask", label: "Table 3" });
+    expect(typed.find((entry) => entry.group === "Jump to")?.label).toBe(
+      "Table 3",
+    );
+    const mention = askEntries({
+      text: "why @fig 2",
+      suggestions: found,
+      mentions: all,
+      recipes: [recipe],
+    });
+    expect(mention.every((entry) => entry.group === "Mention")).toBe(true);
+    expect(mention[0].label).toBe("Figure 2");
+  });
+
+  it("writes what each mention refers to under the question", () => {
+    const table = all.find((item) => item.label === "Table 3")!;
+    const { prompt, files } = mentionPrompt(map, "Why did it move?", [table]);
+    expect(prompt).toContain("written by code/03_regressions.do, line 210");
+    expect(prompt).toContain("now 0.151");
+    expect(files).toEqual([
+      "paper/results.tex",
+      "output/tables/t3_size.tex",
+      "code/03_regressions.do",
+    ]);
+  });
+});

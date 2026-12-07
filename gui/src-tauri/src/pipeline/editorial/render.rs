@@ -32,7 +32,7 @@ pub(super) fn report(
     verification: &Verification,
     accepted: &[Edit],
 ) -> Result<String, String> {
-    let mut report = String::from("# Declaude review\n\n");
+    let mut report = String::from("# Deslopify review\n\n");
     for (label, value) in [
         (
             "Document",

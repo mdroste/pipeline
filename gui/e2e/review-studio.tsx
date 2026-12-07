@@ -98,18 +98,14 @@ Object.assign(workflowProfileClient, {
   config: async () => config,
   active: async () => "auto-paper-review",
   profiles: async () =>
-    [
-      "Paper Review",
-      "Paper Review (Fast)",
-      "Slide Review",
-      "Grant Review",
-      "Custom Review",
-    ].map((name, index) => ({
-      id: index === 0 ? "auto-paper-review" : `profile-${index}`,
-      name,
-      builtin: true,
-      step_count: 7,
-    })),
+    ["Paper Review", "Slide Review", "Grant Review", "Custom Review"].map(
+      (name, index) => ({
+        id: index === 0 ? "auto-paper-review" : `profile-${index}`,
+        name,
+        builtin: true,
+        step_count: 7,
+      }),
+    ),
   switch: async () => config,
 });
 Object.assign(appClient, {

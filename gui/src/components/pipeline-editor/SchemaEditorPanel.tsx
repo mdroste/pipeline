@@ -45,7 +45,7 @@ const DIALECT_KEYWORDS: [string, string][] = [
   ],
   [
     "x-pipeline-editorial-stage",
-    "root-only: marks a Declaude editorial step (candidates-v1, consolidated-v1, or verified-v1); removing it turns the step into a plain structured step",
+    "root-only: marks a Deslopify editorial step (candidates-v1, consolidated-v1, or verified-v1); removing it turns the step into a plain structured step",
   ],
 ];
 

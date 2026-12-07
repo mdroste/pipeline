@@ -108,10 +108,9 @@ even when they do not fit in one index file.
 | Review | What it does |
 | --- | --- |
 | Paper Review | Assesses the argument, presentation, and contribution. Adds subject and method specialists, combines their comments, and checks them against the paper |
-| Paper Review (Fast) | Uses fewer specialists and skips the separate contribution-and-literature assessment |
 | Slide Review | Assesses a deck's argument, figures, readability, and slide order. Comments cite slide numbers |
 | Grant Proposal Review | Assesses aims, feasibility, readability for the panel, and consistency, then combines the comments |
-| Declaude | Finds formulaic prose and suggests replacements suited to the document's subject, audience, and style |
+| Deslopify | Finds formulaic prose and suggests replacements suited to the document's subject, audience, and style |
 
 The gallery also has **Revision Response Check**, **Literature Positioning
 Scan**, **Thesis Chapter Review**, **Rubric-Based Review**, **Reference
@@ -127,9 +126,9 @@ The preview says when files won't fit, and the review's log lists everything
 left out. The review sees the names and sizes of large files but can't open
 them.
 
-### Editing prose with Declaude
+### Editing prose with Deslopify
 
-Declaude identifies the document type and selects one to three topic reviewers.
+Deslopify identifies the document type and selects one to three topic reviewers.
 It checks stock phrases, unnecessary contrasts, defensive framing, misplaced
 jargon, repetition, and formulaic paragraphs. A final reviewer checks that
 each replacement preserves the source's claims and qualifications.
@@ -143,14 +142,14 @@ wording. Check extraction uncertainties against your original document.
 
 A final editor assesses meaning and the combined effect of the proposed edits.
 Review the suggestions before applying them; this assessment is an AI judgment.
-Declaude assesses writing style, not whether AI wrote the document. Your source
+Deslopify assesses writing style, not whether AI wrote the document. Your source
 stays unchanged.
 
 #### Match my writing
 
 When you have style notes or papers marked as style examples in
 [About you](settings.md#about-you), **New review** shows **Match my writing**
-below **Additional instructions** for Declaude. It's on unless you turn it off
+below **Additional instructions** for Deslopify. It's on unless you turn it off
 for that review. The topic reviewers, the editor, and the final reviewer then
 receive your style notes and up to three passages from your marked papers, and
 suggest replacement text in your voice. Your Additional instructions come first.
@@ -181,8 +180,7 @@ When Paper Review recognizes the document, it runs:
 - a final step that checks each comment against the paper, fixes small
   errors, and removes comments the paper doesn't support.
 
-That makes 7 to 11 review steps. Paper Review (Fast) uses up to two method
-specialists and runs 6 to 8 steps. Slide Review picks reviewers the same way,
+That makes 7 to 11 review steps. Slide Review picks reviewers the same way,
 with instructions for slide decks.
 
 **Document bundle preparation** reads the document and supporting inputs,
@@ -530,8 +528,17 @@ Use **Step actions** to move a sequential step or remove a step. Choose
 **Advanced** for model settings and output schemas. Choose **Save** to keep
 your changes.
 
-In **Designer**, open **Review actions** to duplicate, rename, delete, or
-import a review, or to open the gallery. Use **Export** to share a step or
+The built-in reviews (Paper Review, Slide Review, Grant Proposal Review, and
+Deslopify) are read-only, so they always run as shipped and pick up
+improvements in each release. To change one, choose **Duplicate to edit**, or
+**Customize** under the review picker in **New review**, and name your copy.
+You can also edit a built-in in the designer and choose **Save as new
+design…**: your changes go into the copy and the built-in stays as it was.
+Copies you make can be renamed and deleted.
+
+In **Designer**, open **Design** to duplicate, rename, delete, or import a
+review, or to open the gallery. Right-click the review name for the same
+actions. Use **Export** to share a step or
 review as JSON. A saved **workflow** contains steps and settings, never API
 keys. Before you run an imported review, check its prompts, providers, tools,
 and file access.

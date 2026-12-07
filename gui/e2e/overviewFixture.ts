@@ -1,4 +1,6 @@
 import type { ProjectHome } from "../src/lib/projectClient";
+import { endFloatsFixture } from "./endFloatsFixture";
+import { historyFixture, projectMapFixture } from "./projectMapFixture";
 import type {
   Workspace,
   WorkbenchSession,
@@ -104,8 +106,21 @@ export function overviewFixture(
     ],
     incoming: [],
   };
+  const COMMENTS = [
+    "Cluster the standard errors at the bank holding company level.",
+    "Show the event study with a longer pre-period.",
+    "Explain why the sample drops firms with fewer than 50 employees.",
+    "Add a placebo test using the 2004 shock.",
+  ];
   const responses = Array.from({ length: 24 }, (_, i) =>
     record(`response-${i}`, "response", {
+      source: {
+        kind: "comment",
+        comment: {
+          number: `R${i < 12 ? 1 : 2}.${(i % 12) + 1}`,
+          text: COMMENTS[i % COMMENTS.length],
+        },
+      },
       decision: {
         number: `${i + 1}`,
         disposition: i < 18 ? "addressed" : i < 20 ? "investigating" : "open",
@@ -136,10 +151,94 @@ export function overviewFixture(
       title: "Referee preparation",
     },
   ];
+  const sample = projectMapFixture();
+  // `?nopaper` shows a folder of code with no LaTeX paper in it.
+  const bare = new URLSearchParams(location.search).has("nopaper");
+  // `?endfloats` keeps every table and figure in a section at the end.
+  const atTheEnd = new URLSearchParams(location.search).has("endfloats");
+  const map = atTheEnd
+    ? endFloatsFixture(sample.map)
+    : bare
+      ? {
+          ...sample.map,
+          state: "no_paper",
+          paper: null,
+          built: null,
+          sections: [],
+          exhibits: [],
+          references: [],
+          numbers: [],
+        }
+      : sample.map;
+  const checks = bare
+    ? {
+        ...sample.checks,
+        checks: sample.checks.checks.filter(
+          (check) => check.group === "replication",
+        ),
+      }
+    : sample.checks;
   return (
     command: string,
-    args: { kind?: string; request?: { action?: string } },
+    args: {
+      kind?: string;
+      key?: string;
+      since?: string;
+      request?: { action?: string };
+    },
   ) => {
+    if (command === "workbench_project_map") return map;
+    if (command === "workbench_project_checks") return checks;
+    if (command === "workbench_project_since")
+      return bare
+        ? { ...historyFixture(args.since ?? "").since, changes: [] }
+        : historyFixture(args.since ?? "").since;
+    if (command === "workbench_project_history") return historyFixture("").page;
+    if (command === "workbench_project_map_dismiss") {
+      map.numbers = map.numbers.filter((note) => note.key !== args.key);
+      return null;
+    }
+    if (command === "workbench_project_earlier")
+      return {
+        path: (args as { path?: string }).path ?? "",
+        repository: true,
+        kind: "text",
+        mime: null,
+        commit: {
+          sha: "4f1c2d0",
+          author: "A. Rivera",
+          date: new Date(Date.now() - 6 * 86_400_000).toISOString(),
+          subject: "Split heterogeneity by firm size",
+        },
+        uncommitted: false,
+        earlier:
+          "Exposure × small firm & 0.143 & 0.139 \\\\\nExposure × large firm & 0.062 & 0.058 \\\\\nObservations & 48,210 & 48,210 \\\\",
+        now: "Exposure × small firm & 0.151 & 0.139 \\\\\nExposure × large firm & 0.062 & 0.058 \\\\\nObservations & 48,210 & 48,210 \\\\",
+        tooLarge: false,
+        readings: [],
+      };
+    if (command === "workbench_list_executions") return [];
+    if (command === "workbench_list_execution_profiles")
+      return map.scripts.map((script) => ({
+        id: `profile:${script.path}`,
+        name: script.path,
+        inputs: [script.path],
+        testStatus: "passed",
+        timeoutSeconds: 1800,
+      }));
+    if (command === "workbench_preview_host_execution") {
+      const profile = String((args as { profileId?: string }).profileId);
+      const path = profile.replace("profile:", "");
+      return {
+        profileId: profile,
+        fingerprint: `fingerprint:${path}`,
+        command: path.endsWith(".R")
+          ? ["Rscript", path]
+          : ["stata-mp", "-b", "do", path],
+        cwd: ".",
+        authorized: path.endsWith(".R"),
+      };
+    }
     if (command === "workbench_studio_records")
       return args.kind === "response"
         ? responses

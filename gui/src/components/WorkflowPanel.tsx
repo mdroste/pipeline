@@ -111,6 +111,14 @@ export default function WorkflowPanel({
     );
   }
 
+  const active = profiles.find((p) => p.id === activeId);
+  const builtins = profiles.filter((p) => p.builtin);
+  const own = profiles.filter((p) => !p.builtin);
+  const option = (p: ProfileSummary) => (
+    <option key={p.id} value={p.id}>
+      {p.invalid ? `${p.name} (needs repair)` : p.name}
+    </option>
+  );
   return (
     <div className="review-workflow-picker">
       <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
@@ -134,9 +142,14 @@ export default function WorkflowPanel({
             type="button"
             onClick={onConfigure}
             disabled={disabled}
+            title={
+              active?.builtin
+                ? `${active.name} is built in and stays as shipped. Open it in the designer to make your own version.`
+                : undefined
+            }
             className="ui-button ui-button--link ui-button--sm"
           >
-            Edit design
+            {active?.builtin ? "Customize" : "Edit design"}
           </button>
         </div>
       </div>
@@ -148,11 +161,14 @@ export default function WorkflowPanel({
         title={switching ? "Switching review design" : undefined}
         className="w-full"
       >
-        {profiles.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.invalid ? `${p.name} (needs repair)` : p.name}
-          </option>
-        ))}
+        {own.length > 0 ? (
+          <>
+            <optgroup label="Built-in">{builtins.map(option)}</optgroup>
+            <optgroup label="Your designs">{own.map(option)}</optgroup>
+          </>
+        ) : (
+          profiles.map(option)
+        )}
       </select>
       {profiles.find((p) => p.id === activeId) && (
         <div className="mt-2.5 space-y-1.5 text-ui-meta leading-5 text-ink-muted">

@@ -484,33 +484,135 @@ fn fresh_installs_record_every_catalog_marker() {
 }
 
 #[test]
-fn reset_writes_the_stock_definition_even_when_the_file_is_invalid() {
+fn refresh_writes_the_shipped_builtins_even_over_an_invalid_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut broken = auto_review_profile();
-    broken.steps[0].prompt.push_str("\nSee {var:topic}.");
+    broken.steps[0].prompt.push_str(
+        "
+See {var:topic}.",
+    );
     assert!(validate_profile_data(&broken).is_err());
     let path = dir.path().join("auto-paper-review.json");
     fs::write(&path, serde_json::to_vec_pretty(&broken).unwrap()).unwrap();
+    let custom = br#"{"name":"My review","steps":"not a list"}"#;
+    fs::write(dir.path().join("mine.json"), custom).unwrap();
 
-    let reset = reset_defaults_at(dir.path(), "auto-paper-review").unwrap();
+    refresh_builtin_profiles(dir.path()).unwrap();
+
     let on_disk: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(validate_profile_data(&on_disk).is_ok());
     assert_eq!(
         serde_json::to_value(&on_disk).unwrap(),
         serde_json::to_value(auto_review_profile()).unwrap()
     );
-    assert_eq!(reset.steps.len(), on_disk.steps.len());
+    for id in BUILTIN_PROFILES {
+        assert!(dir.path().join(format!("{id}.json")).exists(), "{id}");
+    }
+    // Only built-ins are rewritten, and Paper Review (Fast) is not one.
+    assert_eq!(fs::read(dir.path().join("mine.json")).unwrap(), custom);
+    assert!(!dir.path().join("auto-paper-review-fast.json").exists());
+}
 
-    // A custom profile keeps its name and gets the default pipeline.
-    fs::write(
-        dir.path().join("mine.json"),
-        br#"{"name":"My review","steps":"not a list"}"#,
-    )
-    .unwrap();
-    assert!(reset_defaults_at(dir.path(), "mine").is_ok());
-    let custom: ProfileData =
-        serde_json::from_slice(&fs::read(dir.path().join("mine.json")).unwrap()).unwrap();
-    assert_eq!(custom.name, "My review");
+#[test]
+fn builtins_cannot_be_saved_renamed_or_deleted() {
+    for id in BUILTIN_PROFILES {
+        let name = builtin_stock(id).unwrap().name;
+        let error = builtin_read_only_error(&name);
+        assert!(error.contains(&name) && error.contains("Duplicate"), "{id}");
+    }
+    assert!(!BUILTIN_PROFILES.contains(&PAPER_REVIEW_FAST_ID));
+    assert!(builtin_stock("mine").is_none());
+}
+
+#[test]
+fn stock_match_allows_a_former_shipped_name_only() {
+    let stock = declaude_profile();
+    let mut saved = stock.clone();
+    saved.name = "Declaude".into();
+    assert!(matches_stock(DECLAUDE_ID, &saved, &stock));
+    assert_eq!(
+        customized_copy(DECLAUDE_ID, saved.clone(), &stock).name,
+        format!("{} (customized)", stock.name)
+    );
+    // The former name belongs to Declaude's ID alone.
+    let paper = auto_review_profile();
+    let mut renamed = paper.clone();
+    renamed.name = "Declaude".into();
+    assert!(!matches_stock(PAPER_REVIEW_ID, &renamed, &paper));
+    // A name the researcher chose is kept on the copy.
+    assert_eq!(
+        customized_copy(PAPER_REVIEW_ID, renamed, &paper).name,
+        "Declaude"
+    );
+    saved.steps[0].prompt.push_str(
+        "
+Retain British spelling.",
+    );
+    assert!(!matches_stock(DECLAUDE_ID, &saved, &stock));
+}
+
+#[test]
+fn a_backup_restores_customized_builtins_as_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("paper-review-customized.json"), b"{}").unwrap();
+    let mut customized = auto_review_profile();
+    customized.steps[0].prompt.push_str(
+        "
+Custom instruction.",
+    );
+    let restore = vec![
+        (PAPER_REVIEW_ID.to_string(), customized.clone(), None),
+        (SLIDE_REVIEW_ID.to_string(), slide_review_profile(), None),
+        (
+            PAPER_REVIEW_FAST_ID.to_string(),
+            quick_auto_review_profile(),
+            None,
+        ),
+        ("mine".to_string(), customized.clone(), None),
+    ];
+
+    let (restore, moved) = builtins_restored_as_copies(restore, dir.path()).unwrap();
+
+    let ids: Vec<&str> = restore.iter().map(|(id, _, _)| id.as_str()).collect();
+    // An existing design keeps its ID; the copy takes the next free one.
+    assert_eq!(ids, ["paper-review-customized-1", "mine"]);
+    assert_eq!(restore[0].1.name, "Paper Review (customized)");
+    assert_eq!(
+        serde_json::to_value(&restore[0].1.steps).unwrap(),
+        serde_json::to_value(&customized.steps).unwrap()
+    );
+    assert_eq!(
+        moved,
+        [
+            (
+                PAPER_REVIEW_ID.to_string(),
+                "paper-review-customized-1".to_string()
+            ),
+            (
+                PAPER_REVIEW_FAST_ID.to_string(),
+                PAPER_REVIEW_ID.to_string()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn retired_fast_review_resolves_to_paper_review_until_a_file_claims_it() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        resolve_renamed_profile_id(dir.path(), PAPER_REVIEW_FAST_ID),
+        PAPER_REVIEW_ID
+    );
+    // The rename chain reaches Paper Review in one call.
+    assert_eq!(
+        resolve_renamed_profile_id(dir.path(), "auto-review-quick"),
+        PAPER_REVIEW_ID
+    );
+    fs::write(dir.path().join("auto-paper-review-fast.json"), b"{}").unwrap();
+    assert_eq!(
+        resolve_renamed_profile_id(dir.path(), PAPER_REVIEW_FAST_ID),
+        PAPER_REVIEW_FAST_ID
+    );
 }
 
 #[test]
@@ -536,7 +638,7 @@ fn slide_review_reuses_the_paper_reviewers_with_a_pinned_slide_genre() {
     );
 
     let dir = tempfile::tempdir().unwrap();
-    reset_defaults_at(dir.path(), "slide-review").unwrap();
+    refresh_builtin_profiles(dir.path()).unwrap();
     let on_disk: ProfileData =
         serde_json::from_slice(&fs::read(dir.path().join("slide-review.json")).unwrap()).unwrap();
     assert_eq!(

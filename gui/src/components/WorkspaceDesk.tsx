@@ -11,12 +11,14 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { WorkspacePaneVisibility } from "./workspacePaneVisibility";
+import { DeskToolbarContext } from "./deskToolbar";
 import ProjectLocation from "./ProjectLocation";
 import "../ui/page.css";
 import useContainerWidth from "../hooks/useContainerWidth";
@@ -323,6 +325,16 @@ export default function WorkspaceDesk({
     if (resetRequest !== requests.current.resetRequest) reset();
     requests.current.resetRequest = resetRequest;
   }, [resetRequest]);
+  // A hidden project pane keeps its tabs to itself, so the bar names the view
+  // in words again.
+  const [tabSlot, setTabSlot] = useState<HTMLDivElement | null>(null);
+  const deskToolbar = useMemo(
+    () => ({
+      slot: effective === "assistant" ? null : tabSlot,
+      disabled: toolsDisabled,
+    }),
+    [effective, tabSlot, toolsDisabled],
+  );
   return (
     <div
       ref={root}
@@ -346,6 +358,9 @@ export default function WorkspaceDesk({
         ) : (
           <span className="workspace-desk-title">Unfiled conversations</span>
         )}
+        {/* The open section's tabs land here from the project pane. While
+            they show, the button after them is only its arrow. */}
+        {project && <div ref={setTabSlot} className="workspace-desk-tabs" />}
         {project && onTools && (
           <button
             type="button"
@@ -475,7 +490,9 @@ export default function WorkspaceDesk({
             <WorkspacePaneVisibility.Provider
               value={visible && !hidden && effective !== "assistant"}
             >
-              {project}
+              <DeskToolbarContext.Provider value={deskToolbar}>
+                {project}
+              </DeskToolbarContext.Provider>
             </WorkspacePaneVisibility.Provider>
           </div>
         )}

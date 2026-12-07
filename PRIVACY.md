@@ -67,7 +67,7 @@ credentials.
 
 Each review step sends its prompt, the document material assigned to it,
 earlier responses it depends on, and tool results to that step's provider.
-With **Match my writing**, Declaude's editing steps also send your style notes
+With **Match my writing**, Deslopify's editing steps also send your style notes
 and passages from the papers you marked as style examples in About you.
 The run preview shows the provider and inputs for each step. A custom
 workflow can use several providers in one run.

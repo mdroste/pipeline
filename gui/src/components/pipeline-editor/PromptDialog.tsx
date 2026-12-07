@@ -1,77 +1,117 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import useModalDialog from "../../hooks/useModalDialog";
 
+export interface PromptDialogRequest {
+  title: string;
+  /** What the name is for and what happens next, under the title. */
+  description?: ReactNode;
+  /** Visible label for the text field. Defaults to "Name". */
+  fieldLabel?: string;
+  defaultValue: string;
+  /** The primary button's text. Defaults to "OK". */
+  confirmLabel?: string;
+  /** A reason the value can't be used, shown under the field, or null. */
+  validate?: (value: string) => string | null;
+  onSubmit: (value: string) => void;
+}
+
+/** A small modal that asks for one name. The suggested name starts selected,
+ *  so typing replaces it and Enter accepts it. */
 function PromptDialog({
   title,
+  description,
+  fieldLabel = "Name",
   defaultValue,
+  confirmLabel = "OK",
+  validate,
   onSubmit,
   onCancel,
-}: {
-  title: string;
-  defaultValue: string;
+}: Omit<PromptDialogRequest, "onSubmit"> & {
   onSubmit: (value: string) => void;
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(defaultValue);
   const titleId = useId();
+  const descriptionId = useId();
   const inputId = useId();
+  const errorId = useId();
   const dialogRef = useModalDialog<HTMLDivElement>(onCancel);
+  const trimmed = value.trim();
+  const error = trimmed && validate ? validate(trimmed) : null;
+  const submit = () => {
+    if (trimmed && !error) onSubmit(trimmed);
+  };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-80 p-5"
+        className="ui-overlay-frame w-full max-w-md p-5"
       >
-        <p
-          id={titleId}
-          className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-3"
-        >
+        <h2 id={titleId} className="text-ui-title font-semibold">
           {title}
-        </p>
-        <label htmlFor={inputId} className="sr-only">
-          {title}
-        </label>
-        <input
-          id={inputId}
-          data-autofocus
-          type="text"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && value.trim()) onSubmit(value.trim());
-            if (e.key === "Escape") onCancel();
+        </h2>
+        {description && (
+          <div
+            id={descriptionId}
+            className="mt-1.5 text-ui-label leading-relaxed text-ink-muted"
+          >
+            {description}
+          </div>
+        )}
+        <form
+          className="mt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
           }}
-          autoFocus
-          className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-lg text-sm
-                     text-gray-900 bg-white dark:bg-gray-700 dark:text-gray-200
-                     focus:outline-none focus:ring-2 focus:ring-gray-400 focus:border-transparent transition-colors"
-        />
-        <div className="flex justify-end gap-2 mt-4">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="py-1.5 px-3 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (value.trim()) onSubmit(value.trim());
+        >
+          <label htmlFor={inputId} className="ui-field-label">
+            {fieldLabel}
+          </label>
+          <input
+            id={inputId}
+            data-autofocus
+            type="text"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") onCancel();
             }}
-            disabled={!value.trim()}
-            className="ui-button ui-button--primary"
-          >
-            OK
-          </button>
-        </div>
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            autoFocus
+            spellCheck={false}
+            className="ui-input mt-1 w-full"
+          />
+          {error && (
+            <p id={errorId} role="alert" className="ui-field-error">
+              {error}
+            </p>
+          )}
+          <div className="ui-overlay-footer">
+            <button type="button" onClick={onCancel} className="ui-button">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!trimmed || Boolean(error)}
+              className="ui-button ui-button--primary"
+            >
+              {confirmLabel}
+            </button>
+          </div>
+        </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

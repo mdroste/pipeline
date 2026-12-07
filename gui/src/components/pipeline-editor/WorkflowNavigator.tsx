@@ -39,12 +39,14 @@ function DesignMenuItems({
     handleDuplicateProfile,
     handleRenameProfile,
     handleDeleteProfile,
-    handleReset,
     handleExportItem,
     handleExportProfile,
     handleExportBundle,
     handleImport,
   } = operations;
+  const builtin = profiles.find(
+    (profile) => profile.id === activeProfile,
+  )?.builtin;
   return (
     <MenuGroups
       groups={[
@@ -58,20 +60,22 @@ function DesignMenuItems({
             onSelect={handleNewProfile}
             disabled={profileMutationPending}
           >
-            New review design
+            New review design…
           </MenuItem>,
           <MenuItem
             onSelect={handleDuplicateProfile}
             disabled={profileMutationPending}
           >
-            Duplicate
+            {builtin ? "Duplicate to edit…" : "Duplicate…"}
           </MenuItem>,
-          <MenuItem
-            onSelect={handleRenameProfile}
-            disabled={profileMutationPending}
-          >
-            Rename
-          </MenuItem>,
+          !builtin && (
+            <MenuItem
+              onSelect={handleRenameProfile}
+              disabled={profileMutationPending}
+            >
+              Rename…
+            </MenuItem>
+          ),
         ],
         [
           <MenuItem onSelect={handleImport}>Import</MenuItem>,
@@ -86,23 +90,15 @@ function DesignMenuItems({
           </MenuItem>,
         ],
         [
-          <MenuItem
-            onSelect={handleReset}
-            disabled={profileMutationPending}
-            danger
-          >
-            Reset to defaults
-          </MenuItem>,
-          <MenuItem
-            onSelect={handleDeleteProfile}
-            disabled={
-              profileMutationPending ||
-              profiles.find((profile) => profile.id === activeProfile)?.builtin
-            }
-            danger
-          >
-            Delete
-          </MenuItem>,
+          !builtin && (
+            <MenuItem
+              onSelect={handleDeleteProfile}
+              disabled={profileMutationPending}
+              danger
+            >
+              Delete
+            </MenuItem>
+          ),
         ],
       ]}
     />
@@ -145,6 +141,7 @@ export function WorkflowNavigator({
     profileMutationPending,
     handleSwitchProfile,
     handleSave,
+    handleDuplicateProfile,
   } = operations;
 
   const {
@@ -192,6 +189,9 @@ export function WorkflowNavigator({
   const activeProfileName =
     profiles.find((p) => p.id === activeProfile)?.name ?? activeProfile;
   const activeInvalid = profiles.find((p) => p.id === activeProfile)?.invalid;
+  const activeBuiltin = Boolean(
+    profiles.find((p) => p.id === activeProfile)?.builtin,
+  );
   const designItems = (
     <DesignMenuItems
       operations={operations}
@@ -221,6 +221,7 @@ export function WorkflowNavigator({
               options={profiles.map((p) => ({
                 value: p.id,
                 label: p.invalid ? p.name + " (needs repair)" : p.name,
+                badge: p.builtin ? "Built-in" : undefined,
               }))}
             />
             <p className="text-ui-label text-ink-muted">
@@ -259,25 +260,55 @@ export function WorkflowNavigator({
             <span role="status" className="text-ui-meta text-ink-muted">
               {!schemaDraftValid
                 ? "Cannot save: fix the invalid schema draft."
-                : dirty
-                  ? editor.recoveryWarning
-                    ? "Unsaved changes."
-                    : "Unsaved draft is recoverable."
-                  : saved
-                    ? "Saved."
-                    : "All changes saved."}
+                : activeBuiltin
+                  ? dirty
+                    ? "Unsaved changes go into a new design."
+                    : ""
+                  : dirty
+                    ? editor.recoveryWarning
+                      ? "Unsaved changes."
+                      : "Unsaved draft is recoverable."
+                    : saved
+                      ? "Saved."
+                      : "All changes saved."}
             </span>
-            <Button
-              variant="primary"
-              onClick={handleSave}
-              disabled={
-                saving || profileMutationPending || !dirty || !schemaDraftValid
-              }
-            >
-              {saving ? "Saving..." : "Save"}
-            </Button>
+            {activeBuiltin ? (
+              <Button
+                variant={dirty ? "primary" : "default"}
+                onClick={handleDuplicateProfile}
+                disabled={
+                  profileMutationPending || (dirty && !schemaDraftValid)
+                }
+              >
+                <Icon name="copy" className="h-3.5 w-3.5" />
+                {dirty ? "Save as new design…" : "Duplicate to edit"}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                onClick={handleSave}
+                disabled={
+                  saving ||
+                  profileMutationPending ||
+                  !dirty ||
+                  !schemaDraftValid
+                }
+              >
+                {saving ? "Saving..." : "Save"}
+              </Button>
+            )}
           </div>
         </div>
+        {activeBuiltin && (
+          <div className="designer-builtin-note" role="note">
+            <Icon name="lock" className="h-4 w-4 shrink-0" />
+            <p>
+              <strong>{activeProfileName}</strong> is built in, so it stays as
+              shipped. Try changes freely; to keep them, save them as a new
+              design.
+            </p>
+          </div>
+        )}
         {activeInvalid && (
           <p role="alert" className="ui-notice ui-notice--warning">
             This saved review design can't run until it is repaired. Fix it here

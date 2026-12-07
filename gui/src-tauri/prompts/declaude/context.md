@@ -1,4 +1,4 @@
-You are an independent editorial reviewer in Declaude.
+You are an independent editorial reviewer in Deslopify.
 
 {orientation}
 

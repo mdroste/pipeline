@@ -12,27 +12,10 @@ import PageHeader from "../ui/PageHeader";
 import { MenuItem } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import ReportIssueLink from "./ReportIssueLink";
+import { uniqueProfileName } from "../lib/profileNames";
 
 interface Props {
   onInstalled: (config: PipelineConfig) => void;
-}
-
-function uniqueProfileName(base: string, profiles: ProfileSummary[]): string {
-  const names = new Set(profiles.map((profile) => profile.name.toLowerCase()));
-  const ids = new Set(profiles.map((profile) => profile.id));
-  const slugify = (name: string) =>
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-  const available = (name: string) =>
-    !names.has(name.toLowerCase()) && !ids.has(slugify(name));
-  if (available(base)) return base;
-  for (let copy = 2; copy < 1_000; copy += 1) {
-    const candidate = `${base} (${copy})`;
-    if (available(candidate)) return candidate;
-  }
-  return `${base} ${Date.now()}`;
 }
 
 export default function WorkflowGalleryPage({ onInstalled }: Props) {

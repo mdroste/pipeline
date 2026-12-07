@@ -66,7 +66,7 @@ const profiles: ProfileSummary[] = [
     id: "deep-review",
     name: "Paper Review (Full)",
     step_count: 2,
-    builtin: true,
+    builtin: false,
   },
 ];
 
@@ -421,7 +421,7 @@ describe("PipelinePage", () => {
         label: "Consolidate Feedback",
       },
     ];
-    mockLoad(config, { get_active_profile: "auto-paper-review-fast" });
+    mockLoad(config);
     render(<PipelinePage onClose={() => {}} />);
 
     const adaptive = await screen.findByRole("button", {

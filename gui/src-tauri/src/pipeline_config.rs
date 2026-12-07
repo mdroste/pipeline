@@ -58,8 +58,7 @@ pub use persistence::{load, load_required_profile_for, load_required_workflow_fo
 pub use profiles::{
     create_profile, delete_profile, duplicate_profile, export_bundle, export_profile_data,
     get_active_profile_id, import_bundle, import_envelope, import_profile_data,
-    install_workflow_document, list_profiles, rename_profile, reset_defaults, save, save_for,
-    switch_profile,
+    install_workflow_document, list_profiles, rename_profile, save, save_for, switch_profile,
 };
 pub use storage::{sanitize_step_id, slugify};
 pub(crate) use validation::{resolve_dependencies, validate_runtime_config};
@@ -74,12 +73,14 @@ pub use workflow::{
 };
 
 use builtins::{
-    auto_review_profile, builtin_primary_readers, configure_artifact_flow, create_builtin_profiles,
-    defaults, full_review_profile, generic_profile, generic_starter_steps, grant_review_profile,
-    profile_summary, quick_auto_review_profile, resolve_renamed_profile_id, slide_review_profile,
-    BUILTIN_PROFILES, GRANT_REVIEW_ID, MIGRATED_BUILTIN_PROFILES, PAPER_REVIEW_FAST_ID,
-    PAPER_REVIEW_ID, RENAMED_BUILTIN_PROFILES, RETIRED_BUILTIN_PROFILES, SLIDE_REVIEW_ID,
-    V15_RETIRED_BUILTIN_PROFILES, V9_RETIRED_BUILTIN_PROFILES,
+    auto_review_profile, builtin_primary_readers, builtin_read_only_error, builtin_stock,
+    configure_artifact_flow, create_builtin_profiles, customized_copy, defaults,
+    full_review_profile, generic_profile, generic_starter_steps, grant_review_profile,
+    matches_stock, profile_summary, quick_auto_review_profile, refresh_builtin_profiles,
+    resolve_renamed_profile_id, retired_builtin_stock, BUILTIN_PROFILES, GRANT_REVIEW_ID,
+    MIGRATED_BUILTIN_PROFILES, PAPER_REVIEW_FAST_ID, PAPER_REVIEW_ID, RENAMED_BUILTIN_PROFILES,
+    RESOLVED_RETIRED_PROFILES, RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES,
+    V9_RETIRED_BUILTIN_PROFILES,
 };
 use declaude::{declaude_profile, DECLAUDE_ID};
 use legacy::{
@@ -96,19 +97,20 @@ use storage::{profile_id_for, profile_path, profiles_dir, validate_profile_id};
 use validation::{validate_profile_data, validate_profile_steps};
 
 #[cfg(test)]
-use builtins::default_steps;
+use builtins::{default_steps, slide_review_profile, SLIDE_REVIEW_ID};
 #[cfg(test)]
 use migrations::{
     archive_retired_profile, compact_builtin_auto_review_prompts, migrate_builtin_catalog,
     migrate_legacy_files, migrate_renamed_builtin_ids, migrate_review_quality_prompt_defaults,
-    prompt_digest, refresh_builtin_auto_review_contracts, CATALOG_MIGRATION_MARKERS,
+    prompt_digest, record_fresh_install_markers, refresh_builtin_auto_review_contracts,
+    CATALOG_MIGRATION_MARKERS,
 };
 #[cfg(test)]
 use persistence::load_profile_at;
 #[cfg(test)]
 use profiles::{
-    bundle_profiles_at, delete_profile_file_transactionally, duplicate_profile_data,
-    list_profiles_at, reset_defaults_at, validate_bundle_profiles,
+    builtins_restored_as_copies, bundle_profiles_at, delete_profile_file_transactionally,
+    duplicate_profile_data, list_profiles_at, validate_bundle_profiles,
 };
 #[cfg(test)]
 use settings_restore::{restored_settings, DEVICE_SETTINGS};

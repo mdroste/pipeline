@@ -70,12 +70,7 @@ const profiles: ProfileSummary[] = [
     step_count: 5,
     builtin: true,
   },
-  {
-    id: "auto-paper-review-fast",
-    name: "Paper Review (Fast)",
-    step_count: 4,
-    builtin: true,
-  },
+  { id: "slide-review", name: "Slide Review", step_count: 5, builtin: true },
   { id: "deep", name: "Paper Review (Full)", step_count: 3, builtin: false },
   { id: "quick", name: "Paper Review (Quick)", step_count: 2, builtin: false },
 ];
@@ -233,6 +228,21 @@ describe("WorkflowPanel", () => {
     expect(onProfileChange).toHaveBeenCalledOnce();
   });
 
+  it("groups built-in designs apart and offers to customize one", async () => {
+    mockLoad(makeConfig(), "auto-paper-review");
+    renderPanel();
+    const picker = await screen.findByRole("combobox");
+    expect(
+      within(picker)
+        .getAllByRole("group")
+        .map((group) => group.getAttribute("label")),
+    ).toEqual(["Built-in", "Your designs"]);
+    expect(screen.getByRole("button", { name: "Customize" })).toHaveAttribute(
+      "title",
+      expect.stringContaining("Paper Review is built in"),
+    );
+  });
+
   it("calls onConfigure when Edit design is clicked", async () => {
     mockLoad(makeConfig());
     const onConfigure = vi.fn();
@@ -243,7 +253,7 @@ describe("WorkflowPanel", () => {
     expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["auto-paper-review", "auto-paper-review-fast"])(
+  it.each(["auto-paper-review", "deep"])(
     "separates specialist roles from models for %s",
     async (profile) => {
       const config = makeConfig();
@@ -258,7 +268,7 @@ describe("WorkflowPanel", () => {
         screen.queryByRole("button", { name: "Browse specialist catalog" }),
       ).not.toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: /edit design/i }),
+        screen.getByRole("button", { name: /edit design|customize/i }),
       ).toBeEnabled();
     },
   );

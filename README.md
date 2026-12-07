@@ -35,8 +35,8 @@ install a really good PDF parser (PaddleOCR) from **Settings → Reviews** that
 typically does a better job extracting equations and tables from PDFs than
 Claude, ChatGPT, or Gemini do.
 
-**Paper Review (Fast)** uses fewer reviewers. **Slide Review** and **Grant
-Proposal Review** cover presentations and proposals.
+**Slide Review** and **Grant Proposal Review** cover presentations and
+proposals, and **Deslopify** edits formulaic prose.
 
 You can annotate findings, compare reviews, and track comments across drafts.
 See the [review guide](docs/reviews.md).

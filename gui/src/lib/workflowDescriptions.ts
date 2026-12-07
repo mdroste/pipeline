@@ -9,11 +9,6 @@ const BUILTINS: Record<
     outcome: "A detailed review of an academic research paper.",
     inputs: "Paper or LaTeX source",
   },
-  "auto-paper-review-fast": {
-    category: "Papers",
-    outcome: "A quick review of an academic research paper.",
-    inputs: "Paper or LaTeX source",
-  },
   "slide-review": {
     category: "Presentations",
     outcome: "A review of a presentation slide deck.",

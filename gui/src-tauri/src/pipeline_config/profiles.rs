@@ -13,46 +13,15 @@ pub fn save_for(profile_id: &str, config: &PipelineConfig) -> Result<(), String>
     let _lock = lock_profile_mutations()?;
     validate_profile_id(profile_id)?;
     let profile_id = resolve_renamed_profile_id(&profiles_dir()?, profile_id);
-    validate_profile_steps(&config.steps)?;
-    validate_enabled_sequential_step(&config.steps)?;
     // Saving is how a profile that fails validation gets repaired.
     let name = read_profile(profile_id)?.name;
+    if BUILTIN_PROFILES.contains(&profile_id) {
+        return Err(builtin_read_only_error(&name));
+    }
+    validate_profile_steps(&config.steps)?;
+    validate_enabled_sequential_step(&config.steps)?;
     let profile = ProfileData::from_config(name, config);
     save_profile_unlocked(profile_id, &profile)
-}
-
-/// Reset active profile to defaults: the matching stock definition for a
-/// built-in, otherwise the default Paper Review pipeline.
-/// The stock definition is written without re-reading the existing file, so
-/// a profile that no longer passes validation can still be reset.
-pub fn reset_defaults() -> Result<PipelineConfig, String> {
-    let _ = ensure_migrated();
-    let id = get_active_profile_id();
-    let _lock = lock_profile_mutations()?;
-    reset_defaults_at(&profiles_dir()?, &id)
-}
-
-pub(super) fn reset_defaults_at(profiles: &Path, id: &str) -> Result<PipelineConfig, String> {
-    validate_profile_id(id)?;
-    let path = profiles.join(format!("{id}.json"));
-    let stock: ProfileData = match id {
-        PAPER_REVIEW_ID => auto_review_profile(),
-        PAPER_REVIEW_FAST_ID => quick_auto_review_profile(),
-        SLIDE_REVIEW_ID => slide_review_profile(),
-        GRANT_REVIEW_ID => grant_review_profile(),
-        DECLAUDE_ID => declaude_profile(),
-        _ => {
-            // Keep the custom profile's display name, read leniently.
-            let name = read_profile_file(&path)
-                .ok()
-                .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
-                .and_then(|value| value.get("name")?.as_str().map(str::to_string))
-                .unwrap_or_else(|| id.to_string());
-            ProfileData::from_config(name, &defaults())
-        }
-    };
-    save_profile_unlocked_at(&path, &stock)?;
-    Ok(stock.into())
 }
 
 // ── Profile management ──────────────────────────────────────────────
@@ -151,6 +120,9 @@ pub fn rename_profile(id: &str, new_name: &str) -> Result<ProfileSummary, String
     let _ = ensure_migrated();
     let _lock = lock_profile_mutations()?;
     let mut profile = load_profile(id)?;
+    if BUILTIN_PROFILES.contains(&id) {
+        return Err(builtin_read_only_error(&profile.name));
+    }
     profile.name = new_name.to_string();
     save_profile_unlocked(id, &profile)?;
     Ok(profile_summary(id.to_string(), &profile))
@@ -508,6 +480,11 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
                 ));
             }
             let _lock = lock_profile_mutations()?;
+            let (validated, moved) = builtins_restored_as_copies(validated, &profiles_dir()?)?;
+            let active_profile = moved
+                .iter()
+                .find(|(builtin, _)| *builtin == active_profile)
+                .map_or(active_profile, |(_, copy)| copy.clone());
             // The backup's settings over this computer's. A bearer token is
             // scoped to its endpoint: carrying a local token across an imported
             // server URL can disclose it to a different host on the next request.
@@ -624,6 +601,50 @@ pub(super) fn validate_bundle_profiles(
         ));
     }
     Ok(validated)
+}
+
+/// Keep built-ins as shipped when a backup is restored. A backup's stock copy
+/// of one is left out; a customized one is restored as a design of its own,
+/// under a free ID. Returns what to restore and each built-in moved to a copy.
+pub(super) fn builtins_restored_as_copies(
+    validated: Vec<BundleRestore>,
+    dir: &Path,
+) -> Result<(Vec<BundleRestore>, Vec<(String, String)>), String> {
+    let mut taken: std::collections::HashSet<String> =
+        validated.iter().map(|(id, _, _)| id.clone()).collect();
+    let mut restore = Vec::with_capacity(validated.len());
+    let mut moved = Vec::new();
+    for (id, data, keep_as_saved) in validated {
+        // A retired built-in, as shipped, is not brought back.
+        if let Some((stock, replacement)) = retired_builtin_stock(&id) {
+            if matches_stock(&id, &data, &stock) {
+                moved.push((id, replacement.to_string()));
+                continue;
+            }
+        }
+        let Some(stock) = builtin_stock(&id) else {
+            restore.push((id, data, keep_as_saved));
+            continue;
+        };
+        if matches_stock(&id, &data, &stock) {
+            continue;
+        }
+        let copy = customized_copy(&id, data, &stock);
+        let base = profile_id_for(&copy.name, "customized", dir)?;
+        let copy_id = (0..10_000u32)
+            .map(|n| match n {
+                0 => base.clone(),
+                n => format!("{base}-{n}"),
+            })
+            .find(|candidate| {
+                !taken.contains(candidate) && !dir.join(format!("{candidate}.json")).exists()
+            })
+            .ok_or_else(|| format!("Could not find a free ID for '{}'", copy.name))?;
+        taken.insert(copy_id.clone());
+        moved.push((id, copy_id.clone()));
+        restore.push((copy_id, copy, keep_as_saved));
+    }
+    Ok((restore, moved))
 }
 
 /// A restored profile that needs repair, written without the validator it is

@@ -2,16 +2,19 @@
 
 use super::{
     convert_legacy_steps, create_builtin_profiles, lock_profile_mutations, profiles_dir,
-    read_profile_file, save_profile_unlocked_at, validate_profile_data, LegacyProfileData,
-    LegacyRefereeConfig, MergeConfig, ProfileData, RENAMED_BUILTIN_PROFILES,
-    RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES, V9_RETIRED_BUILTIN_PROFILES,
+    read_profile_file, refresh_builtin_profiles, save_profile_unlocked_at, validate_profile_data,
+    LegacyProfileData, LegacyRefereeConfig, MergeConfig, ProfileData, RENAMED_BUILTIN_PROFILES,
+    RESOLVED_RETIRED_PROFILES, RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES,
+    V9_RETIRED_BUILTIN_PROFILES,
 };
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 mod catalog;
 mod declaude;
 mod prompts;
+mod read_only;
 mod retirement;
 mod suites;
 
@@ -198,6 +201,7 @@ pub(super) fn ensure_migrated() -> Result<(), String> {
         record_fresh_install_markers(&profiles)?;
     }
     migrate_builtin_catalog(&profiles)?;
+    refresh_builtins_once(&profiles)?;
 
     // Self-heal settings that still point at a retired or renamed built-in
     // whose file no longer exists (a restored older settings backup, or a
@@ -213,11 +217,34 @@ pub(super) fn ensure_migrated() -> Result<(), String> {
         .chain(V15_RETIRED_BUILTIN_PROFILES)
         .copied()
         .chain(renamed)
+        // After the renames: auto-review-quick → auto-paper-review-fast → Paper Review.
+        .chain(RESOLVED_RETIRED_PROFILES.iter().copied())
         .filter(|(id, _)| !profiles.join(format!("{id}.json")).exists())
         .collect();
     if !aliases.is_empty() {
         let _ = crate::settings::heal_active_profile(&aliases);
     }
 
+    Ok(())
+}
+
+/// The profile stores whose built-ins this process has already brought to the
+/// shipped definition. Built-ins can't be saved, so once per launch is enough.
+static REFRESHED_STORES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Rewrite built-ins to their shipped definition, once the read-only migration
+/// has kept any customization as a copy. Before that, nothing overwrites one.
+fn refresh_builtins_once(profiles: &Path) -> Result<(), String> {
+    if !profiles.join(read_only::MARKER).exists() {
+        return Ok(());
+    }
+    let mut refreshed = REFRESHED_STORES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if refreshed.iter().any(|store| store == profiles) {
+        return Ok(());
+    }
+    refresh_builtin_profiles(profiles)?;
+    refreshed.push(profiles.to_path_buf());
     Ok(())
 }

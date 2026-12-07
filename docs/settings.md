@@ -104,7 +104,7 @@ server receives the passages but not that reading tool.
 Assistants are told to use your writing for voice, structure, and conventions
 only, and never to cite it or take facts or results from it. Turning off
 **Use About you in this project** leaves out your writing as well as your
-background. Reviews receive your writing only with Declaude and
+background. Reviews receive your writing only with Deslopify and
 [Match my writing](reviews.md#match-my-writing), and never your background.
 
 About you is saved as plain files in the `researcher` folder inside your

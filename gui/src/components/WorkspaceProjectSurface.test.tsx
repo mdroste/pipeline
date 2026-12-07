@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectSurface from "./WorkspaceProjectSurface";
@@ -105,6 +106,9 @@ it("opens signed-out project state without a model call or choosing reference re
 });
 it("uses plain-language section names instead of provenance vocabulary", async () => {
   await mount();
+  const sections = within(
+    screen.getByRole("navigation", { name: "Project sections" }),
+  );
   for (const label of [
     "Overview",
     "Documents",
@@ -113,7 +117,13 @@ it("uses plain-language section names instead of provenance vocabulary", async (
     "Changes",
     "Notes",
   ])
-    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    expect(sections.getByRole("button", { name: label })).toBeInTheDocument();
+  // The Overview section holds the page, the project's checks and its journal.
+  expect(
+    within(screen.getByRole("navigation", { name: "overview destinations" }))
+      .getAllByRole("button")
+      .map((tab) => tab.textContent),
+  ).toEqual(["Overview", "Checks", "Journal"]);
   expect(screen.queryByText(/accepted research state/i)).toBeNull();
   expect(screen.queryByText(/computational baseline/i)).toBeNull();
   expect(screen.queryByText(/isolated task copy/i)).toBeNull();

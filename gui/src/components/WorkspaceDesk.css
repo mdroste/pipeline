@@ -67,6 +67,32 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The open section's tabs sit in the bar, after the project's name. */
+.workspace-desk-tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-left: var(--ui-space-1);
+  padding-left: var(--ui-space-2);
+  border-left: 1px solid var(--ui-border);
+}
+.workspace-desk-tabs:empty {
+  display: none;
+}
+.workspace-desk-tabs > nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+/* The tabs already name the view, so the view button keeps only its arrow. */
+.workspace-desk-tabs:not(:empty) + .workspace-tool-trigger {
+  padding-inline: 0.375rem;
+}
+.workspace-desk-tabs:not(:empty) + .workspace-tool-trigger > span:first-child {
+  display: none;
+}
 .workspace-tool-trigger > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;

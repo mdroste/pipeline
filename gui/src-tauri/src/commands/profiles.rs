@@ -19,11 +19,6 @@ pub async fn save_pipeline_config(
 }
 
 #[tauri::command]
-pub async fn reset_pipeline_config() -> Result<PipelineConfig, String> {
-    pipeline_config::reset_defaults()
-}
-
-#[tauri::command]
 pub async fn list_profiles() -> Result<Vec<ProfileSummary>, String> {
     pipeline_config::list_profiles()
 }

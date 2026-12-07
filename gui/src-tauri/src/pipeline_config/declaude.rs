@@ -139,7 +139,7 @@ pub(super) fn declaude_profile() -> ProfileData {
     steps.push(report);
 
     let mut profile = ProfileData::new(
-        "Declaude",
+        "Deslopify",
         steps,
         MergeConfig {
             enabled: false,

@@ -16,6 +16,7 @@ import {
   type RecentWork,
 } from "../../lib/project-overview/continuation";
 import type { OverviewAction } from "../../lib/project-overview/types";
+import { projectSignalsStamp } from "../../lib/project-overview/stamp";
 import type { OpenResearchObject } from "../../lib/deskClient";
 import type { FileLocation } from "../../lib/fileLinks";
 import RetainedWorkspaceView from "../RetainedWorkspaceView";
@@ -31,6 +32,11 @@ import ProjectChanges from "./ProjectChanges";
 import ProjectFileWorkspace from "./ProjectFileWorkspace";
 import ProjectDocuments from "./ProjectDocuments";
 import ProjectPage from "./ProjectPage";
+import ProjectExhibits from "./map/ProjectExhibits";
+import ProjectChecksPage from "./map/ProjectChecksPage";
+import ProjectJournal from "./map/ProjectJournal";
+import ProjectAsk from "./map/ProjectAsk";
+import { projectSessions } from "../../lib/project-overview/conversations";
 import type { SurfaceApi, ProjectTab } from "./shared";
 import type { ProjectReadingState } from "./useProjectReadingState";
 import type { ProjectSelectionActions } from "./useProjectSelectionActions";
@@ -126,6 +132,16 @@ export default function ProjectDestination({
     id?: string;
     request: number;
   }>({ request: 0 });
+  const [exhibitTarget, setExhibitTarget] = useState<{
+    id?: string;
+    request: number;
+  }>({ request: 0 });
+  const [checkTarget, setCheckTarget] = useState<{
+    id?: string;
+    request: number;
+  }>({ request: 0 });
+  // The map views read the folder again only when the project's data changed.
+  const mapStamp = useMemo(() => projectSignalsStamp(data), [data]);
   const askSource = async (
     passage: FilePassage & { checkpointId?: string | null },
   ) => {
@@ -174,6 +190,16 @@ export default function ProjectDestination({
         }));
       if (action.tab === "execution")
         setExecutionTarget((previous) => ({
+          id: action.targetId,
+          request: previous.request + 1,
+        }));
+      if (action.tab === "exhibits")
+        setExhibitTarget((previous) => ({
+          id: action.targetId,
+          request: previous.request + 1,
+        }));
+      if (action.tab === "checks")
+        setCheckTarget((previous) => ({
           id: action.targetId,
           request: previous.request + 1,
         }));
@@ -337,6 +363,18 @@ export default function ProjectDestination({
     );
   return (
     <fieldset disabled={busy} className="contents">
+      <ProjectAsk
+        workspaceId={workspaceId}
+        root={workspace?.root ?? null}
+        stamp={mapStamp}
+        applications={data.applications}
+        active={!object}
+        onConversation={(text, context) =>
+          run(() => onConversation(text, undefined, context))
+        }
+        onOpen={openTarget}
+        reportError={reportError}
+      />
       {object && (
         <div className="flex min-h-0 flex-1 gap-3 p-4">
           <ResearchReaderBoundary
@@ -418,6 +456,65 @@ export default function ProjectDestination({
             onAttachFolder={() => void attachFolder()}
           />
         </div>
+      </RetainedWorkspaceView>
+      <RetainedWorkspaceView active={!object && tab === "checks"}>
+        <ProjectPage view="checks">
+          <ProjectChecksPage
+            workspaceId={workspaceId}
+            root={workspace?.root ?? null}
+            stamp={mapStamp}
+            active={!object && tab === "checks"}
+            targetId={checkTarget.id}
+            targetRequest={checkTarget.request}
+            onOpenFile={(location) =>
+              openTarget({ kind: "file", label: "Open", location })
+            }
+            onOpenExhibit={(id) =>
+              openTarget({
+                kind: "tab",
+                label: "Show",
+                tab: "exhibits",
+                targetId: id,
+              })
+            }
+            onAttachFolder={() => void attachFolder()}
+          />
+        </ProjectPage>
+      </RetainedWorkspaceView>
+      <RetainedWorkspaceView active={!object && tab === "journal"}>
+        <ProjectPage view="journal">
+          <ProjectJournal
+            workspaceId={workspaceId}
+            root={workspace?.root ?? null}
+            data={data}
+            sessions={projectSessions(sessions, workspaceId)}
+            stamp={mapStamp}
+            active={!object && tab === "journal"}
+            onAction={(action) =>
+              action.kind === "document"
+                ? openDocument(action.revisionId, action.mode)
+                : action.kind === "notes"
+                  ? openTarget({ kind: "tab", label: "Notes", tab: "memory" })
+                  : openTarget(action)
+            }
+          />
+        </ProjectPage>
+      </RetainedWorkspaceView>
+      <RetainedWorkspaceView active={!object && tab === "exhibits"}>
+        <ProjectExhibits
+          workspaceId={workspaceId}
+          root={workspace?.root ?? null}
+          stamp={mapStamp}
+          active={!object && tab === "exhibits"}
+          targetId={exhibitTarget.id}
+          targetRequest={exhibitTarget.request}
+          onOpenFile={(location) =>
+            openTarget({ kind: "file", label: "Open", location })
+          }
+          onAsk={(prompt) => void run(() => onConversation(prompt))}
+          onAttachFolder={() => void attachFolder()}
+          reportError={reportError}
+        />
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "tasks"}>
         <ProjectPage view="tasks">

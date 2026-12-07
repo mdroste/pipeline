@@ -138,6 +138,8 @@ Each module's header comment has the details.
 | `workbench/shell.rs`, `shell/`, `shell_policy.rs` | Native API commands and proxy; separate stateless sandbox policy for Claude Code |
 | `workbench/research/` | Harness, sources, notes, evidence, tools, local jobs |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
+| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
+| `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
 | `workbench/release/` | Backups, project packages, retention, recipes |
@@ -236,8 +238,9 @@ schema checks. A rejected response stays as evidence and never becomes context
 for a later step. Each step reads only its selected roots and writes only to
 its own folder.
 
-Declaude's editorial contract is owned by `pipeline/editorial/`. Marked step
-schemas require exact readable-text anchors, source fingerprints, candidate
+Deslopify's editorial contract (profile ID `declaude`) is owned by
+`pipeline/editorial/`. Marked step schemas require exact readable-text
+anchors, source fingerprints, candidate
 lineage, and explicit verification dispositions. The supervisor retries
 rejected records before accepting them as downstream context. Verification
 accepts or rejects consolidated replacements without rewriting them. The host

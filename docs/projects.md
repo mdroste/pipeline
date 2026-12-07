@@ -61,7 +61,9 @@ The project has seven areas:
 | **Notes** | Notes the assistant can use, and action items |
 | **Conversations** | Conversations with the assistant in this project |
 
-Each area's views appear at the top of the page. **Changes** has **Assistant
+Each area's views are tabs in the desk toolbar, beside the project's name.
+**Overview** has **Overview**, **Checks**, and **Journal**. **Documents** has
+**Documents**, **Editor**, and **Tables & figures**. **Changes** has **Assistant
 edits**, **Working tree**, and **History**. Choose the project's name in
 the sidebar or desk toolbar to move to another project or open **Project settings**.
 The desk toolbar keeps the project name visible when the sidebar is collapsed. Press
@@ -302,13 +304,21 @@ without the chat history or edit permission.
 ## Overview
 
 The Overview keeps your research artifacts and next actions close at hand.
+When the attached folder holds a LaTeX paper, it also shows where the paper
+stands, read from the files in the folder.
 
 | Section | What it shows |
 | --- | --- |
-| **Resume** | Recent file, document, or manuscript work, with a conversation fallback and access to recent conversations |
+| Status line | The paper's main file, when it was last built, its pages and words, and a count of anything that needs a look. Each count opens its list |
+| **Pick up** | The last conversation, the last place in the code, and the last place in the paper, each a tile that opens it. With only one of these, the most recent work and access to recent conversations |
+| **Paper** | The title and authors, then each section with the tables and figures its text discusses, its open items, and who changed it since your last visit. A table or figure kept in a section at the end of the paper is listed under the section that refers to it. A section opens its source. Its tables and figures are named in a few words, such as "Tables 1–3 · Figure 2": choose that to list them, and choose one in the list to open **Tables & figures** |
+| **Tables & figures** | Up to eight of the paper's tables and figures, in the paper's order, always including those that need a look. Each shows its state and the script line that writes it |
+| **Theory** | For a paper with theorems, lemmas, propositions, or assumptions: each result, what it uses, and what uses it. A proof that relies on a statement edited since your last visit is marked to reread, with **Ask which steps depend on it** |
+| **Checks** | The checks that need a look, then those that hold. **All checks** opens the **Checks** view |
+| **Responses** | For a revision: each referee comment, whether it has a reply, and the sections the change for it touched. Comments with no reply come first |
 | **Working set** | The main paper and pinned or recent documents; **Edit** opens attached source, **Read** opens a saved version, and **Compare** pins that version for comparison |
 | **Attention** | Blockers, proposed decisions, and open tasks; **All items** searches the full loaded list |
-| **Recent changes** | Inspectable files, new versions, commits, reviews, and automation results; routine build auxiliaries are omitted |
+| **Since** your last visit | Who changed what since you were last here: each coauthor, commits on the remote branch not merged yet, you, the assistant, and finished reviews. Changes are named by section, table, and figure; routine build files are left out |
 | Repository footer | Local changes and ahead/behind counts as of the last remote fetch |
 
 Use an attention item's menu to **Pin for today** or choose **Later · 24 hours**.
@@ -330,13 +340,146 @@ Build results belong to the document recorded in their receipt. Review coverage
 uses matching content identity, not import dates. Local Git checks never fetch
 from a remote; use the repository panel to check the remote.
 
-**Inspect changes → Mark these changes seen** advances the activity baseline.
-Returning to a project or leaving it open does not acknowledge changes.
+**File by file** lists each change with the lines Git counted and what follows
+from it. A changed script names the tables and figures it writes, which are now
+behind it; a rewritten table names any number in the text that no longer
+matches. Commits waiting on the remote branch come first, with **Compare in
+version control**. **Summarize in a paragraph** starts a conversation with the
+changes as an unsent draft, asking for a summary that cites its sources; nothing
+is sent until you send it. Without Git, the card lists the folder's changed
+files instead.
+
+**Theory** reads statements from the paper's theorem environments, including
+ones defined with `\newtheorem`. A proof belongs to the statement before it,
+or to the one its title cites. A statement uses another when it or its proof
+cites that one's label. Pipeline says what to reread; it doesn't check proofs.
+
+**Mark as seen**, or **Mark these changes seen** in the full list, advances the
+activity baseline. Returning to a project or leaving it open does not
+acknowledge changes.
 
 Files and Write share unsaved source text for the same file and working copy.
 Saved snapshots and isolated edit copies stay separate. In Write, choose
 **Review findings beside source** to keep feedback visible; select source text
 and choose **Ask about selected source** to carry that passage to a conversation.
+
+### What Pipeline reads from the folder
+
+Pipeline reads the paper and the code in the attached folder to work out how
+they fit together. Nothing is run, no model is called, and nothing in the
+folder is changed. You don't enter any of it.
+
+- **The paper** is the main TeX file and the files it includes. Pipeline reads
+  its sections, labels, references, tables, figures, and notes such as `TODO`.
+  Numbers and pages come from the last LaTeX run when its `.aux` file is in
+  the folder. Otherwise tables and figures are numbered in order of appearance.
+- **The code** is the Stata, R, Python, Julia, and MATLAB scripts in the
+  folder. Pipeline reads the files each script reads and writes, and the order
+  a main script runs the others.
+- **Each table and figure** is tied to the script line that writes the file it
+  shows. **Path matches** means the script names the same path. **Matched by
+  file name** means only the file name agrees. **Matched by a pattern in a
+  loop** means the script builds the name in a loop.
+
+Each table and figure has one state:
+
+| State | Meaning |
+| --- | --- |
+| **Current** | The file is newer than the script that writes it and the data that script reads |
+| **Behind its script** | The script changed after the file was written |
+| **Behind its data** | A file the script reads changed after the table or figure was written |
+| **Not in code** | No script in the folder names the file. It may be made by hand or by a notebook |
+| **File missing** | The paper shows a file that is not in the folder |
+| **Typed in the paper** | The table is written in the paper's own source |
+| **Not compared** | Pipeline could not compare times for this file |
+
+Pipeline compares times, not contents. For a file that is committed and
+unchanged since, it uses the time of the commit, so a fresh clone does not
+make everything look current or behind. For a file you are editing, it uses
+the time the file was last saved. A script that changed without changing its
+results still puts its tables and figures behind until you run it again.
+
+Pipeline does not follow notebooks or paths a script builds while it runs.
+The line under each list says what was read.
+
+**Numbers in the text.** Pipeline remembers the last few versions of each
+generated table. A number in the paper's text that equals a table cell is tied
+to that cell. If the cell later changes and the text does not, the number
+appears under **Numbers the text takes from it** for that table, with the
+cell's new value. Choose **Dismiss** when the match was a coincidence. These
+table versions are kept with Pipeline's own data, not in your folder.
+
+### Checks
+
+**Overview → Checks** lists facts about the files as they are now, with the
+ones that need a look first. A check that holds does not show that a result
+is right.
+
+| Group | What it checks |
+| --- | --- |
+| **Manuscript** | References that name no label, table and figure files missing from the folder, and notes left in the text |
+| **Results** | Tables and figures older than their code or data, files no script writes, numbers in the text whose table cell changed, and outputs the paper does not show |
+| **Replication package** | Paths that only work on one computer, a main script that runs everything, random seeds, and installed packages |
+
+A README and a license file belong to the deposit, not the paper, so the
+Overview does not ask for them. The **Check Package Files** step still does.
+
+Choose a check to see each file and line behind it. **Open** opens the file
+there, and **Show** opens the table or figure.
+
+**List of tables and programs** is the table a replication README carries,
+filled in from the paper and the code. **Copy as Markdown** copies it. A blank
+program means no script was found that writes the file.
+
+**Watch** on a check keeps an eye on it. When a watched check stops holding,
+the Checks view and the Overview say so, with when it changed, until you
+choose **Got it**. Watched checks are kept on this computer.
+
+**Slides** holds each slide deck's tables and figures against the paper's. It
+flags a slide that shows a stale table or figure or a file missing from the
+folder. It also flags another version of a file the paper shows, such as
+`fig1_v2.pdf` where the paper shows `fig1.pdf`.
+
+**Write a map for coding assistants** shows a short block for `AGENTS.md`,
+which Claude Code, Codex, and similar assistants read first. The block names
+the paper, the code, how to build, and which script writes each table and
+figure. Nothing is
+written until you choose **Write to AGENTS.md**. The block sits between marker
+comments; writing it again replaces only that block. **Copy instead** copies
+it.
+
+**How Pipeline reads this folder** shows which files it took as the paper,
+slides, code, outputs, and data. The checks you set up yourself are under
+**Research checks** on the same page.
+
+### Journal
+
+**Overview → Journal** lists what happened in the project, day by day: commits,
+runs, captured versions, edits the assistant proposed, decisions, and
+conversations. Nothing is typed in for it; each entry comes from Git or from
+Pipeline's own records and opens what it names. Filter by **Writing**,
+**Analysis**, **Decisions**, or **Coauthors**, or search the entries.
+**Show older commits** reads further back in Git.
+
+Beside the days, **Decisions** lists the decisions you kept, with retired ones
+struck through, and **Left open** lists open questions, next steps, and notes
+such as `TODO` left in the paper's text. Without Git, the journal lists only
+Pipeline's records.
+
+**Write a session note** on a day drafts a short note from that day's entries:
+the commits, runs, decisions, and edits. Edit it and choose **Save to Notes**
+to keep it as a handoff note for your next session.
+
+### Ask
+
+Press Command/Ctrl+J in a project to ask a question. Type `@` to mention a
+section, table, figure, script, or file of the paper. A mention adds what
+Pipeline read about it, such as the script line that writes a table and the
+sentences that quote it, and attaches its files as sources. **Suggested**
+offers questions drawn from where the project stands, such as a number in the
+text whose table changed. **Jump to** opens a section, table, or file, and
+**Recipes** starts a recipe's instructions. A question opens as a draft in a
+new conversation; nothing is sent until you send it.
 
 ### Project settings
 

@@ -45,6 +45,15 @@
 .overview-identity {
   min-width: 0;
 }
+/* In a desk the top bar names the project, so the paper's status line and the
+   page's actions share one row. */
+.overview-heading[data-compact] {
+  align-items: center;
+  min-height: var(--ui-control-height-sm);
+}
+.overview-heading[data-compact] > .overview-actions {
+  margin-left: auto;
+}
 .overview-eyebrow {
   display: flex;
   gap: var(--ui-space-3);
@@ -705,4 +714,42 @@
     flex-direction: row;
     align-items: center;
   }
+}
+
+/* Pick up: the last conversation, place in the code, and place in the paper. */
+.research-dashboard .overview-pickup {
+  grid-column: 1 / -1;
+}
+.overview-pickup-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--ui-space-2);
+}
+.overview-pickup-tile {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  text-align: left;
+}
+.overview-pickup-tile:hover {
+  border-color: var(--ui-border-strong);
+  background: var(--ui-sunken);
+}
+.overview-pickup-tile strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-pickup-label,
+.overview-pickup-where {
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

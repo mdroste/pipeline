@@ -64,15 +64,13 @@ describe("PipelinePage editor", () => {
     render(<PipelinePage onClose={() => {}} />);
     await user.click(await screen.findByRole("button", { name: "Design" }));
     await user.click(
-      screen.getByRole("menuitem", { name: "New review design" }),
+      screen.getByRole("menuitem", { name: "New review design…" }),
     );
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "New review design name",
-    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("New review design");
     expect(screen.getByRole("dialog")).not.toHaveTextContent(/profile/i);
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "Design" }));
-    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "Rename review design",
     );
@@ -595,7 +593,7 @@ describe("PipelinePage editor", () => {
 
     // A dialog over the editor keeps the workflow unchanged.
     await user.click(await screen.findByRole("button", { name: "Design" }));
-    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.keyDown(dialog, { key: "z", metaKey: true });
     fireEvent.keyDown(dialog, { key: "s", metaKey: true });

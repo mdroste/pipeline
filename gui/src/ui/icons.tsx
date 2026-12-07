@@ -52,7 +52,8 @@ export type IconName =
   | "info"
   | "minus"
   | "clock"
-  | "grip";
+  | "grip"
+  | "lock";
 
 export function Icon({
   name,
@@ -95,6 +96,13 @@ export function Icon({
             strokeLinejoin="round"
             d="m15 6-6 6 6 6"
           />
+        </svg>
+      );
+    case "lock":
+      return (
+        <svg {...common}>
+          <rect x="5" y="10.5" width="14" height="10" rx="2" />
+          <path strokeLinecap="round" d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
         </svg>
       );
     case "copy":

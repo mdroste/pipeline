@@ -64,12 +64,14 @@ export function makeConfig(): PipelineConfig {
   };
 }
 
+// The editor tests work on a researcher's own design: built-ins are
+// read-only, and PipelinePage.builtin.test.tsx covers them.
 export const profiles: ProfileSummary[] = [
   {
     id: "deep-review",
     name: "Paper Review (Full)",
     step_count: 2,
-    builtin: true,
+    builtin: false,
   },
 ];
 

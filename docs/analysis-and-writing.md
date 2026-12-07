@@ -92,6 +92,47 @@ Select a passage to **Ask**, **Add note**, **Create action item**, or
 **Compare with another** keeps one version open while you choose another.
 **Add document to conversation** adds the selected version as a source.
 
+### Tables and figures
+
+**Tables & figures** lists every table and figure in the main paper: where it
+sits in the paper, the script line that writes its file, and its state.
+Pipeline reads this from the paper and the code in the folder, as described
+under [What Pipeline reads from the folder](projects.md#what-pipeline-reads-from-the-folder).
+
+- **Behind** and **Not in code** narrow the list. **By script** groups it by
+  the script that writes each file.
+- Choose a row to see where it comes from: the data the script reads, the
+  script line, the output file, and its place in the paper. Each step opens
+  its file. **Open in the paper** and **Open script** go straight there, and
+  **Ask** starts a conversation about that table or figure.
+- **Numbers the text takes from it** lists the numbers in the paper's text
+  that equal one of the table's cells, and marks any whose cell has changed.
+- **Compare with earlier copy** shows the file next to its copy before the
+  last change, read from Git. Text shows the changed lines, images and PDFs
+  show both copies, and a table shows the cells that changed value. If the
+  file has uncommitted changes, it is compared with the last commit.
+- **Copy as README table** copies the list of tables, programs, lines, and
+  output files as Markdown for a replication README.
+- **Read again** reads the folder now. Pipeline also reads it again when the
+  folder's files change.
+
+**Flow** draws the same map in four lanes: **Data**, **Code**, **Tables &
+figures**, and **Paper**. Select a file, table, or section to highlight what
+feeds it and what depends on it. **Show details** opens a table or figure in
+the list. A lane with many entries draws the ones that lead to a stale table
+or figure first and counts the rest.
+
+**Bring N up to date** appears when tables or figures are behind. It lists the
+scripts that write them, plus any script that rebuilds data they read and has
+changed since. Each step shows its exact command and how long it took last
+time. The order comes from the main script, or else from which script writes
+a file another reads. Pipeline doesn't guess an order when the scripts read
+each other's files in a loop. Nothing runs until you choose **Run**, which
+runs the scripts one at a time and stops at the first that fails. A script
+needs a run set up, with a passing test, before the plan can run it; set one
+up with **Run…** in the script's file. Commands not yet authorized on this
+computer are authorized when you choose **Authorize and run**.
+
 
 ## Reviews
 

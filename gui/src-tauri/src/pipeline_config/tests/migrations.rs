@@ -140,13 +140,7 @@ fn convert_legacy_preserves_order() {
 fn builtin_catalog_contains_only_current_profiles() {
     assert_eq!(
         BUILTIN_PROFILES,
-        [
-            "auto-paper-review",
-            "auto-paper-review-fast",
-            "slide-review",
-            "grant-review",
-            "declaude"
-        ]
+        ["auto-paper-review", "slide-review", "grant-review", "declaude"]
     );
     // Slide Review is born in the current format; the version-marked
     // upgrades must never replay against it.
@@ -611,9 +605,10 @@ fn renamed_ids_resolve_until_a_file_claims_them() {
         resolve_renamed_profile_id(dir.path(), "auto-review"),
         "auto-paper-review"
     );
+    // The Fast review it was renamed to has since retired into Paper Review.
     assert_eq!(
         resolve_renamed_profile_id(dir.path(), "auto-review-quick"),
-        "auto-paper-review-fast"
+        "auto-paper-review"
     );
     assert_eq!(resolve_renamed_profile_id(dir.path(), "mine"), "mine");
     fs::write(dir.path().join("auto-review.json"), b"{}").unwrap();
@@ -824,4 +819,86 @@ fn a_damaged_builtin_never_blocks_the_one_time_migrations() {
     for marker in skipped {
         assert!(dir.path().join(marker).exists(), "{marker}");
     }
+}
+
+#[test]
+fn read_only_migration_moves_customized_builtins_to_copies_and_retires_fast() {
+    let dir = tempfile::tempdir().unwrap();
+    record_fresh_install_markers(dir.path()).unwrap();
+    let marker = dir.path().join(".read-only-builtins-v1");
+    fs::remove_file(&marker).unwrap();
+
+    let mut paper = auto_review_profile();
+    paper.steps[0].prompt.push_str(
+        "
+Custom instruction.",
+    );
+    let paper_bytes = serde_json::to_vec_pretty(&paper).unwrap();
+    fs::write(dir.path().join("auto-paper-review.json"), &paper_bytes).unwrap();
+    let slide = serde_json::to_vec_pretty(&slide_review_profile()).unwrap();
+    fs::write(dir.path().join("slide-review.json"), &slide).unwrap();
+    let mut grant = grant_review_profile();
+    grant.name = "Our grant panel".into();
+    fs::write(
+        dir.path().join("grant-review.json"),
+        serde_json::to_vec_pretty(&grant).unwrap(),
+    )
+    .unwrap();
+    let fast = serde_json::to_vec_pretty(&quick_auto_review_profile()).unwrap();
+    fs::write(dir.path().join("auto-paper-review-fast.json"), &fast).unwrap();
+
+    migrate_builtin_catalog(dir.path()).unwrap();
+
+    assert!(marker.exists());
+    // The built-in file is left for the refresh; the edits live in a copy.
+    assert_eq!(
+        fs::read(dir.path().join("auto-paper-review.json")).unwrap(),
+        paper_bytes
+    );
+    let copy: ProfileData =
+        serde_json::from_slice(&fs::read(dir.path().join("paper-review-customized.json")).unwrap())
+            .unwrap();
+    assert_eq!(copy.name, "Paper Review (customized)");
+    assert_eq!(
+        serde_json::to_value(&copy.steps).unwrap(),
+        serde_json::to_value(&paper.steps).unwrap()
+    );
+    // A renamed built-in keeps the researcher's name; a stock one gets no copy.
+    assert!(dir.path().join("our-grant-panel.json").exists());
+    assert!(!dir.path().join("slide-review-customized.json").exists());
+    // A stock Fast review goes to the archive, byte for byte.
+    assert!(!dir.path().join("auto-paper-review-fast.json").exists());
+    assert_eq!(
+        fs::read(
+            dir.path()
+                .join(".retired-builtins/auto-paper-review-fast.json")
+        )
+        .unwrap(),
+        fast
+    );
+
+    // One time only: later edits to a built-in file are not copied again.
+    fs::remove_file(dir.path().join("paper-review-customized.json")).unwrap();
+    migrate_builtin_catalog(dir.path()).unwrap();
+    assert!(!dir.path().join("paper-review-customized.json").exists());
+}
+
+#[test]
+fn read_only_migration_keeps_a_customized_fast_review_as_an_ordinary_design() {
+    let dir = tempfile::tempdir().unwrap();
+    record_fresh_install_markers(dir.path()).unwrap();
+    fs::remove_file(dir.path().join(".read-only-builtins-v1")).unwrap();
+    let mut fast = quick_auto_review_profile();
+    fast.steps[0].prompt.push_str(
+        "
+Custom instruction.",
+    );
+    let bytes = serde_json::to_vec_pretty(&fast).unwrap();
+    let path = dir.path().join("auto-paper-review-fast.json");
+    fs::write(&path, &bytes).unwrap();
+
+    migrate_builtin_catalog(dir.path()).unwrap();
+
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert!(!dir.path().join(".retired-builtins").exists());
 }
