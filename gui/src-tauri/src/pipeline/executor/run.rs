@@ -312,6 +312,8 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         paper_text_path,
         source_path,
         crossref_api: &crossref_api,
+        extra_input_sources,
+        steps: &config.steps,
     };
 
     while !state.remaining.is_empty() {
@@ -490,7 +492,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 let mut ordinal = state.all_outputs.len();
                 let mut results = Vec::with_capacity(analyzer_steps.len());
                 for step in &analyzer_steps {
-                    match analyzer_result(app, step, &analyzer_inputs).await? {
+                    match analyzer_result(app, step, &analyzer_inputs, &state.all_outputs).await? {
                         Ok(output) => {
                             output_budget.reserve(&output)?;
                             checkpoint_outputs(
@@ -828,7 +830,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         }
 
         if step.kind == StepKind::Analyzer {
-            match analyzer_result(app, step, &analyzer_inputs).await? {
+            match analyzer_result(app, step, &analyzer_inputs, &state.all_outputs).await? {
                 Ok(output) => {
                     output_budget.reserve(&output)?;
                     checkpoint_outputs(

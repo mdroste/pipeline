@@ -269,7 +269,7 @@ async fn a_turn_with_a_live_owner_is_left_alone() {
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
     let (run, session, thread) = started_step(&w, &m, api::NAMESPACE).await;
-    runtime::accept_local_turn(1, &thread, "turn-1");
+    runtime::turns::run_test_turn(&session, 1, &thread, "turn-1");
     let waited = tokio::time::timeout(
         Duration::from_millis(700),
         wait_for_turn(&run, &session, &thread, NO_GRACE),

@@ -28,7 +28,8 @@ const fn format(kind: &'static str, mime: &'static str) -> Format {
 }
 const TEXT: Format = format("text", "text/plain");
 const BINARY: Format = format("binary", "application/octet-stream");
-/// Stata datasets are usually too large to show, so opening one reads only its head.
+/// Stata and Parquet files can be any size, so opening one reads only its head.
+/// The viewer then asks for the dictionary, and for rows a page at a time.
 const DATA: Format = format("data", "application/octet-stream");
 /// CSV and TSV viewers page through the file, so opening one reads only its head.
 const DELIMITED: Format = format("table", "application/octet-stream");
@@ -104,6 +105,8 @@ pub(super) fn classify(path: &str, head: &[u8]) -> Format {
         {
             return DATA
         }
+        // A file with an encrypted footer starts with `PARE` and stays binary.
+        "parquet" if head.starts_with(b"PAR1") => return DATA,
         // MPEG audio has no required signature beyond its frame sync.
         "mp3" if head.len() >= 2 && head[0] == 0xff && head[1] & 0xe0 == 0xe0 => {
             return format("audio", "audio/mpeg")
@@ -596,6 +599,9 @@ mod tests {
         assert_eq!(classify("a.xlsx", b"PK\x03\x04").kind, "table");
         assert_eq!(classify("a.xlsx", b"\xd0\xcf\x11\xe0\0").kind, "binary");
         assert_eq!(classify("a.dta", b"<stata_dta><header>").kind, "data");
+        assert_eq!(classify("a.parquet", b"PAR1\x15\0\x15").kind, "data");
+        assert_eq!(classify("a.parquet", b"PARE\x15\0\x15").kind, "binary");
+        assert_eq!(classify("a.parquet", b"not parquet").kind, "text");
         assert_eq!(classify("a.csv", b"x,y\n1,2\n").kind, "table");
         assert_eq!(classify("a.tsv", b"x\ty\n1\t2\n").kind, "table");
         assert_eq!(classify("a.csv", b"x,y\0\n").kind, "binary");

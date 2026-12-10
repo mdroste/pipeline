@@ -45,6 +45,7 @@ const ConvertedImage = lazy(() =>
 const TableViewer = lazy(() => import("./viewers/TableViewer"));
 const NotebookViewer = lazy(() => import("./viewers/NotebookViewer"));
 const DocumentTextViewer = lazy(() => import("./viewers/DocumentTextViewer"));
+const DataViewer = lazy(() => import("./viewers/DataViewer"));
 
 /** The largest file a "Load more" view keeps in memory. */
 const MAX_LOADED_TEXT = 64 * 1024 * 1024;
@@ -242,7 +243,7 @@ export default function FilePane({
   const conflict = dirty && file.editable && buffer.status !== "Saved";
   const notice =
     kind === "data"
-      ? { title: "Data files are not shown here", type: "Data" }
+      ? { title: "This data file cannot be shown here", type: "Data" }
       : kind === "table"
         ? { title: "This table cannot be previewed here", type: "Table" }
         : { title: "Pipeline cannot show this type", type: "Binary" };
@@ -341,6 +342,15 @@ export default function FilePane({
         <TableViewer adapter={adapter} path={file.path} version={version} />
       ) : (
         binaryNotice
+      );
+    if (kind === "data" && adapter.dictionary)
+      return (
+        <DataViewer
+          adapter={adapter}
+          path={file.path}
+          version={version}
+          fallback={binaryNotice}
+        />
       );
     if (file.text === null || kind === "data") return binaryNotice;
     if (mode === "table")

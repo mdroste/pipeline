@@ -86,6 +86,19 @@ export interface Checkpoint {
   checkedExecutionIds: string[];
   capturedAt: string;
 }
+/** One place where the folder and an edit changed the same lines. */
+export interface EditConflict {
+  folder: string;
+  edit: string;
+}
+export interface FileConflicts {
+  path: string;
+  conflicts: EditConflict[];
+}
+/** An edit after bringing it up to date. With conflicts it is unchanged. */
+export type EditUpdate = ProjectRecord<Checkpoint> & {
+  conflicts: FileConflicts[];
+};
 export interface AppliedFile {
   path: string;
   before: string | null;
@@ -172,6 +185,11 @@ export type ProjectAction =
       checkpointId: string;
       path: string;
       content: string;
+      expectedRevision: number;
+    }
+  | {
+      action: "bringUpToDate";
+      checkpointId: string;
       expectedRevision: number;
     }
   | { action: "undo" | "recover"; applicationId: string }

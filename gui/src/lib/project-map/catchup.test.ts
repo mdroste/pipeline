@@ -148,11 +148,35 @@ it("groups what happened by who did it", () => {
     initials: "AR",
     action: { kind: "tab", tab: "version-control" },
   });
-  expect(result.groups[1].meta).toBe("yesterday · 3 commits");
+  // The fixture's newest coauthor commit is 18 hours old: "yesterday" before
+  // 6 pm, "today" after it.
+  expect(result.groups[1].meta).toBe(
+    `${dayName(now - 18 * 3_600_000, now)} · 3 commits`,
+  );
   expect(result.groups[2].meta).toBe("2 runs · 1 commit · 2 sections edited");
   expect(result.incoming?.items.map((item) => item.title)).toEqual([
     "5 Mechanisms",
   ]);
+});
+
+it("names your own commits waiting on the remote as yours", () => {
+  const [theirs] = history.incoming;
+  const yours = { ...theirs, sha: "c-yours", author: "J. Okafor", mine: true };
+  const both = catchUp({
+    since,
+    now,
+    map,
+    history: { ...history, incoming: [yours, theirs] },
+  });
+  expect(both.incoming?.authors).toEqual(["A. Rivera", "You"]);
+  expect(both.groups[0].name).toBe("A. Rivera and You");
+  const alone = catchUp({
+    since,
+    now,
+    map,
+    history: { ...history, incoming: [yours] },
+  });
+  expect(alone.groups[0]).toMatchObject({ name: "You", waiting: true });
 });
 
 it("tells the outline who changed each section", () => {
@@ -195,4 +219,47 @@ it("drafts a question that asks for sources, not a stored summary", () => {
   expect(prompt).toContain("this changed in the project:");
   expect(prompt).toContain("- 5 Mechanisms (+34 −21 lines)");
   expect(prompt).toContain("citing each file or commit");
+});
+
+it("reads a Word paper's tracked changes and comments by who made them", () => {
+  const top = map.sections.find((section) => section.level === 1)!;
+  const recent = new Date(now - 3_600_000).toISOString();
+  const before = new Date(now - 72 * 3_600_000).toISOString();
+  const mark = (kind: string, author: string, date: string) => ({
+    kind,
+    text: "words",
+    path: "paper.docx",
+    line: top.line,
+    section: top.id,
+    author,
+    date,
+  });
+  const word = {
+    ...map,
+    paper: {
+      ...map.paper!,
+      root: "paper.docx",
+      files: ["paper.docx"],
+      format: "word" as const,
+    },
+    markers: [
+      mark("INSERTION", "J. Okafor", recent),
+      mark("DELETION", "J. Okafor", recent),
+      mark("COMMENT", "M. Chen", recent),
+      // Made before the last visit.
+      mark("COMMENT", "M. Chen", before),
+    ],
+  };
+  const result = catchUp({ since, now, map: word, history: null });
+  const name = top.number ? `${top.number} ${top.title}` : top.title;
+  expect(result.groups.find((group) => group.name === "J. Okafor")?.text).toBe(
+    `Made 2 tracked changes in ${name}.`,
+  );
+  expect(result.groups.find((group) => group.name === "M. Chen")?.text).toBe(
+    "Left 1 comment.",
+  );
+  expect(result.sections[top.id]).toEqual({
+    who: "J. Okafor",
+    when: dayName(Date.parse(recent), now),
+  });
 });

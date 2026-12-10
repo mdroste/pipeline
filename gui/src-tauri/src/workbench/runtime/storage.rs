@@ -1,12 +1,11 @@
 //! Bounded store workers and exclusive storage maintenance.
 
-use super::turn_queue;
+use super::turns::{hold_turns, TurnHold, TurnScope};
 use crate::workbench::{
     research,
     store::{Store, WorkbenchError, WorkbenchResult},
 };
-use std::sync::Arc;
-use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore};
+use tokio::sync::{RwLock, Semaphore};
 
 pub(crate) const DATABASE_WORKER_LIMIT: usize = 4;
 static DATABASE_WORKERS: Semaphore = Semaphore::const_new(DATABASE_WORKER_LIMIT);
@@ -80,10 +79,13 @@ where
     .await
 }
 
-pub(crate) fn storage_turn_permit(queue: Arc<Semaphore>) -> WorkbenchResult<OwnedSemaphorePermit> {
-    queue.try_acquire_owned().map_err(|_| {
+/// Storage maintenance touches every project, so it waits for no response: it
+/// is refused while any conversation has one running, and no turn starts in
+/// any conversation until it is done.
+pub(crate) fn storage_turn_hold() -> WorkbenchResult<TurnHold> {
+    hold_turns(TurnScope::App).ok_or_else(|| {
         WorkbenchError::conflict(
-            "Stop or finish the Workspace turn before changing private storage",
+            "Stop or finish the running responses before changing private storage",
         )
     })
 }
@@ -93,10 +95,12 @@ where
     T: Send + 'static,
     F: FnOnce(Store) -> WorkbenchResult<T> + Send + 'static,
 {
-    // The native permit also covers setup before a turn has a persisted identity.
+    // The hold also covers setup before a turn has a persisted identity.
     // The exclusive database gate prevents local jobs/captures starting mid-move.
-    let _turn = storage_turn_permit(turn_queue().clone())?;
+    // The worker owns the hold, so a dropped await cannot free it mid-move.
+    let turns = storage_turn_hold()?;
     run_store_exclusive(move |store| {
+        let _turns = turns;
         if research::jobs::has_active() {
             return Err(WorkbenchError::conflict(
                 "Stop or finish local jobs before changing private storage",

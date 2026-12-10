@@ -1,0 +1,146 @@
+//! Event schedules: what happened in a project, held until it settles.
+//!
+//! A notice an event schedule waits for joins the schedule's waiting event.
+//! The first one sets the schedule due when its settle window ends, and
+//! `fire_schedules` then starts one run with the waiting event as its `event`
+//! input, as it starts any due schedule. So the events inside one window start
+//! one run, runs never overlap, and events during a run wait for it to end. A
+//! paused schedule takes nothing. Notices exist only while Pipeline is open, so
+//! nothing that happened while it was closed is replayed.
+//!
+//! What a schedule's own runs did never starts it again: a build or run from
+//! one of its runs' conversations, or files last modified while its latest run
+//! was in progress.
+use super::schedules::{schedule_row, ScheduleRow};
+use super::{err, Result, Schedule, Scope, Store};
+use crate::orchestration::triggers::{EventKind, PendingEvent, ProjectNotice, Trigger};
+use rusqlite::{params, OptionalExtension};
+
+/// An event schedule watches the project its conversation is in.
+pub(super) fn in_project(trigger: &Trigger, scope: &Scope) -> Result<()> {
+    if matches!(trigger, Trigger::Event { .. }) && scope.workspace_id.is_none() {
+        return Err(
+            "Choose a conversation in a project to start when something happens there".into(),
+        );
+    }
+    Ok(())
+}
+
+impl Store {
+    /// Adds `notice` to each enabled event schedule in its project that waits
+    /// for it. Returns how many took it.
+    pub fn take_project_event(&self, notice: &ProjectNotice, time: i64) -> Result<usize> {
+        let rows = {
+            let c = self.connection()?;
+            let mut q = c
+                .prepare(
+                    "SELECT id,revision,next_due_at,enabled,body FROM schedules WHERE enabled=1 AND json_valid(body) AND json_extract(body,'$.trigger.kind')='event' AND json_extract(body,'$.scope.workspaceId')=?1 AND id NOT IN (SELECT id FROM damaged_records WHERE kind='schedule') ORDER BY id LIMIT 1000",
+                )
+                .map_err(err)?;
+            let rows = q
+                .query_map([&notice.workspace_id], schedule_row)
+                .map_err(err)?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(err)?;
+            rows
+        };
+        let mut taken = 0;
+        for row in rows {
+            let Some(schedule) = self.decode_schedule(&row)? else {
+                continue;
+            };
+            if let Some(matched) = self.wanted(&schedule, notice)? {
+                taken += usize::from(self.hold(&row, schedule, &matched, time)?);
+            }
+        }
+        Ok(taken)
+    }
+
+    /// The part of `notice` that `schedule` waits for, without what its own
+    /// runs did.
+    fn wanted(&self, schedule: &Schedule, notice: &ProjectNotice) -> Result<Option<ProjectNotice>> {
+        let Trigger::Event { on, .. } = &schedule.trigger else {
+            return Ok(None);
+        };
+        if on.kind() != notice.kind {
+            return Ok(None);
+        }
+        let c = self.connection()?;
+        if let Some(session) = &notice.session_id {
+            // Each run of a schedule works in a conversation made for it.
+            let own: bool = c
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM runs WHERE schedule_id=?1 AND json_valid(body) AND json_extract(body,'$.progress.occurrenceSession')=?2)",
+                    params![schedule.id, session],
+                    |r| r.get(0),
+                )
+                .map_err(err)?;
+            if own {
+                return Ok(None);
+            }
+        }
+        if notice.kind == EventKind::Files {
+            if let Some((from, to)) = latest_run(&c, &schedule.id)? {
+                return Ok(on.matched(&notice.outside(from, to)));
+            }
+        }
+        Ok(on.matched(notice))
+    }
+
+    /// Saves `matched` as part of the schedule's waiting event. The first
+    /// event sets when the waiting ends.
+    fn hold(
+        &self,
+        row: &ScheduleRow,
+        mut schedule: Schedule,
+        matched: &ProjectNotice,
+        time: i64,
+    ) -> Result<bool> {
+        let Trigger::Event { settle_seconds, .. } = schedule.trigger else {
+            return Ok(false);
+        };
+        match &mut schedule.pending_event {
+            Some(pending) => pending.absorb(matched),
+            None => schedule.pending_event = Some(PendingEvent::new(matched)),
+        }
+        if schedule.next_due_at.is_none() {
+            schedule.next_due_at = Some(time.saturating_add(settle_seconds as i64));
+        }
+        // Every writer holds the coordinator's gate, so the row is as it was
+        // read; the conditions only keep a stray writer's change from being lost.
+        let changed = self
+            .connection()?
+            .execute(
+                "UPDATE schedules SET next_due_at=?2,body=?3 WHERE id=?1 AND revision=?4 AND enabled=1 AND body=?5",
+                params![
+                    schedule.id,
+                    schedule.next_due_at,
+                    serde_json::to_string(&schedule).map_err(err)?,
+                    row.revision,
+                    row.body
+                ],
+            )
+            .map_err(err)?;
+        Ok(changed == 1)
+    }
+}
+
+/// When the schedule's latest run was at work, in milliseconds since 1970: from
+/// its start until it ended or stopped for you, or open-ended while it runs.
+fn latest_run(c: &rusqlite::Connection, schedule: &str) -> Result<Option<(u64, u64)>> {
+    let ms = |seconds: i64| u64::try_from(seconds).unwrap_or(0).saturating_mul(1000);
+    c.query_row(
+        "SELECT json_extract(body,'$.createdAt'),CASE WHEN state IN ('queued','running','waiting','cancelling','stopping') THEN NULL ELSE updated_at END FROM runs WHERE id=(SELECT id FROM runs WHERE schedule_id=?1 ORDER BY updated_at DESC,id DESC LIMIT 1)",
+        [schedule],
+        |r| {
+            let start: Option<i64> = r.get(0)?;
+            let end: Option<i64> = r.get(1)?;
+            // Times are saved in whole seconds; the last one covers all of it.
+            let end = end.map_or(u64::MAX, |end| ms(end).saturating_add(999));
+            Ok(start.map(|start| (ms(start), end)))
+        },
+    )
+    .optional()
+    .map(Option::flatten)
+    .map_err(err)
+}

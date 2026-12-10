@@ -10,87 +10,32 @@ on:
 permissions:
   contents: read
 
-env:
-  NODE_VERSION: 24.18.0
-  RUST_VERSION: 1.97.1
-  CARGO_INCREMENTAL: 1
-
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Toolchains come from gui/.nvmrc and rust-toolchain.toml.
+#
+# Once setup has finished (the step with id "ready"), every check step runs even
+# if an earlier check failed, so one run reports every failure at once.
+
 jobs:
-  tests:
-    name: Linux tests
+  checks:
+    name: Checks and frontend
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: gui
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable action
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          components: rustfmt, clippy
-
-      - name: Restore Rust cache
-        uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: gui/src-tauri -> target
-          shared-key: tests-linux
-          cache-workspace-crates: true
-          cache-on-failure: true
 
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: gui/.nvmrc
           cache: npm
           cache-dependency-path: gui/package-lock.json
-
-      - name: Install Linux libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev ripgrep poppler-utils xvfb bubblewrap slirp4netns iproute2 iptables util-linux
-
-      - name: Install frontend dependencies
-        working-directory: gui
-        run: npm ci --no-audit --no-fund
-
-      - name: Prepare package notices
-        working-directory: gui
-        run: npm run prepare:release-resources
-
-      - name: Check frontend formatting
-        working-directory: gui
-        run: npm run format:check
-
-      - name: Enforce source size budget
-        working-directory: gui
-        run: npm run check:source-size
-
-      - name: Check source ownership
-        run: node --test gui/frontend-ownership.test.mjs scripts/command-surface.test.mjs scripts/runtime-ownership.test.mjs
-
-      - name: Check documentation links
-        working-directory: gui
-        run: npm run check:links
-
-      - name: Check documentation style
-        working-directory: gui
-        run: npm run check:docs
-
-      - name: Check Rust formatting
-        working-directory: gui/src-tauri
-        run: cargo fmt --all -- --check
-
-      - name: Frontend tests
-        working-directory: gui
-        run: npm test -- --run
-
-      - name: Frontend production build
-        working-directory: gui
-        run: npm run build
 
       - name: Install Python for release tests
         id: release-python
@@ -98,123 +43,165 @@ jobs:
         with:
           python-version: '3.12'
 
+      # For rustfmt, and for the `cargo metadata` the package notices read.
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Prepare package notices
+        id: ready
+        run: npm run prepare:release-resources
+
+      # Formatting, size budget, ownership, documentation links and style. Run
+      # the same list locally with `npm run check` in gui/.
+      - name: Fast checks
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run check
+
+      - name: Frontend tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm test
+
+      - name: Frontend production build
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run build
+
       - name: Release contract tests
-        working-directory: gui
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           PYTHON: ${{ steps.release-python.outputs.python-path }}
         run: npm run test:release
 
-      - name: Strict Rust lint
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2022]
+    env:
+      # Windows library test programs need the app manifest to start; other
+      # platforms ignore this.
+      PIPELINE_LINK_TEST_MANIFEST: "1"
+    # Windows keeps its default shell (PowerShell) for the tests: Git Bash puts
+    # its own tools, such as another pdftotext, ahead of the pinned ones.
+    defaults:
+      run:
         working-directory: gui/src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # rust-cache keys on every installed toolchain, so an update to the
+      # image's own Rust would miss every cache. Keep only the pinned one.
+      - name: Install only the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain uninstall stable
+          rustup toolchain install --no-self-update
+
+      # Only main saves: pull requests and tags restore main's cache, and a run
+      # that fails early would otherwise save a partial build under the real key.
+      - name: Restore Rust cache
+        uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: gui/src-tauri -> target
+          shared-key: tests-${{ matrix.os }}
+          cache-workspace-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: gui/.nvmrc
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev poppler-utils xvfb bubblewrap slirp4netns iproute2 iptables util-linux
+
+      - name: Install embedded renderer resources
+        working-directory: gui
+        run: npm ci --no-audit --no-fund
+
+      - name: Install pinned Poppler for Windows PDF tests
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash scripts/release/bundle-poppler.sh windows
+          cygpath -w "$PWD/gui/src-tauri/resources/poppler/Library/bin" >> "$GITHUB_PATH"
+
+      - name: Install Poppler for macOS PDF tests
+        if: runner.os == 'macOS'
+        run: brew install poppler
+
+      - name: Prepare package notices
+        id: ready
+        working-directory: gui
+        run: npm run prepare:release-resources
+
+      - name: Strict Rust lint
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
       - name: Build Linux native test helper
-        id: native-helper
-        working-directory: gui/src-tauri
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'Linux' }}
         run: |
           cargo build --locked --bin pipeline-gui
           export PIPELINE_NATIVE_TEST_HELPER="$PWD/target/debug/pipeline-gui"
           echo "PIPELINE_NATIVE_TEST_HELPER=$PIPELINE_NATIVE_TEST_HELPER" >> "$GITHUB_ENV"
 
+      - name: Rust all-target tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo test --locked --all-targets
+
       - name: Native PDF export
         id: native-pdf
-        working-directory: gui/src-tauri
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
         env:
           PIPELINE_TEST_PDF_OUTPUT: ${{ runner.temp }}/native-pdf.pdf
         run: |
           cargo build --locked --bin pipeline-gui
-          export PIPELINE_TEST_PDF_EXECUTABLE="$PWD/target/debug/pipeline-gui"
-          xvfb-run -a dbus-run-session -- cargo test --locked --lib native_renderer_exports_a_readable_multipage_pdf -- --ignored --nocapture
+          test_pdf=(cargo test --locked --lib native_renderer_exports_a_readable_multipage_pdf -- --ignored --nocapture)
+          case "$RUNNER_OS" in
+            Windows)
+              # Git Bash prepends its own tools ahead of GITHUB_PATH entries.
+              export PATH="$PWD/resources/poppler/Library/bin:$PATH"
+              pdftotext -v
+              export PIPELINE_TEST_PDF_EXECUTABLE="$(cygpath -w "$PWD/target/debug/pipeline-gui.exe")"
+              "${test_pdf[@]}"
+              ;;
+            Linux)
+              export PIPELINE_TEST_PDF_EXECUTABLE="$PWD/target/debug/pipeline-gui"
+              xvfb-run -a dbus-run-session -- "${test_pdf[@]}"
+              ;;
+            *)
+              export PIPELINE_TEST_PDF_EXECUTABLE="$PWD/target/debug/pipeline-gui"
+              "${test_pdf[@]}"
+              ;;
+          esac
 
-      - name: Retain Linux PDF
+      - name: Retain the exported PDF
         if: ${{ !cancelled() && (steps.native-pdf.outcome == 'success' || steps.native-pdf.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-pdf-linux
+          name: native-pdf-${{ matrix.os }}
           path: ${{ runner.temp }}/native-pdf.pdf
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Native command isolation and proxy
-        if: ${{ !cancelled() && steps.native-helper.outcome == 'success' }}
-        working-directory: gui/src-tauri
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os != 'Windows' }}
         run: |
           cargo test --locked --lib workbench::shell:: -- --include-ignored --skip linux_command_guard_entry --nocapture --test-threads=1
-
-      - name: Rust all-target tests
-        working-directory: gui/src-tauri
-        run: cargo test --locked --all-targets
 
       - name: Pinned engine downloads
-        working-directory: gui/src-tauri
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'Linux' }}
         run: cargo test --locked --lib engines::download -- --ignored
-
-  platform-tests:
-    name: Native tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      PIPELINE_LINK_TEST_MANIFEST: "1"
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2022]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable action
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          components: clippy
-      - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: gui/src-tauri -> target
-          shared-key: tests-${{ matrix.os }}
-          cache-workspace-crates: true
-          cache-on-failure: true
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
-      - name: Install embedded renderer resources
-        working-directory: gui
-        run: npm ci --no-audit --no-fund
-      - name: Install pinned Poppler for Windows PDF tests
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          bash scripts/release/bundle-poppler.sh windows
-          cygpath -w "$PWD/gui/src-tauri/resources/poppler/Library/bin" >> "$GITHUB_PATH"
-      - name: Install Poppler for macOS PDF tests
-        if: runner.os == 'macOS'
-        run: brew install poppler
-      - name: Prepare package notices
-        working-directory: gui
-        run: npm run prepare:release-resources
-      - name: Strict Windows Rust lint
-        if: runner.os == 'Windows'
-        working-directory: gui/src-tauri
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Native macOS command isolation and proxy
-        if: runner.os == 'macOS'
-        working-directory: gui/src-tauri
-        run: |
-          cargo test --locked --lib workbench::shell:: -- --include-ignored --skip linux_command_guard_entry --nocapture --test-threads=1
-
-      - name: Native lifecycle and CLI tests
-        working-directory: gui/src-tauri
-        run: cargo test --locked --all-targets
-
-      - name: Native PDF export
-        working-directory: gui/src-tauri
-        shell: bash
-        run: |
-          cargo build --locked --bin pipeline-gui
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            # Git Bash prepends its own tools ahead of GITHUB_PATH entries.
-            export PATH="$PWD/resources/poppler/Library/bin:$PATH"
-            pdftotext -v
-            export PIPELINE_TEST_PDF_EXECUTABLE="$(cygpath -w "$PWD/target/debug/pipeline-gui.exe")"
-          else
-            export PIPELINE_TEST_PDF_EXECUTABLE="$PWD/target/debug/pipeline-gui"
-          fi
-          cargo test --locked --lib native_renderer_exports_a_readable_multipage_pdf -- --ignored --nocapture

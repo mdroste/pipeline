@@ -96,8 +96,9 @@ See [Privacy](PRIVACY.md).
 ## Command line and development
 
 The bundled `pipeline-cli` runs reviews from the terminal and shares the app’s
-settings and saved runs. See the [command-line guide](docs/cli.md) for its
-location and usage.
+settings and saved runs. It also checks a project folder, in a terminal or a
+CI job, as the project Overview does. See the
+[command-line guide](docs/cli.md) for its location and usage.
 
 To run from source, install Node.js 24.18.0 and Rust 1.97.1, then:
 

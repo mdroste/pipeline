@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   task: vi.fn(),
   paperSearch: vi.fn(),
   fileSearch: vi.fn(),
+  messageSearch: vi.fn(),
   home: vi.fn(),
   links: vi.fn(),
   report: vi.fn(),
@@ -49,6 +50,9 @@ vi.mock("../lib/workbench/researchClient", () => ({
 vi.mock("../lib/fileWorkspaceClient", () => ({
   workspaceFileAdapter: () => ({ search: mocks.fileSearch }),
 }));
+vi.mock("../lib/workbench/messageSearchClient", () => ({
+  messageSearchClient: { search: mocks.messageSearch },
+}));
 
 const props = () => ({
   onClose: vi.fn(),
@@ -65,6 +69,13 @@ beforeEach(() => {
     skippedFiles: 0,
     onlineOnlyFiles: 0,
     truncated: false,
+  });
+  mocks.messageSearch.mockReset();
+  mocks.messageSearch.mockResolvedValue({
+    hits: [],
+    nextCursor: null,
+    conversations: 0,
+    messages: 0,
   });
   mocks.workspace = null;
   mocks.home.mockResolvedValue({ papers: [], notes: [], inventory: null });
@@ -460,6 +471,101 @@ it("finds live file contents outside the saved inventory and opens their line", 
     }),
   );
 });
+it("finds conversation messages and opens the conversation at the message", async () => {
+  mocks.workspace = {
+    projectId: "trade",
+    projectName: "Trade paper",
+    openView: vi.fn(),
+  };
+  const message = (itemId: string, excerpt: string) => ({
+    sessionId: "talk",
+    sessionTitle: "Standard errors",
+    workspaceId: "trade",
+    projectName: "Trade paper",
+    itemId,
+    speaker: itemId === "prompt" ? "you" : "assistant",
+    runtime: itemId === "prompt" ? null : "claude",
+    createdAt: "2026-03-01T09:00:05Z",
+    excerpt,
+  });
+  const older = { updatedAt: "2026-03-01", sessionId: "talk", item: null };
+  mocks.messageSearch
+    .mockResolvedValueOnce({
+      hits: [
+        message(
+          "answer",
+          "We settled it. Cluster by firm, as treatment varies",
+        ),
+      ],
+      nextCursor: older,
+      conversations: 1,
+      messages: 4,
+    })
+    .mockResolvedValueOnce({
+      hits: [message("prompt", "Should we cluster by firm or by state?")],
+      nextCursor: null,
+      conversations: 0,
+      messages: 2,
+    });
+  const handlers = props();
+  render(<AppSearch {...handlers} />);
+  const user = await search("cluster by firm");
+  const answerName =
+    /^Standard errors.*Cluster by firm.*Claude · Trade paper · /;
+  await screen.findByRole("option", { name: answerName });
+  expect(mocks.messageSearch).toHaveBeenCalledWith(
+    "cluster by firm",
+    "trade",
+    null,
+  );
+  expect(
+    screen.getByText("Messages searched: newest 1 conversation."),
+  ).toBeVisible();
+
+  await user.click(
+    screen.getByRole("button", { name: "Search older messages" }),
+  );
+  await screen.findByRole("option", { name: /cluster by firm or by state/ });
+  expect(mocks.messageSearch).toHaveBeenLastCalledWith(
+    "cluster by firm",
+    "trade",
+    older,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Search older messages" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("Messages searched: 1 conversation.")).toBeVisible();
+  // Newest first, as the search returned them.
+  expect(
+    within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual([
+    expect.stringMatching(/^Standard errors.*Cluster by firm.*Claude/),
+    expect.stringMatching(/^Standard errors.*or by state.*You · Trade paper/),
+  ]);
+
+  await user.selectOptions(screen.getByLabelText("Type"), "Messages");
+  await user.click(screen.getByRole("option", { name: answerName }));
+  expect(handlers.onOpenConversation).toHaveBeenCalledWith("talk", "answer");
+  expect(handlers.onClose).toHaveBeenCalled();
+});
+
+it("leaves messages out of other result types and says when they could not be searched", async () => {
+  mocks.messageSearch.mockRejectedValue(new Error("store busy"));
+  render(<AppSearch {...props()} />);
+  const user = await search("cluster");
+  await screen.findByText(/Conversation messages could not be searched/);
+  const calls = mocks.messageSearch.mock.calls.length;
+  await user.selectOptions(screen.getByLabelText("Type"), "Documents");
+  await waitFor(() =>
+    expect(
+      screen.queryByText(/Conversation messages could not be searched/),
+    ).not.toBeInTheDocument(),
+  );
+  expect(mocks.messageSearch).toHaveBeenCalledTimes(calls);
+});
+
 it("includes project automations and preserves their project on opening", async () => {
   mocks.workspace = {
     projectId: "trade",

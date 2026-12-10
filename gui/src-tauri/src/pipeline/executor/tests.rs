@@ -219,6 +219,8 @@ mod findings;
 
 mod outputs;
 
+mod paper_code;
+
 mod placeholders;
 
 mod prompts;

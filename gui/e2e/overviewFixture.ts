@@ -156,6 +156,13 @@ export function overviewFixture(
   const bare = new URLSearchParams(location.search).has("nopaper");
   // `?endfloats` keeps every table and figure in a section at the end.
   const atTheEnd = new URLSearchParams(location.search).has("endfloats");
+  // `?slow` answers the map after 2.5 s and the checks after 4 s, as a large
+  // folder does on its first reading.
+  const slow = new URLSearchParams(location.search).has("slow");
+  const later = <T>(value: T, ms: number) =>
+    slow
+      ? new Promise<T>((resolve) => setTimeout(() => resolve(value), ms))
+      : value;
   const map = atTheEnd
     ? endFloatsFixture(sample.map)
     : bare
@@ -187,8 +194,8 @@ export function overviewFixture(
       request?: { action?: string };
     },
   ) => {
-    if (command === "workbench_project_map") return map;
-    if (command === "workbench_project_checks") return checks;
+    if (command === "workbench_project_map") return later(map, 2500);
+    if (command === "workbench_project_checks") return later(checks, 4000);
     if (command === "workbench_project_since")
       return bare
         ? { ...historyFixture(args.since ?? "").since, changes: [] }

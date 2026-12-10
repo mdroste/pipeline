@@ -11,7 +11,7 @@ import type {
 
 export type MapTone = "ok" | "attention" | "idle" | "error";
 
-/** `Table 3`, or `Figure` alone before LaTeX or order gave it a number. */
+/** `Table 3`, or `Figure` alone before the paper or order gave it a number. */
 export const exhibitName = (exhibit: MapExhibit) =>
   `${exhibit.kind === "figure" ? "Figure" : "Table"}${exhibit.number ? ` ${exhibit.number}` : ""}`;
 /**
@@ -74,11 +74,14 @@ export const STATE_LABEL: Record<ExhibitState, string> = {
   missing: "File missing",
   unknown: "Not compared",
   in_paper: "Typed in the paper",
+  older_copy: "Older than its file",
 };
 export const stateTone = (state: ExhibitState): MapTone =>
   state === "current"
     ? "ok"
-    : state === "behind_script" || state === "behind_data"
+    : state === "behind_script" ||
+        state === "behind_data" ||
+        state === "older_copy"
       ? "attention"
       : state === "missing"
         ? "error"
@@ -86,11 +89,15 @@ export const stateTone = (state: ExhibitState): MapTone =>
 export const isBehind = (exhibit: MapExhibit) =>
   exhibit.state.state === "behind_script" ||
   exhibit.state.state === "behind_data";
+/** A Word paper holds an earlier copy of the picture's file. */
+export const isOlderCopy = (exhibit: MapExhibit) =>
+  exhibit.state.state === "older_copy";
 
 const MATCH_LABEL: Record<MatchLevel, string> = {
   path: "Path matches",
   file_name: "Matched by file name",
   pattern: "Matched by a pattern in a loop",
+  chunk: "Made by a code chunk of the paper",
 };
 export const matchLabel = (match: MatchLevel) => MATCH_LABEL[match];
 
@@ -106,9 +113,19 @@ export const exhibitFile = (exhibit: MapExhibit) =>
 
 export const fileName = (path: string) => path.split("/").at(-1) ?? path;
 
+/** What the paper is written in; a reading kept from before was TeX. */
+export const paperFormat = (map: ProjectMap) => map.paper?.format || "tex";
+/** What a reference that names nothing is called in this paper's format. */
+const brokenNoun = (map: ProjectMap) =>
+  paperFormat(map) === "word"
+    ? "broken cross-reference"
+    : "undefined reference";
+
 export interface MapCounts {
   exhibits: number;
   behind: number;
+  /** Pictures a Word paper holds an earlier copy of. */
+  older: number;
   notInCode: number;
   missing: number;
   references: number;
@@ -121,6 +138,7 @@ export function mapCounts(map: ProjectMap): MapCounts {
   return {
     exhibits: map.exhibits.length,
     behind: map.exhibits.filter(isBehind).length,
+    older: map.exhibits.filter(isOlderCopy).length,
     notInCode: states.filter((state) => state === "not_in_code").length,
     missing: states.filter((state) => state === "missing").length,
     references: map.references.length,
@@ -153,22 +171,32 @@ export function ago(ms: number, now: number): string {
   });
 }
 
-/** The plain facts under the project's name: file, build, pages, words. */
+/**
+ * The plain facts under the project's name: when the paper was last built,
+ * rendered or saved, its pages and its words.
+ */
 export function statusFacts(map: ProjectMap, now: number): string[] {
   if (!map.paper) return [];
   const facts: string[] = [];
+  const format = paperFormat(map);
+  const [built, never] =
+    format === "word"
+      ? ["last saved", ""]
+      : format === "quarto" || format === "rmarkdown"
+        ? ["rendered", "not rendered yet"]
+        : ["built", "not built yet"];
   if (map.built?.builtMs)
     facts.push(
-      `built ${ago(map.built.builtMs, now)}${map.built.behind ? ", before the last change" : ""}`,
+      `${built} ${ago(map.built.builtMs, now)}${map.built.by ? ` by ${map.built.by}` : ""}${map.built.behind ? ", before the last change" : ""}`,
     );
-  else facts.push("not built yet");
+  else if (never) facts.push(never);
   if (map.built?.pages) facts.push(plural(map.built.pages, "page"));
   facts.push(plural(map.paper.words, "word"));
   return facts;
 }
 
 export interface StatusPill {
-  id: "behind" | "missing" | "references" | "numbers";
+  id: "behind" | "older" | "missing" | "references" | "numbers";
   tone: MapTone;
   label: string;
   /** Where a click leads. */
@@ -198,11 +226,18 @@ export function statusPills(map: ProjectMap): StatusPill[] {
       tab: "exhibits",
     });
   }
+  if (counts.older)
+    pills.push({
+      id: "older",
+      tone: "attention",
+      label: `${plural(counts.older, "picture")} older than ${counts.older === 1 ? "its file" : "their files"}`,
+      tab: "exhibits",
+    });
   if (counts.references)
     pills.push({
       id: "references",
       tone: "attention",
-      label: `${plural(counts.references, "undefined reference")}`,
+      label: `${plural(counts.references, brokenNoun(map))}`,
       tab: "checks",
     });
   if (counts.numbersChanged)
@@ -262,6 +297,12 @@ export function sectionRows(
         tone: "attention",
         text: `${exhibitRuns(behind, " and ")} behind ${behind.length === 1 ? "its" : "their"} code`,
       });
+    const older = exhibits.filter(isOlderCopy);
+    if (older.length)
+      items.push({
+        tone: "attention",
+        text: `${exhibitRuns(older, " and ")} older than ${older.length === 1 ? "its file" : "their files"}`,
+      });
     const changed = map.numbers.filter(
       (note) => note.status === "changed" && note.section === section.id,
     );
@@ -281,15 +322,25 @@ export function sectionRows(
     if (references)
       items.push({
         tone: "attention",
-        text: plural(references, "undefined reference"),
+        text: plural(references, brokenNoun(map)),
       });
     const markers = map.markers.filter(
       (marker) => marker.section === section.id,
+    );
+    // A Word paper's comments and tracked changes are open items of their own.
+    const comments = markers.filter((m) => m.kind === "COMMENT").length;
+    const tracked = markers.filter(
+      (m) => m.kind === "INSERTION" || m.kind === "DELETION",
     ).length;
-    if (markers)
+    const notes = markers.length - comments - tracked;
+    if (comments)
+      items.push({ tone: "idle", text: plural(comments, "open comment") });
+    if (tracked)
+      items.push({ tone: "idle", text: plural(tracked, "tracked change") });
+    if (notes)
       items.push({
         tone: "idle",
-        text: `${markers} ${markers === 1 ? "note" : "notes"} left in the text`,
+        text: `${notes} ${notes === 1 ? "note" : "notes"} left in the text`,
       });
     const change = changes[section.id];
     if (change)
@@ -330,7 +381,11 @@ const clock = (ms: number, now: number) => {
 /** One sentence on why the exhibit has the state it has. */
 export function stateSentence(exhibit: MapExhibit, now: number): string {
   const { state, because, becauseMs, writtenMs } = exhibit.state;
-  const written = writtenMs ? `written ${clock(writtenMs, now)}` : "";
+  const chunk = producerOf(exhibit)?.match === "chunk";
+  const written = writtenMs
+    ? `${chunk ? "rendered" : "written"} ${clock(writtenMs, now)}`
+    : "";
+  const copy = exhibit.files.find((file) => file.copy)?.copy;
   if (state === "behind_script" || state === "behind_data")
     return [
       written,
@@ -340,11 +395,22 @@ export function stateSentence(exhibit: MapExhibit, now: number): string {
     ]
       .filter(Boolean)
       .join(" · ");
+  if (state === "older_copy")
+    return `The picture in the paper is an earlier copy of ${because ? fileName(because) : "its file"}; insert the file again to update it`;
   if (state === "current")
-    return written && `${written}, after its script and that script’s inputs`;
+    return written && chunk
+      ? `${written}, after the paper’s code and its inputs`
+      : written && `${written}, after its script and that script’s inputs`;
   if (state === "not_in_code") return "No script in the folder names this file";
   if (state === "missing") return "The paper shows a file that is not there";
-  if (state === "in_paper") return "The table is typed into the paper itself";
+  if (state === "in_paper")
+    return exhibit.kind === "table"
+      ? "The table is typed into the paper itself"
+      : "The figure is in the paper, with no file in the folder behind it";
+  if (copy === "named")
+    return "The picture is named for its file, but stored at another size or in another format, so the two cannot be compared";
+  if (chunk)
+    return "The paper has not been rendered, or its output was not found";
   return "Its file and its script could not be compared";
 }
 
@@ -387,17 +453,28 @@ export function lineage(
       line: producer.line,
       detail: `${producer.statement}${script?.changedMs ? ` · changed ${ago(script.changedMs, now)}` : ""}`,
     });
-  if (file)
+  // A chunk's table or figure is made in the paper itself.
+  const inPaper =
+    producer?.match === "chunk" && map.paper?.files.includes(file?.path ?? "");
+  const copy =
+    file?.copy === "same"
+      ? " The picture in the paper has its bytes."
+      : file?.copy === "older"
+        ? " The paper holds an earlier copy."
+        : file?.copy === "named"
+          ? " The paper holds a copy in another form."
+          : "";
+  if (file && !inPaper)
     steps.push({
       kind: "output",
       path: file.path,
       detail: !file.exists
         ? "Not in the folder."
-        : file.changedMs
-          ? `Written ${clock(file.changedMs, now)}.`
-          : producer
-            ? matchLabel(producer.match)
-            : "Not written by any script.",
+        : (file.changedMs
+            ? `Written ${clock(file.changedMs, now)}.`
+            : producer
+              ? matchLabel(producer.match)
+              : "Not written by any script.") + copy,
     });
   steps.push({
     kind: "paper",
@@ -578,7 +655,9 @@ export const attentionFirst = (checks: MapCheck[]) => [
 export function contactSheet(map: ProjectMap, size: number): MapExhibit[] {
   if (map.exhibits.length <= size) return map.exhibits;
   const urgent = (exhibit: MapExhibit) =>
-    isBehind(exhibit) || exhibit.state.state === "missing";
+    isBehind(exhibit) ||
+    isOlderCopy(exhibit) ||
+    exhibit.state.state === "missing";
   const chosen = new Set(
     [
       ...map.exhibits.filter(urgent),
@@ -597,6 +676,8 @@ export function exhibitSummary(map: ProjectMap): string {
     `${counts.exhibits} in the paper`,
     counts.missing && `${counts.missing} missing`,
     counts.behind && `${counts.behind} behind`,
+    counts.older &&
+      `${counts.older} older than ${counts.older === 1 ? "its file" : "their files"}`,
     counts.notInCode && `${counts.notInCode} not found in code`,
   ]
     .filter(Boolean)
@@ -605,11 +686,27 @@ export function exhibitSummary(map: ProjectMap): string {
 
 /** What was read and what was not, in one or two sentences. */
 export function coverageSentence(map: ProjectMap): string {
-  const read = `Pipeline read ${plural(map.coverage.texFiles, "TeX file")} and ${plural(map.coverage.codeFiles, "script")}${map.coverage.complete ? "" : ", and stopped at a limit"}.`;
+  const format = paperFormat(map);
+  const files =
+    format === "word"
+      ? "the Word document"
+      : plural(
+          map.coverage.texFiles,
+          format === "quarto"
+            ? "Quarto file"
+            : format === "rmarkdown"
+              ? "R Markdown file"
+              : "TeX file",
+        );
+  const read = `Pipeline read ${files} and ${plural(map.coverage.codeFiles, "script")}${map.coverage.complete ? "" : ", and stopped at a limit"}.`;
   const numbering =
     map.numbering.source === "aux"
       ? `Numbers come from the last LaTeX run${map.numbering.path ? ` (${fileName(map.numbering.path)})` : ""}.`
-      : "No LaTeX run was found, so numbers follow the order of appearance.";
+      : map.numbering.source === "captions"
+        ? "Numbers come from the captions as Word last saved them."
+        : format === "tex"
+          ? "No LaTeX run was found, so numbers follow the order of appearance."
+          : "Numbers follow the order of appearance.";
   return `${numbering} ${read} Notebooks and paths built at run time are not followed.`;
 }
 

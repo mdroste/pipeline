@@ -250,6 +250,41 @@ fn from_csv(text: &str) -> Grid {
     grid
 }
 
+/// Rows of cells typed into a paper as a grid: the first row heads the
+/// columns, and the first cell of each row names it. A row without a name
+/// is a line of the row above, as a standard error sits under its estimate.
+pub(super) fn from_rows(rows: &[Vec<String>]) -> Grid {
+    let mut grid = Grid::default();
+    let mut last = String::new();
+    let mut line = 0;
+    for (place, row) in rows.iter().take(MAX_ROWS).enumerate() {
+        let mut cells: Vec<String> = row.iter().take(MAX_COLUMNS + 1).cloned().collect();
+        if cells.is_empty() {
+            continue;
+        }
+        let label = cells.remove(0);
+        if place == 0 {
+            grid.columns = cells;
+            continue;
+        }
+        if cells.iter().all(String::is_empty) && label.is_empty() {
+            continue;
+        }
+        if label.is_empty() {
+            line += 1;
+        } else {
+            last = label;
+            line = 0;
+        }
+        grid.rows.push(Row {
+            label: last.clone(),
+            line,
+            cells,
+        });
+    }
+    grid
+}
+
 /// A table file as a grid, or `None` when it holds no cells.
 pub(super) fn parse(path: &str, text: &str) -> Option<Grid> {
     let grid = match paths::extension(path).as_str() {

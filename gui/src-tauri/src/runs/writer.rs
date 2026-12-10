@@ -176,6 +176,17 @@ impl RunWriter {
         products: &mut RunProducts,
         source_root: &Path,
     ) -> Vec<String> {
+        self.capture_source_evidence_in(products, &[source_root])
+    }
+
+    /// As `capture_source_evidence`, resolving each cited path against the
+    /// first of `source_roots` that holds it: the primary source, then the
+    /// folders given as named inputs.
+    pub fn capture_source_evidence_in(
+        &mut self,
+        products: &mut RunProducts,
+        source_roots: &[&Path],
+    ) -> Vec<String> {
         let Some(findings) = products.findings.as_mut() else {
             return Vec::new();
         };
@@ -187,14 +198,25 @@ impl RunWriter {
         if !has_uncaptured_source {
             return Vec::new();
         }
-        if source_root.as_os_str().is_empty() {
+        let given: Vec<&Path> = source_roots
+            .iter()
+            .copied()
+            .filter(|root| !root.as_os_str().is_empty())
+            .collect();
+        let Some(first) = given.first() else {
             return vec!["Source evidence was cited but no source root was available".to_string()];
-        }
-        let root = match source_root.canonicalize() {
-            Ok(root) if root.is_dir() => root,
-            Ok(_) => return vec!["Source evidence root is not a directory".to_string()],
-            Err(error) => return vec![format!("Could not resolve source evidence root: {error}")],
         };
+        let roots: Vec<PathBuf> = given
+            .iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .filter(|root| root.is_dir())
+            .collect();
+        if roots.is_empty() {
+            return match first.canonicalize() {
+                Ok(_) => vec!["Source evidence root is not a directory".to_string()],
+                Err(error) => vec![format!("Could not resolve source evidence root: {error}")],
+            };
+        }
         let mut warnings: Vec<String> = Vec::new();
         let mut captured: std::collections::HashMap<String, Option<String>> =
             std::collections::HashMap::new();
@@ -238,22 +260,36 @@ impl RunWriter {
                     captured.insert(source_path, None);
                     continue;
                 }
-                let resolved = match root.join(relative).canonicalize() {
-                    Ok(path) if path.starts_with(&root) => path,
-                    Ok(_) => {
-                        warnings.push(format!(
-                            "Rejected source evidence outside the selected root: '{source_path}'"
-                        ));
+                // The first root that holds the file. A path that escapes its
+                // root is rejected, even when a later root holds it.
+                let mut outcome = None;
+                for root in &roots {
+                    match root.join(relative).canonicalize() {
+                        Ok(path) if path.starts_with(root) => {
+                            outcome = Some(Ok(path));
+                            break;
+                        }
+                        Ok(_) => {
+                            outcome = Some(Err(format!(
+                                "Rejected source evidence outside the selected root: '{source_path}'"
+                            )));
+                            break;
+                        }
+                        Err(error) => {
+                            outcome.get_or_insert(Err(format!(
+                                "Could not resolve source evidence '{source_path}': {error}"
+                            )));
+                        }
+                    }
+                }
+                let resolved = match outcome {
+                    Some(Ok(path)) => path,
+                    Some(Err(warning)) => {
+                        warnings.push(warning);
                         captured.insert(source_path, None);
                         continue;
                     }
-                    Err(error) => {
-                        warnings.push(format!(
-                            "Could not resolve source evidence '{source_path}': {error}"
-                        ));
-                        captured.insert(source_path, None);
-                        continue;
-                    }
+                    None => continue,
                 };
                 let mut file = match crate::safety::open_regular_file(&resolved) {
                     Ok(file) => file,

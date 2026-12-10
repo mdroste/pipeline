@@ -37,8 +37,8 @@ pub struct TableResume {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TablePreview {
-    /// Where the next page starts. None at the end of the file, and at a row too
-    /// long to pass.
+    /// Where the next page starts: a byte offset here, a row number for a Stata
+    /// file. None at the end of the file, and at a row too long to pass.
     pub next_offset: Option<u64>,
     pub end_reached: bool,
     /// The widest row in this page, counting columns that are not shown.
@@ -286,6 +286,7 @@ pub fn delimited_table(
         sheet: None,
         sheets: Vec::new(),
         missing_codes: Vec::new(),
+        value_labels: Default::default(),
         preview: Some(TablePreview {
             next_offset,
             end_reached,

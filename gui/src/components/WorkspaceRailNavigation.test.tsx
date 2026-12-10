@@ -110,7 +110,7 @@ it("lists a few unfiled conversations, keeps the open one, and shows the rest on
 });
 
 it("marks a conversation running elsewhere or waiting for approval", () => {
-  renderNavigation({ background: { sessionId: "2", waiting: 1 } });
+  renderNavigation({ background: [{ sessionId: "2", waiting: 1 }] });
   // In a project, the mark sits on the Conversations section.
   expect(
     within(

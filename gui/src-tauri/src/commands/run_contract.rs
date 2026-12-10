@@ -260,8 +260,15 @@ impl ExecutionContract {
                 .as_ref()
                 .map(crate::pipeline::structured::resolve_schema_reference)
                 .transpose()?;
-            let effective = serde_json::json!({"step": step,"resolved_schema":schema.as_ref().filter(|schema|Some(*schema)!=step.output_schema.as_ref()),
+            let mut effective = serde_json::json!({"step": step,"resolved_schema":schema.as_ref().filter(|schema|Some(*schema)!=step.output_schema.as_ref()),
                 "agents":agents,"merge":merge,"selected_input_digests":inputs,"uses_reentered_secret":has_secret});
+            // A check lists as many items as the step that fans out over it runs.
+            if let Some(limit) = (!model)
+                .then(|| crate::pipeline::executor::fan_out_limit(step, &config.steps))
+                .flatten()
+            {
+                effective["fan_out_limit"] = serde_json::json!(limit);
+            }
             let key = if has_secret {
                 None
             } else {
@@ -372,6 +379,69 @@ mod tests {
         assert!(!parent
             .matches_orientation(&parent.orientation, &serde_json::json!({}))
             .unwrap());
+    }
+
+    #[test]
+    fn a_new_fan_out_limit_repeats_the_check_that_lists_the_items() {
+        let root = tempfile::tempdir().unwrap();
+        let writer = RunWriter::create_in(root.path(), "limit").unwrap();
+        let settings = Settings::default();
+        let mut workflow = crate::pipeline_config::workflow_template().unwrap().config;
+        let mut compare = StepConfig {
+            id: "compare".into(),
+            enabled: true,
+            phase: Phase::Parallel,
+            prompt: "Compare {item}".into(),
+            ..Default::default()
+        };
+        compare.for_each = Some(crate::pipeline_config::ForEach {
+            glob: String::new(),
+            max: 20,
+            artifact: Some(crate::pipeline_config::ForEachArtifact {
+                step: "plan".into(),
+                pointer: "/items".into(),
+            }),
+        });
+        workflow.steps = vec![
+            StepConfig {
+                id: "plan".into(),
+                kind: StepKind::Analyzer,
+                enabled: true,
+                analyzer: Some(AnalyzerSpec {
+                    id: "paper_code_plan".into(),
+                    version: 1,
+                    options: serde_json::Value::Null,
+                }),
+                ..Default::default()
+            },
+            compare,
+        ];
+        let recipe =
+            OrientationRecipe::new(&workflow, &settings, "document", "draft", None, None, &[])
+                .unwrap();
+        let response = serde_json::json!({});
+        let inputs = HashMap::new();
+        let build = |cfg: &PipelineConfig| {
+            ExecutionContract::build(
+                cfg,
+                &settings,
+                &recipe,
+                &response,
+                vec![],
+                None,
+                &inputs,
+                &inputs,
+                &writer,
+            )
+            .unwrap()
+        };
+        let parent = build(&workflow);
+        workflow.steps[1].for_each.as_mut().unwrap().max = 40;
+        let changed = build(&workflow).changed_steps(Some(&parent));
+        assert_eq!(
+            changed,
+            HashSet::from(["plan".to_string(), "compare".to_string()])
+        );
     }
 
     #[test]

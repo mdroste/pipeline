@@ -69,22 +69,30 @@ export default function RerunPlanDialog({
   /** Called after the last step ends, so the map is read again. */
   onFinished: () => void;
 }) {
-  const [plan, setPlan] = useState<RerunPlan | null>(null);
+  // Undefined until this opening's plan is read; null when nothing is behind.
+  const [plan, setPlan] = useState<RerunPlan | null>();
   const [steps, setSteps] = useState<Step[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const stopping = useRef(false);
+  // The plan is made from the map as it is when the dialog opens. The map read
+  // after the run must not replace the steps and their results.
+  const latest = useRef(map);
+  latest.current = map;
 
   useEffect(() => {
     if (!open || running) return;
     let live = true;
+    const source = latest.current;
+    setPlan(undefined);
+    setSteps([]);
     setError(null);
     void Promise.all([
       executionClient.listExecutionProfiles(workspaceId),
       executionClient.listExecutions(workspaceId),
     ])
       .then(async ([profiles, executions]) => {
-        const next = rerunPlan(map, executions);
+        const next = rerunPlan(source, executions);
         const found = await Promise.all(
           (next?.steps ?? []).map(async (step) => {
             const profile = profileFor(profiles, step.script);
@@ -107,7 +115,7 @@ export default function RerunPlanDialog({
       live = false;
     };
     // Read again each time the dialog opens, not while it runs.
-  }, [open, workspaceId, map]);
+  }, [open, workspaceId]);
 
   const needsSetup = steps.filter((step) => !step.profile);
   const untested = steps.filter(
@@ -181,14 +189,19 @@ export default function RerunPlanDialog({
       onClose={onClose}
       error={error}
       onDismissError={() => setError(null)}
-      busy={running}
     >
-      {!plan ? (
+      {/* Not `busy`: that would disable Stop with the rest of the dialog. */}
+      {plan === undefined ? (
         !error && (
           <p role="status" className="text-xs">
             Reading what would run…
           </p>
         )
+      ) : plan === null ? (
+        <p role="status" className="text-xs">
+          No table or figure is behind its code or data, so there is nothing to
+          run.
+        </p>
       ) : (
         <div className="rerun-plan">
           <p>
@@ -205,13 +218,14 @@ export default function RerunPlanDialog({
               their own files, or set the main script that runs them.
             </p>
           )}
-          <ol>
+          <ol aria-busy={running}>
             {steps.map((step) => (
               <li key={step.script} data-state={step.state}>
                 <div>
                   <button
                     type="button"
                     className="map-mono map-path"
+                    disabled={running}
                     onClick={() => onOpenFile({ path: step.script })}
                   >
                     {step.script}

@@ -113,7 +113,7 @@ fn page_query(comparison: &str, direction: &str, has_cursor: bool) -> String {
 
 /// A page of every item kind, so its last row can carry the cursor. The index
 /// has no kind or final flag, and only final messages read their payloads.
-fn message_page_query(has_cursor: bool) -> String {
+pub(super) fn message_page_query(has_cursor: bool) -> String {
     select_page(
         "i.id,i.created_at,i.item_kind,CASE WHEN lower(i.item_kind) LIKE '%message%' AND i.is_final=1 THEN i.payload_json END",
         "<",

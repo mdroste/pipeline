@@ -149,3 +149,84 @@ fn project_files_lists_without_hashes_and_leaves_out_excluded_folders() {
     );
     assert_eq!(listed["truncated"], false);
 }
+
+#[test]
+fn project_read_gives_a_data_files_dictionary_and_never_its_rows() {
+    let f = fixture();
+    fs::create_dir(f.root.join("data")).unwrap();
+    fs::write(
+        f.root.join("data/survey.dta"),
+        crate::workbench::data::stata_fixture(),
+    )
+    .unwrap();
+    fs::write(
+        f.root.join("data/panel.PARQUET"),
+        crate::workbench::data::parquet_fixture(),
+    )
+    .unwrap();
+    fs::write(f.root.join("data/renamed.dta"), "id,wage\n1,2\n").unwrap();
+    let session = f
+        .store
+        .create_session(crate::workbench::store::CreateSessionRequest {
+            workspace_id: Some(f.ws.clone()),
+            title: "Data chat".into(),
+            operation_id: "session".into(),
+        })
+        .unwrap()
+        .record;
+    let read = |path: &str| {
+        assistant_files::call(
+            &f.store,
+            &session.id,
+            "project_read",
+            &json!({ "path": path }),
+            "read",
+        )
+    };
+    let stata = read("data/survey.dta").unwrap();
+    assert_eq!(
+        (
+            &stata["kind"],
+            &stata["format"],
+            &stata["rows"],
+            &stata["variables"]
+        ),
+        (
+            &json!("data_dictionary"),
+            &json!("stata"),
+            &json!(4),
+            &json!(7)
+        )
+    );
+    // No hash: a data file is not something project_edit can replace.
+    assert!(stata.get("hash").is_none());
+    let text = stata["text"].as_str().unwrap();
+    assert!(text.starts_with("data/survey.dta: Stata data (format 118) file"));
+    assert!(text.contains("sex | byte | %8.0g | sexlbl | Sex of respondent\n"));
+    for value in ["1234.5", "Zoë", "A long answer"] {
+        assert!(!stata.to_string().contains(value), "{value}");
+    }
+    let parquet = read("data/panel.PARQUET").unwrap();
+    assert_eq!(
+        (&parquet["rows"], &parquet["variables"]),
+        (&json!(3), &json!(12))
+    );
+    assert!(parquet["text"]
+        .as_str()
+        .unwrap()
+        .contains("\nwage | double\n"));
+    assert!(!parquet.to_string().contains("SECRET"));
+    // A text file under a data name is refused, not read as text.
+    let renamed = read("data/renamed.dta").unwrap_err();
+    assert!(
+        renamed.message.contains("dictionary of this data file"),
+        "{}",
+        renamed.message
+    );
+    assert!(!renamed.message.contains("wage"));
+    let description = &assistant_files::catalog(false)[1]["description"];
+    assert!(description
+        .as_str()
+        .unwrap()
+        .contains("returns its dictionary"));
+}

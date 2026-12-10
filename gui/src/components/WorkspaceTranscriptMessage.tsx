@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
@@ -78,11 +78,23 @@ const TranscriptMessage = memo(function TranscriptMessage({
   conversationId,
   onMenu,
   onMenuKey,
+  note,
+  second = false,
+  actions,
+  onSecondOpinion,
 }: {
   id: string;
   text: string;
   role: string;
   selected: boolean;
+  /** Follows the author: who a message is for, or what a second model's is. */
+  note?: string | null;
+  /** Written by the conversation's second model. */
+  second?: boolean;
+  /** More actions for this message, after Copy. */
+  actions?: ReactNode;
+  /** Asks the second model about this answer, from the message menu. */
+  onSecondOpinion?: (id: string) => void;
   workspaceId?: string;
   conversationId?: string;
   /** The transcript's message menu, shared by every message. */
@@ -100,6 +112,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
     remember: remembers
       ? () => setRememberRequest((count) => count + 1)
       : undefined,
+    secondOpinion: onSecondOpinion ? () => onSecondOpinion(id) : undefined,
   };
   return (
     <article
@@ -112,7 +125,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
         if (onMenuKey && !keepsNativeMenu(event.target, null))
           onMenuKey(target, event);
       }}
-      aria-label={`${role} message`}
+      aria-label={`${role} message${note ? `, ${note}` : ""}`}
+      data-second={second || undefined}
       className={`workspace-message workspace-message--${user ? "user" : "assistant"}${selected ? " ring-2 ring-blue-300 ring-offset-4 dark:ring-offset-neutral-950" : ""}`}
     >
       <div className="workspace-message-author">
@@ -122,6 +136,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           </span>
         )}
         {role}
+        {note && <span className="workspace-message-note">· {note}</span>}
       </div>
       <div
         className="workspace-message-body"
@@ -130,19 +145,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <TranscriptMarkdown text={text} messageId={id} />
       </div>
       {richText.menu}
-      <WorkspaceMessageActions
-        text={text}
-        label={user ? "prompt" : "response"}
-      />
-      {workspaceId && conversationId && (
-        <RememberDecision
-          workspaceId={workspaceId}
-          conversationId={conversationId}
-          messageId={id}
-          text={text}
-          openRequest={rememberRequest}
-        />
-      )}
+      <WorkspaceMessageActions text={text} label={user ? "prompt" : "response"}>
+        {actions}
+        {workspaceId && conversationId && (
+          <RememberDecision
+            workspaceId={workspaceId}
+            conversationId={conversationId}
+            messageId={id}
+            text={text}
+            openRequest={rememberRequest}
+          />
+        )}
+      </WorkspaceMessageActions>
     </article>
   );
 });

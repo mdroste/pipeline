@@ -902,3 +902,63 @@ Custom instruction.",
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert!(!dir.path().join(".retired-builtins").exists());
 }
+
+#[test]
+fn read_only_migration_keeps_an_untouched_declaude_from_v1_7_1_on_the_built_in() {
+    let saved = declaude_saved_by_v1_7_1();
+    let stock = declaude_profile();
+    // Checked before migrating: a copy would also switch the active design,
+    // and that lives in this machine's settings file.
+    assert!(matches_stock(DECLAUDE_ID, &saved, &stock));
+    assert!(matches_stock(DECLAUDE_ID, &stock, &stock));
+
+    let dir = tempfile::tempdir().unwrap();
+    record_fresh_install_markers(dir.path()).unwrap();
+    fs::remove_file(dir.path().join(".read-only-builtins-v1")).unwrap();
+    // Built-ins as v1.7.1 saved them. Only Declaude's definition changed since.
+    fs::write(
+        dir.path().join("declaude.json"),
+        serde_json::to_vec_pretty(&saved).unwrap(),
+    )
+    .unwrap();
+    for (id, profile) in [
+        (PAPER_REVIEW_ID, auto_review_profile()),
+        (SLIDE_REVIEW_ID, slide_review_profile()),
+        (GRANT_REVIEW_ID, grant_review_profile()),
+    ] {
+        fs::write(
+            dir.path().join(format!("{id}.json")),
+            serde_json::to_vec_pretty(&profile).unwrap(),
+        )
+        .unwrap();
+    }
+
+    migrate_builtin_catalog(dir.path()).unwrap();
+
+    assert!(dir.path().join(".read-only-builtins-v1").exists());
+    // No customized copy, so no switch: the migration only moves the active
+    // design to a copy it has written.
+    let mut designs: Vec<String> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    designs.sort();
+    assert_eq!(
+        designs,
+        [
+            "auto-paper-review.json",
+            "declaude.json",
+            "grant-review.json",
+            "slide-review.json",
+        ]
+    );
+    // The built-in a researcher on Declaude stays on then ships as Deslopify.
+    refresh_builtin_profiles(dir.path()).unwrap();
+    let refreshed: ProfileData =
+        serde_json::from_slice(&fs::read(dir.path().join("declaude.json")).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&refreshed).unwrap(),
+        serde_json::to_value(&stock).unwrap()
+    );
+}

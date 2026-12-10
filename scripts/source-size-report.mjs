@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Inventory mode is read-only; --check enforces regressions beyond the baseline and stale baseline entries.
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, lstatSync } from "node:fs";
 import { dirname, extname, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repositoryFiles } from "./repository-files.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -25,7 +25,7 @@ if (options.help) {
     "Usage: node scripts/source-size-report.mjs [--json] [--check] [--baseline FILE] [--write-baseline FILE] [--manifest FILE] [--root DIR]",
   );
   console.log(
-    "A manifest contains one repository-relative path per line. Default discovery uses rg; Git is never invoked.",
+    "A manifest contains one repository-relative path per line. Without one, the report lists the files Git tracks or would add under --root.",
   );
   console.log(
     "--check fails for newly oversized files, growth beyond the recorded baseline, and baseline entries for files now within budget or deleted.",
@@ -66,22 +66,7 @@ const extensions = new Set([
 ]);
 const paths = options.manifest
   ? readFileSync(resolve(options.manifest), "utf8").split(/\r?\n/)
-  : execFileSync(
-      "rg",
-      [
-        "--files",
-        "--hidden",
-        "-g",
-        "!.git",
-        "-g",
-        "!node_modules",
-        "-g",
-        "!target",
-        "-g",
-        "!dist",
-      ],
-      { cwd: root, encoding: "utf8" },
-    ).split(/\r?\n/);
+  : repositoryFiles(root);
 // These local navigation files are intentionally ignored in this repository.
 if (!options.manifest) paths.push("CLAUDE.md", "AGENTS.md");
 

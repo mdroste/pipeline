@@ -31,6 +31,22 @@ pub(crate) fn cancel(thread: &str, turn: &str) {
     }
 }
 
+/// Stops every tool call except those on `spared` threads: the turns still
+/// running on another connection or runtime. A closed connection uses this, so
+/// its own turns' tools stop, and so do any left from turns that already ended.
+pub(crate) fn cancel_except(spared: &std::collections::HashSet<String>) {
+    cancellations()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(thread, _), sender| {
+            let keep = spared.contains(thread);
+            if !keep {
+                let _ = sender.send(true);
+            }
+            keep
+        });
+}
+
 pub(crate) async fn finish(thread: &str, turn: &str) -> WorkbenchResult<()> {
     cancel(thread, turn);
     let thread = thread.to_owned();
@@ -58,6 +74,7 @@ pub(crate) fn report_capture(
     }
 }
 
+/// Stops every conversation's tool calls. Only quitting does this.
 pub(crate) async fn stop_all() {
     for (_, sender) in cancellations()
         .lock()
@@ -159,6 +176,8 @@ struct Context {
     receipt: String,
     tool: String,
     access: Value,
+    /// A second model's turn, whose access is its own.
+    second: bool,
 }
 enum Admission {
     Run(Context),
@@ -184,6 +203,17 @@ fn access(effective: &EffectiveHarness) -> Value {
 }
 fn offered(effective: &EffectiveHarness, tool: &str) -> bool {
     effective.dynamic_tools.iter().any(|s| s["name"] == tool)
+}
+
+/// The harness the turn would be given now. A second model's turn is read-only
+/// whatever the conversation allows, so it is compared with its own harness,
+/// rebuilt from the conversation's current settings.
+fn harness_now(store: &Store, session: &str, second: bool) -> WorkbenchResult<EffectiveHarness> {
+    if second {
+        super::second::turn_harness(store, session)
+    } else {
+        super::research::resolve_harness(store, session)
+    }
 }
 
 fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
@@ -214,7 +244,8 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
         WorkbenchError::invalid("Tool call does not belong to an active conversation turn")
     })?;
     let saved: EffectiveHarness = serde_json::from_str(&snapshot).map_err(err)?;
-    let current = super::research::resolve_harness(store, &session)?;
+    let second = super::second::marked(&saved);
+    let current = harness_now(store, &session, second)?;
     if access(&saved) != access(&current) || !offered(&saved, tool) || !offered(&current, tool) {
         return Err(WorkbenchError::invalid(
             "This tool is unavailable or conversation access changed; send a new message",
@@ -251,23 +282,26 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
         receipt,
         tool: tool.into(),
         access: access(&saved),
+        second,
     }))
 }
 
-fn active(store: &Store, context: &Context) -> WorkbenchResult<()> {
+/// Refuses a call whose turn ended or whose access changed, and otherwise
+/// returns the harness the turn has now.
+fn active(store: &Store, context: &Context) -> WorkbenchResult<EffectiveHarness> {
     let running: bool = store.connection()?.query_row("SELECT EXISTS(SELECT 1 FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE t.binding_id=?1 AND t.provider_turn_id=?2 AND t.terminal_at IS NULL AND b.retired_at IS NULL)",params![context.binding,context.turn],|r|r.get(0)).map_err(err)?;
     if !running {
         return Err(WorkbenchError::invalid(
             "Conversation stopped or its access changed",
         ));
     }
-    let current = super::research::resolve_harness(store, &context.session)?;
+    let current = harness_now(store, &context.session, context.second)?;
     if access(&current) != context.access || !offered(&current, &context.tool) {
         return Err(WorkbenchError::invalid(
             "Conversation stopped or its access changed",
         ));
     }
-    Ok(())
+    Ok(current)
 }
 
 pub(crate) async fn handle(input: Value) -> WorkbenchResult<Value> {
@@ -276,13 +310,14 @@ pub(crate) async fn handle(input: Value) -> WorkbenchResult<Value> {
     let mut cancel = cancellations()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry((thread, turn))
+        .entry((thread.clone(), turn))
         .or_insert_with(|| watch::channel(false).0)
         .subscribe();
     // Native tool requests can race the turn/start acknowledgement. Wait for
     // the owner to attach the immutable snapshots before admitting any work.
+    // Only this conversation's setup matters; others start on their own.
     let ready = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        while super::runtime::turn_setup_in_progress() {
+        while super::runtime::thread_in_setup(&thread) {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
     });
@@ -315,10 +350,11 @@ async fn execute(context: Context, input: Value) -> WorkbenchResult<Value> {
     if tool.starts_with("project_") {
         let name = tool.to_owned();
         let value = run_store(move |store| {
-            active(&store, &context)?;
-            super::project::assistant_files::call(
+            let turn = active(&store, &context)?;
+            super::project::assistant_files::call_as(
                 &store,
                 &context.session,
+                Some(&turn),
                 &name,
                 &args,
                 &context.receipt,
@@ -352,9 +388,9 @@ async fn execute(context: Context, input: Value) -> WorkbenchResult<Value> {
                 })?
                 .to_owned();
             let value = run_store(move |store| {
-                active(&store,&context)?;
+                let turn = active(&store,&context)?;
                 use base64::Engine as _;
-                let mut saved = super::project::assistant_files::call(&store,&context.session,"project_artifact",&json!({"path":path,"base64":base64::engine::general_purpose::STANDARD.encode(downloaded.bytes)}),&context.receipt)?;
+                let mut saved = super::project::assistant_files::call_as(&store,&context.session,Some(&turn),"project_artifact",&json!({"path":path,"base64":base64::engine::general_purpose::STANDARD.encode(downloaded.bytes)}),&context.receipt)?;
                 saved["sourceUrl"] = json!(downloaded.url);
                 saved["mime"] = json!(downloaded.mime);
                 saved["retrievedAt"] = json!(chrono::Utc::now().to_rfc3339());

@@ -603,13 +603,16 @@ pub(super) fn validate_bundle_profiles(
     Ok(validated)
 }
 
+/// What to restore, and each built-in moved to a copy as (built-in ID, copy ID).
+pub(super) type RestoredAsCopies = (Vec<BundleRestore>, Vec<(String, String)>);
+
 /// Keep built-ins as shipped when a backup is restored. A backup's stock copy
 /// of one is left out; a customized one is restored as a design of its own,
 /// under a free ID. Returns what to restore and each built-in moved to a copy.
 pub(super) fn builtins_restored_as_copies(
     validated: Vec<BundleRestore>,
     dir: &Path,
-) -> Result<(Vec<BundleRestore>, Vec<(String, String)>), String> {
+) -> Result<RestoredAsCopies, String> {
     let mut taken: std::collections::HashSet<String> =
         validated.iter().map(|(id, _, _)| id.clone()).collect();
     let mut restore = Vec::with_capacity(validated.len());

@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   pendingRequests: vi.fn(),
   connectCodex: vi.fn(),
   accountState: vi.fn(),
-  activeTurn: vi.fn(),
+  activeTurns: vi.fn(),
   listSessions: vi.fn(),
   conversationSnapshot: vi.fn(),
   sessionSnapshot: vi.fn(),
@@ -64,7 +64,7 @@ beforeEach(() => {
   mocks.pendingRequests.mockResolvedValue([]);
   mocks.connectCodex.mockResolvedValue({});
   mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   mocks.listSessions.mockImplementation(async () => ({
     sessions: [snapshot.session],
   }));

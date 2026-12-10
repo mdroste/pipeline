@@ -7,6 +7,8 @@ mod drive;
 #[cfg(test)]
 use crate::agent_runtime::api::streaming;
 #[cfg(test)]
+mod concurrency_tests;
+#[cfg(test)]
 mod streaming_tests;
 #[cfg(test)]
 mod tests;
@@ -41,9 +43,10 @@ struct Running {
     turn: String,
     cancel: watch::Sender<bool>,
 }
-static RUNNING: OnceLock<Mutex<Option<Running>>> = OnceLock::new();
-fn running() -> &'static Mutex<Option<Running>> {
-    RUNNING.get_or_init(|| Mutex::new(None))
+/// The running API turns: at most one for each conversation.
+static RUNNING: OnceLock<Mutex<Vec<Running>>> = OnceLock::new();
+fn running() -> &'static Mutex<Vec<Running>> {
+    RUNNING.get_or_init(Default::default)
 }
 
 pub(crate) fn error(message: impl Into<String>) -> RuntimeCommandError {
@@ -150,10 +153,12 @@ pub(crate) async fn submit(
     }
     let session = request.session_id.clone();
     let text = request.text.clone();
+    let keeps_draft = request.keeps_draft();
+    let second = request.second.clone();
     let prompt = run_store(move |store| {
         Ok(format!(
             "{}\n\nCurrent user message:\n{text}",
-            super::history::recent_context(&store, &session)?
+            super::history::turn_context(&store, &session, second.as_ref())?
         ))
     })
     .await?;
@@ -217,13 +222,16 @@ pub(crate) async fn submit(
     turn.item(&app, "user", "userMessage", &request.text)
         .await
         .map_err(error)?;
-    super::runtime::accept_local_turn(epoch, &thread, &id);
+    super::runtime::accept_local_turn(&request.session_id, epoch, &thread, &id);
     let (cancel, receiver) = watch::channel(false);
-    *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(Running {
-        thread: thread.clone(),
-        turn: id.clone(),
-        cancel,
-    });
+    running()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(Running {
+            thread: thread.clone(),
+            turn: id.clone(),
+            cancel,
+        });
     let task_turn = turn.clone();
     let meter = crate::usage_allowance::current();
     let original = request.text.clone();
@@ -275,7 +283,10 @@ pub(crate) async fn submit(
         };
         completion
             .publish(&app, event, || {
-                *running().lock().unwrap_or_else(|e| e.into_inner()) = None;
+                running()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|r| !(r.thread == thread && r.turn == id));
             })
             .await;
         if status == "completed" && !automated {
@@ -287,7 +298,7 @@ pub(crate) async fn submit(
             );
         }
     });
-    let draft_cleared = if automated {
+    let draft_cleared = if automated || keeps_draft {
         false
     } else {
         let session = request.session_id;
@@ -309,15 +320,15 @@ pub(crate) async fn submit(
 pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::RequestError> {
     let state = running().lock().unwrap_or_else(|e| e.into_inner());
     let active = state
-        .as_ref()
-        .filter(|r| r.thread == thread && r.turn == turn)
+        .iter()
+        .find(|r| r.thread == thread && r.turn == turn)
         .ok_or_else(|| super::codex::RequestError::invalid("This API turn is no longer active"))?;
     let _ = active.cancel.send(true);
     Ok(())
 }
 
 pub(crate) async fn shutdown() {
-    if let Some(active) = running().lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    for active in running().lock().unwrap_or_else(|e| e.into_inner()).iter() {
         let _ = active.cancel.send(true);
     }
     // Give the worker time to cancel tools and persist interruption.
@@ -325,7 +336,7 @@ pub(crate) async fn shutdown() {
         if running()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .is_none()
+            .is_empty()
         {
             break;
         }
@@ -350,7 +361,7 @@ pub(crate) fn reconcile(store: Store, session: String) -> WorkbenchResult<bool> 
     };
     // Submission records the turn before installing its process owner. Check
     // setup after the snapshot so a newly recorded turn cannot look abandoned.
-    if super::runtime::turn_setup_in_progress() {
+    if super::runtime::turn_in_setup(&session) {
         return Ok(true);
     }
     for turn in snapshot
@@ -362,8 +373,8 @@ pub(crate) fn reconcile(store: Store, session: String) -> WorkbenchResult<bool> 
             continue;
         };
         if owner
-            .as_ref()
-            .is_some_and(|r| r.thread == binding.provider_thread_id && &r.turn == id)
+            .iter()
+            .any(|r| r.thread == binding.provider_thread_id && &r.turn == id)
         {
             continue;
         }

@@ -24,7 +24,7 @@ import {
   unsavedTurnText,
   type TurnText,
 } from "./turnText";
-import { useActiveTurn } from "./useActiveTurn";
+import { turnIn, useActiveTurn } from "./useActiveTurn";
 import type {
   ActiveTurn,
   WorkbenchEvent,
@@ -42,7 +42,7 @@ import type {
   FileChanges,
 } from "./conversationRuntimeTypes";
 
-const readActiveTurn = () => runtimeClient.activeTurn();
+const readActiveTurns = () => runtimeClient.activeTurns();
 
 /** One identity owner for hydration, submission acknowledgement and terminal events. */
 function useConversationState(
@@ -76,11 +76,27 @@ function useConversationState(
   // a conversation the researcher has since left.
   const [submissionOwner, setSubmissionOwner] =
     useState<SubmissionOwner | null>(null);
-  const { activeTurn, refreshActiveTurn, observeActiveTurn } =
-    useActiveTurn(readActiveTurn);
+  const { activeTurns, refreshActiveTurn, observeActiveTurn } =
+    useActiveTurn(readActiveTurns);
+  const activeTurnsRef = useRef(activeTurns);
+  activeTurnsRef.current = activeTurns;
   const sessionRef = useRef(sessionId);
   const snapshotRef = useRef(snapshot);
+  // The page's newest send, which may be in a conversation since left.
   const submissionRef = useRef<PendingSubmission | null>(null);
+  // Earlier sends still running in other conversations, one for each. Each
+  // conversation has its own response, so a new send never waits for them.
+  const backgroundSendsRef = useRef(new Map<string, PendingSubmission>());
+  /** The send this page is following in one conversation, if any. */
+  const submissionIn = useCallback(
+    (id: string | null | undefined) =>
+      !id
+        ? null
+        : submissionRef.current?.sessionId === id
+          ? submissionRef.current
+          : (backgroundSendsRef.current.get(id) ?? null),
+    [],
+  );
   const activeRef = useRef(active);
   const submittingRef = useRef(false);
   const completedTurnsRef = useRef(new Map<string, TurnEnd>());
@@ -90,7 +106,8 @@ function useConversationState(
   const streamBufferRef = useRef("");
   const streamFlushRef = useRef<number | null>(null);
   const streamItemRef = useRef<string | null>(null);
-  const turnTextRef = useRef<TurnText | null>(null);
+  // The answer so far of each running turn, by turn, with its connection.
+  const turnTextRef = useRef(new Map<string, TurnText & { epoch?: unknown }>());
   sessionRef.current = sessionId;
   snapshotRef.current = snapshot;
   activeRef.current = active;
@@ -137,9 +154,9 @@ function useConversationState(
       const editRevision = draftEditRevision.current;
       const initialize = snapshotRef.current?.session.id !== selectedSession;
       let next: ConversationSnapshot;
-      let hostTurn: ActiveTurn | null | undefined;
+      let hostTurns: ActiveTurn[] | undefined;
       try {
-        [next, hostTurn] = await Promise.all([
+        [next, hostTurns] = await Promise.all([
           conversationClient.conversationSnapshot(selectedSession),
           refreshActiveTurn(),
         ]);
@@ -178,12 +195,12 @@ function useConversationState(
       } catch {
         /* Optional recovery cache. */
       }
-      const turnHere =
-        hostTurn?.sessionId === selectedSession ? hostTurn : null;
+      const turnHere = turnIn(hostTurns, selectedSession);
       // A send whose page closed before its acknowledgement. Its text is still
       // the saved draft, and offering that again would let it be sent twice.
       if (
         !submissionRef.current &&
+        !submissionIn(selectedSession) &&
         turnHere?.composer &&
         turnHere.setup &&
         !turnHere.turnId
@@ -196,10 +213,12 @@ function useConversationState(
         submittingRef.current = true;
         setSubmissionOwner({ sessionId: selectedSession, threadId: null });
       }
-      const owner = submissionRef.current;
-      const pendingHere = owner?.sessionId === selectedSession;
+      const owner = submissionIn(selectedSession);
+      const pendingHere = owner !== null;
       setPendingUser(
-        pendingHere && !transcriptHasPrompt(next, owner) ? owner.text : null,
+        pendingHere && !owner.quiet && !transcriptHasPrompt(next, owner)
+          ? owner.text
+          : null,
       );
       setSubmitting(pendingHere && !owner.turnId);
       const inProgress = [...next.turns]
@@ -221,7 +240,10 @@ function useConversationState(
         draftOwedRef.current = null;
         setDraft(
           // Local text written after dispatch is a follow-up, not the sent prompt.
-          recoveredDraft ?? (pendingHere || sentHere ? "" : next.session.draft),
+          recoveredDraft ??
+            ((pendingHere && !owner.keepDraft) || sentHere
+              ? ""
+              : next.session.draft),
         );
       }
       const overrides = next.session.overrides;
@@ -242,15 +264,15 @@ function useConversationState(
       setActive(running);
       // The answer so far, including what arrived while this conversation was
       // not on screen. Only the part the transcript doesn't show yet stays live.
-      const said = turnTextRef.current;
-      if (running && said?.turnId === running.turnId) {
+      const said = running && turnTextRef.current.get(running.turnId);
+      if (running && said) {
         const { text, itemId } = unsavedTurnText(said, next.items);
         clearStream();
         streamItemRef.current = itemId;
         setStream(text);
       }
     },
-    [clearStream, refreshActiveTurn, setStream],
+    [clearStream, refreshActiveTurn, setStream, submissionIn],
   );
 
   // Refresh records without replacing the composer draft.
@@ -360,12 +382,15 @@ function useConversationState(
     setWarnings,
     submissionOwner,
     setSubmissionOwner,
-    activeTurn,
+    activeTurns,
+    activeTurnsRef,
     refreshActiveTurn,
     observeActiveTurn,
     sessionRef,
     snapshotRef,
     submissionRef,
+    backgroundSendsRef,
+    submissionIn,
     activeRef,
     submittingRef,
     completedTurnsRef,

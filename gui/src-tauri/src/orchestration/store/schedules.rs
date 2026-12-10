@@ -5,15 +5,15 @@ use super::{
 use crate::orchestration::{state::Progress, triggers::Trigger};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
-struct ScheduleRow {
-    id: String,
-    revision: i64,
-    due: Option<i64>,
+pub(super) struct ScheduleRow {
+    pub(super) id: String,
+    pub(super) revision: i64,
+    pub(super) due: Option<i64>,
     enabled: bool,
-    body: String,
+    pub(super) body: String,
 }
 
-fn schedule_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
+pub(super) fn schedule_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
     Ok(ScheduleRow {
         id: row.get(0)?,
         revision: row.get(1)?,
@@ -26,6 +26,7 @@ fn schedule_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
 impl Store {
     pub fn save_schedule(&self, mut schedule: Schedule, expected: Option<i64>) -> Result<Schedule> {
         schedule.trigger.validate()?;
+        super::schedule_events::in_project(&schedule.trigger, &schedule.scope)?;
         crate::orchestration::definition::validate(&schedule.chain)?;
         if !schedule.trigger.recurring() {
             return Err("Use a delayed task for one-time starts".into());
@@ -51,6 +52,7 @@ impl Store {
         if run.state != "draft" || !trigger.recurring() {
             return Err("Only a recurring draft can create a schedule".into());
         }
+        super::schedule_events::in_project(&trigger, &run.scope)?;
         let schedule = Schedule {
             id: run.id.clone(),
             revision: 0,
@@ -63,6 +65,7 @@ impl Store {
             trigger,
             created_at: now(),
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+            pending_event: None,
         };
         let mut c = self.connection()?;
         let tx = c
@@ -150,7 +153,7 @@ impl Store {
         Ok(schedules)
     }
 
-    fn decode_schedule(&self, row: &ScheduleRow) -> Result<Option<Schedule>> {
+    pub(super) fn decode_schedule(&self, row: &ScheduleRow) -> Result<Option<Schedule>> {
         let decoded = serde_json::from_str::<Schedule>(&row.body)
             .map_err(err)
             .and_then(|s| {
@@ -238,6 +241,12 @@ impl Store {
             return Ok(());
         } // Keep the overdue cursor as the single coalesced pending occurrence.
         let operation = format!("schedule-{}-{}-{latest}", schedule.id, schedule.revision);
+        // An event schedule's run answers what it waited for, as `event`.
+        let event = schedule.pending_event.take();
+        let mut inputs = schedule.inputs.clone();
+        if let Some(event) = &event {
+            inputs["event"] = event.input();
+        }
         let run = TaskRun {
             id: id(),
             mission_id: None,
@@ -247,7 +256,7 @@ impl Store {
             reason: None,
             chain: schedule.chain.clone(),
             scope: schedule.scope.clone(),
-            inputs: schedule.inputs.clone(),
+            inputs,
             progress: Progress::default(),
             created_at: time,
             updated_at: time,
@@ -259,6 +268,13 @@ impl Store {
         let inserted=tx.execute("INSERT OR IGNORE INTO occurrences(schedule_id,activation,at,run_id,disposition) VALUES(?1,?2,?3,?4,'queued')",params![schedule.id,schedule.revision,latest,run.id]).map_err(err)?;
         if inserted > 0 {
             insert_run(&tx, &run, &operation, &hash(&(&schedule.chain, latest))?)?;
+            if let Some(event) = &event {
+                tx.execute(
+                    "INSERT INTO events(run_id,at,kind,detail) VALUES(?1,?2,'event',?3)",
+                    params![run.id, time, event.summary],
+                )
+                .map_err(err)?;
+            }
             if latest != first {
                 tx.execute("INSERT OR IGNORE INTO occurrences(schedule_id,activation,at,disposition) VALUES(?1,?2,?3,'coalesced')",params![schedule.id,schedule.revision,first]).map_err(err)?;
             }

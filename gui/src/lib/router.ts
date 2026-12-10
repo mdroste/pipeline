@@ -41,6 +41,8 @@ export type AppRoute =
       destination?: string;
       /** Open this conversation on entry. */
       sessionId?: string;
+      /** Scroll that conversation to this message, as a search result does. */
+      messageId?: string;
       /** Open this project file on entry, at this PDF page. */
       file?: string;
       filePage?: number;
@@ -125,6 +127,8 @@ export function serializeRoute(route: AppRoute): string {
       if (route.destination) query.set("dest", route.destination);
       if (route.surface) query.set("surface", route.surface);
       if (route.sessionId) query.set("session", route.sessionId);
+      if (route.sessionId && route.messageId)
+        query.set("message", route.messageId);
       if (route.file) query.set("file", route.file);
       if (route.revisionId) query.set("revision", route.revisionId);
       if (route.noteId) query.set("note", route.noteId);
@@ -221,6 +225,9 @@ export function parseRoute(
             ? { surface: query.get("surface") as WorkspaceSurface }
             : {}),
           ...(query.get("session") ? { sessionId: query.get("session")! } : {}),
+          ...(query.get("session") && query.get("message")
+            ? { messageId: query.get("message")! }
+            : {}),
           ...(query.get("file") ? { file: query.get("file")! } : {}),
           ...(query.get("revision")
             ? { revisionId: query.get("revision")! }
@@ -444,6 +451,12 @@ export function restoreRoute(
     }
   };
   const parsed = parseRoute(read(ROUTE_STORAGE_KEY));
+  if (parsed?.page === "workspace" && parsed.messageId) {
+    // A search result's message belongs to that visit. A relaunch reopens the
+    // conversation where it ends.
+    const { messageId: _visited, ...conversation } = parsed;
+    return conversation;
+  }
   if (parsed)
     return NOT_RESTORED.includes(parsed.page) ? { page: "home" } : parsed;
   // Legacy key from builds that only remembered four pages.

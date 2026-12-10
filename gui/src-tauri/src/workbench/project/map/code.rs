@@ -1,12 +1,16 @@
 //! What each script writes, reads and runs, from the paths in its text.
 
-use super::expr::{self, Vars, WILD};
+use super::expr::{self, Layered, Scope, Vars, WILD};
 use super::paths;
 use super::tex::{clip, regex};
 use super::{Coverage, Folder, Marker, Skipped, MAX_CODE_FILES, MAX_SOURCE_BYTES};
 use regex::Regex;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+
+/// The most `TODO` and similar markers a reading lists.
+const MAX_MARKERS: usize = 500;
 
 /// How much of a script's path is known.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,7 +56,7 @@ pub(super) fn language(path: &str) -> Option<&'static str> {
 }
 
 /// Folders that hold other people's code.
-fn vendored(path: &str) -> bool {
+pub(super) fn vendored(path: &str) -> bool {
     path.split('/').any(|part| {
         matches!(
             part.to_ascii_lowercase().as_str(),
@@ -107,7 +111,12 @@ fn shape(template: &str) -> Option<Shape> {
 
 fn target(text: &str, at: usize, statement: &str, template: &str) -> Option<Target> {
     Some(Target {
-        line: 1 + text[..at.min(text.len())].matches('\n').count(),
+        // Counted in bytes: an offset that lands inside a character must not
+        // stop the reading.
+        line: 1 + text.as_bytes()[..at.min(text.len())]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count(),
         statement: clip(
             &statement.split_whitespace().collect::<Vec<_>>().join(" "),
             160,
@@ -268,6 +277,14 @@ fn called(full: &str, names: &[&str]) -> bool {
     })
 }
 
+/// Whether a template is run-time parts alone, or such parts divided, as
+/// arithmetic like `rate = a / b` reads. Neither names a path.
+fn unknowns_only(value: &str) -> bool {
+    value
+        .split('/')
+        .all(|part| !part.is_empty() && part.chars().all(|c| c == WILD))
+}
+
 /// Path variables a file assigns. A name given two different values is left
 /// out: which one applies depends on the run.
 fn assignments(text: &str, shared: &Vars) -> Vars {
@@ -275,12 +292,11 @@ fn assignments(text: &str, shared: &Vars) -> Vars {
     let mut varied: Vec<String> = Vec::new();
     for found in assignment().captures_iter(text) {
         let name = &found[1];
-        let mut known = shared.clone();
-        known.extend(vars.clone());
-        let Some(value) = expr::template(&found[2], &known) else {
+        // The file's own earlier values come before the shared ones.
+        let Some(value) = expr::template(&found[2], &Layered(&vars, shared)) else {
             continue;
         };
-        if value.chars().all(|c| c == WILD) || value.len() > 300 {
+        if value.is_empty() || unknowns_only(&value) || value.len() > 300 {
             continue;
         }
         match vars.get(name) {
@@ -296,7 +312,7 @@ fn assignments(text: &str, shared: &Vars) -> Vars {
     vars
 }
 
-fn scan_calls(text: &str, vars: &Vars, scan: &mut ScriptScan) {
+fn scan_calls(text: &str, vars: &dyn Scope, scan: &mut ScriptScan) {
     for found in call().captures_iter(text) {
         let name = found.get(1).expect("group").as_str();
         let open = found.get(0).expect("match").end() - 1;
@@ -436,7 +452,9 @@ fn stata_statements(text: &str) -> Vec<(usize, String)> {
             continue;
         }
         let continues = line.contains(CONTINUES);
-        let piece = line.replace(CONTINUES, " ");
+        // A statement is one line to the patterns, whose `.` stops at a line
+        // break. Each byte keeps its place, so offsets into it still hold.
+        let piece = line.replace([CONTINUES, '\n'], " ");
         let (at, mut joined) = pending.take().unwrap_or((start, String::new()));
         joined.push_str(&piece);
         if continues {
@@ -444,11 +462,15 @@ fn stata_statements(text: &str) -> Vec<(usize, String)> {
         } else if semicolons {
             let mut parts: Vec<&str> = joined.split(';').collect();
             let last = parts.pop().unwrap_or("");
+            // Each statement starts where its own text does, not where its
+            // group began.
+            let mut from = at;
             for part in parts {
-                statements.push((at, part.to_owned()));
+                statements.push((from, part.to_owned()));
+                from += part.len() + 1;
             }
             if !last.trim().is_empty() {
-                pending = Some((at, last.to_owned()));
+                pending = Some((from, last.to_owned()));
             }
         } else {
             statements.push((at, joined));
@@ -509,7 +531,7 @@ fn stata_forms() -> &'static StataForms {
 
 /// A Stata token as a template: quotes removed, known macros written out and
 /// unknown ones made wildcards.
-fn stata_template(token: &str, vars: &Vars) -> String {
+fn stata_template(token: &str, vars: &dyn Scope) -> String {
     let token = token
         .trim()
         .trim_start_matches("`\"")
@@ -528,7 +550,7 @@ fn stata_template(token: &str, vars: &Vars) -> String {
         }
         end
     };
-    let put = |out: &mut String, name: &str| match vars.get(name) {
+    let put = |out: &mut String, name: &str| match vars.value(name) {
         Some(value) => out.push_str(value),
         None => out.push(WILD),
     };
@@ -588,9 +610,8 @@ fn stata_macros(statements: &[(usize, String)], shared: &Vars) -> Vars {
         } else {
             found[2].to_owned()
         };
-        let mut known = shared.clone();
-        known.extend(vars.clone());
-        let value = stata_template(value, &known);
+        // The file's own earlier values come before the shared ones.
+        let value = stata_template(value, &Layered(&vars, shared));
         if value.chars().all(|c| c == WILD) {
             continue;
         }
@@ -639,7 +660,7 @@ fn stata_default(command: &str, template: String) -> String {
     format!("{template}.{extension}")
 }
 
-fn scan_stata(text: &str, statements: &[(usize, String)], vars: &Vars, scan: &mut ScriptScan) {
+fn scan_stata(text: &str, statements: &[(usize, String)], vars: &dyn Scope, scan: &mut ScriptScan) {
     let forms = stata_forms();
     for (at, statement) in statements {
         let prefix = stata_prefix()
@@ -691,7 +712,7 @@ fn marker_pattern() -> &'static Regex {
 /// and the one with comments blanked.
 fn markers(path: &str, raw: &str, blanked: &str, found: &mut Vec<Marker>) {
     for (number, (raw_line, code_line)) in raw.lines().zip(blanked.lines()).enumerate() {
-        if found.len() >= 500 {
+        if found.len() >= MAX_MARKERS {
             return;
         }
         let Some(mark) = marker_pattern().captures(raw_line) else {
@@ -707,7 +728,7 @@ fn markers(path: &str, raw: &str, blanked: &str, found: &mut Vec<Marker>) {
             text: clip(mark[2].trim().trim_end_matches("*/").trim(), 160),
             path: path.to_owned(),
             line: number + 1,
-            section: None,
+            ..Marker::default()
         });
     }
 }
@@ -723,7 +744,9 @@ struct Source {
 /// Read every script. Path variables are gathered first, so that a path set
 /// in one file, such as a `globals.do`, is known in the others.
 pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
-    let mut sources = Vec::new();
+    // The files are chosen in order, since each limit counts the files before
+    // it; the work on each file is then done on several threads at once.
+    let mut chosen: Vec<(String, &'static str, String)> = Vec::new();
     let mut bytes = 0u64;
     for file in folder.files {
         let Some(language) = language(&file.path) else {
@@ -741,7 +764,7 @@ pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
             }
             continue;
         }
-        if sources.len() >= MAX_CODE_FILES || bytes > 64 * 1024 * 1024 {
+        if chosen.len() >= MAX_CODE_FILES || bytes > 64 * 1024 * 1024 {
             coverage.complete = false;
             break;
         }
@@ -749,24 +772,43 @@ pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
             continue;
         };
         bytes += raw.len() as u64;
-        let code = match language {
-            "stata" => stata_without_comments(&raw),
-            "matlab" => expr::without_comments(&raw, b'%'),
-            _ => expr::without_comments(&raw, b'#'),
+        // A Quarto or R Markdown file is the script its chunks make up, in
+        // the language most of them are written in. One with no chunk that
+        // runs is text, not code.
+        let (language, raw) = if super::quarto::is_source(&file.path) {
+            match super::chunks::code(&raw) {
+                Some(chunks) => chunks,
+                None => continue,
+            }
+        } else {
+            (language, raw)
         };
-        let statements = if language == "stata" {
+        chosen.push((file.path.clone(), language, raw));
+    }
+    let prepared = each(&chosen, |(_, language, raw)| {
+        let code = match *language {
+            "stata" => stata_without_comments(raw),
+            "matlab" => expr::without_comments(raw, b'%'),
+            _ => expr::without_comments(raw, b'#'),
+        };
+        let statements = if *language == "stata" {
             stata_statements(&code)
         } else {
             Vec::new()
         };
-        sources.push(Source {
-            path: file.path.clone(),
+        (code, statements)
+    });
+    let sources: Vec<Source> = chosen
+        .into_iter()
+        .zip(prepared)
+        .map(|((path, language, raw), (code, statements))| Source {
+            path,
             language,
             raw,
             code,
             statements,
-        });
-    }
+        })
+        .collect();
     coverage.code_files = sources.len();
 
     // Variables every file of a language can see: those given one value
@@ -774,12 +816,14 @@ pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
     let mut shared: HashMap<&'static str, Vars> = HashMap::new();
     let mut varied: HashMap<&'static str, Vec<String>> = HashMap::new();
     let empty = Vars::new();
-    for source in &sources {
-        let own = if source.language == "stata" {
+    let owns = each(&sources, |source| {
+        if source.language == "stata" {
             stata_macros(&source.statements, &empty)
         } else {
             assignments(&source.code, &empty)
-        };
+        }
+    });
+    for (source, own) in sources.iter().zip(owns) {
         let known = shared.entry(source.language).or_default();
         for (name, value) in own {
             // Stata locals end with their file.
@@ -804,8 +848,7 @@ pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
         }
     }
 
-    let mut scan = Scan::default();
-    for source in &sources {
+    let read = each(&sources, |source| {
         let known = shared.get(source.language).unwrap_or(&empty);
         let mut script = ScriptScan {
             path: source.path.clone(),
@@ -816,16 +859,63 @@ pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
         };
         if source.language == "stata" {
             // A second pass lets a path build on a shared one.
-            let mut vars = known.clone();
-            vars.extend(stata_macros(&source.statements, known));
+            let own = stata_macros(&source.statements, known);
+            let vars = Layered(&own, known);
             scan_stata(&source.code, &source.statements, &vars, &mut script);
         } else {
-            let mut vars = known.clone();
-            vars.extend(assignments(&source.code, known));
+            let own = assignments(&source.code, known);
+            let vars = Layered(&own, known);
             scan_calls(&source.code, &vars, &mut script);
         }
-        markers(&source.path, &source.raw, &source.code, &mut scan.markers);
+        let mut found = Vec::new();
+        markers(&source.path, &source.raw, &source.code, &mut found);
+        (script, found)
+    });
+    let mut scan = Scan::default();
+    for (script, found) in read {
         scan.scripts.push(script);
+        // At most `MAX_MARKERS` in all, the first files' first.
+        let room = MAX_MARKERS.saturating_sub(scan.markers.len());
+        scan.markers.extend(found.into_iter().take(room));
     }
     scan
+}
+
+/// `work` done on each item, on as many threads as the computer has cores,
+/// with the results in the items' order.
+fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(items.len());
+    if threads < 2 {
+        return items.iter().map(work).collect();
+    }
+    // Each thread takes the next item, so one long file holds up only one.
+    let next = AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let at = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(at) else {
+                            return done;
+                        };
+                        done.push((at, work(item)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
+    done.sort_unstable_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, result)| result).collect()
 }

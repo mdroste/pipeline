@@ -17,6 +17,7 @@ pub(crate) mod missions;
 pub mod project;
 pub mod release;
 pub mod research;
+pub(crate) mod second;
 pub(crate) mod shell;
 mod shell_policy;
 pub mod store;

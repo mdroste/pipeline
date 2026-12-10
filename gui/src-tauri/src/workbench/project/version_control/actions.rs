@@ -153,19 +153,23 @@ pub struct ActionResult {
     pub notice: Option<String>,
     /// The message of an undone commit, to put back in the commit box.
     pub undone_message: Option<String>,
+    /// Commits a fetch or pull brought to the remote branch, for automations.
+    #[serde(skip)]
+    pub arrived: Option<repository::Arrived>,
 }
 
 #[derive(Default)]
 pub(super) struct Outcome {
     pub(super) notice: Option<String>,
     pub(super) undone_message: Option<String>,
+    pub(super) arrived: Option<repository::Arrived>,
 }
 
 impl Outcome {
     fn notice(text: impl Into<String>) -> Self {
         Self {
             notice: Some(text.into()),
-            undone_message: None,
+            ..Self::default()
         }
     }
 }
@@ -181,6 +185,7 @@ pub fn perform(root: &Path, action: Action) -> WorkbenchResult<ActionResult> {
         state: view(&git)?,
         notice: outcome.notice,
         undone_message: outcome.undone_message,
+        arrived: outcome.arrived,
     })
 }
 
@@ -484,10 +489,14 @@ fn append_lines(path: &Path, lines: &str) -> WorkbenchResult<()> {
 /// Keeps Pipeline's scratch folders out of a commit even when a whole new parent
 /// folder is selected. Git never shares this file with other people.
 fn exclude_scratch(context: &Context<'_>) -> WorkbenchResult<()> {
-    let path = context
-        .git
-        .read_text(&["rev-parse", "--git-path", "info/exclude"])?;
-    let path = context.git.root.join(path.trim());
+    exclude_scratch_with(context.git)
+}
+
+/// Lists Pipeline's scratch folders in the repository's own exclude file, so
+/// a commit made from a terminal or another program leaves them out too.
+pub(super) fn exclude_scratch_with(git: &Git) -> WorkbenchResult<()> {
+    let path = git.read_text(&["rev-parse", "--git-path", "info/exclude"])?;
+    let path = git.root.join(path.trim());
     let current = fs::read(&path).unwrap_or_default();
     let current = String::from_utf8_lossy(&current);
     // Checked line by line: a repository may hold the list from an earlier build.
@@ -815,6 +824,7 @@ fn undo_commit(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     Ok(Outcome {
         notice: Some("Commit undone. Its changes are back in your list.".to_string()),
         undone_message: Some(message.trim().to_string()),
+        arrived: None,
     })
 }
 
@@ -861,7 +871,12 @@ fn fetch(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     let remote = context.remote_name()?;
     context.fetching(&["--quiet", "--prune"], &remote)?;
     context.git.record_fetch(&remote)?;
-    Ok(Outcome::default())
+    let arrived = (context.status.as_ref())
+        .and_then(|before| repository::arrived_since(before, &|args| context.git.read(args)));
+    Ok(Outcome {
+        arrived,
+        ..Outcome::default()
+    })
 }
 
 /// Fetches, then merges as a separate step. Stop can end only the network part,
@@ -880,9 +895,12 @@ fn pull(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     }
     let remote = context.remote_name()?;
     let target = destination_branch(context, &remote, false)?;
-    fetch(context)?;
+    let arrived = fetch(context)?.arrived;
     if context.cancel.load(Ordering::Relaxed) {
-        return Ok(Outcome::notice("Stopped. Nothing was merged."));
+        return Ok(Outcome {
+            arrived,
+            ..Outcome::notice("Stopped. Nothing was merged.")
+        });
     }
     let merged = context
         .git
@@ -897,14 +915,15 @@ fn pull(context: &Context<'_>) -> WorkbenchResult<Outcome> {
             None,
         )
         .map_err(|error| context.explained(error));
-    match merged {
-        Ok(_) => Ok(Outcome::default()),
+    let outcome = match merged {
+        Ok(_) => Outcome::default(),
         // Git stops here on purpose. The page takes over with the conflict list.
-        Err(_) if status::operation(context.git).0.as_deref() == Some("merge") => Ok(
-            Outcome::notice("Some files changed on both sides. Choose what to keep below."),
-        ),
-        Err(error) => Err(error),
-    }
+        Err(_) if status::operation(context.git).0.as_deref() == Some("merge") => {
+            Outcome::notice("Some files changed on both sides. Choose what to keep below.")
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(Outcome { arrived, ..outcome })
 }
 
 fn push(context: &Context<'_>) -> WorkbenchResult<Outcome> {

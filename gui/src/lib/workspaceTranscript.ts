@@ -1,5 +1,13 @@
-import { providerName } from "./workspaceProviders";
-import type { TranscriptItem } from "./workbench/sessionTypes";
+import {
+  assistantLabel,
+  OPINION_REQUEST,
+  secondTurns,
+  type SecondKind,
+} from "./secondModel";
+import type {
+  ConversationTurn,
+  TranscriptItem,
+} from "./workbench/sessionTypes";
 
 /**
  * Messages on screen at once. Opening a conversation costs time in proportion
@@ -38,10 +46,33 @@ export function isMessage(item: TranscriptItem) {
   return item.itemKind.toLowerCase().includes("message");
 }
 
+export function fromResearcher(item: TranscriptItem) {
+  return item.itemKind.toLowerCase().includes("user");
+}
+
+/**
+ * The messages a transcript shows. A request for a second opinion is a button
+ * press, and an independent answer repeats a message already on screen, so
+ * neither turn's saved request is shown as something the researcher wrote.
+ */
+export function shownMessages(
+  items: readonly TranscriptItem[],
+  turns: readonly ConversationTurn[],
+): TranscriptItem[] {
+  const kinds = secondTurns(turns);
+  return items.filter((item) => {
+    if (!isMessage(item)) return false;
+    if (!fromResearcher(item)) return true;
+    const kind: SecondKind | undefined = item.turnId
+      ? kinds.get(item.turnId)
+      : undefined;
+    if (kind === "independent") return false;
+    // Turns older than the snapshot's are known only by the request's text.
+    // A request about a selected passage is shown: it says what was checked.
+    return payloadText(item).trim() !== OPINION_REQUEST;
+  });
+}
+
 export function roleFor(item: TranscriptItem): string {
-  return item.itemKind.toLowerCase().includes("user")
-    ? "You"
-    : item.payload?.runtime === "claude"
-      ? "Claude"
-      : providerName(item.payload?.runtime);
+  return fromResearcher(item) ? "You" : assistantLabel(item.payload?.runtime);
 }

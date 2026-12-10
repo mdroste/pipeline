@@ -5,12 +5,13 @@ import type {
   WorkbenchEvent,
 } from "../../lib/workbench/runtimeTypes";
 import { reportProblem } from "./reportProblem";
+import { turnIn } from "./useActiveTurn";
 import type { WorkspaceConversationRuntime } from "./useWorkspaceConversationRuntime";
 
 export const terminalKey = (epoch: unknown, thread: unknown, turn: unknown) =>
   `${String(epoch)}:${String(thread)}:${String(turn)}`;
 
-/** The host refused a send because a turn held the permit. Names that turn. */
+/** The host refused a send because its conversation was busy. Names the turn. */
 export function busyMessage(
   turn: ActiveTurn | null | undefined,
   sessionId: string,
@@ -46,7 +47,7 @@ function adoptedFailureMessage(failure: { code: string; message: string }) {
 type AdoptionContext = Pick<
   WorkspaceConversationRuntime,
   | "activeRef"
-  | "activeTurn"
+  | "activeTurns"
   | "completedTurnsRef"
   | "draftOwedRef"
   | "hydrate"
@@ -71,7 +72,7 @@ type AdoptionContext = Pick<
  */
 export function useAdoptedSubmission({
   activeRef,
-  activeTurn,
+  activeTurns,
   completedTurnsRef,
   draftOwedRef,
   finishSubmission,
@@ -90,8 +91,8 @@ export function useAdoptedSubmission({
   const failureRef = useRef<{ code: string; message: string } | null>(null);
   useEffect(() => {
     const owner = submissionRef.current;
-    if (!owner?.adopted || activeTurn === undefined) return;
-    const turn = activeTurn?.sessionId === owner.sessionId ? activeTurn : null;
+    if (!owner?.adopted || activeTurns === undefined) return;
+    const turn = turnIn(activeTurns, owner.sessionId);
     const selected = sessionRef.current === owner.sessionId;
     if (turn?.threadId && turn.turnId) {
       const { threadId, turnId, epoch } = turn;
@@ -154,7 +155,7 @@ export function useAdoptedSubmission({
     }
   }, [
     activeRef,
-    activeTurn,
+    activeTurns,
     completedTurnsRef,
     draftOwedRef,
     finishSubmission,

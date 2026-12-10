@@ -59,6 +59,42 @@ export interface FileTable {
   /** Set for a streamed CSV or TSV file, where `totalRows` is the rows read so
    * far. It is the file's total only when `endReached` is true. */
   preview?: TablePreview;
+  /** Missing cells whose code says more than "missing", by row of this page. */
+  missingCodes?: { row: number; column: number; code: string }[];
+  /** For a Stata file: column, then stored value or missing code, then the
+   * label the file gives it. Only values on this page are listed. */
+  valueLabels?: Record<string, Record<string, string>>;
+}
+export interface DataVariable {
+  name: string;
+  label?: string;
+  /** As the file declares it, such as `double`, `str12` or `int64`. */
+  storageType: string;
+  displayFormat?: string;
+  /** The value-label set attached to the variable. */
+  valueLabels?: string;
+}
+export interface ValueLabelSet {
+  name: string;
+  labels: { value: string; label: string }[];
+  /** Entries not listed. */
+  omitted?: number;
+}
+/** What a Stata or Parquet file declares about itself. No values are read. */
+export interface DataDictionary {
+  format: "stata" | "parquet";
+  release?: string;
+  writtenBy?: string;
+  rows: number;
+  /** Every variable in the file, including any past `variables`. */
+  variableCount: number;
+  label?: string;
+  timestamp?: string;
+  variables: DataVariable[];
+  valueLabels: ValueLabelSet[];
+  notes: string[];
+  /** Rows can be read a page at a time through `FileAdapter.table`. */
+  rowsReadable: boolean;
 }
 export interface TablePreview {
   /** Absent at the end of the file, and at a row too long to pass. */
@@ -112,6 +148,8 @@ export interface FileAdapter {
   ) => Promise<FileTable>;
   imagePreview?: (path: string) => Promise<ImagePreview>;
   documentText?: (path: string) => Promise<DocumentText>;
+  /** The variables of a Stata or Parquet file, read without its rows. */
+  dictionary?: (path: string) => Promise<DataDictionary>;
   createFile?: (path: string) => Promise<void>;
   createFolder?: (path: string) => Promise<void>;
   move?: (from: string, to: string) => Promise<void>;
@@ -274,6 +312,12 @@ export function workspaceFileAdapter(scope: WorkspaceFileScope): FileAdapter {
             }),
           documentText: (path: string) =>
             invoke<DocumentText>("workbench_file_document_text", {
+              workspaceId,
+              checkpointId,
+              path,
+            }),
+          dictionary: (path: string) =>
+            invoke<DataDictionary>("workbench_file_dictionary", {
               workspaceId,
               checkpointId,
               path,

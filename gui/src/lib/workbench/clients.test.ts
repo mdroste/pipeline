@@ -108,8 +108,8 @@ describe("Workbench DTO boundary", () => {
     });
     await runtimeClient.pendingRequests();
     expect(invoke).toHaveBeenLastCalledWith("workbench_codex_pending_requests");
-    await runtimeClient.activeTurn();
-    expect(invoke).toHaveBeenLastCalledWith("workbench_active_turn");
+    await runtimeClient.activeTurns();
+    expect(invoke).toHaveBeenLastCalledWith("workbench_active_turns");
     await runtimeClient.reconcileSession("session_fixture");
     expect(invoke).toHaveBeenLastCalledWith(
       "workbench_codex_reconcile_session",

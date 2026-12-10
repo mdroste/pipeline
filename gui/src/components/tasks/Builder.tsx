@@ -627,6 +627,9 @@ export default function Builder({
                   onDirtyChange?.(true);
                   setTrigger(next);
                 }}
+                workspaceId={
+                  sessions.find((s) => s.id === session)?.workspaceId
+                }
               />
             </section>
           </div>

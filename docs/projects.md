@@ -68,23 +68,32 @@ edits**, **Working tree**, and **History**. Choose the project's name in
 the sidebar or desk toolbar to move to another project or open **Project settings**.
 The desk toolbar keeps the project name visible when the sidebar is collapsed. Press
 Command/Ctrl+K, or choose **Search** in the sidebar, to find any project,
-conversation, review, automation, document, note, finding, or file. Choose
-**This project** or **All projects**, then narrow results with **Type**.
+conversation, message, review, automation, document, note, finding, or file.
+Choose **This project** or **All projects**, then narrow results with **Type**.
 Notes and saved findings are searchable by their text. Enter at least two
-characters to search the current captured versions of documents and text files
-in project folders. Content search matches the phrase you type. Results show
+characters to search the current captured versions of documents, text files
+in project folders, and conversation messages. Content search matches the
+phrase you type. Results show
 the surrounding text, project, and document version or file path; opening one
 takes you to its passage, page, or line. Current files are searched even when
 they are absent from the saved file list. Search reads local text and does not
 start extraction, reviews, or models.
 
+**Messages** results come from your messages and the assistant's answers in
+conversations. Each shows the surrounding text, who wrote it, the
+conversation, its project, and the date. Opening one scrolls the conversation
+to that message and marks it for a moment. **All projects** includes
+conversations with no project.
+
 Coverage reports missing captured text, unavailable folders, skipped files,
 and search limits. **Load more matching passages** expands document results;
 narrow the phrase when a document or folder reaches its limit. Findings
-initially cover the newest 50 reviews; **Search older findings** includes more.
+initially cover the newest 50 reviews, and **Search older findings** includes
+more. Messages are searched in the newest conversations first, and **Search
+older messages** reads further back.
 **Search older automations** includes additional saved step automations.
 Step automations retain their project context when opened from search.
-Archived records, older document versions, conversation messages, binary
+Archived records, older document versions, binary
 files, and ignored folders are excluded. **Actions** opens pages or review
 setup; it does not start a review. The layout menu switches
 between **Project only**, **Conversation only**, and
@@ -123,7 +132,8 @@ in your reply, copy it as Markdown or plain text, or remember it as a decision.
 A table, equation, code block, or link inside a message has its own copy menu.
 
 The conversation’s **Outline** searches the messages loaded so far. In a long
-chat, choose **Search older messages** to include the preceding page.
+chat, choose **Search older messages** to include the preceding page. To
+search the messages of every conversation, press Command/Ctrl+K.
 
 **Artifacts** starts collapsed. Use the folder button in the conversation
 header to browse files, or select a file link to preview it beside the chat.
@@ -193,6 +203,46 @@ approvals selector to remove those choices.
 
 To keep the provider, model, thinking, and tool approvals in one menu, turn on
 **Settings → Conversations → Combine model settings in one menu**.
+
+### Ask a second model
+
+A conversation can have a second model from a different connection. It checks
+an answer or takes a message when you ask; it never answers on its own. Choose
+it under **Second model** in the model selector, or the first time you use one
+of the actions below. Below its connection, choose its **Model** and
+**Thinking** level, as for the conversation's own model. **Automatic** uses
+the connection's default model.
+
+- **Second opinion**, under the latest answer, asks the second model to check
+  that answer. Its reply opens with a verdict, then lists what it checked and
+  where, and ends with what it did not check. For an earlier answer,
+  right-click the answer and choose **Second opinion on this answer**. What
+  you have typed in the message box stays there.
+- To check part of an answer, select the passage. **Second opinion** appears
+  beside the selection and asks about that passage alone. The request, with
+  the passage quoted, stays in the conversation, so you can see what was
+  checked.
+- Start a message with **@** to address it. Choose the second model, or
+  **Both**, from the list, or type the name and a space. The message box shows
+  who the message is for; press Backspace at the start, or the **×**, to send
+  to the conversation's own model again. The **@** button in the composer
+  offers the same choice.
+- With **Both**, the conversation's model answers first. The second model then
+  answers the same message without seeing that answer. Keep the conversation
+  open until the first answer finishes.
+- Under a second opinion, **Reply** addresses your next message to the second
+  model, and **Have … respond** asks the conversation's model to accept or
+  dispute each point and revise its answer.
+
+The second model's messages carry its name and a rule at the left. It reads
+the conversation and can open project files, but it cannot change them,
+whatever the conversation's **Access mode**. In a conversation without a
+project folder, it shares the conversation's working folder. Both models see
+every message in the conversation, each labeled with the model that wrote it.
+
+When the conversation's model is **ChatGPT**, its next message after the
+second model has answered starts from Pipeline's saved history instead of
+resuming ChatGPT's own thread, as it does after a provider switch.
 
 ### Add sources
 
@@ -279,16 +329,24 @@ Replies stream as the assistant works. Choose **Stop** to interrupt the turn
 and its tools. API billing after an interruption is explained under
 [API conversations](connections.md#api-conversations).
 
-Pipeline runs one response at a time. If you send a message while another
-conversation or an automation is running, it isn't sent: it stays in the message
-box, and a notice names what's running with a button to open it. A response
-that needs your approval shows the same notice wherever you are in the app.
+Each conversation runs one response at a time, and conversations run side by
+side. You can send in one conversation while others are responding, and an
+automation working in another conversation never holds yours. Each tab and the
+conversation list mark the conversations that are responding, **All activity**
+lists every response that's running, and **Stop** stops only the conversation
+you're in.
+
+If you send a message while a response or an automation is still running in
+the same conversation, it isn't sent: it stays in the message box, and a notice
+says what's running. A response that needs your approval shows a notice
+wherever you are in the app, one for each conversation that's waiting.
 
 ### Queue your next message
 
 While the assistant works, choose **Activity & follow-ups** in the
 conversation menu. Under **Follow-up messages**, write your next message and
-choose **Queue next message**. It's sent only when you choose **Run next**.
+choose **Queue next message**. It's sent only when you choose **Run next**,
+and it waits only for this conversation's response.
 You can queue up to 20 messages, reorder them, or cancel them. If your
 sources or settings change, **Review current context** shows the difference.
 If Pipeline can't tell whether a message was sent, it's marked `attention`.
@@ -304,21 +362,21 @@ without the chat history or edit permission.
 ## Overview
 
 The Overview keeps your research artifacts and next actions close at hand.
-When the attached folder holds a LaTeX paper, it also shows where the paper
-stands, read from the files in the folder.
+When the attached folder holds a paper in LaTeX, Quarto, R Markdown, or Word,
+it also shows where the paper stands, read from the files in the folder.
 
 | Section | What it shows |
 | --- | --- |
-| Status line | The paper's main file, when it was last built, its pages and words, and a count of anything that needs a look. Each count opens its list |
+| Status line | The paper's main file, when it was last built, its pages and words, and a count of anything that needs a look. Each count opens its list. A Quarto or R Markdown paper was last rendered; a Word paper was last saved, by whom, as its document properties say |
 | **Pick up** | The last conversation, the last place in the code, and the last place in the paper, each a tile that opens it. With only one of these, the most recent work and access to recent conversations |
-| **Paper** | The title and authors, then each section with the tables and figures its text discusses, its open items, and who changed it since your last visit. A table or figure kept in a section at the end of the paper is listed under the section that refers to it. A section opens its source. Its tables and figures are named in a few words, such as "Tables 1–3 · Figure 2": choose that to list them, and choose one in the list to open **Tables & figures** |
+| **Paper** | The title and authors, then each section with the tables and figures its text discusses, its open items, and who changed it since your last visit. A table or figure kept in a section at the end of the paper is listed under the section that refers to it. A section opens its source: the editor for TeX, Quarto, and R Markdown at its first line, and the Files viewer for a Word paper, at the top of the document. Its tables and figures are named in a few words, such as "Tables 1–3 · Figure 2": choose that to list them, and choose one in the list to open **Tables & figures** |
 | **Tables & figures** | Up to eight of the paper's tables and figures, in the paper's order, always including those that need a look. Each shows its state and the script line that writes it |
 | **Theory** | For a paper with theorems, lemmas, propositions, or assumptions: each result, what it uses, and what uses it. A proof that relies on a statement edited since your last visit is marked to reread, with **Ask which steps depend on it** |
 | **Checks** | The checks that need a look, then those that hold. **All checks** opens the **Checks** view |
 | **Responses** | For a revision: each referee comment, whether it has a reply, and the sections the change for it touched. Comments with no reply come first |
 | **Working set** | The main paper and pinned or recent documents; **Edit** opens attached source, **Read** opens a saved version, and **Compare** pins that version for comparison |
 | **Attention** | Blockers, proposed decisions, and open tasks; **All items** searches the full loaded list |
-| **Since** your last visit | Who changed what since you were last here: each coauthor, commits on the remote branch not merged yet, you, the assistant, and finished reviews. Changes are named by section, table, and figure; routine build files are left out |
+| **Since** your last visit | Who changed what since you were last here: each coauthor, commits on the remote branch not merged yet, you, the assistant, and finished reviews. Changes are named by section, table, and figure; routine build files are left out. In a Word paper, tracked changes and comments made since are listed by who made them, from what Word records |
 | Repository footer | Local changes and ahead/behind counts as of the last remote fetch |
 
 Use an attention item's menu to **Pin for today** or choose **Later · 24 hours**.
@@ -358,6 +416,12 @@ cites that one's label. Pipeline says what to reread; it doesn't check proofs.
 activity baseline. Returning to a project or leaving it open does not
 acknowledge changes.
 
+A commit counts from when it reached your computer, not from its own date. A
+coauthor's commit made before your last visit and pulled after it is listed as
+new. Names come through the repository's `.mailmap`, so a coauthor who commits
+from two addresses appears once. Commits waiting on the remote that you pushed
+from another computer are listed as yours.
+
 Files and Write share unsaved source text for the same file and working copy.
 Saved snapshots and isolated edit copies stay separate. In Write, choose
 **Review findings beside source** to keep feedback visible; select source text
@@ -369,17 +433,44 @@ Pipeline reads the paper and the code in the attached folder to work out how
 they fit together. Nothing is run, no model is called, and nothing in the
 folder is changed. You don't enter any of it.
 
-- **The paper** is the main TeX file and the files it includes. Pipeline reads
+- **The paper** is the main file and the files it includes. Pipeline reads
   its sections, labels, references, tables, figures, and notes such as `TODO`.
-  Numbers and pages come from the last LaTeX run when its `.aux` file is in
-  the folder. Otherwise tables and figures are numbered in order of appearance.
+  When the project has a saved build, its main file is the paper, in any format.
+  Otherwise Pipeline takes a LaTeX paper first, then a Quarto or R Markdown
+  paper, then a Word document. Among Word documents, a name such as `paper`,
+  `manuscript`, `main`, or `draft` comes first, then the one changed last.
+  - **LaTeX:** the files the main file includes with `\input` and `\include`.
+    Numbers and pages come from the last LaTeX run when its `.aux` file is in
+    the folder. Otherwise tables and figures are numbered in order of
+    appearance.
+  - **Quarto and R Markdown:** the title and authors in the header, the files
+    `{{< include >}}` and knitr `child` documents name, and a book's chapters
+    in `_quarto.yml`. Sections are `#` headings outside code. A code chunk
+    labelled `fig-` or `tbl-`, or with a caption, is a table or figure the
+    paper makes as it renders. An image and a table with a caption are ones
+    too. References are `@fig-`, `@tbl-`, `@sec-`, `@eq-`, `\@ref()`, and
+    `\ref`. A PDF, HTML, or Word file with the paper's name, beside it or in
+    `_output`, `_book`, `_site`, or `docs`, is its last render, not another
+    paper.
+  - **Word:** the title, authors, last save, and page count come from the
+    document properties. Sections come from heading styles, tables and figures
+    from their captions, and references from cross-reference fields. Open
+    comments and tracked changes are read with who made them and when. A Word
+    document's lock file (`~$paper.docx`) is skipped.
+- **Pictures in a Word paper** are copies of files. A picture with exactly the
+  bytes of a file in the folder is that file, and the script that writes the
+  file is the figure's script. A picture named for a file, with the file's
+  format and size in pixels but other bytes, is an earlier copy of it: it is
+  **Older than its file**. A linked picture names its file. A table typed into
+  Word has its cells read, so numbers in the text can be tied to them.
 - **The code** is the Stata, R, Python, Julia, and MATLAB scripts in the
   folder. Pipeline reads the files each script reads and writes, and the order
   a main script runs the others.
 - **Each table and figure** is tied to the script line that writes the file it
   shows. **Path matches** means the script names the same path. **Matched by
   file name** means only the file name agrees. **Matched by a pattern in a
-  loop** means the script builds the name in a loop.
+  loop** means the script builds the name in a loop. **Made by a code chunk of
+  the paper** means a Quarto or R Markdown chunk makes it as the paper renders.
 
 Each table and figure has one state:
 
@@ -391,7 +482,11 @@ Each table and figure has one state:
 | **Not in code** | No script in the folder names the file. It may be made by hand or by a notebook |
 | **File missing** | The paper shows a file that is not in the folder |
 | **Typed in the paper** | The table is written in the paper's own source |
-| **Not compared** | Pipeline could not compare times for this file |
+| **Older than its file** | A Word paper holds an earlier copy of the picture's file. Insert the file again to update it |
+| **Not compared** | Pipeline could not compare times for this file, or a Word picture is stored at another size or in another format than its file |
+
+A table or figure made by a chunk is as new as the paper's last render. It is
+behind when the paper or the data its code reads changed after that render.
 
 Pipeline compares times, not contents. For a file that is committed and
 unchanged since, it uses the time of the commit, so a fresh clone does not
@@ -417,8 +512,8 @@ is right.
 
 | Group | What it checks |
 | --- | --- |
-| **Manuscript** | References that name no label, table and figure files missing from the folder, and notes left in the text |
-| **Results** | Tables and figures older than their code or data, files no script writes, numbers in the text whose table cell changed, and outputs the paper does not show |
+| **Manuscript** | References that name no label, table and figure files missing from the folder, and notes left in the text. In a Word paper, a cross-reference that shows "Error! Reference source not found.", and open comments and tracked changes |
+| **Results** | Tables and figures older than their code or data, files no script writes, numbers in the text whose table cell changed, and outputs the paper does not show. In a Word paper, pictures that are earlier copies of their files |
 | **Replication package** | Paths that only work on one computer, a main script that runs everything, random seeds, and installed packages |
 
 A README and a license file belong to the deposit, not the paper, so the
@@ -426,6 +521,9 @@ Overview does not ask for them. The **Check Package Files** step still does.
 
 Choose a check to see each file and line behind it. **Open** opens the file
 there, and **Show** opens the table or figure.
+
+`pipeline-cli project checks` runs the same checks from a terminal or a CI job;
+see [Check a project folder](cli.md#check-a-project-folder).
 
 **List of tables and programs** is the table a replication README carries,
 filled in from the paper and the code. **Copy as Markdown** copies it. A blank
@@ -473,11 +571,12 @@ to keep it as a handoff note for your next session.
 ### Ask
 
 Press Command/Ctrl+J in a project to ask a question. Type `@` to mention a
-section, table, figure, script, or file of the paper. A mention adds what
-Pipeline read about it, such as the script line that writes a table and the
-sentences that quote it, and attaches its files as sources. **Suggested**
-offers questions drawn from where the project stands, such as a number in the
-text whose table changed. **Jump to** opens a section, table, or file, and
+section, table, figure, script, or file of the paper, or a Stata or Parquet
+file the scripts read or write. A mention adds what Pipeline read about it,
+such as the script line that writes a table and the sentences that quote it,
+and attaches its files as sources. A data file is attached as its dictionary,
+without rows. **Suggested** offers questions drawn from where the project
+stands, such as a number in the text whose table changed. **Jump to** opens a section, table, or file, and
 **Recipes** starts a recipe's instructions. A question opens as a draft in a
 new conversation; nothing is sent until you send it.
 
@@ -543,6 +642,12 @@ are. It ignores the folder's own Git settings, as described under
 [Version control](analysis-and-writing.md#version-control), where you can also
 commit, push, and pull.
 
+If a pull changes a file that an assistant edit waiting for review also
+changes, accepting the edit is refused. Choose **Bring this edit up to date**
+there: Git merges the pulled changes into the edit, and you review the result
+before accepting it. If both changed the same lines, Pipeline shows those
+places and changes nothing.
+
 ## Files
 
 **Files** shows the attached folder as a list on the left. Click a folder to
@@ -575,6 +680,11 @@ For a file larger than 64 KiB, **Ask about this** adds its path, size, and
 modification time without reading the whole file. Select a passage to include
 its contents in the conversation.
 
+For a Stata or Parquet file, **Ask about this** adds the file's dictionary
+instead: its variables, their labels and types, and the number of rows. When an
+assistant reads such a file with its project file tool, it gets the same
+dictionary. Neither includes any rows, so a file of any size works.
+
 Files opens these types:
 
 | Type | What you see |
@@ -584,6 +694,8 @@ Files opens these types:
 | TIFF | The first page, reduced if it is very large |
 | Excel (.xlsx, .xlsm) | A table, 200 rows at a time, with a sheet menu |
 | CSV and TSV | A table of the first 100 rows, exactly as written in the file. **Load more** adds the next 100. Large files open at once, and the row total appears once you reach the end |
+| Stata (.dta) | The number of observations and variables, the dataset's label, and when it was saved. **Variables** lists each variable's name, label, type, display format, and value labels. **Rows** shows the first 100 rows, with **Load more**. Cells show their value labels, and missing values show their code, such as `.a`. A long string (`strL`) shows as **Clipped**. Large files open at once |
+| Parquet | The number of rows, the program that wrote the file, and each column's name and type. Rows are not shown |
 | Jupyter notebooks | Cells and saved outputs. Nothing runs |
 | HTML | The rendered page, with scripts and online content off |
 | Word (.docx) | The text, without the page layout |
@@ -591,7 +703,8 @@ Files opens these types:
 
 Other files show their size, with **Open externally** and **Show in folder**
 (**Show in File Explorer** on Windows, **Show in Finder** on a Mac).
-This includes Stata (.dta) files, which are usually too large to read here.
+So do Stata files saved by releases before Stata 8 and Parquet files with an
+encrypted or damaged footer.
 A changed spreadsheet keeps its worksheet and page if both still exist. If the
 worksheet was removed, Pipeline opens the first one. **Reload table**
 retries a table that could not be read. Choose **Retry playback** if an audio
@@ -718,11 +831,14 @@ pages and start a Review. Files over 64 MB stop the export; turn off
 **Export package…**. Raw data files stay out of a package.
 
 To import, choose **Inspect package…**, then
-**Into a new separate project (default)** or **Merge into this project**.
-For a new project, choose **Choose project folder…** to select its folder on
-this computer.
-**Preview import** shows what's new, identical, or in conflict. Imported
-command runs show their results but never run again.
+**Into a new separate project** or **Merge into this project**. If this
+project imported a package from the same sender project before,
+**Merge into this project** is the default, so a round trip updates your copy
+instead of making a second one. Otherwise a new project is the default. For a
+new project, choose **Choose project folder…** to select its folder on this
+computer.
+**Preview import** shows what's new, updated, identical, or in conflict.
+Imported command runs show their results but never run again.
 
 Decisions stay with the person who made them. Notes and claims the sender
 accepted and evidence the sender confirmed arrive as proposals marked
@@ -730,9 +846,17 @@ accepted and evidence the sender confirmed arrive as proposals marked
 until you accept or confirm them yourself. Accepted edits arrive as history
 and change nothing in your files.
 
-When an incoming item differs from yours, Pipeline keeps your version and
-lists it under **Import conflicts awaiting review**. **Compare** shows both,
-plus the shared earlier version when there is one. Choose **Keep local** or
+Pipeline remembers the version of each item you last shared with a sender.
+If only the sender changed a note or a project item, such as a task, since
+then, the import takes their version as an update. Your old text stays in the
+item's history, and the sender's decisions still arrive as proposals.
+
+Otherwise, when an incoming item differs from yours, Pipeline keeps your
+version and lists it under **Import conflicts awaiting review**. That happens
+when you changed the item yourself, when no shared version is known yet, as
+with the first package back from a coauthor, and always for papers, sources,
+command runs, claims, and evidence. **Compare** shows both, plus the shared
+earlier version when there is one. Choose **Keep local** or
 **Take imported**. Your old text stays in the item's history.
 
 **Create a review design from saved research steps**, on the same page, turns

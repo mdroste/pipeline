@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   reconcileSession: vi.fn(),
   updateSession: vi.fn(),
   sendTurn: vi.fn(),
-  activeTurn: vi.fn(),
+  activeTurns: vi.fn(),
   notify: vi.fn(),
   confirmDialog: vi.fn(),
   deleteSession: vi.fn(),
@@ -87,7 +87,7 @@ beforeEach(() => {
   mocks.pendingRequests.mockResolvedValue([]);
   mocks.connectCodex.mockResolvedValue({});
   mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   mocks.listSessions.mockResolvedValue({
     sessions: [snaps.A.session, snaps.B.session],
   });
@@ -183,7 +183,7 @@ it("reports a refused send after the researcher left its conversation", async ()
     () => new Promise((_resolve, reject) => (refuse = reject)),
   );
   type(result, "Question");
-  let sending!: Promise<void>;
+  let sending!: Promise<unknown>;
   await act(async () => {
     sending = result.current.conversation.send();
   });
@@ -222,7 +222,7 @@ it("keeps an unconfirmed send as a draft after the researcher left its conversat
     () => new Promise((_resolve, reject) => (lose = reject)),
   );
   type(result, "Question");
-  let sending!: Promise<void>;
+  let sending!: Promise<unknown>;
   await act(async () => {
     sending = result.current.conversation.send();
   });

@@ -8,6 +8,7 @@ import {
 } from "../../lib/workspaceSessionState";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { conversationProvider } from "../../lib/workspaceProviders";
+import { savedSecondModel, type SecondChoice } from "../../lib/secondModel";
 import type { WorkspaceConversationState } from "./useWorkspaceConversationRuntime";
 import type { ChatApprovalMode } from "../../lib/workbench/runtimeTypes";
 
@@ -175,11 +176,52 @@ export function useWorkspaceSessionPersistence({
     });
   };
 
+  // A send waits for this save, so choosing a second model and asking it can
+  // be one click.
+  const saveSecondModel = (next: SecondChoice | null) => {
+    const selectedSession = sessionRef.current;
+    if (!selectedSession) return;
+    const pending = sessionWriteRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        const latest =
+          await conversationClient.sessionSnapshot(selectedSession);
+        const updated = await conversationClient.updateSession({
+          sessionId: latest.session.id,
+          expectedRevision: latest.session.revision,
+          operationId: newOperation("second-model"),
+          overrides: {
+            ...latest.session.overrides,
+            secondModel: savedSecondModel(next),
+          },
+        });
+        if (sessionRef.current === selectedSession)
+          setSnapshot((old) =>
+            mergeSessionSnapshot(old, {
+              ...latest,
+              session: updated.record,
+              sequence: updated.sequence,
+            }),
+          );
+      });
+    sessionWriteRef.current = pending;
+    selectionSaveRef.current = pending;
+    void pending.catch((cause) => {
+      if (selectionSaveRef.current === pending)
+        selectionSaveRef.current = Promise.resolve();
+      if (sessionRef.current === selectedSession)
+        setError(
+          `The second model could not be saved: ${workbenchErrorMessage(cause)}. Choose it again to retry.`,
+        );
+    });
+  };
+
   return {
     persistDraft,
     editDraft,
     saveCurrentDraft,
     saveSelection,
+    saveSecondModel,
     selectionSaveRef,
     draftSaveRef,
   };

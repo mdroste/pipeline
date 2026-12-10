@@ -37,6 +37,54 @@ fn asking_about_a_large_source_captures_metadata_without_reading_it() {
 }
 
 #[test]
+fn asking_about_a_data_file_captures_its_dictionary_and_no_rows() {
+    let f = fixture();
+    fs::write(
+        f.root.join("survey.dta"),
+        crate::workbench::data::stata_fixture(),
+    )
+    .unwrap();
+    fs::write(
+        f.root.join("panel.parquet"),
+        crate::workbench::data::parquet_fixture(),
+    )
+    .unwrap();
+    fs::write(f.root.join("notes.dta"), "plain text").unwrap();
+    let ask = |path: &str| {
+        capture_context(
+            &f.store,
+            &f.ws,
+            SourceContextRequest {
+                path: path.into(),
+                checkpoint_id: None,
+                expected_hash: None,
+                selection: None,
+            },
+            path,
+        )
+        .unwrap()
+    };
+    let stata = ask("survey.dta");
+    assert_eq!(
+        stata.body["dataDictionary"],
+        json!({"format":"stata","rows":4,"variables":7})
+    );
+    assert_eq!(stata.body["fileHash"], Value::Null);
+    assert!(stata.body["basis"].as_str().unwrap().ends_with("no rows"));
+    let text = stata.body["text"].as_str().unwrap();
+    assert!(text.contains("Observations: 4\nVariables: 7\n"));
+    assert!(text.contains("sexlbl: 1 = Male; 2 = Female; .a = Refused\n"));
+    assert!(!stata.body.to_string().contains("1234.5"));
+    let parquet = ask("panel.parquet");
+    assert_eq!(parquet.body["dataDictionary"]["rows"], 3);
+    assert!(!parquet.body.to_string().contains("SECRET"));
+    // A file whose dictionary cannot be read is captured like any other file.
+    let plain = ask("notes.dta");
+    assert_eq!(plain.body["text"], "plain text");
+    assert!(plain.body.get("dataDictionary").is_none());
+}
+
+#[test]
 fn source_context_preserves_exact_bytes_and_refuses_changed_files() {
     let f = fixture();
     fs::write(f.root.join("main.tex"), "α beta").unwrap();

@@ -141,6 +141,8 @@ export interface ExchangeInspection {
   externalReferences: number;
   limitations: string[];
   ownExport: boolean;
+  /** Projects that already imported a package from the same sender project. */
+  importedInto: string[];
 }
 export type ExchangeTarget =
   | { kind: "newWorkspace"; name: string; root: string | null }
@@ -156,6 +158,8 @@ export interface ExchangeImportPreview {
   targetWorkspaceId: string | null;
   new: number;
   identical: number;
+  /** Changed only by the sender since the version both last shared. */
+  updated: number;
   remapped: number;
   conflicts: ExchangeDecision[];
   decisions: ExchangeDecision[];
@@ -167,6 +171,7 @@ export interface ExchangeImportReport {
   workspaceId: string;
   new: number;
   identical: number;
+  updated: number;
   remapped: number;
   conflicts: number;
   blobs: number;

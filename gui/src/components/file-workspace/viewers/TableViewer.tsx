@@ -1,5 +1,5 @@
-// Paged spreadsheet rows, or the loaded start of a CSV or TSV file. There is no
-// sorting or filtering: acting on loaded rows would misrepresent the file.
+// Paged spreadsheet rows, or the loaded start of a CSV, TSV or Stata file. There
+// is no sorting or filtering: acting on loaded rows would misrepresent the file.
 import { useEffect, useRef, useState } from "react";
 import type { FileAdapter, FileTable } from "../../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
@@ -11,6 +11,16 @@ const MAX_LOADED_ROWS = 10_000;
 const count = (value: number, noun: string) =>
   `${value.toLocaleString()} ${noun}${value === 1 ? "" : "s"}`;
 
+/** A Stata file's labels for the values on two pages, column by column. */
+function mergedLabels(
+  older: FileTable["valueLabels"],
+  newer: FileTable["valueLabels"],
+) {
+  const merged = { ...older };
+  for (const [column, labels] of Object.entries(newer ?? {}))
+    merged[column] = { ...merged[column], ...labels };
+  return merged;
+}
 /** Add the next page. A stale page must never reach this. */
 function appended(table: FileTable, page: FileTable): FileTable {
   return {
@@ -18,6 +28,14 @@ function appended(table: FileTable, page: FileTable): FileTable {
     columns: table.columns,
     start: table.start,
     rows: [...table.rows, ...page.rows],
+    missingCodes: [
+      ...(table.missingCodes ?? []),
+      ...(page.missingCodes ?? []).map((cell) => ({
+        ...cell,
+        row: cell.row + table.rows.length,
+      })),
+    ],
+    valueLabels: mergedLabels(table.valueLabels, page.valueLabels),
     preview: page.preview && {
       ...page.preview,
       columnCount: Math.max(
@@ -189,6 +207,26 @@ function TablePages({ adapter, path, version }: Props) {
   const clipped = new Set(
     preview?.clipped.map(([row, column]) => `${row}:${column}`),
   );
+  // A Stata file says which kind of missing a cell is (`.`, `.a`) and may
+  // name a stored value. The label is shown; the stored value is in its title.
+  const codes = new Map(
+    table.missingCodes?.map((cell) => [
+      `${cell.row}:${cell.column}`,
+      cell.code,
+    ]),
+  );
+  const cell = (value: string | null, row: number, column: number) => {
+    const code = value === null ? codes.get(`${row}:${column}`) : undefined;
+    const stored = value ?? code;
+    const label =
+      stored === undefined ? undefined : table.valueLabels?.[column]?.[stored];
+    if (label !== undefined)
+      return { text: label, title: `${label} (stored as ${stored})` };
+    return {
+      text: stored ?? "·",
+      title: preview ? (value ?? undefined) : undefined,
+    };
+  };
   const marker = (
     <span
       className="file-table-clipped"
@@ -306,16 +344,20 @@ function TablePages({ adapter, path, version }: Props) {
             {table.rows.map((row, index) => (
               <tr key={table.start + index}>
                 <th scope="row">{table.start + index + 1}</th>
-                {shown(row).map((value, column) => (
-                  <td
-                    key={column}
-                    data-missing={value === null}
-                    title={preview ? (value ?? undefined) : undefined}
-                  >
-                    {clipped.has(`${table.start + index}:${column}`) && marker}
-                    {value ?? "·"}
-                  </td>
-                ))}
+                {shown(row).map((value, column) => {
+                  const { text, title } = cell(value, index, column);
+                  return (
+                    <td
+                      key={column}
+                      data-missing={value === null}
+                      title={title}
+                    >
+                      {clipped.has(`${table.start + index}:${column}`) &&
+                        marker}
+                      {text}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>

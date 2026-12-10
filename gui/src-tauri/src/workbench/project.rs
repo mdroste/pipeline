@@ -17,6 +17,8 @@ mod blobs;
 pub mod checks;
 pub mod citations;
 pub mod connections;
+pub(crate) mod events;
+pub mod folder_map;
 mod git_process;
 pub mod github;
 pub mod history;
@@ -75,7 +77,8 @@ pub use file_browser::{
     FileListRequest, FileListing, FileStamp, FileStatRequest,
 };
 pub use file_formats::{
-    docx_text, file_table, tiff_preview, DocumentText, FileTableRequest, ImagePreview,
+    docx_text, file_dictionary, file_table, tiff_preview, DocumentText, FileTableRequest,
+    ImagePreview,
 };
 pub(crate) use file_open::WorkspaceOpen;
 pub use file_open::{open_workspace_file, preview_conversation_file};
@@ -96,6 +99,8 @@ pub use tasks::*;
 mod acceptance_tests;
 #[cfg(test)]
 mod assistant_files_tests;
+#[cfg(test)]
+mod concurrent_edit_tests;
 #[cfg(test)]
 mod home_identity_tests;
 #[cfg(test)]
@@ -258,6 +263,12 @@ pub enum ProjectAction {
         content: String,
         expected_revision: i64,
     },
+    /// Merge files that changed in the folder since the edit started into its
+    /// proposal. Answers with an `EditUpdate`, not a bare record.
+    BringUpToDate {
+        checkpoint_id: String,
+        expected_revision: i64,
+    },
     Undo {
         application_id: String,
     },
@@ -360,6 +371,22 @@ pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value>
             &content,
             expected_revision,
         ),
+        ProjectAction::BringUpToDate {
+            checkpoint_id,
+            expected_revision,
+        } => {
+            let value = serde_json::to_value(tasks::bring_up_to_date(
+                store,
+                ws,
+                &checkpoint_id,
+                expected_revision,
+            )?)
+            .map_err(err)?;
+            if let Some(receipt) = receipt {
+                receipt.complete(store, &value)?;
+            }
+            return Ok(value);
+        }
         ProjectAction::Undo { application_id } => tasks::undo(store, ws, &application_id),
         ProjectAction::Recover { application_id } => tasks::recover(store, ws, &application_id),
         ProjectAction::Reject { checkpoint_id } => tasks::reject(store, ws, &checkpoint_id),
@@ -418,6 +445,7 @@ pub(crate) fn program_directory(
         ));
     }
     let mut path = root(store, ws)?;
+    version_control::exclude_scratch(&path);
     for part in [GENERATED, "generated", identity] {
         path.push(part);
         if path.exists() {

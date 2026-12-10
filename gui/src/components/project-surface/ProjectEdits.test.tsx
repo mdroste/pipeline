@@ -467,3 +467,110 @@ it("selects the same edit again when it is opened a second time", () => {
   );
   expect(edit()).toHaveValue("edit");
 });
+
+describe("bringing an edit up to date after the folder changed", () => {
+  const refusal = {
+    code: "storage_conflict",
+    message: "External change detected in paper.tex; no changes applied",
+  };
+  const surface = (data: ProjectHome) =>
+    ({
+      workspaceId: "workspace",
+      workspace: null,
+      act: vi.fn(),
+      // Like the surface's own `run`, which shows an error rather than rejecting.
+      run: vi.fn(async (operation: () => Promise<unknown>) => {
+        await operation().catch(() => undefined);
+      }),
+      reportError: vi.fn(),
+      setTab: vi.fn(),
+      taskId: "",
+      setTaskId: vi.fn(),
+      data,
+      onConversation: vi.fn(),
+    }) as unknown as SurfaceApi & { onConversation: () => Promise<void> };
+  const offer = () =>
+    screen.queryByRole("button", { name: "Bring this edit up to date" });
+  beforeEach(() => {
+    mocks.preview.mockReset();
+    mocks.mutate.mockReset();
+    mocks.preview.mockImplementation(
+      async (_workspace: string, hash: string) => ({
+        text: texts[hash],
+        imageUrl: null,
+        hash,
+        size: 20,
+      }),
+    );
+  });
+
+  it("is offered where changes were refused, and shows overlaps without changing anything", async () => {
+    mocks.mutate.mockRejectedValueOnce(refusal).mockResolvedValueOnce({
+      ...home().changes[0],
+      conflicts: [
+        {
+          path: "paper.tex",
+          conflicts: [{ folder: "Introduction\n", edit: "INTRO\n" }],
+        },
+      ],
+    });
+    const api = surface(home());
+    render(<ProjectEdits {...api} />);
+    fireEvent.click(screen.getByRole("button", { name: "paper.tex" }));
+    expect(offer()).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept 1 selected change" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Bring this edit up to date" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.mutate).toHaveBeenLastCalledWith("workspace", {
+        action: "bringUpToDate",
+        checkpointId: "edit",
+        expectedRevision: 1,
+      }),
+    );
+    const overlaps = await screen.findByRole("region", {
+      name: "Overlapping changes",
+    });
+    expect(overlaps).toHaveTextContent(
+      "One change in this edit overlaps changes in your folder, so nothing was changed.",
+    );
+    expect(overlaps).toHaveTextContent("paper.tex · overlap 1 of 1");
+    expect(overlaps).toHaveTextContent("In your folderIntroduction");
+    expect(overlaps).toHaveTextContent("In this editINTRO");
+    expect(api.act).not.toHaveBeenCalled();
+  });
+
+  it("turns a clean merge into a new proposal to review before accepting", async () => {
+    const merged = home("revised", { base: "after", revision: 2 });
+    mocks.mutate
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce({ ...merged.changes[0], conflicts: [] });
+    const view = render(<ProjectEdits {...surface(home())} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Accept paper.tex" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept 1 file" }));
+    await waitFor(() =>
+      expect(mocks.mutate).toHaveBeenCalledWith("workspace", {
+        action: "apply",
+        checkpointId: "edit",
+        paths: ["paper.tex"],
+        expectedRevision: 1,
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Bring this edit up to date" }),
+    );
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(2));
+
+    // The surface reloads after the merge: the edit's new revision replaces
+    // the offer with what to do next.
+    view.rerender(<ProjectEdits {...surface(merged)} />);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This edit now includes the changes in your folder.",
+    );
+    expect(offer()).toBeNull();
+  });
+});

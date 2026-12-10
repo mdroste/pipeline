@@ -7,15 +7,16 @@ use serde_json::json;
 use serde_json::Value;
 #[cfg(test)]
 use std::collections::HashMap;
+#[cfg(test)]
 use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex as StdMutex;
 use tauri_plugin_shell::ShellExt;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 mod active_turn;
 pub(crate) mod codex;
 mod desk;
+mod message_search;
 mod project;
 mod project_integrations;
 mod research;
@@ -34,8 +35,6 @@ mod tests;
 #[cfg(test)]
 use crate::agent_runtime::codex::is_safe_auth_url;
 #[cfg(test)]
-use crate::workbench::runtime::admission::ActiveTurnState;
-#[cfg(test)]
 use crate::workbench::runtime::codex::validate_pending_request;
 #[cfg(test)]
 use crate::workbench::runtime::codex::validate_server_response;
@@ -44,15 +43,16 @@ use super::transcript_text::transcript_text;
 pub use active_turn::*;
 pub use codex::*;
 pub use desk::*;
+pub use message_search::*;
 pub use project::*;
 pub use project_integrations::*;
 pub use research::*;
 pub use version_control::*;
 
+use sessions::conversation_turn_hold;
 #[cfg(test)]
 use sessions::default_session_overrides;
 pub use sessions::*;
-use sessions::{conversation_turn_permit, ensure_session_idle};
 pub use style::*;
 pub use sync::*;
 pub(crate) use tasks::deliver_task;
@@ -61,13 +61,15 @@ pub use workspaces::*;
 
 #[cfg(test)]
 use crate::workbench::runtime::{
-    accept_local_turn, clear_sent_draft, clear_sent_draft_with, complete_active_turn,
-    finish_local_turn, run_store_owned, storage_turn_permit, ResolveServerRequest, DATABASE_GATE,
-    DATABASE_WORKER_LIMIT,
+    admit_turn, begin_turn_setup, bind_turn_project, clear_sent_draft, clear_sent_draft_with,
+    complete_active_turn, conversation_available, finish_local_turn, finish_turn_setup,
+    run_store_owned, storage_turn_hold, turns, with_turn, Busy, ResolveServerRequest, TurnOrigin,
+    DATABASE_GATE, DATABASE_WORKER_LIMIT,
 };
 use crate::workbench::runtime::{
-    active_turn_state, run_storage_maintenance, run_store, run_store_exclusive, turn_queue,
-    ActiveTurn, RuntimeCommandError, SendTurnRequest, SendTurnResult,
+    conversation_files_scope, hold_turns, hold_turns_or, run_storage_maintenance, run_store,
+    run_store_exclusive, ActiveTurn, RuntimeCommandError, SendTurnRequest, SendTurnResult,
+    TurnHold, TurnScope,
 };
 
 #[cfg(test)]

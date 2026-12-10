@@ -25,7 +25,13 @@ export function defaultApprovalMode(
 
 interface Props extends Pick<
   Controls,
-  "models" | "model" | "effort" | "runtime" | "disabled"
+  | "models"
+  | "model"
+  | "effort"
+  | "runtime"
+  | "disabled"
+  | "second"
+  | "onSecondChange"
 > {
   snapshot: ConversationSnapshot | null;
   setRuntime: (runtime: NonNullable<Controls["runtime"]>) => void;
@@ -50,6 +56,8 @@ export default function WorkspaceComposerToolbar({
   setModel,
   setEffort,
   saveSelection,
+  second,
+  onSecondChange,
 }: Props) {
   const { composerControls } = useAppPreferences();
   return (
@@ -60,6 +68,8 @@ export default function WorkspaceComposerToolbar({
       effort={effort}
       disabled={disabled}
       runtime={runtime}
+      second={second}
+      onSecondChange={onSecondChange}
       approvalMode={
         snapshot?.session.overrides.approvalMode === "ask" ||
         snapshot?.session.overrides.approvalMode === "auto" ||

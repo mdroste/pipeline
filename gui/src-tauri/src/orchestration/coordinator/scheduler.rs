@@ -11,6 +11,16 @@ use tokio::sync::watch;
 
 pub(super) const TIME_LIMIT_REACHED: &str = "This step reached its time limit";
 
+/// A conversation step takes its own conversation's slot: two steps in one
+/// conversation take turns, and steps in different conversations run side by
+/// side, beside any composer turn elsewhere.
+pub(super) fn conversation_kind(scope: &store::Scope) -> String {
+    match &scope.session_id {
+        Some(session) => format!("workspace:{session}"),
+        None => "workspace".into(),
+    }
+}
+
 /// Runs one action until it ends, its parent stops it, or its time runs out.
 /// The action stops the same way in the last two cases, so only this envelope
 /// can say which one happened.
@@ -284,14 +294,14 @@ impl Coordinator {
                         Action::Workspace { .. }
                         | Action::Check { .. }
                         | Action::CapturedCheck { .. }
-                        | Action::Deliver { .. } => "workspace",
-                        Action::Review { .. } => "review",
-                        _ => "other",
+                        | Action::Deliver { .. } => conversation_kind(&run.scope),
+                        Action::Review { .. } => "review".to_string(),
+                        _ => "other".to_string(),
                     };
                     let busy = {
                         let active = self.active.lock().unwrap_or_else(|e| e.into_inner());
                         active.len() >= 4
-                            || (kind != "other" && active.values().any(|(k, _)| k == kind))
+                            || (kind != "other" && active.values().any(|(k, _)| *k == kind))
                     };
                     if !control && (busy || !adapters::available(&pending.step.action, &run.scope))
                     {
@@ -401,7 +411,7 @@ impl Coordinator {
                         self.active
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .insert(key.clone(), (kind.into(), stop));
+                            .insert(key.clone(), (kind, stop));
                         let coordinator = self.clone();
                         let owned = run.clone();
                         let store = self.store.clone();

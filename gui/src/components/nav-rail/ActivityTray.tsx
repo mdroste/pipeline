@@ -14,6 +14,8 @@ export interface ActivityTrayProps {
   activeRunKey: string | null;
   unseenRuns: ReadonlySet<string>;
   workspaceActive: boolean;
+  /** Every conversation with a response running, oldest first. */
+  workspaceTurns?: readonly RunningConversation[];
   workspaceAttention: boolean;
   tasksAttention: boolean;
   onOpenRun?: (key: string) => void;
@@ -21,9 +23,18 @@ export interface ActivityTrayProps {
   onDismissRuns?: (key?: string) => void;
   onConfigureRuns?: () => void;
   onOpenConversations?: () => void;
+  /** Opens one conversation from the list of running responses. */
+  onOpenConversation?: (sessionId: string) => void;
   onOpenAutomations?: () => void;
   onActivity?: () => void;
 }
+
+export interface RunningConversation {
+  sessionId: string;
+  title: string | null;
+}
+
+const NO_CONVERSATIONS: readonly RunningConversation[] = [];
 
 /**
  * Everything live in one place: running and queued reviews, finished reviews
@@ -40,6 +51,7 @@ export default function ActivityTray({
     activeRunKey,
     unseenRuns,
     workspaceActive,
+    workspaceTurns = NO_CONVERSATIONS,
     workspaceAttention,
     tasksAttention,
     onOpenRun,
@@ -47,14 +59,15 @@ export default function ActivityTray({
     onDismissRuns,
     onConfigureRuns,
     onOpenConversations,
+    onOpenConversation,
     onOpenAutomations,
     onActivity,
   } = props;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const responding = workspaceTurns.length || (workspaceActive ? 1 : 0);
   const running =
-    runs.filter((run) => run.status === "running").length +
-    (workspaceActive ? 1 : 0);
+    runs.filter((run) => run.status === "running").length + responding;
   const queued = runs.filter((run) => run.status === "queued").length;
   const forYou =
     unseenRuns.size + (workspaceAttention ? 1 : 0) + (tasksAttention ? 1 : 0);
@@ -152,17 +165,39 @@ export default function ActivityTray({
               )}
             </>
           )}
-          {workspaceActive && (
+          {responding > 0 && (
             <>
               <div className="nav-activity-label">Conversations</div>
-              <button
-                type="button"
-                className="nav-activity-item"
-                onClick={choose(onOpenConversations)}
-              >
-                <span aria-hidden="true" className="nav-spinner" />
-                The assistant is responding
-              </button>
+              {workspaceTurns.length ? (
+                workspaceTurns.map((turn) => (
+                  <button
+                    key={turn.sessionId}
+                    type="button"
+                    className="nav-activity-item"
+                    onClick={choose(
+                      onOpenConversation
+                        ? () => onOpenConversation(turn.sessionId)
+                        : onOpenConversations,
+                    )}
+                  >
+                    <span aria-hidden="true" className="nav-spinner" />
+                    <span className="min-w-0 truncate">
+                      {turn.title
+                        ? `Responding in “${turn.title}”`
+                        : "The assistant is responding"}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <button
+                  type="button"
+                  className="nav-activity-item"
+                  onClick={choose(onOpenConversations)}
+                >
+                  <span aria-hidden="true" className="nav-spinner" />
+                  The assistant is responding
+                </button>
+              )}
             </>
           )}
           {onOpenRun && (

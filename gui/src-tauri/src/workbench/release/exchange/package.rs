@@ -22,9 +22,9 @@ pub(super) struct Extracted {
     pub(super) package_hash: String,
     /// Object records by entry name.
     objects: HashMap<String, Vec<u8>>,
-    /// Each checked blob by entry name, written beside the store's blobs.
-    /// Filled only by `extract_blobs_into`.
-    pub(super) staged: HashMap<String, tempfile::NamedTempFile>,
+    /// Each checked blob by entry name, written beside the store's blobs and
+    /// closed, and deleted when dropped. Filled only by `extract_blobs_into`.
+    pub(super) staged: HashMap<String, tempfile::TempPath>,
 }
 
 impl Extracted {
@@ -171,7 +171,9 @@ fn read_package(path: &str, blob_dir: Option<&Path>) -> WorkbenchResult<Extracte
             };
             let checked = hash_entry(&mut entry, sink.as_mut().map(|file| file.as_file_mut()))?;
             if let Some(sink) = sink {
-                staged.insert(name.clone(), sink);
+                // Closed now: a package can hold thousands of blobs, and one
+                // open file each runs past the open-file limit of macOS and Linux.
+                staged.insert(name.clone(), sink.into_temp_path());
             }
             blobs.insert(name, checked);
         }
@@ -253,6 +255,16 @@ pub fn inspect_exchange(store: &Store, path: &str) -> WorkbenchResult<ExchangeIn
         .manifest
         .source_namespace
         .starts_with(&format!("{}:", instance_id(store)?));
+    // An archived project takes no import until it is restored.
+    let conn = store.connection()?;
+    let mut statement = conn
+        .prepare("SELECT DISTINCT i.workspace_id FROM exchange_imports i JOIN workspaces w ON w.id=i.workspace_id WHERE i.source_namespace=?1 AND w.archived_at IS NULL ORDER BY i.workspace_id")
+        .map_err(err)?;
+    let imported_into = statement
+        .query_map([&x.manifest.source_namespace], |r| r.get(0))
+        .map_err(err)?
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(err)?;
     Ok(ExchangeInspection {
         path: path.into(),
         package_hash: x.package_hash,
@@ -267,5 +279,6 @@ pub fn inspect_exchange(store: &Store, path: &str) -> WorkbenchResult<ExchangeIn
         external_references: x.manifest.external_references.len(),
         limitations: x.manifest.limitations,
         own_export: own,
+        imported_into,
     })
 }

@@ -525,7 +525,7 @@ it("describes a closed connection in plain words", async () => {
   unmount();
 });
 
-it("shows approvals and blocked sends for a response running in a conversation the user left", async () => {
+it("shows approvals for a response running in a conversation the user left and still sends here", async () => {
   vi.clearAllMocks();
   mocks.listeners.length = 0;
   localStorage.clear();
@@ -576,30 +576,51 @@ it("shows approvals and blocked sends for a response running in a conversation t
     expect(result.current.conversation.snapshot?.session.id).toBe("B"),
   );
   await waitFor(() =>
-    expect(result.current.conversation.backgroundTurn).toMatchObject({
+    expect(result.current.conversation.activity[0]).toMatchObject({
       sessionId: "A",
       title: "Conversation A",
       waiting: 0,
     }),
   );
-  await emit({
+  const approval = {
     epoch: 1,
     kind: "serverRequest",
     requestId: 9,
     method: "item/commandExecution/requestApproval",
     params: { threadId: "thread-A", turnId: "turn-1", command: "make" },
-  });
-  expect(result.current.conversation.backgroundTurn?.waiting).toBe(1);
+  };
+  mocks.pendingRequests.mockResolvedValue([approval]);
+  await emit(approval);
+  expect(result.current.conversation.activity[0]?.waiting).toBe(1);
+  expect(result.current.conversation.backgroundNotices).toMatchObject([
+    { sessionId: "A", waiting: 1 },
+  ]);
   expect(result.current.conversation.visibleRequests).toHaveLength(0);
+  // Each conversation responds on its own, so B sends while A waits.
+  mocks.sendTurn.mockResolvedValueOnce({
+    epoch: 2,
+    threadId: "thread-B",
+    turnId: "turn-2",
+  });
   act(() => result.current.persistence.editDraft("A question for B"));
   await act(async () => {
     await result.current.conversation.send();
   });
-  expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
-  expect(result.current.feedback.error).toContain(
-    "still running in another conversation",
-  );
-  expect(result.current.persistence.draft).toBe("A question for B");
+  expect(mocks.sendTurn).toHaveBeenCalledTimes(2);
+  expect(mocks.sendTurn.mock.lastCall?.[0]).toMatchObject({
+    sessionId: "B",
+    text: "A question for B",
+  });
+  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.persistence.draft).toBe("");
+  expect(result.current.conversation.active).toEqual({
+    threadId: "thread-B",
+    turnId: "turn-2",
+  });
+  expect(result.current.conversation.activity[0]).toMatchObject({
+    sessionId: "A",
+    waiting: 1,
+  });
   unmount();
 });
 

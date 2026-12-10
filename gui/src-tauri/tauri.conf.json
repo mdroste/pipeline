@@ -5,7 +5,7 @@
   "identifier": "com.pipeline.report",
   "build": {
     "features": ["cli-launcher"],
-    "beforeDevCommand": "npm run prepare:release-resources && npm run dev",
+    "beforeDevCommand": "npm run prepare:release-resources && npm run prune -- --apply --quiet && npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run prepare:release-resources && npm run build",
     "beforeBundleCommand": "node ../scripts/release/sign-macos-cli.mjs",

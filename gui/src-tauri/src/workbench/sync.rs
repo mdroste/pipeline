@@ -37,7 +37,15 @@ pub struct ConfigureRequest {
     pub folder: Option<String>,
     pub device_name: String,
     pub enabled: bool,
+    /// The researcher confirmed that a folder already holding a library is
+    /// their own, from another of their computers.
+    #[serde(default)]
+    pub join_existing: bool,
 }
+
+/// The error code for a folder that already holds a library this computer
+/// has never synced with. The settings page asks before joining it.
+pub const EXISTING_LIBRARY: &str = "sync_existing_library";
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionSummary {
@@ -105,6 +113,7 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
     }
     let connection = store.connection()?;
     let previous = config(&connection)?;
+    let choosing = request.folder.is_some();
     let folder = if let Some(folder) = request.folder {
         transport::prepare(store, Path::new(&folder))?
             .to_string_lossy()
@@ -135,6 +144,23 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
             .map_err(err)?;
         if history > 0 && !transport::same_library(Path::new(&folder), &published) {
             return Err(WorkbenchError::invalid("This folder doesn't hold this computer's sync library. Choose the Dropbox folder you synced with before, or the folder it was moved to; changing sync libraries is not supported."));
+        }
+    }
+    // Sync knows computers, not people: joining a library merges this whole
+    // library into it, every project and conversation. A coauthor's shared
+    // folder would do the same, so joining one is a choice, never a default.
+    if choosing && !request.join_existing && transport::holds_revisions(Path::new(&folder)) {
+        let history: i64 = connection
+            .query_row("SELECT COUNT(*) FROM sync_versions", [], |r| r.get(0))
+            .map_err(err)?;
+        if history == 0 {
+            return Err(WorkbenchError {
+                code: EXISTING_LIBRARY.into(),
+                message: "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer's projects and conversations will merge with everything in it. To share a project with a coauthor, use Git or Share project instead.".into(),
+                retryable: false,
+                recovery: None,
+                transient: false,
+            });
         }
     }
     connection.execute("INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled) VALUES(1,?1,?2,?3,?4) ON CONFLICT(singleton) DO UPDATE SET folder=excluded.folder,device_name=excluded.device_name,enabled=excluded.enabled",params![folder,device,name,request.enabled]).map_err(err)?;
@@ -176,4 +202,18 @@ pub fn status(store: &Store) -> WorkbenchResult<Status> {
         &history::index(&connection, false)?,
         &history::baselines(&connection, false)?,
     )
+}
+/// Copies the files records refer to into the sync folder before a pass, so
+/// the pass, which holds the database and every turn, finds them copied.
+/// Each is remembered as it lands. Paused or unset sync copies nothing.
+pub fn export_files(store: &Store) -> WorkbenchResult<()> {
+    let connection = store.connection()?;
+    let Some(config) = config(&connection)?.filter(|c| c.enabled) else {
+        return Ok(());
+    };
+    // Checked as the pass checks it. Saving the folder's current spelling is
+    // left to the pass.
+    let root = transport::available(Path::new(&config.folder))?;
+    let mut exporter = blobs::Exporter::new(store, &root)?;
+    records::export_files(&mut exporter, &connection)
 }

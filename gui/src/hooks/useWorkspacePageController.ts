@@ -5,6 +5,10 @@ import {
 } from "../lib/optionalPreference";
 import { useWorkspaceConversationRuntime } from "./workspace/useWorkspaceConversationRuntime";
 import { useWorkspaceConversationEvents } from "./workspace/useWorkspaceConversationEvents";
+import {
+  activityNotices,
+  conversationActivity,
+} from "./workspace/conversationActivity";
 import { createWorkspaceSubmission } from "./workspace/createWorkspaceSubmission";
 import {
   useWorkspaceSessionPersistence,
@@ -27,6 +31,7 @@ import { useConversationActions } from "./useConversationActions";
 import useWorkspaceEntry from "./useWorkspaceEntry";
 import { newOperation } from "../lib/workspaceSessionState";
 import useWorkspaceTranscript from "./useWorkspaceTranscript";
+import useMessageEntry from "./useMessageEntry";
 import { isWorkspaceDestination } from "../lib/workspaceNavigation";
 import { router } from "../lib/router";
 import {
@@ -35,6 +40,8 @@ import {
   TRANSCRIPT_WINDOW,
 } from "../lib/workspaceTranscript";
 import { deskClient, type ContextItem } from "../lib/deskClient";
+import { secondKind, type SecondKind } from "../lib/secondModel";
+import type { SendOptions } from "./workspace/submissionIntents";
 import { appEvents } from "../lib/appEvents";
 import { clearDeskObjects } from "../lib/deskLayout";
 import { asContextItems } from "../lib/workspaceAttachments";
@@ -133,7 +140,8 @@ export function useWorkspacePageController({
     notice,
     warnings,
     submissionOwner,
-    activeTurn,
+    activeTurns,
+    backgroundSendsRef,
     fileChanges,
     sessionRef,
     snapshotRef,
@@ -177,7 +185,8 @@ export function useWorkspacePageController({
   // or on a later page, so that project's list must not choose a different one.
   const routedSession = useRef<string | null>(null);
   const persistence = useWorkspaceSessionPersistence(conversation);
-  const { editDraft, saveCurrentDraft, saveSelection } = persistence;
+  const { editDraft, saveCurrentDraft, saveSelection, saveSecondModel } =
+    persistence;
   const [archivedScope, setArchivedScope] = useState<string | null | undefined>(
     undefined,
   );
@@ -560,7 +569,25 @@ export function useWorkspacePageController({
     loadEarlier,
     loadingEarlier,
   } = useWorkspaceTranscript(snapshot, setSnapshot, setError);
-  const send = createWorkspaceSubmission(
+  // What this page last sent, so the answer arriving carries the right name
+  // before the saved turn says whose it is.
+  const [sentSecond, setSentSecond] = useState<SecondKind | null | undefined>(
+    undefined,
+  );
+  useEffect(() => {
+    if (!active && !submitting && sentSecond !== undefined)
+      setSentSecond(undefined);
+  }, [active, submitting, sentSecond]);
+  const liveSecond =
+    active || submitting
+      ? sentSecond !== undefined
+        ? sentSecond
+        : secondKind(
+            snapshot?.turns.find((turn) => !turn.terminalAt)
+              ?.clientSubmissionId,
+          )
+      : null;
+  const submit = createWorkspaceSubmission(
     conversation.submission,
     persistence,
     finishSubmission,
@@ -572,6 +599,43 @@ export function useWorkspacePageController({
       setTranscriptPage,
     },
   );
+  const send = (options?: SendOptions) => {
+    setSentSecond(options?.second?.kind ?? null);
+    return submit(options);
+  };
+  // A message for both models: the second answers it once the first has,
+  // without seeing that answer. The conversation has to stay open until then.
+  const bothRef = useRef<{
+    sessionId: string;
+    text: string;
+    before: Set<string>;
+  } | null>(null);
+  const sendBoth = async () => {
+    const text = draft.trim();
+    if (!sessionId || !text) return;
+    const queued = {
+      sessionId,
+      text,
+      before: new Set((snapshot?.turns ?? []).map((turn) => turn.id)),
+    };
+    bothRef.current = queued;
+    if (!(await send()) && bothRef.current === queued) bothRef.current = null;
+  };
+  useEffect(() => {
+    const queued = bothRef.current;
+    if (!queued) return;
+    if (queued.sessionId !== sessionId) {
+      bothRef.current = null;
+      return;
+    }
+    if (active || submitting || snapshot?.session.id !== sessionId) return;
+    const first = snapshot.turns.find((turn) => !queued.before.has(turn.id));
+    if (!first?.terminalAt) return;
+    bothRef.current = null;
+    // A first answer that failed or was stopped leaves nothing to answer beside.
+    if (first.state === "completed" && !secondKind(first.clientSubmissionId))
+      void send({ text: queued.text, second: { kind: "independent" } });
+  }, [active, submitting, snapshot, sessionId]);
   const outlineEntries = useMemo(
     () =>
       allRenderedItems
@@ -593,6 +657,20 @@ export function useWorkspacePageController({
     setSelectedMessage(id);
     setJumpTarget(id);
   };
+  useMessageEntry({
+    target: entryTarget,
+    sessionId:
+      sessionId && snapshot?.session.id === sessionId ? sessionId : undefined,
+    items: allRenderedItems,
+    olderCursor: snapshot?.olderCursor,
+    loadingEarlier,
+    loadEarlier,
+    jumpToMessage,
+    unmark: (id) =>
+      setSelectedMessage((selected) => (selected === id ? null : selected)),
+    onMissing: () =>
+      conversation.setNotice("That message is no longer in this conversation."),
+  });
   useEffect(() => {
     if (!jumpTarget) return;
     const target = document.getElementById(`workspace-message-${jumpTarget}`);
@@ -629,43 +707,44 @@ export function useWorkspacePageController({
   };
   // Work this conversation can't show: a response in one the researcher has
   // left, an approval waiting there, or an Automation here that hasn't started.
-  const elsewhere =
-    [
-      activeTurn?.sessionId !== sessionId || activeTurn?.automated
-        ? activeTurn?.sessionId
-        : null,
-      submissionOwner?.sessionId !== sessionId
-        ? submissionOwner?.sessionId
-        : null,
-      requests.find(
-        (request) => request.sessionId && request.sessionId !== sessionId,
-      )?.sessionId,
-    ].find(Boolean) ?? null;
-  const elsewhereTurn = activeTurn?.sessionId === elsewhere ? activeTurn : null;
-  const elsewhereThread =
-    elsewhereTurn?.threadId ??
-    (submissionOwner?.sessionId === elsewhere
-      ? submissionOwner?.threadId
-      : null);
-  const backgroundTurn = elsewhere
-    ? {
-        sessionId: elsewhere,
-        title:
-          sessions.find((session) => session.id === elsewhere)?.title ??
-          elsewhereTurn?.title ??
-          null,
-        waiting:
-          elsewhere === sessionId
-            ? 0
-            : requests.filter(
-                (request) =>
-                  request.sessionId === elsewhere ||
-                  (!!elsewhereThread &&
-                    request.params?.threadId === elsewhereThread),
-              ).length,
-        automated: Boolean(elsewhereTurn?.automated),
-      }
-    : null;
+  // Earlier sends still running elsewhere; each change of them also sets state.
+  const earlierSends = [...backgroundSendsRef.current.values()]
+    .map((send) => `${send.sessionId}\n${send.threadId ?? ""}`)
+    .join("\n");
+  const activity = useMemo(
+    () =>
+      conversationActivity({
+        turns: activeTurns,
+        owners: [
+          ...(submissionOwner ? [submissionOwner] : []),
+          ...[...backgroundSendsRef.current.values()].map((send) => ({
+            sessionId: send.sessionId,
+            threadId: send.threadId ?? null,
+          })),
+        ],
+        requests,
+        sessions,
+        sessionId,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- earlierSends stands for the ref
+    [activeTurns, submissionOwner, earlierSends, requests, sessions, sessionId],
+  );
+  const backgroundNotices = useMemo(
+    () => activityNotices(activity, sessionId),
+    [activity, sessionId],
+  );
+  // Conversations with a response running, for their tabs.
+  const runningSessions = useMemo(
+    () =>
+      new Set(
+        [
+          ...(activeTurns ?? []).map((turn) => turn.sessionId),
+          submissionOwner?.sessionId,
+          ...earlierSends.split("\n").filter((_, at) => at % 2 === 0),
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    [activeTurns, submissionOwner, earlierSends],
+  );
   useWorkspaceRouteEntry(
     entryRequest,
     entryTarget,
@@ -801,10 +880,14 @@ export function useWorkspacePageController({
       submittingRef,
       hydrate,
       send,
+      sendBoth,
+      liveSecond,
       resolve,
       visibleRequests,
       requestItem,
-      backgroundTurn,
+      activity,
+      backgroundNotices,
+      runningSessions,
       notice,
       warnings,
       acceptSnapshot,
@@ -813,7 +896,13 @@ export function useWorkspacePageController({
       setSnapshot,
       ...conversationActions,
     },
-    persistence: { draft, editDraft, saveCurrentDraft, saveSelection },
+    persistence: {
+      draft,
+      editDraft,
+      saveCurrentDraft,
+      saveSelection,
+      saveSecondModel,
+    },
     context: { contextBusy, setContextBusy, contextBusyRef },
     mutations: {
       moveTarget,

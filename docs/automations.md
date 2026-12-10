@@ -38,6 +38,10 @@ provider, saved model, thinking level, tools, and file permissions. This
 applies to subscription, API, and local connections. A step can choose another
 model; in that case, set its thinking level for that model.
 
+An assistant step runs in its conversation beside your other conversations
+and reviews. It waits only while that conversation is already responding, and
+you can keep chatting in any other conversation while it runs.
+
 Changing the conversation's connection requires refreshing the automation's
 context before it continues. Prepare a new schedule if its connection changes.
 Older automations without a saved connection need the same refresh.
@@ -66,7 +70,10 @@ have the step revise the file in the conversation's folder instead.
 Under **When**, choose **Now**, **Later** for a single date and time, **At an
 interval** to repeat every so many minutes, or **On a schedule** for a time of
 day on chosen weekdays and time zone. The form shows the next three run
-times. To change a schedule later, use **Pause** or **Edit timing** on the
+times. **When something happens** starts the automation after a build, a run,
+a file change, or new commits in the project instead. See
+[Start when something happens](#start-when-something-happens). To change a
+schedule later, use **Pause** or **Edit timing** on the
 **Scheduled** tab. **Delete schedule** stops future runs. Past runs stay in
 **History**, and a run in progress keeps going. Right-click a schedule for
 the same choices.
@@ -84,6 +91,45 @@ the same choices.
   change, the next run asks for attention. Choose **Use current conversation
   settings** on the **Scheduled** tab to accept the change, then **Stop** that
   run so the next one can start. A changed connection needs a new schedule.
+
+### Start when something happens
+
+**When something happens** watches the project of the conversation you
+chose. Choose what to wait for:
+
+- **After a build**: a manuscript build in the project finishes. Choose
+  whether it counts when the build succeeded, failed, or either.
+- **After a run**: a run of a saved run profile finishes, test runs included.
+  Choose one profile or any, and whether it succeeded, failed, or either.
+- **When files change**: files in the project folder that match a pattern,
+  such as `output/**`, are added, changed, or deleted. `*` matches within one
+  folder, `**` across folders, and a folder name covers everything in it.
+  Pipeline sees a change when it checks the folder: every 30 seconds while
+  **Check for changes every 30 seconds** is on, when you return to Pipeline,
+  and on **Refresh file list**.
+- **When new commits arrive**: **Check GitHub**, **Check for updates**, or
+  **Pull** finds new commits on the remote branch. Pipeline never checks
+  GitHub on its own.
+
+The run starts a set time after the first event: 60 seconds unless you
+change it, from 10 seconds to one hour. Events in that time start one run.
+Events during a run wait for it to finish, then start one more. A build or
+run you stop doesn't count. Neither does what the automation's own runs do:
+a build or run in one of its conversations, or a file changed while its
+latest run was going. Nothing that happens while Pipeline is closed counts,
+and reopening Pipeline doesn't start a run for it.
+
+Each run gets what happened as the input named `event`. Write
+`{{input:event#/summary}}` in a step for one line that says what happened, or
+`{{input:event}}` for all of it: `kind`, `summary`, `at`, and
+`count`, with `outcome`, `paths`, and `ids` when they apply. `paths` lists up
+to 50 files and `ids` the runs or commits. `notListed` counts the rest.
+
+On the **Scheduled** tab, the schedule says what it waits for, such as
+**After each build in Port Harlan**. While an event waits to start a run, it
+shows when the run starts and what happened. **Pause**, **Edit timing**, and
+**Delete schedule** work as for any schedule. Pausing, or changing what the
+schedule waits for, drops an event that hasn't started a run yet.
 
 ### Keep Pipeline running
 

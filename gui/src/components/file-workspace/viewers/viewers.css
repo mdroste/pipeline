@@ -125,6 +125,49 @@
   margin-inline-start: var(--ui-space-2);
   color: var(--ui-muted);
 }
+/* A data file's header sits above either view, so the segmented control keeps
+   its own styling instead of the table toolbar's buttons. */
+.file-data-header {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-3);
+  padding: var(--ui-space-1) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 12px;
+}
+.file-data-facts,
+.file-data-notes {
+  color: var(--ui-muted);
+}
+.file-data-notes {
+  flex-shrink: 0;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 12px;
+}
+.file-data-labels {
+  padding: var(--ui-space-3);
+  font-size: 12px;
+}
+.file-data-labels h3 {
+  margin-bottom: var(--ui-space-1);
+  font-weight: 600;
+}
+.file-data-labels dl > div {
+  display: flex;
+  gap: var(--ui-space-2);
+  padding: 2px 0;
+}
+.file-data-labels dt {
+  flex-shrink: 0;
+  min-width: 8rem;
+  font-weight: 550;
+}
+.file-data-labels dd {
+  color: var(--ui-muted);
+}
 .file-notebook {
   flex: 1;
   min-height: 0;

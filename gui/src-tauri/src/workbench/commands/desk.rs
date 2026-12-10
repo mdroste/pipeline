@@ -1,6 +1,6 @@
 //! Desk Tauri commands.
 
-use super::{ensure_session_idle, run_store, WorkbenchResult};
+use super::{conversation_turn_hold, run_store, WorkbenchResult};
 
 // Research desk commands keep all app-owned storage work on the bounded gate.
 #[tauri::command]
@@ -30,7 +30,7 @@ pub async fn workbench_save_context_selection(
     expected_revision: i64,
     items: Vec<crate::workbench::desk::ContextItem>,
 ) -> WorkbenchResult<crate::workbench::desk::ContextSelection> {
-    ensure_session_idle(session_id.clone()).await?;
+    let _hold = conversation_turn_hold(&session_id)?;
     run_store(move |s| {
         crate::workbench::desk::save_context(&s, &session_id, expected_revision, items)
     })

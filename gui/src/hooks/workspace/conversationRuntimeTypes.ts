@@ -6,6 +6,10 @@ export interface PendingSubmission {
   epoch?: number;
   /** Found running after its page closed, so no promise reports its outcome. */
   adopted?: boolean;
+  /** Its text did not come from the composer, whose draft is left alone. */
+  keepDraft?: boolean;
+  /** Its text is not shown as a message from the researcher. */
+  quiet?: boolean;
 }
 export interface SubmissionOwner {
   sessionId: string;

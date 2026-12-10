@@ -353,7 +353,8 @@ fn unfiled_conversations_never_receive_project_write_tools() {
 
 #[tokio::test]
 async fn a_closed_connection_stops_only_what_it_owns() {
-    use crate::workbench::runtime::{accept_local_turn, finish_local_turn, stop_connection_tools};
+    use crate::workbench::runtime::turns::run_test_turn;
+    use crate::workbench::runtime::{finish_local_turn, stop_connection_tools};
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let watching = |thread: &str, turn: &str| {
         cancellations()
@@ -365,27 +366,27 @@ async fn a_closed_connection_stops_only_what_it_owns() {
     };
     let (closed, claude, newer) = (500, 501, 502);
 
+    // Three conversations run at once: one on Claude, one on another ChatGPT
+    // connection, and one on the connection that closes.
     let claude_tool = watching("claude-thread", "claude-turn");
-    accept_local_turn(claude, "claude-thread", "claude-turn");
+    run_test_turn("claude-session", claude, "claude-thread", "claude-turn");
     stop_connection_tools(closed).await;
     assert!(
         !*claude_tool.borrow(),
         "another runtime's turn keeps its tool"
     );
-    finish_local_turn(claude, "claude-thread", "claude-turn");
-
-    accept_local_turn(newer, "chatgpt-thread", "newer-turn");
-    stop_connection_tools(closed).await;
-    assert!(
-        !*claude_tool.borrow(),
-        "a newer connection's turn is left alone"
-    );
-    finish_local_turn(newer, "chatgpt-thread", "newer-turn");
-
-    accept_local_turn(closed, "chatgpt-thread", "own-turn");
+    run_test_turn("newer-session", newer, "newer-thread", "newer-turn");
+    let newer_tool = watching("newer-thread", "newer-turn");
+    run_test_turn("own-session", closed, "chatgpt-thread", "own-turn");
     let own_tool = watching("chatgpt-thread", "own-turn");
     stop_connection_tools(closed).await;
     assert!(*own_tool.borrow(), "the connection's own turn stops");
+    assert!(
+        !*claude_tool.borrow() && !*newer_tool.borrow(),
+        "conversations running beside it keep their tools"
+    );
+    finish_local_turn(claude, "claude-thread", "claude-turn");
+    finish_local_turn(newer, "newer-thread", "newer-turn");
     finish_local_turn(closed, "chatgpt-thread", "own-turn");
 
     let left_over = watching("chatgpt-thread", "finished-turn");
@@ -394,4 +395,128 @@ async fn a_closed_connection_stops_only_what_it_owns() {
         *left_over.borrow(),
         "nothing is running, so nothing is spared"
     );
+}
+
+/// Settings that allow edits and web reads, with Claude as the second model.
+fn edits_with_a_second_model() -> Value {
+    json!({"mode":"edit","webSearch":true,"secondModel":{"runtime":"claude"}})
+}
+
+/// Gives the turn under way the harness of a reply addressed to the second
+/// model.
+fn hand_turn_to_second_model(store: &Store, session: &str) {
+    use crate::workbench::{runtime::SecondTurn, second};
+    let mut turn: SecondTurn = serde_json::from_value(json!({"kind":"reply"})).unwrap();
+    second::prepare(store, session, "second-reply-1", "Why?", &mut turn).unwrap();
+    let prepared = research::prepare_turn_as(store, session, Some(&turn.overrides)).unwrap();
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE turns SET config_snapshot_id=?1 WHERE provider_turn_id='turn'",
+            [prepared.config_snapshot_id],
+        )
+        .unwrap();
+}
+
+/// Saves new settings for the conversation while its turn runs.
+fn set_overrides(store: &Store, session: &str, overrides: Value) {
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE sessions SET overrides_json=?2 WHERE id=?1",
+            params![session, overrides.to_string()],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_second_models_turn_reads_where_the_conversation_allows_edits() {
+    let (_dir, store, _workspace, session, call) = project_turn(edits_with_a_second_model());
+    hand_turn_to_second_model(&store, &session);
+    assert_eq!(
+        research::resolve_harness(&store, &session).unwrap().mode,
+        "edit"
+    );
+    let Admission::Run(context) = prepare(&store, &call).unwrap() else {
+        panic!("The second model could not list the project");
+    };
+    // It works with the access it was given, not the conversation's.
+    assert_eq!(context.access["mode"], "inspect");
+    assert_eq!(active(&store, &context).unwrap().mode, "inspect");
+    let mut fetch = call.clone();
+    fetch["callId"] = json!("two");
+    fetch["tool"] = json!("web_fetch");
+    fetch["arguments"] = json!({"url":"https://example.org"});
+    assert!(matches!(
+        prepare(&store, &fetch).unwrap(),
+        Admission::Run(_)
+    ));
+}
+
+#[test]
+fn a_second_models_turn_cannot_write_where_the_conversation_may() {
+    let (dir, store, _workspace, session, call) = project_turn(edits_with_a_second_model());
+    hand_turn_to_second_model(&store, &session);
+    let mut create = call.clone();
+    create["callId"] = json!("create");
+    create["tool"] = json!("project_create");
+    create["arguments"] = json!({"path":"notes.md","content":"Cluster by firm."});
+    assert!(prepare(&store, &create).is_err());
+    // A write that reached the editor would meet the turn's access too.
+    let Admission::Run(context) = prepare(&store, &call).unwrap() else {
+        panic!("The second model could not list the project");
+    };
+    let turn = active(&store, &context).unwrap();
+    let error = crate::workbench::project::assistant_files::call_as(
+        &store,
+        &session,
+        Some(&turn),
+        "project_create",
+        &create["arguments"],
+        "create",
+    )
+    .unwrap_err();
+    assert!(error.message.contains("Allow edits"), "{}", error.message);
+    assert!(!dir.path().join("project/notes.md").exists());
+}
+
+#[test]
+fn an_ordinary_turn_still_stops_when_its_conversation_gains_edits() {
+    let (_dir, store, _workspace, session, call) =
+        project_turn(json!({"webSearch":true,"secondModel":{"runtime":"claude"}}));
+    let Admission::Run(context) = prepare(&store, &call).unwrap() else {
+        panic!()
+    };
+    set_overrides(&store, &session, edits_with_a_second_model());
+    assert!(active(&store, &context).is_err());
+    let mut next = call.clone();
+    next["callId"] = json!("two");
+    assert!(prepare(&store, &next).is_err());
+}
+
+#[test]
+fn a_second_models_turn_stops_when_the_conversation_narrows_its_access() {
+    let (_dir, store, _workspace, session, call) = project_turn(edits_with_a_second_model());
+    hand_turn_to_second_model(&store, &session);
+    let Admission::Run(context) = prepare(&store, &call).unwrap() else {
+        panic!()
+    };
+    // The conversation's own mode is not the turn's,
+    let mut settings = edits_with_a_second_model();
+    settings["mode"] = json!("inspect");
+    set_overrides(&store, &session, settings);
+    active(&store, &context).unwrap();
+    // but web reads turned off do reach it,
+    let mut settings = edits_with_a_second_model();
+    settings["webSearch"] = json!(false);
+    set_overrides(&store, &session, settings);
+    assert!(active(&store, &context).is_err());
+    let mut next = call.clone();
+    next["callId"] = json!("two");
+    assert!(prepare(&store, &next).is_err());
+    // and so does a second model no longer chosen.
+    set_overrides(&store, &session, json!({"mode":"edit","webSearch":true}));
+    assert!(active(&store, &context).is_err());
 }

@@ -3,10 +3,28 @@ import { useWorkspacePaneVisible } from "./workspacePaneVisibility";
 import { useAppPreferences, shouldSendMessage } from "../lib/appPreferences";
 import { isMac } from "../lib/platform";
 import {
+  fromResearcher,
   payloadText,
   roleFor,
   TRANSCRIPT_WINDOW,
 } from "../lib/workspaceTranscript";
+import {
+  addressMatches,
+  assistantLabel,
+  parseAddress,
+  secondNote,
+  secondTurns,
+} from "../lib/secondModel";
+import {
+  address,
+  addressChoices,
+  AddressButton,
+  AddressSuggestions,
+  RecipientChip,
+  SecondOpinionButton,
+  type SecondModelView,
+} from "./workspace/SecondModelControls";
+import PassageOpinion from "./workspace/PassageOpinion";
 import {
   Fragment,
   useCallback,
@@ -14,6 +32,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import { FileNavigationContext } from "./file-workspace/FileNavigation";
@@ -46,6 +65,8 @@ import type {
 import ReportIssueLink from "./ReportIssueLink";
 interface Props {
   assistantName?: string;
+  /** The conversation's second model. Absent where one cannot be used. */
+  second?: SecondModelView;
   taskCards?: ReactNode;
   inspector?: ReactNode;
   inspectorOpen?: boolean;
@@ -112,11 +133,14 @@ function TurnFailure({ text, onMenu }: { text: string; onMenu?: MessageMenu }) {
 function LiveMessage({
   store,
   assistantName,
+  note,
   active,
   onMenu,
 }: {
   store: StreamStore;
   assistantName: string;
+  /** What a second model's answer is, after its name. */
+  note?: string | null;
   active: boolean;
   onMenu?: MessageMenu;
 }) {
@@ -127,6 +151,7 @@ function LiveMessage({
   return (
     <article
       className="workspace-message workspace-message--assistant"
+      data-second={note !== undefined || undefined}
       onContextMenu={onMenu?.({ kind: "streaming", text: stream })}
     >
       <div className="workspace-message-author">
@@ -134,6 +159,7 @@ function LiveMessage({
           <WorkspaceIcon name="message" size={14} />
         </span>
         {assistantName}
+        {note && <span className="workspace-message-note">· {note}</span>}
         {/* A finished answer stays here until the transcript reloads. */}
         {active && (
           <span className="ml-1 h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" />
@@ -148,6 +174,7 @@ function LiveMessage({
 
 export default function WorkspaceConversationView({
   assistantName = "ChatGPT",
+  second,
   taskCards,
   inspector,
   inspectorOpen = Boolean(inspector),
@@ -233,6 +260,67 @@ export default function WorkspaceConversationView({
           });
         }
       : undefined;
+  // Which of the saved turns were the second model's, and what for.
+  const secondKinds = useMemo(
+    () => secondTurns(snapshot?.turns ?? []),
+    [snapshot?.turns],
+  );
+  const idle = !disabled && !active && !submitting;
+  // One identity for every message, so asking from the menu re-renders none.
+  const askOpinion = useRef(second?.askOpinion);
+  askOpinion.current = second?.askOpinion;
+  const opinionFromMenu = useCallback(
+    (id: string) => askOpinion.current?.(id),
+    [],
+  );
+  const newest =
+    transcriptEnd >= totalItems
+      ? renderedItems[renderedItems.length - 1]
+      : null;
+  // A message that starts with `@` is being addressed. The menu follows the
+  // name as it is typed; Escape leaves the text as it is.
+  const choices = useMemo(
+    () => (second ? addressChoices(second) : []),
+    [second?.name, second?.choices],
+  );
+  const [addressClosed, setAddressClosed] = useState(false);
+  // A saved draft that starts with `@` must not open the list on its own.
+  const [fieldFocused, setFieldFocused] = useState(false);
+  const [addressIndex, setAddressIndex] = useState(0);
+  const addressing =
+    second && !second.recipient && canEditDraft && !onNewConversation
+      ? parseAddress(draft, choices)
+      : null;
+  const suggestions =
+    addressing && "partial" in addressing && !addressClosed && fieldFocused
+      ? addressMatches(addressing.partial, choices)
+      : [];
+  const suggested = Math.min(addressIndex, suggestions.length - 1);
+  const editDraft = (next: string) => {
+    if (!next.startsWith("@")) setAddressClosed(false);
+    // A typed name addresses the second model only once one is chosen:
+    // choosing a model is a setting, and is always an explicit pick.
+    const parsed =
+      second?.name && !second.recipient ? parseAddress(next, choices) : null;
+    if (parsed && "done" in parsed) {
+      address(second!, parsed.done);
+      onDraft(parsed.rest);
+    } else onDraft(next);
+  };
+  const pickAddress = (id: string) => {
+    if (!second) return;
+    address(second, id);
+    setAddressIndex(0);
+    onDraft(draft.replace(/^@\S*\s*/, ""));
+  };
+  const firstName = second?.first ?? assistantName;
+  const liveName = second?.live && second.name ? second.name : assistantName;
+  const asked =
+    second?.name && second.recipient === "second"
+      ? second.name
+      : second?.name && second.recipient === "both"
+        ? `${firstName} and ${second.name}`
+        : firstName;
   // WebKit ends an input-method composition before the Enter keydown that
   // confirms it, so that keydown alone does not report isComposing.
   const composing = useRef(false);
@@ -261,7 +349,7 @@ export default function WorkspaceConversationView({
     snapshot?.session.overrides?.projectCheckpointId,
     onOpenFile,
   ]);
-  const { sendShortcut } = useAppPreferences();
+  const { sendShortcut, answerBubbles } = useAppPreferences();
   const shortcut =
     sendShortcut === "enter" ? "Enter" : `${isMac ? "⌘" : "Ctrl+"}Enter`;
   // The field grows with its content; CSS caps the height and scrolls past it.
@@ -322,7 +410,10 @@ export default function WorkspaceConversationView({
           {...scrollHandlers}
           className="workspace-transcript min-h-0 flex-1 overflow-auto"
         >
-          <div className="workspace-transcript-content">
+          <div
+            className="workspace-transcript-content"
+            data-answer-bubbles={answerBubbles}
+          >
             {(!snapshot ||
               (!totalItems && !hasEarlier && !pendingUser && !streaming)) && (
               <div className="workspace-chat-empty">
@@ -366,6 +457,9 @@ export default function WorkspaceConversationView({
             {renderedItems.map((item) => {
               const text = payloadText(item);
               const failure = failures.afterItem.get(item.id);
+              const kind = item.turnId ? secondKinds.get(item.turnId) : null;
+              const mine = fromResearcher(item);
+              const last = item.id === newest?.id;
               return (
                 <Fragment key={item.id}>
                   {text && (
@@ -373,11 +467,60 @@ export default function WorkspaceConversationView({
                       id={item.id}
                       text={text}
                       role={roleFor(item)}
+                      note={
+                        !kind
+                          ? null
+                          : mine
+                            ? `to ${assistantLabel(item.payload?.runtime)}`
+                            : secondNote(kind)
+                      }
+                      second={Boolean(kind) && !mine}
                       selected={selectedMessage === item.id}
                       workspaceId={snapshot?.session.workspaceId ?? undefined}
                       conversationId={snapshot?.session.id}
                       onMenu={messageMenu.onContextMenu}
                       onMenuKey={messageMenu.onMenuKey}
+                      onSecondOpinion={
+                        second?.name && idle && !mine && !kind
+                          ? opinionFromMenu
+                          : undefined
+                      }
+                      actions={
+                        !second || mine ? undefined : kind ? (
+                          second.name && (
+                            <>
+                              <button
+                                type="button"
+                                className="workspace-copy-button"
+                                disabled={!canEditDraft}
+                                title={`Write to ${second.name}`}
+                                onClick={() => {
+                                  second.setRecipient("second");
+                                  messageRef.current?.focus();
+                                }}
+                              >
+                                Reply
+                              </button>
+                              {kind === "opinion" && last && (
+                                <button
+                                  type="button"
+                                  className="workspace-copy-button"
+                                  disabled={!idle}
+                                  title={`Ask ${firstName} to answer these points`}
+                                  onClick={second.respond}
+                                >
+                                  Have {firstName} respond
+                                </button>
+                              )}
+                            </>
+                          )
+                        ) : last && !streaming && !pendingUser ? (
+                          <SecondOpinionButton
+                            second={second}
+                            disabled={!idle}
+                          />
+                        ) : undefined
+                      }
                     />
                   )}
                   {failure && (
@@ -412,7 +555,8 @@ export default function WorkspaceConversationView({
             {visible && (
               <LiveMessage
                 store={streamStore}
-                assistantName={assistantName}
+                assistantName={liveName}
+                note={second?.live ? secondNote(second.live) : undefined}
                 active={active}
                 onMenu={messageMenu.onContextMenu}
               />
@@ -501,13 +645,35 @@ export default function WorkspaceConversationView({
               </div>
             )}
             {contextTray}
+            {second && <RecipientChip second={second} />}
+            {second && (
+              <PassageOpinion
+                second={second}
+                container={transcriptRef}
+                disabled={!idle}
+              />
+            )}
+            {second && (
+              <AddressSuggestions
+                anchorRef={messageRef}
+                heading={
+                  second.name ? "Send this message to" : "Add a second model"
+                }
+                choices={suggestions}
+                index={suggested}
+                onPick={pickAddress}
+                onClose={() => setAddressClosed(true)}
+              />
+            )}
             <textarea
               ref={messageRef}
               aria-label="Message"
               value={draft}
               disabled={Boolean(onNewConversation)}
               readOnly={!canEditDraft}
-              onChange={(event) => onDraft(event.target.value)}
+              onChange={(event) => editDraft(event.target.value)}
+              onFocus={() => setFieldFocused(true)}
+              onBlur={() => setFieldFocused(false)}
               onCompositionStart={() => {
                 composing.current = true;
               }}
@@ -517,6 +683,48 @@ export default function WorkspaceConversationView({
                 });
               }}
               onKeyDown={(event) => {
+                const typing = !(
+                  event.nativeEvent.isComposing || composing.current
+                );
+                if (suggestions.length && typing) {
+                  const step =
+                    event.key === "ArrowDown"
+                      ? 1
+                      : event.key === "ArrowUp"
+                        ? -1
+                        : 0;
+                  if (step) {
+                    event.preventDefault();
+                    setAddressIndex(
+                      (suggested + step + suggestions.length) %
+                        suggestions.length,
+                    );
+                    return;
+                  }
+                  if (event.key === "Enter" || event.key === "Tab") {
+                    event.preventDefault();
+                    pickAddress(suggestions[suggested].id);
+                    return;
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setAddressClosed(true);
+                    return;
+                  }
+                }
+                // Backspace at the start removes who the message is for.
+                if (
+                  second?.recipient &&
+                  event.key === "Backspace" &&
+                  typing &&
+                  event.currentTarget.selectionStart === 0 &&
+                  event.currentTarget.selectionEnd === 0
+                ) {
+                  event.preventDefault();
+                  second.setRecipient(null);
+                  return;
+                }
                 if (
                   !disabled &&
                   !active &&
@@ -541,7 +749,11 @@ export default function WorkspaceConversationView({
                   onSend();
                 }
               }}
-              placeholder={`Ask ${assistantName}… ${shortcut} to send`}
+              placeholder={
+                second?.name && !second.recipient
+                  ? `Ask ${firstName}… @ for ${second.name}`
+                  : `Ask ${asked}… ${shortcut} to send`
+              }
               rows={1}
               className="workspace-composer-input"
             />
@@ -550,6 +762,9 @@ export default function WorkspaceConversationView({
                 {composerMenu}
                 {composerControls}
                 {composerSetup}
+                {second && !onNewConversation && (
+                  <AddressButton second={second} disabled={!canEditDraft} />
+                )}
               </div>
               {/* One control in one place: Send when idle, Stop while working. */}
               <Tooltip

@@ -1,5 +1,6 @@
-//! One pending sandboxed Bash approval per Workspace turn. Dropping the
-//! waiting future, including on Stop or timeout, withdraws the request.
+//! One pending sandboxed Bash approval for each running Claude turn, so each
+//! conversation waits on its own. Dropping the waiting future, including on Stop
+//! or timeout, withdraws that turn's request and no other.
 
 use super::*;
 use crate::workbench::codex::RequestError;
@@ -14,14 +15,16 @@ struct Pending {
     decision: oneshot::Sender<bool>,
 }
 
-static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
+static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
 
-pub(crate) fn pending() -> Option<NormalizedEvent> {
+/// Every approval a Claude turn is waiting on, one for each such turn.
+pub(crate) fn pending() -> Vec<NormalizedEvent> {
     PENDING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
+        .iter()
         .map(|pending| pending.event.clone())
+        .collect()
 }
 
 pub(crate) fn resolve(epoch: u64, id: &Value, result: Option<&Value>) -> Result<(), RequestError> {
@@ -35,16 +38,15 @@ pub(crate) fn resolve(epoch: u64, id: &Value, result: Option<&Value>) -> Result<
         }
     };
     let mut slot = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    if !slot
-        .as_ref()
-        .is_some_and(|pending| pending.epoch == epoch && pending.id == *id)
-    {
+    let Some(index) = slot
+        .iter()
+        .position(|pending| pending.epoch == epoch && pending.id == *id)
+    else {
         return Err(RequestError::invalid(
             "Claude command approval is no longer pending",
         ));
-    }
-    slot.take()
-        .unwrap()
+    };
+    slot.swap_remove(index)
         .decision
         .send(accepted)
         .map_err(|_| RequestError::invalid("Claude command approval is no longer pending"))
@@ -59,9 +61,7 @@ struct Waiting<'a, E: TurnEvents> {
 impl<E: TurnEvents> Drop for Waiting<'_, E> {
     fn drop(&mut self) {
         let mut slot = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.as_ref().is_some_and(|pending| pending.id == self.id) {
-            slot.take();
-        }
+        slot.retain(|pending| pending.id != self.id);
         drop(slot);
         let _ = self
             .events
@@ -124,10 +124,10 @@ pub(super) async fn answer(
     let (decision, wait) = oneshot::channel();
     {
         let mut slot = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.is_some() {
+        if slot.iter().any(|pending| pending.epoch == turn.epoch) {
             return Err("A Claude command approval is already pending".into());
         }
-        *slot = Some(Pending {
+        slot.push(Pending {
             epoch: turn.epoch,
             id: id.clone(),
             event: event.clone(),
@@ -148,18 +148,67 @@ mod tests {
     use super::*;
     use crate::workbench::turn_loop::RecordedEvents;
 
-    #[tokio::test]
-    async fn only_the_pending_sandboxed_command_can_be_allowed_once() {
-        let turn = Turn {
+    fn turn(thread: &str) -> Turn {
+        Turn {
             auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
             epoch: fresh_epoch(),
-            thread: "thread".into(),
+            thread: thread.into(),
             id: "turn".into(),
             binding: "unused".into(),
             model: None,
             approval_root: Some(std::env::temp_dir().to_string_lossy().into_owned()),
             unsaved: Default::default(),
+        }
+    }
+
+    fn pending_for(turn: &Turn) -> Option<NormalizedEvent> {
+        pending().into_iter().find(|event| {
+            matches!(event, NormalizedEvent::ServerRequest { epoch, .. } if *epoch == turn.epoch)
+        })
+    }
+
+    #[tokio::test]
+    async fn two_conversations_each_wait_on_their_own_approval() {
+        let (first, second) = (turn("approval-thread-a"), turn("approval-thread-b"));
+        let events = RecordedEvents::default();
+        let frame = json!({"request":{"tool_name":"Bash","input":{"command":"pwd"}}});
+        let mut first_wait = Box::pin(answer(&frame, Some((&first, &events))));
+        let mut second_wait = Box::pin(answer(&frame, Some((&second, &events))));
+        for waiting in [&mut first_wait, &mut second_wait] {
+            tokio::select! {
+                biased;
+                _ = waiting => panic!("Bash returned before an approval decision"),
+                _ = std::future::ready(()) => {}
+            }
+        }
+        let id = |turn: &Turn| match pending_for(turn) {
+            Some(NormalizedEvent::ServerRequest { request_id, .. }) => request_id,
+            _ => panic!("each turn has its own pending approval"),
         };
+        let (first_id, second_id) = (id(&first), id(&second));
+        assert_ne!(first_id, second_id);
+        // One conversation's answer cannot settle the other's request.
+        assert!(resolve(first.epoch, &second_id, Some(&json!({"decision":"accept"}))).is_err());
+        resolve(
+            second.epoch,
+            &second_id,
+            Some(&json!({"decision":"decline"})),
+        )
+        .unwrap();
+        assert_eq!(second_wait.await.unwrap()["behavior"], "deny");
+        assert!(pending_for(&second).is_none());
+        assert!(
+            pending_for(&first).is_some(),
+            "the other conversation is still waiting"
+        );
+        // Stopping one turn withdraws only its own request.
+        drop(first_wait);
+        assert!(pending_for(&first).is_none());
+    }
+
+    #[tokio::test]
+    async fn only_the_pending_sandboxed_command_can_be_allowed_once() {
+        let turn = turn("thread");
         let events = RecordedEvents::default();
         let mut frame = json!({"request":{"tool_name":"Bash","input":{"command":"pwd","dangerouslyDisableSandbox":true}}});
         assert_eq!(
@@ -176,7 +225,7 @@ mod tests {
             }
             let Some(NormalizedEvent::ServerRequest {
                 request_id, params, ..
-            }) = pending()
+            }) = pending_for(&turn)
             else {
                 panic!("Claude command was not pending");
             };
@@ -204,7 +253,7 @@ mod tests {
             } else {
                 drop(waiting);
             }
-            assert!(pending().is_none());
+            assert!(pending_for(&turn).is_none());
             assert!(resolve(turn.epoch, &request_id, Some(&json!({"decision":"accept"}))).is_err());
         }
     }

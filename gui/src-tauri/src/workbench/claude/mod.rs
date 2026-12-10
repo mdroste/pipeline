@@ -1,7 +1,8 @@
 //! Workspace-owned Claude Code conversations. The native binary authenticates;
 //! app-owned transcripts supply bounded history to independent `claude -p` turns.
 //!
-//! The Workspace turn permit covers Claude turns too. Claude bindings use their
+//! A Claude turn holds its conversation's slot like any other, and each
+//! conversation runs its own `claude` process. Claude bindings use their
 //! own namespace, and their IDs are never sent to Codex resume; switching
 //! providers starts a new binding with the same bounded history, and truncation
 //! is disclosed in the supplied context. Native tools other than sandboxed Bash
@@ -12,6 +13,8 @@ mod activity;
 mod answers;
 pub(crate) mod approval;
 mod budget;
+#[cfg(test)]
+mod concurrency_tests;
 pub(crate) mod idea_team;
 mod protocol;
 mod shell;
@@ -39,9 +42,10 @@ struct Running {
     turn: String,
     cancel: watch::Sender<bool>,
 }
-static RUNNING: OnceLock<Mutex<Option<Running>>> = OnceLock::new();
-fn running() -> &'static Mutex<Option<Running>> {
-    RUNNING.get_or_init(|| Mutex::new(None))
+/// The running Claude turns: at most one for each conversation.
+static RUNNING: OnceLock<Mutex<Vec<Running>>> = OnceLock::new();
+fn running() -> &'static Mutex<Vec<Running>> {
+    RUNNING.get_or_init(Default::default)
 }
 
 pub(crate) fn selected(overrides: &Value) -> WorkbenchResult<bool> {
@@ -133,6 +137,7 @@ pub(crate) async fn submit(
 ) -> Result<SendTurnResult, RuntimeCommandError> {
     let session = request.session_id.clone();
     let text = request.text.clone();
+    let keeps_draft = request.keeps_draft();
     let wsl = control
         .preflight(async {
             wsl::detect_async()
@@ -147,13 +152,17 @@ pub(crate) async fn submit(
             .await
             .unwrap_or(false)
     };
+    let second = request.second.clone();
     let (prompt, root) = run_store(move |store| {
         let root = if shell {
             Some(store.runtime_root(&session)?)
         } else {
             None
         };
-        Ok((protocol::prompt(&store, &session, &text)?, root))
+        Ok((
+            protocol::prompt(&store, &session, &text, second.as_ref())?,
+            root,
+        ))
     })
     .await?;
     let tool_specs = tools::catalog(&prepared.effective);
@@ -247,13 +256,16 @@ pub(crate) async fn submit(
     turn.item(&app, "user", "userMessage", &request.text)
         .await
         .map_err(error)?;
-    super::runtime::accept_local_turn(epoch, &thread, &id);
+    super::runtime::accept_local_turn(&request.session_id, epoch, &thread, &id);
     let (cancel, receiver) = watch::channel(false);
-    *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(Running {
-        thread: thread.clone(),
-        turn: id.clone(),
-        cancel,
-    });
+    running()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(Running {
+            thread: thread.clone(),
+            turn: id.clone(),
+            cancel,
+        });
     let task_turn = turn.clone();
     let original = prompt.user_text.clone();
     tokio::spawn(async move {
@@ -300,7 +312,10 @@ pub(crate) async fn submit(
         };
         completion
             .publish(&app, event, || {
-                *running().lock().unwrap_or_else(|e| e.into_inner()) = None;
+                running()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|r| !(r.thread == thread && r.turn == id));
             })
             .await;
         if status == "completed" {
@@ -312,7 +327,7 @@ pub(crate) async fn submit(
             );
         }
     });
-    let draft_cleared = if automated {
+    let draft_cleared = if automated || keeps_draft {
         false
     } else {
         let session = request.session_id;
@@ -334,8 +349,8 @@ pub(crate) async fn submit(
 pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::RequestError> {
     let state = running().lock().unwrap_or_else(|e| e.into_inner());
     let active = state
-        .as_ref()
-        .filter(|r| r.thread == thread && r.turn == turn)
+        .iter()
+        .find(|r| r.thread == thread && r.turn == turn)
         .ok_or_else(|| {
             super::codex::RequestError::invalid("This Claude turn is no longer active")
         })?;
@@ -344,7 +359,7 @@ pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::Re
 }
 
 pub(crate) async fn shutdown() {
-    if let Some(active) = running().lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    for active in running().lock().unwrap_or_else(|e| e.into_inner()).iter() {
         let _ = active.cancel.send(true);
     }
     // Give the worker time to kill its process group and persist interruption.
@@ -352,7 +367,7 @@ pub(crate) async fn shutdown() {
         if running()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .is_none()
+            .is_empty()
         {
             break;
         }
@@ -377,7 +392,7 @@ pub(crate) fn reconcile(store: Store, session: String) -> WorkbenchResult<bool> 
     };
     // Submission records the turn before installing its process owner. Check
     // setup after the snapshot so a newly recorded turn cannot look abandoned.
-    if super::runtime::turn_setup_in_progress() {
+    if super::runtime::turn_in_setup(&session) {
         return Ok(true);
     }
     for turn in snapshot
@@ -389,8 +404,8 @@ pub(crate) fn reconcile(store: Store, session: String) -> WorkbenchResult<bool> 
             continue;
         };
         if owner
-            .as_ref()
-            .is_some_and(|r| r.thread == binding.provider_thread_id && &r.turn == id)
+            .iter()
+            .any(|r| r.thread == binding.provider_thread_id && &r.turn == id)
         {
             continue;
         }

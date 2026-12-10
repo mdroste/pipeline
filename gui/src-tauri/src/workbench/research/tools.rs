@@ -118,7 +118,23 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
     let connection = open_connection(store)?;
     let identity: (String, String, String) = connection.query_row("SELECT b.id, b.session_id, s.workspace_id FROM session_bindings b JOIN sessions s ON s.id = b.session_id WHERE b.provider_thread_id = ?1 AND b.retired_at IS NULL AND s.workspace_id IS NOT NULL", [thread_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).optional().map_err(|error| WorkbenchError::storage("Failed to resolve dynamic tool caller", error))?.ok_or_else(|| WorkbenchError::invalid("Dynamic tool caller is not bound to an active Workspace conversation"))?;
     let (binding_id, session_id, workspace_id) = identity;
-    let effective = resolve_harness(store, &session_id)?;
+    // A second model's turn is read-only whatever the conversation allows, so
+    // its calls are checked against its own harness, as the project tools are.
+    let second = connection
+        .query_row(
+            "SELECT c.body_json FROM turns t JOIN config_snapshots c ON c.id = t.config_snapshot_id WHERE t.binding_id = ?1 AND t.provider_turn_id = ?2",
+            params![binding_id, turn_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read the turn's settings", error))?
+        .and_then(|body| serde_json::from_str::<EffectiveHarness>(&body).ok())
+        .is_some_and(|saved| crate::workbench::second::marked(&saved));
+    let effective = if second {
+        crate::workbench::second::turn_harness(store, &session_id)?
+    } else {
+        resolve_harness(store, &session_id)?
+    };
     if !effective
         .dynamic_tools
         .iter()

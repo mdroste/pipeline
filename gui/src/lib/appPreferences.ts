@@ -12,6 +12,8 @@ export interface AppPreferences {
   editorWrap: boolean;
   density: "comfortable" | "compact";
   sendShortcut: "enter" | "mod-enter";
+  /** Soft bubbles around assistant answers, including streamed replies. */
+  answerBubbles: boolean;
   /** Separate composer selectors, or the earlier single settings menu. */
   composerControls: "separate" | "combined";
   startup: "restore" | "home";
@@ -33,6 +35,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   editorWrap: false,
   density: "comfortable",
   sendShortcut: "enter",
+  answerBubbles: true,
   composerControls: "separate",
   startup: "home",
   notifyCompletion: true,
@@ -55,6 +58,7 @@ export function parsePreferences(raw: string | null): AppPreferences {
   const next = { ...DEFAULT_PREFERENCES };
   for (const key of [
     "editorWrap",
+    "answerBubbles",
     "notifyCompletion",
     "notifyFailure",
     "notifyAttention",

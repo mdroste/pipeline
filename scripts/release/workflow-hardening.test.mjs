@@ -48,7 +48,12 @@ test("CI and release use the repository's exact toolchains", () => {
   const nodeVersion = readText("gui", ".nvmrc").trim();
   const rustVersion = readText("rust-toolchain.toml")
     .match(/^channel\s*=\s*"([^"]+)"$/m)?.[1];
-  for (const workflow of ["build.yml", "release.yml", "release-cache.yml", "advisories.yml"]) {
+  // Tests reads both versions from those files rather than repeating them.
+  const tests = readText(".github", "workflows", "build.yml");
+  assert.ok(tests.includes("node-version-file: gui/.nvmrc"));
+  assert.ok(tests.includes("rustup toolchain install --no-self-update"));
+  assert.doesNotMatch(tests, /node-version:|toolchain:|NODE_VERSION|RUST_VERSION/);
+  for (const workflow of ["release.yml", "release-cache.yml", "advisories.yml"]) {
     const contents = readText(".github", "workflows", workflow);
     assert.ok(contents.includes(`NODE_VERSION: ${nodeVersion}`));
     assert.ok(contents.includes(`RUST_VERSION: ${rustVersion}`));
@@ -82,7 +87,7 @@ test("automatic CI gates production builds and all native targets", () => {
 
 test("Linux native tests build and retain their command helper", () => {
   const workflow = yaml.load(readText(".github", "workflows", "build.yml"));
-  const steps = workflow.jobs.tests.steps;
+  const steps = workflow.jobs.rust.steps;
   const helper = steps.findIndex((step) => step.name === "Build Linux native test helper");
   const run = steps[helper].run;
   assert.ok(helper < steps.findIndex((step) => step.name === "Rust all-target tests"));
@@ -166,9 +171,11 @@ test("new release tags reuse dependencies compiled on main under the same cache 
   assert.match(cacheStep(release), /save-if: false/);
   assert.doesNotMatch(cacheStep(warm), /save-if/);
   for (const contents of [release, warm]) {
-    for (const shared of ["CARGO_INCREMENTAL: 1", "workspaces: gui/src-tauri -> target",
+    // Both keep only the pinned toolchain, so an image update can't change one key alone.
+    for (const shared of ["rustup toolchain uninstall stable", "workspaces: gui/src-tauri -> target",
       "shared-key: release-${{ matrix.id }}"])
       assert.ok(contents.includes(shared), shared);
+    assert.ok(!contents.includes("CARGO_INCREMENTAL"), "rust-cache sets CARGO_INCREMENTAL=0 itself");
     for (const runner of ["macos-15", "macos-15-intel", "windows-2022", "ubuntu-22.04"])
       assert.ok(contents.includes(runner), runner);
     for (const target of ["aarch64-apple-darwin", "x86_64-apple-darwin"])

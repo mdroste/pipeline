@@ -11,6 +11,7 @@ import type {
   HistoryChange,
   HistorySince,
   MapExhibit,
+  MapMarker,
   MapSection,
   ProjectMap,
 } from "./types";
@@ -440,6 +441,68 @@ function runsSentence(runs: ResearchExecution[]): string | null {
   return `Ran ${listed(named.slice(0, 3))}${named.length > 3 ? ` and ${plural(named.length - 3, "other")}` : ""}${failed ? ` (${failed} did not finish)` : ""}.`;
 }
 
+/**
+ * A Word paper's tracked changes and comments made since `sinceMs`, by who
+ * made them: Word records each one's author and time, so a coauthor who
+ * edits the document without Git is seen too.
+ */
+function wordChanges(
+  read: Reading,
+  sinceMs: number,
+  now: number,
+  you: string | null,
+): { groups: CatchUpGroup[]; sections: Record<string, SectionChange> } {
+  const map = read.map;
+  const groups: CatchUpGroup[] = [];
+  const sections: Record<string, SectionChange> = {};
+  if (map?.paper?.format !== "word") return { groups, sections };
+  const root = map.paper.root;
+  const byAuthor = new Map<string, { ms: number; marker: MapMarker }[]>();
+  for (const marker of map.markers) {
+    const ms = marker.date ? Date.parse(marker.date) : Number.NaN;
+    if (!marker.author || !(ms > sinceMs) || marker.path !== root) continue;
+    if (!["INSERTION", "DELETION", "COMMENT"].includes(marker.kind)) continue;
+    const name = marker.author === you ? YOU : marker.author;
+    byAuthor.set(name, [...(byAuthor.get(name) ?? []), { ms, marker }]);
+  }
+  for (const [name, marks] of byAuthor) {
+    const edits = marks.filter(({ marker }) => marker.kind !== "COMMENT");
+    const comments = marks.length - edits.length;
+    const touched = [
+      ...new Set(edits.map(({ marker }) => marker.section ?? "")),
+    ].filter((id) => read.sections.has(id));
+    for (const id of touched) {
+      const latest = Math.max(
+        ...edits
+          .filter(({ marker }) => marker.section === id)
+          .map(({ ms }) => ms),
+      );
+      sections[id] ??= { who: name, when: dayName(latest, now) };
+    }
+    const names = touched
+      .slice(0, 3)
+      .map((id) => sectionName(read.sections.get(id)!));
+    const said = [
+      edits.length
+        ? `made ${plural(edits.length, "tracked change")}${names.length ? ` in ${listed(names)}${touched.length > 3 ? ` and ${plural(touched.length - 3, "other section")}` : ""}` : ""}`
+        : null,
+      comments ? `left ${plural(comments, "comment")}` : null,
+    ].filter((part): part is string => Boolean(part));
+    if (name === YOU || !said.length) continue;
+    const text = listed(said);
+    groups.push({
+      id: `word-${name}`,
+      kind: "coauthor",
+      name,
+      initials: initials(name),
+      meta: `${dayName(Math.max(...marks.map(({ ms }) => ms)), now)} · ${fileName(root)}`,
+      text: `${text[0].toUpperCase()}${text.slice(1)}.`,
+      action: openFile(root),
+    });
+  }
+  return { groups, sections };
+}
+
 export function catchUp(input: CatchUpInput): CatchUp {
   const { since, now, map, history } = input;
   const sinceMs = Date.parse(since);
@@ -611,8 +674,14 @@ export function catchUp(input: CatchUpInput): CatchUp {
   // Commits waiting on the remote branch.
   let incoming: CatchUp["incoming"] = null;
   if (history?.upstream && history.incoming.length) {
+    // Commits pushed from your other computer are yours, named last.
     const authors = [
-      ...new Set(history.incoming.map((commit) => commit.author)),
+      ...new Set([
+        ...history.incoming
+          .filter((commit) => !commit.mine)
+          .map((commit) => commit.author),
+        ...history.incoming.filter((commit) => commit.mine).map(() => YOU),
+      ]),
     ];
     const waiting = items(history.incomingChanges, read, you);
     incoming = {
@@ -636,6 +705,24 @@ export function catchUp(input: CatchUpInput): CatchUp {
 
   // Who changed each section, for the paper's outline.
   const sections: Record<string, SectionChange> = {};
+  const word = wordChanges(read, sinceMs, now, you);
+  // Word's coauthors go with the others, before you and the assistant.
+  let at = groups.reduce(
+    (last, known, index) =>
+      known.kind === "coauthor" || known.kind === "folder" ? index + 1 : last,
+    0,
+  );
+  for (const group of word.groups) {
+    const same = groups.find(
+      (known) =>
+        known.kind === "coauthor" &&
+        !known.waiting &&
+        known.name === group.name,
+    );
+    if (same) same.text = `${same.text} ${group.text}`;
+    else groups.splice(at++, 0, group);
+  }
+  Object.assign(sections, word.sections);
   for (const item of list) {
     const id = item.section;
     if (!id || !read.sections.has(id) || sections[id]) continue;

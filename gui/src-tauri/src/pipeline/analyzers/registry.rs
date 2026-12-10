@@ -22,6 +22,9 @@ pub struct AnalyzerInfo {
 
 pub const REFERENCE_AUDIT: &str = "reference_audit";
 pub const REPLICATION_STATIC: &str = "replication_static";
+pub const PAPER_CODE_MAP: &str = super::paper_code::MAP;
+pub const PAPER_CODE_PLAN: &str = super::paper_code::PLAN;
+pub const PAPER_CODE_REPORT: &str = super::paper_code::REPORT;
 
 pub const ANALYZERS: &[AnalyzerInfo] = &[
     AnalyzerInfo {
@@ -39,6 +42,33 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         label: "Replication package check",
         description: "Checks a replication package folder against common data-editor requirements: README sections, a main script, hard-coded or backslash paths, package installation, random seeds, files referenced by code but missing, exported tables and figures, and very large files.",
         reads: &["Source folder"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PAPER_CODE_MAP,
+        version: 1,
+        label: "Paper and code map",
+        description: "Reads the paper's source and a code folder, lists each table and figure with its notes and the sentences that describe it, and ties it to the script that writes the file it shows. Records what it could not tie, and why.",
+        reads: &["Paper source", "Code folder (named input)"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PAPER_CODE_PLAN,
+        version: 1,
+        label: "Paper and code comparison list",
+        description: "Chooses the tables and figures to compare with their code. Pipeline's own links stand; links a model proposed fill only what Pipeline could not tie and are labelled. Main-text tables and figures come first, up to the limit of the step that compares them.",
+        reads: &["Paper and code map", "Model links", "Code folder (named input)"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PAPER_CODE_REPORT,
+        version: 1,
+        label: "Paper and code report",
+        description: "Writes the coverage table (each table and figure, its script, who made the link, and whether it was checked) followed by the checked findings.",
+        reads: &["Comparison list", "Comparisons", "Checked findings"],
         network_services: &[],
         network_payload: "",
     },
@@ -94,6 +124,7 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
     let allowed: &[&str] = match info.id {
         REFERENCE_AUDIT => &["network", "check_retractions", "max_references"],
         REPLICATION_STATIC => &["max_files"],
+        PAPER_CODE_MAP | PAPER_CODE_PLAN => &["code_input"],
         _ => &[],
     };
     if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -106,7 +137,23 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
             check_count(map, "max_references", 1..=400)
         }
         REPLICATION_STATIC => check_count(map, "max_files", 1..=20_000),
+        PAPER_CODE_MAP | PAPER_CODE_PLAN => check_key(map, "code_input"),
         _ => Ok(()),
+    }
+}
+
+/// A named input's key: 1–64 ASCII letters, numbers, or underscores.
+fn check_key(options: &serde_json::Map<String, Value>, key: &str) -> Result<(), String> {
+    match options.get(key) {
+        None => Ok(()),
+        Some(Value::String(text))
+            if !text.is_empty()
+                && text.len() <= 64
+                && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+        {
+            Ok(())
+        }
+        Some(_) => Err(format!("option '{key}' must name a named input")),
     }
 }
 
@@ -171,6 +218,19 @@ mod tests {
         assert!(validate_options(audit, &json!({"max_references": 0})).is_err());
         assert!(validate_options(audit, &json!({"shell": true})).is_err());
         assert!(validate_options(audit, &json!([1])).is_err());
+    }
+
+    #[test]
+    fn the_paper_and_code_steps_name_their_code_input() {
+        let map = find(PAPER_CODE_MAP, 1).unwrap();
+        let plan = find(PAPER_CODE_PLAN, 1).unwrap();
+        let report = find(PAPER_CODE_REPORT, 1).unwrap();
+        assert!(validate_options(map, &json!({"code_input": "replication"})).is_ok());
+        assert!(validate_options(plan, &Value::Null).is_ok());
+        assert!(validate_options(map, &json!({"code_input": "../code"})).is_err());
+        assert!(validate_options(map, &json!({"code_input": 3})).is_err());
+        assert!(validate_options(report, &json!({"code_input": "code"})).is_err());
+        assert!(!uses_network(map, &json!({"network": true})));
     }
 
     #[test]

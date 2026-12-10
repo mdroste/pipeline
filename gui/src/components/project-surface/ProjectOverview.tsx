@@ -160,6 +160,10 @@ export default function ProjectOverview(props: Props) {
     withChecks: true,
   });
   const map = reading.map;
+  // Until the folder's first reading arrives the page cannot tell whether the
+  // project has a paper, so it draws neither layout.
+  const waiting = !thin && reading.pending;
+  const plain = !waiting && !map?.paper;
   const watching = useWatchedChecks(workspaceId, reading.checks);
   const files = data.inventory?.body.files;
   const [visit, setVisit] = useState<Visit>(() =>
@@ -598,8 +602,8 @@ export default function ProjectOverview(props: Props) {
         {map && !map.paper && map.state !== "empty" && (
           <OverviewFolder map={map} onAction={act} onReload={reading.reload} />
         )}
-        {!map?.paper && workingSet}
-        {!map?.paper && attentionCard}
+        {plain && workingSet}
+        {plain && attentionCard}
         {map && !map.paper && Boolean(reading.checks?.checks.length) && (
           <OverviewChecks
             checks={reading.checks}
@@ -607,8 +611,13 @@ export default function ProjectOverview(props: Props) {
             onAction={act}
           />
         )}
-        {!map?.paper && sinceCard}
+        {plain && sinceCard}
       </div>
+      {waiting && (
+        <p className="overview-meta overview-reading" role="status">
+          Reading the project folder…
+        </p>
+      )}
       {map?.paper && (
         <div className="overview-columns">
           <div>

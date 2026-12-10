@@ -60,7 +60,17 @@ fn preferred_examples(
 }
 
 pub fn resolve_harness(store: &Store, session_id: &str) -> WorkbenchResult<EffectiveHarness> {
-    resolve(store, session_id, None)
+    resolve(store, session_id, None, None)
+}
+
+/// The harness for one turn that sees `overrides` in place of the
+/// conversation's saved settings, as the second model's turn does.
+pub(crate) fn resolve_harness_as(
+    store: &Store,
+    session_id: &str,
+    overrides: &Value,
+) -> WorkbenchResult<EffectiveHarness> {
+    resolve(store, session_id, None, Some(overrides))
 }
 
 /// The fingerprint this conversation would have without one returned result,
@@ -70,16 +80,20 @@ pub fn fingerprint_without_result(
     session_id: &str,
     result_id: &str,
 ) -> WorkbenchResult<String> {
-    Ok(resolve(store, session_id, Some(result_id))?.fingerprint)
+    Ok(resolve(store, session_id, Some(result_id), None)?.fingerprint)
 }
 
 fn resolve(
     store: &Store,
     session_id: &str,
     left_out: Option<&str>,
+    overrides: Option<&Value>,
 ) -> WorkbenchResult<EffectiveHarness> {
     validate_id("session id", session_id)?;
-    let snapshot = store.session_snapshot(session_id)?;
+    let mut snapshot = store.session_snapshot(session_id)?;
+    if let Some(overrides) = overrides {
+        snapshot.session.overrides = overrides.clone();
+    }
     let global = load_config(store, None)?;
     let workspace = match snapshot.workspace.as_ref() {
         Some(value) => Some(load_config(store, Some(&value.id))?),

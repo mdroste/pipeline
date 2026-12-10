@@ -2,6 +2,8 @@
 
 `pipeline-cli` runs reviews and other saved workflows without opening a desktop
 window. It uses the same settings, connections, workflows, and run history.
+It can also [check a project folder](#check-a-project-folder) as the project
+**Overview** does.
 
 ## Find or build the command
 
@@ -94,6 +96,9 @@ Choosing a profile for one command leaves the app's selection as it is.
 | `run` | Run one workflow |
 | `batch` | Run a workflow on every document in a folder |
 | `engines` | Check, install, repair, or remove the optional PDF parser |
+| `project status` | Show where a project folder's paper stands and which tables and figures aren't current |
+| `project checks` | List the checks in **Overview → Checks**, each holding or needing a look |
+| `project map` | List each table and figure with the script line that writes it |
 
 `pipeline-cli help <COMMAND>` lists every option. Commands that accept
 `--json` print structured output for scripts.
@@ -128,6 +133,17 @@ pipeline-cli run \
   --var journal=AER \
   --var audience=editor \
   --extra-input appendix=/path/to/appendix.pdf
+```
+
+A folder input takes a folder path. After you add **Paper and Code Check**
+from the gallery, this compares a paper with its replication package:
+
+```bash
+pipeline-cli run \
+  --profile paper-and-code-check \
+  --input /path/to/paper.tex \
+  --extra-input code=/path/to/replication-package \
+  --out /path/to/report.md
 ```
 
 ## Check before you run
@@ -297,8 +313,10 @@ Set its `prompt` to an empty string. Such a step can't set a provider, model,
 effort, output schema, or fan-out (repeating the step over a list of files).
 The checks are `reference_audit`, with the options `network`,
 `check_retractions`, and `max_references`, and `replication_static`, with the
-option `max_files`. Pipeline 1.1.1 and earlier reject a workflow with an
-analyzer step.
+option `max_files`. Paper and Code Check uses three more: `paper_code_map`,
+`paper_code_plan`, and `paper_code_report`. The first two take `code_input`,
+the key of the folder input that holds the code, `code` by default. Pipeline
+1.1.1 and earlier reject a workflow with an analyzer step.
 
 ### Run or install a workflow file
 
@@ -336,6 +354,90 @@ creates workflows from a plain request, using the template, schema,
 validation, and run check. See
 [the skill instructions](skills/pipeline-workflow/SKILL.md).
 
+## Check a project folder
+
+`project` reads a project folder the way the project **Overview** does. A
+coding assistant in a terminal, or a CI job, can ask it:
+
+- which tables and figures are behind their script or data;
+- which checks need a look; and
+- which script line writes each table and figure.
+
+```bash
+pipeline-cli project status
+pipeline-cli project checks ~/papers/returns
+pipeline-cli project map --root paper/main.tex
+```
+
+| Command | What it prints |
+| --- | --- |
+| `project status` | The paper's main file, when it was last built, its pages and words, and each table or figure that isn't current, with its state and the script line that writes it |
+| `project checks` | The checks in **Overview → Checks**, each marked **Holds** or **Needs a look**, with the file and line behind it |
+| `project map` | Each table and figure, the script line that writes it, how that line was matched, and the files that script reads |
+
+The folder is the current one unless you name another. Pipeline picks the
+paper's main file from the files alone, without the project's settings. To use
+another, name it with `--root`, from the folder or from where you are.
+
+All three accept `--json`. `project map` also prints the two Markdown texts
+the app writes:
+
+- `--format markdown` prints the **List of tables and programs** for a
+  replication README.
+- `--agents` prints the block **Write a map for coding assistants** writes,
+  with its marker comments, ready for `AGENTS.md`.
+
+The states and checks use the words in
+[What Pipeline reads from the folder](projects.md#what-pipeline-reads-from-the-folder)
+and [Checks](projects.md#checks). Nothing is run, no model is called, and
+nothing is written to the folder or to Pipeline's data. The commands need no
+Pipeline data, so they work on a computer where the app has never run.
+
+Pipeline compares times, not contents. For a committed file it uses the time
+of its last commit. A shallow clone holds only its newest commit, so fetch the
+full history before you compare, as in the example below.
+
+**Numbers in the text** compares each table with the earlier versions the app
+keeps for a project. When no project on this computer uses the folder, as on a
+CI runner, that check is left out and the output says so.
+
+`project checks` exits with status `3` when at least one check needs a look.
+Add `--no-fail` to exit with `0` whenever the folder could be read.
+
+### Fail a pull request when a check needs a look
+
+This GitHub Actions workflow runs the checks on each pull request. It takes
+`pipeline-cli` from the latest Linux release.
+
+```yaml
+name: Project checks
+on: pull_request
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Get pipeline-cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download --repo mdroste/pipeline \
+            --pattern 'Pipeline-*-Linux.AppImage' --output Pipeline.AppImage
+          chmod +x Pipeline.AppImage
+          ./Pipeline.AppImage --appimage-extract > /dev/null
+          echo "$RUNNER_TEMP/squashfs-root/usr/bin" >> "$GITHUB_PATH"
+      - name: Check the project
+        run: pipeline-cli project checks
+```
+
+`fetch-depth: 0` gives Pipeline the commit times it compares. The job log
+shows each check and the file and line behind it. To see the checks without
+failing the job, use `pipeline-cli project checks --no-fail`.
+
 ## Install the optional PDF parser
 
 ```bash
@@ -365,6 +467,7 @@ Python on your system stay as they are.
 | `0` | Finished, or the planned run is ready |
 | `1` | A missing dependency, a failed run, a failed report write, a parser problem, a failed file in a batch, or a workflow that `workflow validate` or `workflow install` rejects |
 | `2` | Invalid command or input, found before anything ran |
+| `3` | `project checks` read the folder, and at least one check needs a look |
 | `130` | You interrupted a review or install |
 
 ## Running alongside the app

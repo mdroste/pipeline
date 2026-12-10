@@ -127,8 +127,8 @@ export default function ProjectChecksPage({
       {checks && !found.length && (
         <section className="project-section">
           <p>
-            No LaTeX paper and no code were found in this folder, so there is
-            nothing to check yet.
+            No paper and no code were found in this folder, so there is nothing
+            to check yet.
           </p>
         </section>
       )}

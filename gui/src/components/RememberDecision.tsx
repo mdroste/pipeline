@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import IconButton from "../ui/IconButton";
+import { Icon } from "../ui/icons";
 import { researchClient } from "../lib/workbench/researchClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { appEvents } from "../lib/appEvents";
@@ -22,6 +24,14 @@ export default function RememberDecision({
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+  const close = () => {
+    setDraft(null);
+    requestAnimationFrame(() =>
+      trigger.current?.focus({ preventScroll: true }),
+    );
+  };
   // Only a new request opens the form, not one made before this mounted.
   const seenRequest = useRef(openRequest);
   useEffect(() => {
@@ -33,21 +43,29 @@ export default function RememberDecision({
     requestAnimationFrame(() => field.current?.focus());
   }, [openRequest, text]);
   return (
-    <div className="my-2 text-xs">
-      {draft === null ? (
-        <button
-          type="button"
-          className="workspace-copy-button"
-          onClick={() => {
+    <>
+      <IconButton
+        ref={trigger}
+        label="Remember this decision"
+        size="sm"
+        aria-expanded={draft !== null}
+        aria-controls={draft !== null ? formId : undefined}
+        disabled={saving}
+        onClick={() => {
+          if (draft !== null) close();
+          else {
             setDraft(text);
             setStatus("");
-          }}
-        >
-          Remember this decision
-        </button>
-      ) : (
+            requestAnimationFrame(() => field.current?.focus());
+          }
+        }}
+      >
+        <Icon name="notes" className="h-4 w-4" />
+      </IconButton>
+      {draft !== null && (
         <form
-          className="space-y-2"
+          id={formId}
+          className="workspace-decision-form space-y-2 text-ui-meta"
           onSubmit={(event) => {
             event.preventDefault();
             if (!draft.trim() || saving) return;
@@ -65,7 +83,7 @@ export default function RememberDecision({
                 operationId: crypto.randomUUID(),
               })
               .then(() => {
-                setDraft(null);
+                close();
                 setStatus("Saved to suggested project notes for your review.");
                 appEvents.emit("project-notes-changed", { workspaceId });
               })
@@ -91,13 +109,17 @@ export default function RememberDecision({
             type="button"
             className="ui-button"
             disabled={saving}
-            onClick={() => setDraft(null)}
+            onClick={close}
           >
             Cancel
           </button>
         </form>
       )}
-      {status && <p role="status">{status}</p>}
-    </div>
+      {status && (
+        <p className="workspace-decision-status text-ui-meta" role="status">
+          {status}
+        </p>
+      )}
+    </>
   );
 }

@@ -1,16 +1,18 @@
 //! Local revision history and sync points. A cycle reads revision parents and
 //! value fingerprints, and loads a revision's value only when it needs it.
-use super::protocol::{self, value_hash, Entity, Meta, Version, MAX_VERSIONS, NULL_HASH};
+use super::protocol::{self, value_hash, Entity, Meta, Version, NULL_HASH};
 use super::{
-    err, records, Config, Conflict, DeviceLayout, Status, VersionSummary, WorkbenchError,
-    WorkbenchResult,
+    err, records, Config, Conflict, DeviceLayout, Status, VersionSummary, WorkbenchResult,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const LAYOUT: &str = "layout";
 pub const MAX_PENDING: usize = 100;
+/// Past this many stored revisions, a pass forgets the ones this computer no
+/// longer needs. Smaller histories are kept whole.
+pub const COMPACT_AT: usize = 100_000;
 
 /// The last synced state of one record: its value's fingerprint and the
 /// revisions it was synced at.
@@ -68,11 +70,6 @@ pub fn index(connection: &Connection, persist: bool) -> WorkbenchResult<Vec<Meta
                 value_hash,
             }),
             _ => missing.push(id),
-        }
-        if result.len() + missing.len() > MAX_VERSIONS {
-            return Err(WorkbenchError::invalid(
-                "Sync history exceeds its supported limit.",
-            ));
         }
     }
     for version in load(connection, &missing)?.values() {
@@ -239,6 +236,72 @@ pub fn prune_layouts(connection: &Connection, device: &str) -> WorkbenchResult<(
     Ok(())
 }
 
+/// Forgets the old revisions of records settled on this computer: one current
+/// revision, published, complete, and where this computer last synced them.
+/// Each keeps that revision and its parents. Every other revision of the
+/// record is their ancestor, so none can become current again, and `complete`
+/// counts a forgotten one as arrived. Dropbox keeps them all for the other
+/// computers, and `forgotten` keeps this one from reading them again.
+pub fn compact(
+    connection: &Connection,
+    metas: &[Meta],
+    heads: &BTreeMap<Entity, Vec<Meta>>,
+    baselines: &BTreeMap<Entity, Baseline>,
+    forgotten: &BTreeSet<String>,
+) -> WorkbenchResult<usize> {
+    let mut statement = connection
+        .prepare("SELECT id FROM sync_versions WHERE published=0")
+        .map_err(err)?;
+    let unpublished = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(err)?;
+    let by_id = metas
+        .iter()
+        .map(|m| (m.id.as_str(), m))
+        .collect::<HashMap<_, _>>();
+    let mut history: HashMap<(&str, &str), Vec<&Meta>> = HashMap::new();
+    for meta in metas {
+        history
+            .entry((meta.kind.as_str(), meta.entity_id.as_str()))
+            .or_default()
+            .push(meta);
+    }
+    let mut forget = connection
+        .prepare("INSERT OR IGNORE INTO sync_pruned(id,remove_remote) VALUES(?1,0)")
+        .map_err(err)?;
+    let mut remove = connection
+        .prepare("DELETE FROM sync_versions WHERE id=?1")
+        .map_err(err)?;
+    let mut count = 0;
+    for (key, current) in heads {
+        let [head] = current.as_slice() else {
+            continue;
+        };
+        let Some(revisions) = history.get(&(key.0.as_str(), key.1.as_str())) else {
+            continue;
+        };
+        let kept = |id: &str| id == head.id || head.parents.iter().any(|parent| parent == id);
+        if key.0 == LAYOUT
+            || revisions.iter().all(|meta| kept(&meta.id))
+            || baselines
+                .get(key)
+                .is_none_or(|b| b.heads.as_slice() != std::slice::from_ref(&head.id))
+            || revisions.iter().any(|meta| unpublished.contains(&meta.id))
+            || !protocol::complete(&head.id, &by_id, |id| forgotten.contains(id))
+        {
+            continue;
+        }
+        for meta in revisions.iter().filter(|meta| !kept(&meta.id)) {
+            forget.execute([&meta.id]).map_err(err)?;
+            remove.execute([&meta.id]).map_err(err)?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
 pub fn pending_push(pending: &mut Vec<String>, message: String) {
     if pending.len() < MAX_PENDING && !message.is_empty() && !pending.contains(&message) {
         pending.push(message);
@@ -260,6 +323,10 @@ pub fn summarize(
     let mut devices = Vec::new();
     let mut pending = Vec::new();
     let mut conflict_count = 0;
+    let mut pruned = connection
+        .prepare("SELECT EXISTS(SELECT 1 FROM sync_pruned WHERE id=?1)")
+        .map_err(err)?;
+    let mut forgotten = |id: &str| pruned.query_row([id], |r| r.get(0)).unwrap_or(false);
     let all_heads = protocol::heads(metas)?;
     let deleted_remotely = |key: &Entity, heads: &[Meta]| {
         heads.len() == 1
@@ -294,7 +361,10 @@ pub fn summarize(
         if baseline.is_some_and(|b| b.heads == ids) {
             continue;
         }
-        if heads.iter().any(|v| !protocol::complete(&v.id, &by_id)) {
+        if heads
+            .iter()
+            .any(|v| !protocol::complete(&v.id, &by_id, &mut forgotten))
+        {
             pending_push(
                 &mut pending,
                 format!("Waiting for Dropbox history: {kind} · {id}"),
@@ -363,3 +433,7 @@ pub fn summarize(
         published: 0,
     })
 }
+
+#[cfg(test)]
+#[path = "compaction_tests.rs"]
+mod tests;

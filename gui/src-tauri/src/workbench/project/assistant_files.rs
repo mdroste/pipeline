@@ -1,4 +1,6 @@
 //! All conversation providers use the Studio's scoped handles and edit journal.
+//! `project_read` answers a Stata or Parquet file with its dictionary, so no
+//! provider receives a data file's rows through this tool.
 use super::*;
 
 /// How a taken path is reported to a person. An assistant is told what to do next.
@@ -7,7 +9,7 @@ const EXISTS: &str = "Already exists: ";
 pub(crate) fn catalog(edit: bool) -> Vec<Value> {
     let mut tools = vec![
         json!({"name":"project_files","description":"List up to 200 files in this conversation's project or working copy.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
-        json!({"name":"project_read","description":"Read a project text file up to 256 KiB and return its hash for a subsequent edit.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}}),
+        json!({"name":"project_read","description":"Read a project text file up to 256 KiB and return its hash for a subsequent edit. A Stata (.dta) or Parquet (.parquet) data file of any size returns its dictionary instead: variables, labels, types and the row count, with no rows.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}}),
     ];
     if edit {
         tools.push(json!({"name":"project_edit","description":"Replace an existing text file using its exact previously read hash. Changes are recoverable and never overwrite a concurrent edit.","inputSchema":{"type":"object","properties":{"path":{"type":"string"},"expectedHash":{"type":"string"},"content":{"type":"string"}},"required":["path","expectedHash","content"],"additionalProperties":false}}));
@@ -16,9 +18,25 @@ pub(crate) fn catalog(edit: bool) -> Vec<Value> {
     tools
 }
 
+/// A call made outside any turn, with the conversation's own access.
+#[cfg(test)]
 pub(crate) fn call(
     store: &Store,
     session_id: &str,
+    tool: &str,
+    input: &Value,
+    operation_id: &str,
+) -> WorkbenchResult<Value> {
+    call_as(store, session_id, None, tool, input, operation_id)
+}
+
+/// `turn` is the harness of the turn that calls, when there is one. Writes
+/// follow its access, not the conversation's: a second model's turn is
+/// read-only even where the conversation allows edits.
+pub(crate) fn call_as(
+    store: &Store,
+    session_id: &str,
+    turn: Option<&research::EffectiveHarness>,
     tool: &str,
     input: &Value,
     operation_id: &str,
@@ -70,7 +88,25 @@ pub(crate) fn call(
         "project_read" => {
             let path = argument("path")?;
             files::relative(path)?;
-            let bytes = files::SafeRoot::open(&root)?.read(path)?;
+            let safe = files::SafeRoot::open(&root)?;
+            // A data file answers with what it declares, never its rows, and
+            // is not read whole: it may be far larger than any text limit.
+            if crate::workbench::data::is_data_file(path) {
+                let codebook = file_formats::codebook(&safe, path).map_err(|mut error| {
+                    error.message = format!(
+                        "The dictionary of this data file could not be read. {}",
+                        error.message
+                    );
+                    error
+                })?;
+                return Ok(json!({
+                    "path":path,"kind":"data_dictionary","format":codebook.format,
+                    "rows":codebook.rows,"variables":codebook.variables,
+                    "sizeBytes":codebook.size,"text":codebook.text,
+                    "scope":"Dictionary only: what the file declares about its variables. No rows were read, and this tool cannot return any."
+                }));
+            }
+            let bytes = safe.read(path)?;
             if bytes.len() > 256 * 1024 {
                 return Err(WorkbenchError::invalid("Project tool reads are limited to 256 KiB. Attach a selected excerpt for larger files."));
             }
@@ -83,7 +119,11 @@ pub(crate) fn call(
             Ok(json!({"path":path,"hash":digest,"text":text}))
         }
         "project_edit" | "project_create" | "project_artifact" => {
-            if research::resolve_harness(store, session_id)?.mode != "edit" {
+            let edit = match turn {
+                Some(turn) => turn.mode == "edit",
+                None => research::resolve_harness(store, session_id)?.mode == "edit",
+            };
+            if !edit {
                 return Err(WorkbenchError::invalid(
                     "File editing needs Allow edits, under Assistants in Project settings or Access mode in Assistant settings",
                 ));

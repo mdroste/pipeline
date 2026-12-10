@@ -20,7 +20,7 @@
 //! The command layer holds the turn permit and the project lock around any action
 //! that changes files, as it does for every other file change, and `claim_project`
 //! refuses one that could reach a local job's files.
-use super::git_process::{capture_git, GitLimits};
+use super::git_process::{capture_git, capture_git_exit, GitExit, GitLimits};
 use super::repository::{self, RepositoryStatus};
 use super::*;
 use std::collections::HashMap;
@@ -45,6 +45,20 @@ mod tests;
 
 pub use actions::{claim_project, perform, Action, ActionResult};
 pub(super) use guard::ReadGuard;
+
+/// Keeps Pipeline's scratch folders out of Git in the repository holding
+/// `root`, for coauthors and tools that commit outside Pipeline. Best effort:
+/// a folder outside Git, or a computer without Git, has nothing to update.
+pub(super) fn exclude_scratch(root: &Path) {
+    if let Some(git) = Git::open(root) {
+        if git
+            .read_text(&["rev-parse", "--is-inside-work-tree"])
+            .is_ok_and(|inside| inside.trim() == "true")
+        {
+            let _ = actions::exclude_scratch_with(&git);
+        }
+    }
+}
 pub use inspect::{commit_detail, diff, history, CommitDetail, DiffRequest, FileDiff, HistoryPage};
 use status::{BranchInfo, ChangedFile, LargeFile};
 
@@ -199,6 +213,19 @@ impl Git {
 
     pub(super) fn read_text(&self, args: &[&str]) -> WorkbenchResult<String> {
         Ok(String::from_utf8_lossy(&self.read(args)?).into_owned())
+    }
+
+    /// A `read` whose exit code is part of the answer, such as `merge-file`'s
+    /// count of conflicts. Output past `max_output` is an error.
+    pub(super) fn read_exit(&self, args: &[&str], max_output: u64) -> WorkbenchResult<GitExit> {
+        let guard = self.guard()?;
+        let mut command = self.command();
+        guard.read(&mut command, args);
+        let limits = GitLimits {
+            max_output,
+            ..GitLimits::default()
+        };
+        capture_git_exit(command, &self.root, limits)
     }
 
     /// A fetch the researcher chose. It reaches the remote, but nothing the

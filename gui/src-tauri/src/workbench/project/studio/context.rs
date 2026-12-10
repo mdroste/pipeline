@@ -45,6 +45,35 @@ pub fn capture_context(
             "Choose a regular project source file",
         ));
     }
+    // Asking about a Stata or Parquet file gives what the file declares about
+    // its variables. No rows are read, so the file may be any size. A file whose
+    // dictionary cannot be read is captured like any other file below.
+    if request.selection.is_none()
+        && request.expected_hash.is_none()
+        && crate::workbench::data::is_data_file(&request.path)
+    {
+        if let Ok(codebook) =
+            crate::workbench::project::file_formats::codebook(&safe, &request.path)
+        {
+            return desk::insert(
+                store,
+                ws,
+                "source_selection",
+                &request.path,
+                json!({
+                    "path":request.path, "fileHash":null, "checkpointId":request.checkpoint_id,
+                    "fileMetadata":{"sizeBytes":codebook.size,"modifiedMs":codebook.modified_ms},
+                    "dataDictionary":{"format":codebook.format,"rows":codebook.rows,"variables":codebook.variables},
+                    "selection":null, "text":codebook.text,
+                    "basis":"data dictionary read from the file; no rows",
+                    "producingRuns":[],
+                    "scope":"The data file's dictionary only: variables, labels and types as the file declares them. No rows were read, and the file's content identity has not been captured."
+                }),
+                None,
+                operation,
+            );
+        }
+    }
     // Asking about a large file needs its locator, not a full capture or a
     // download of a cloud placeholder. Exact selections still verify identity.
     if request.selection.is_none() && request.expected_hash.is_none() && stat.size > 64 * 1024 {

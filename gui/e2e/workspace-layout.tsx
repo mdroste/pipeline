@@ -14,7 +14,10 @@ import { runtimeClient } from "../src/lib/workbench/runtimeClient";
 import { projectClient } from "../src/lib/projectClient";
 import { deskClient } from "../src/lib/deskClient";
 import { programClient } from "../src/lib/programClient";
-import type { ConversationSnapshot, Workspace } from "../src/lib/workbench/sessionTypes";
+import type {
+  ConversationSnapshot,
+  Workspace,
+} from "../src/lib/workbench/sessionTypes";
 import "../src/App.css";
 
 const now = "2026-09-08T12:00:00Z";
@@ -63,6 +66,96 @@ let snapshot: ConversationSnapshot = {
     },
   ],
 };
+// `?second` shows a conversation that has used its second model.
+if (new URLSearchParams(location.search).has("second")) {
+  const message = (
+    id: string,
+    turnId: string,
+    itemKind: string,
+    text: string,
+    runtime?: string,
+  ) => ({
+    id,
+    turnId,
+    providerItemId: id,
+    itemKind,
+    payload: { text, ...(runtime ? { runtime } : {}) },
+    isFinal: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const turn = (id: string, clientSubmissionId: string) => ({
+    id,
+    bindingId: "layout-binding",
+    clientSubmissionId,
+    providerTurnId: id,
+    state: "completed",
+    error: null,
+    createdAt: now,
+    updatedAt: now,
+    terminalAt: now,
+  });
+  snapshot = {
+    ...snapshot,
+    session: {
+      ...snapshot.session,
+      overrides: {
+        secondModel: {
+          runtime: "claude",
+          model: "claude-opus",
+          effort: "high",
+        },
+      },
+    },
+    turns: [
+      turn("t3", "second-reply-1"),
+      turn("t2", "second-opinion-1"),
+      turn("t1", "submission-1"),
+    ],
+    items: [
+      message(
+        "q1",
+        "t1",
+        "userMessage",
+        "Should the standard errors in Table 3 be clustered by firm?",
+      ),
+      message(
+        "a1",
+        "t1",
+        "agentMessage",
+        "Yes. The treatment varies at the firm level, so cluster by firm. With 412 firms the usual asymptotics apply.",
+      ),
+      message(
+        "r1",
+        "t2",
+        "userMessage",
+        "Second opinion on the answer above.",
+        "claude",
+      ),
+      message(
+        "o1",
+        "t2",
+        "agentMessage",
+        "Holds with one correction.\n\n1. Treatment is assigned by firm (`analysis/assign.do`, line 41): confirmed.\n2. The panel is 412 firms over 9 years and shocks are common within a year, so two-way clustering by firm and year is the safer default: correction.\n\nNot checked: whether Table 4 uses the same sample.",
+        "claude",
+      ),
+      message(
+        "q2",
+        "t3",
+        "userMessage",
+        "Would nine year clusters be enough for two-way clustering?",
+        "claude",
+      ),
+      message(
+        "a2",
+        "t3",
+        "agentMessage",
+        "Nine is few. Report firm-clustered errors as the main specification and a wild cluster bootstrap by year as a check.",
+        "claude",
+      ),
+    ],
+  };
+}
 const modules = [
   {
     id: "paper_context",
@@ -158,6 +251,23 @@ Object.assign(runtimeClient, {
         defaultReasoningEffort: "medium",
         supportedReasoningEfforts: [
           { reasoningEffort: "low", description: "Low" },
+          { reasoningEffort: "medium", description: "Medium" },
+          { reasoningEffort: "high", description: "High" },
+        ],
+      },
+    ],
+  }),
+  // The second model's list in `?second`.
+  claudeModelCatalog: async () => ({
+    models: [
+      {
+        id: "claude-opus",
+        model: "claude-opus",
+        displayName: "Example Claude model",
+        description: "Geometry fixture",
+        isDefault: true,
+        defaultReasoningEffort: "medium",
+        supportedReasoningEfforts: [
           { reasoningEffort: "medium", description: "Medium" },
           { reasoningEffort: "high", description: "High" },
         ],

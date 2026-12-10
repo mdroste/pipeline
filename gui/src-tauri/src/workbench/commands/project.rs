@@ -59,10 +59,15 @@ pub async fn workbench_repository_fetch(
     workspace_id: String,
 ) -> WorkbenchResult<crate::workbench::project::repository::RepositoryStatus> {
     use crate::workbench::project::repository;
+    let project = workspace_id.clone();
     let root = run_store(move |store| repository::repository_root(&store, &workspace_id))
         .await?
         .ok_or_else(|| WorkbenchError::invalid("Attach a folder to this project first"))?;
-    run_git(move || repository::fetch(&root)).await
+    let (status, arrived) = run_git(move || repository::fetch_reporting(&root)).await?;
+    if let Some(arrived) = &arrived {
+        crate::workbench::project::events::commits_arrived(&project, arrived);
+    }
+    Ok(status)
 }
 #[tauri::command]
 pub async fn workbench_project_tasks(
@@ -121,21 +126,26 @@ pub async fn workbench_project_mutate(
         )
         .await;
     }
-    // Hold the same permit as native turns across checkpoint and acceptance I/O.
+    // Hold the project's turns back across checkpoint and acceptance I/O.
     // Checking active state alone would race a turn starting immediately afterward.
+    // Conversations in other projects keep running.
     let _turn_guard = if matches!(
         request.action,
         crate::workbench::project::ProjectAction::Checkpoint { .. }
             | crate::workbench::project::ProjectAction::CaptureChanges { .. }
             | crate::workbench::project::ProjectAction::Apply { .. }
             | crate::workbench::project::ProjectAction::AcceptChanges { .. }
+            | crate::workbench::project::ProjectAction::BringUpToDate { .. }
             | crate::workbench::project::ProjectAction::Undo { .. }
             | crate::workbench::project::ProjectAction::Recover { .. }
             | crate::workbench::project::ProjectAction::Reject { .. }
             | crate::workbench::project::ProjectAction::RecoverCopy { .. }
             | crate::workbench::project::ProjectAction::DiscardCopy { .. }
     ) {
-        Some(turn_queue().clone().try_acquire_owned().map_err(|_| WorkbenchError::conflict("Wait for the active Workspace turn to finish or stop it before changing a task's files"))?)
+        Some(hold_turns_or(
+            TurnScope::Project(request.workspace_id.clone()),
+            "Wait for the responses running in this project to finish or stop them before changing a task's files",
+        )?)
     } else {
         None
     };
@@ -254,6 +264,22 @@ pub async fn workbench_file_table(
             resume.as_ref(),
         )
     })
+    .await
+}
+
+/// The variables, labels, types and row count of a Stata or Parquet file.
+#[tauri::command]
+pub async fn workbench_file_dictionary(
+    workspace_id: String,
+    checkpoint_id: Option<String>,
+    path: String,
+) -> WorkbenchResult<crate::workbench::data::DataDictionary> {
+    run_file_reader(
+        workspace_id,
+        checkpoint_id,
+        path,
+        crate::workbench::project::file_dictionary,
+    )
     .await
 }
 
@@ -449,11 +475,10 @@ pub async fn workbench_conversation_file_preview(
 pub async fn workbench_conversation_file_save(
     request: crate::workbench::project::ConversationFileSave,
 ) -> WorkbenchResult<String> {
-    let permit = conversation_turn_permit(turn_queue().clone())?;
     // Keep the resolved conversation and project roots stable through the
     // save, including when a caller drops its IPC request.
     run_store_exclusive(move |store| {
-        let _permit = permit;
+        let _hold = conversation_files_hold(&store, &request.session_id)?;
         crate::workbench::project::save_conversation_file(&store, request)
     })
     .await
@@ -463,12 +488,24 @@ pub async fn workbench_conversation_file_save(
 pub async fn workbench_conversation_file_run(
     request: crate::workbench::research::artifact_runs::ArtifactRunRequest,
 ) -> WorkbenchResult<crate::workbench::research::artifact_runs::ArtifactRun> {
-    let permit = conversation_turn_permit(turn_queue().clone())?;
     run_store_exclusive(move |store| {
-        let _permit = permit;
+        let _hold = conversation_files_hold(&store, &request.target.session_id)?;
         crate::workbench::research::artifact_runs::start(&store, request)
     })
     .await
+}
+
+/// A conversation's files may be its project's own, so a save or run waits for
+/// the responses running in that project, and only those.
+fn conversation_files_hold(
+    store: &crate::workbench::store::Store,
+    session_id: &str,
+) -> WorkbenchResult<TurnHold> {
+    let workspace_id = store.session_snapshot(session_id)?.session.workspace_id;
+    hold_turns_or(
+        conversation_files_scope(session_id, workspace_id),
+        "A response is still running. Wait for it to finish or stop it, then try again.",
+    )
 }
 
 /// The output panel polls this every 750 ms while a run is open. It waits on the
@@ -630,9 +667,10 @@ pub async fn workbench_studio_mutate(
             | crate::workbench::project::StudioAction::ImportFile { .. }
             | crate::workbench::project::StudioAction::CreateFile { .. }
     ) {
-        Some(turn_queue().clone().try_acquire_owned().map_err(|_| {
-            WorkbenchError::conflict("Stop the active research turn before changing files")
-        })?)
+        Some(hold_turns_or(
+            TurnScope::Project(request.workspace_id.clone()),
+            "Stop the responses running in this project before changing files",
+        )?)
     } else {
         None
     };

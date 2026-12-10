@@ -16,13 +16,29 @@ Pipeline is a Tauri desktop app with three parts:
   through typed clients in `gui/src/lib/`. Put new calls in the client for their
   feature.
 - **Headless CLI** in `gui/src-tauri/src/bin/cli.rs`. It runs the review
-  engine without a window. See the [CLI guide](cli.md).
+  engine without a window, and reads a project folder's map for a terminal
+  or a CI job. See the [CLI guide](cli.md).
 
 `lib.rs` sets up Tauri and registers every command. Engine code reports
 progress through the `EventBus` in `emit.rs`, so it runs the same way under the
 window and the CLI. The CLI's modules live in `cli/` and `cli_io.rs`. The Tauri
 bundler treats each folder under `src/bin/` as another binary, so `bin/cli.rs`
 pulls them in with `#[path]`.
+
+`pipeline-cli project` reads a folder with no project behind it, so it works
+on a machine with no Pipeline data. `workbench/project/folder_map.rs` lists
+and reads the folder as `map/inspect.rs` does for a project: the same
+inventory exclusions and size limits, file times, and read-only Git commit
+times. It reads no project settings, so a project's ignored paths and build
+configuration don't apply. It calls the map only through `map::read`,
+`timed_paths`, `assess`, and `checks::from_map`, so a paper format the map
+reads works there too. Finding the built PDF and its page count is copied from
+`inspect.rs`; change the two together. It writes nothing. When a project in
+the store has the folder attached, it reads that project's kept table readings
+and dismissals, opening the database read-only. The README table and the
+`AGENTS.md` block are written in TypeScript for the app and in
+`cli/project_markdown.rs` for the CLI. Both are held to
+`gui/tests/fixtures/project-map/cli-outputs-v1.json`.
 
 ## Names in the app and in the code
 
@@ -65,6 +81,11 @@ only as copies.
 - Automations go through the owning adapter: `commands/orchestration.rs` for
   reviews, and `workbench/tasks.rs`, `workbench/missions.rs`, or
   `workbench/discovery.rs` for conversations.
+- What happens in a project reaches automations the other way, as a copied
+  notice: a finished build or run, files a folder check found changed, or
+  commits a fetch or pull brought in. `workbench/project/events.rs` sends each
+  one through `orchestration/project_events.rs`. Sending never waits and reads
+  nothing back. With no coordinator, or a full queue, the notice is dropped.
 - Keep recipes, harness modules, workflows, and task chains separate.
 - Avoid `utils.rs` files, service locators, and shared runners with many flags.
 
@@ -129,21 +150,22 @@ Each module's header comment has the details.
 | `agent_runtime/codex/` | Shared Codex transport, launch, and version checks |
 | `agent_runtime/codex/chatgpt/` | The shared ChatGPT account |
 | `agent_runtime/claude.rs` | Claude subscription check |
-| `workbench/commands/` | Workspace handlers, the shared store worker gate, and the active turn permit |
+| `workbench/commands/` | Workspace handlers and the shared store worker gate |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/codex/` | Conversation app server supervisor and probe |
 | `workbench/api/` | Conversation API turns, tool execution, history, and recovery |
 | `workbench/claude/` | Claude Code conversations, WSL2 transport, and the MCP bridge |
+| `workbench/second.rs` | A conversation's second model: one read-only turn by another connection |
 | `workbench/capabilities.rs`, `conversation_tools.rs`, `web.rs` | Conversation access, receipts, and web transport error mapping |
 | `workbench/shell.rs`, `shell/`, `shell_policy.rs` | Native API commands and proxy; separate stateless sandbox policy for Claude Code |
 | `workbench/research/` | Harness, sources, notes, evidence, tools, local jobs |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
-| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
+| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
 | `workbench/release/` | Backups, project packages, retention, recipes |
-| `workbench/desk/`, `workbench/data/`, `workbench/programs/` | Research desk, datasets, research programs |
+| `workbench/desk/`, `workbench/data/`, `workbench/programs/` | Research desk, datasets, research programs. `data/dictionary.rs` reads what a Stata or Parquet file in the project declares, without its rows; the assistant's `project_read` and **Ask about this** return that dictionary in place of the file, and only the viewer pages rows |
 | `orchestration/` | Automations coordinator, missions, discovery |
 | `engines/`, `deps/` | Managed local engines and dependency checks |
 | `gui/src/lib/` | Feature clients, transport records, and pure helpers |
@@ -249,10 +271,30 @@ renders accepted text literally. Raw records remain in `StepOutput.raw_text`;
 its optional `rendered_markdown` field carries the host-authored display and is
 included in checkpoint receipts. Semantic fidelity remains a model judgment.
 
+**Pipeline checks.** Analyzer steps (`pipeline/analyzers/`) make no model
+call. `executor/analyzer_step.rs` gives a check the primary source, the named
+folder inputs by key, and the parsed reports of the upstream steps it selects.
+A fan-out unit's report carries its item id. The check also receives the
+smallest `for_each.max` among the steps that fan out over its output, so a
+list holds no more than its consumer runs. The check's JSON is the step's
+`raw_text`; a `report_markdown` field, when present, moves to
+`rendered_markdown`. Paper and Code Check is built this way: `paper_code_map`
+reads the paper and code through `workbench/project/map`, `paper_code_plan`
+adds model-proposed links only where the map has none, and
+`paper_code_report` renders the coverage table and findings. Its design and
+prompts live in `gui/src-tauri/prompts/paper_code/`, shared by the gallery and
+the backend tests. Source-evidence capture in `runs/writer.rs` resolves a
+cited `source_path` against the primary source, then each named folder input
+in key order.
+
 ## How a conversation runs
 
 **Codex app server.** Conversations and reviews each start their own
-`codex app-server` process with an isolated `CODEX_HOME`.
+`codex app-server` process with an isolated `CODEX_HOME`. Each conversation
+gets its own process on first use, with its own connection epoch, event bridge,
+and pending requests, from the pool in `workbench/codex/supervisor/pool.rs`.
+One left without a running turn or a waiting request for five minutes is shut
+down. Account, model, and title requests use a shared connection.
 `agent_runtime/codex/compatibility.rs` sets the version rules:
 
 - Reject malformed version output and builds older than 0.165.0. Admit newer
@@ -284,11 +326,27 @@ bounded; SSE text is streamed to the UI while complete native messages retain
 tool arguments and thinking signatures. Only terminal replies enter the tool
 loop. Redirects and automatic retries are disabled. Accepted submissions
 interrupted by a restart are marked interrupted and never resent. API turns
-use the same app-wide permit and store gate as subscription turns.
+use the same turn registry and store gate as subscription turns.
 
 API replies with tool calls are commentary; a terminal reply without calls is
 the final answer. Claude's successful result completes its last assistant item
 as the final answer. Automations read that answer separately from tool updates.
+
+**Second model.** `workbench/second.rs` runs one turn by another connection
+through the same submission path, permit, and transcript. `secondModel` in the
+conversation's settings names the connection, and optionally its model and
+thinking level. The turn resolves its harness
+from those settings overlaid with that connection and Read only access, and
+nothing is saved back. The renderer sends only the kind (`opinion`,
+`independent`, or `reply`), the answer an opinion is about, and any passage
+selected in it, which the instructions quote. The kind is also the submission
+ID's prefix, which is how synced devices label the turn.
+Instructions for the turn travel with its history and are never stored as the
+message. An independent answer's history stops before the message it answers.
+History names the model that wrote each assistant message. The turn binds the
+conversation to its connection as a provider switch does, so a native Codex
+thread is not resumed afterward. `secondModel` is left out of the harness
+fingerprint. The renderer chains the second turn of a message sent to both.
 
 **Conversation tools.** All providers resolve the same file, web, and command
 capabilities. Interactive Edit turns use `project/conversation_copy.rs` to
@@ -360,15 +418,35 @@ redirect. Account
 services retain identity-scoped quota observations with individual reset times;
 observations are not fresh account balances.
 
-**One active turn.** One turn runs at a time across the app, for every
-provider. The permit in `workbench/commands.rs` spans setup, submission, and
-the matching terminal event. Only an event with the same connection epoch,
-thread, and turn releases it. A composer send that finds the permit taken is
+**One turn per conversation.** Each conversation runs at most one turn, and
+any number of conversations run at once, on any provider. There is no
+app-wide cap. The registry in `workbench/runtime/turns.rs` keeps one slot per
+conversation, from admission through setup, submission, and the matching
+terminal event. Only an event with the same connection epoch, thread, and turn
+releases a slot, and it releases only its own. A send to a busy conversation is
 refused with `turn_busy` before anything is written. It never waits, because
-the turn ahead may be waiting on an approval. The renderer reads the running
-turn from `workbench_active_turn`, on mount and after `activeTurnChanged`, so it
-survives page changes. Drafts are saved before sending. Pipeline never retries
-an ambiguous send.
+the turn ahead may be waiting on an approval. Stop, a closed connection, and a
+terminal event stop only their own conversation's tool calls and local jobs;
+only quitting stops every conversation's.
+
+Work that must not overlap a turn takes a hold from the same registry, scoped
+to what it changes. A hold is refused rather than queued, and waits only for
+turns in its scope:
+
+- a conversation hold: delete, move, context selection, task delivery, and
+  conversation files;
+- a project hold: file actions, version control, and detached jobs;
+- an app hold: private storage maintenance and archive restore.
+
+
+A turn whose project is not read yet counts in every project. Each running
+turn and review holds a share of the ChatGPT account lease, so changing the
+account considers all of them.
+
+The renderer reads every running turn from `workbench_active_turns`, on mount
+and after `activeTurnChanged`, so they survive page changes. Each conversation
+follows its own send, stream, and Stop. Drafts are saved before sending.
+Pipeline never retries an ambiguous send.
 
 **Database gate.** Every production store operation goes through the helpers
 in `workbench/commands.rs`. Ordinary work shares a read gate and four blocking
@@ -398,7 +476,8 @@ replay it, and an old connection can't approve on a new one. Requests reach the
 event bridge through a lossless queue, so lag can't drop one, and a method no
 screen can answer is refused at once rather than left waiting. The request card
 reads the app-owned record built in `workbench/codex/requests.rs`, not App Server
-params.
+params. Each conversation's requests wait on their own, so approvals in several
+conversations can be open at once.
 
 **Harness.** Each turn saves a snapshot of the resolved harness. A changed
 fingerprint starts a new native binding. Bump `TOOL_CATALOG_VERSION` in
@@ -438,10 +517,12 @@ The Automations page combines regular runs, investigations, and discovery in
 one read-only index. Detail reads and controls continue through each kind's
 own commands.
 
-- At most four leaf actions run at once, with one conversation turn and one
-  review action at a time. A review action takes the run lock exclusively, so
-  it waits until no other review is running. **Reviews at once** governs the
-  review queue, not these actions.
+- At most four leaf actions run at once, with one step in each conversation
+  and one review action at a time. A conversation step takes its own
+  conversation's slot, so it never waits for a chat in another conversation,
+  and a chat never waits for it. A review action takes the run lock
+  exclusively, so it waits until no other review is running.
+  **Reviews at once** governs the review queue, not these actions.
 - `orchestration/adapters/execute.rs` is the one cancellation and publication
   envelope.
 - A receipt identifies one action kind and operation. A durable dispatch marker
@@ -466,6 +547,12 @@ own commands.
   inside the review adapter.
 - A task keeps its review pinned until it adopts the result
   (`commands/orchestration/pins.rs`).
+- An event schedule (`orchestration/store/schedule_events.rs`) keeps the
+  notices it matches as its waiting event, due a settle window after the
+  first. The scheduler starts it like any due schedule, so one run answers a
+  burst and runs never overlap. It ignores builds and runs in its own runs'
+  conversations and files modified during its latest run. Notices are not
+  kept across a restart.
 - Finished runs leave the store 30 days on, once opened or if they saved no
   result (`orchestration/coordinator/retention.rs`). Actions of a research
   automation stay. A blob goes only when no surviving record or journal names it.
@@ -489,9 +576,10 @@ run revision and subject version before saving that decision. Older assessments
 without a claim record retain their original status. Research discovery (`orchestration/discovery/`)
 uses the same adapters. Its conversation roles in `workbench/discovery.rs` run
 without network access and never ask for approval. Optional idea teams run
-inside a single discovery step and hold the Workspace turn permit. Workspace
-starts an isolated Codex app server or Claude Code process, verifies the
-native child events, and returns the lead's sketches through the task adapter.
+inside a single discovery step and hold their own conversation's turn slot.
+Workspace starts an isolated Codex app server or Claude Code process, verifies
+the native child events, and returns the lead's sketches through the task
+adapter.
 The coordinator journals that result before developing the proposals.
 
 ## Data on disk
@@ -559,8 +647,11 @@ entries, and 512 MiB per entry.
 nonempty store:
 
 - An unknown ID is inserted as is.
-- An ID in the target project is compared by content fingerprint. A different
-  object becomes a conflict, and the local version stays.
+- An ID in the target project is compared by content fingerprint. Each import
+  records the version taken or matched in `exchange_bases`, per sender
+  namespace. If the local copy still matches that base, a note or project
+  record that only the sender changed is updated in place under a new revision.
+  Any other difference becomes a conflict, and the local version stays.
 - An ID in another project is remapped deterministically from the source
   namespace, so reimporting is idempotent.
 - Child IDs follow their owner. Blobs resolve by content hash.
@@ -594,7 +685,7 @@ one another's internals.
 | Manuscript editing | [useManuscriptDocument.ts](../gui/src/components/research-studio/useManuscriptDocument.ts), [Manuscript.tsx](../gui/src/components/research-studio/Manuscript.tsx) | The document owner handles save/discard races and flushes. Build records and source navigation have separate hooks. The page orders saving before building. |
 | Conversation transitions | [useWorkspaceConversationRuntime.ts](../gui/src/hooks/workspace/useWorkspaceConversationRuntime.ts), [useConversationTransitions.ts](../gui/src/hooks/workspace/useConversationTransitions.ts) | Submission and native-event adapters call intents. Acknowledgment, terminal events, navigation and draft revisions retain their own identities. |
 | Project refresh | [projectQueries.ts](../gui/src/lib/projectQueries.ts), [useProjectSurfaceData.ts](../gui/src/components/project-surface/useProjectSurfaceData.ts) | Concurrent reads coalesce by project. Reading home never scans the folder; scans remain explicit mutations. Signals retain independent source status. |
-| Native conversation lifecycle | [runtime/mod.rs](../gui/src-tauri/src/workbench/runtime/mod.rs) | Submission admits before preparing, acknowledges before clearing the sent draft, and publishes terminal state before releasing the permit. IPC wrappers import services; services never import wrappers. |
+| Native conversation lifecycle | [runtime/mod.rs](../gui/src-tauri/src/workbench/runtime/mod.rs) | Submission admits its conversation before preparing, acknowledges before clearing the sent draft, and publishes terminal state before releasing that conversation's slot. IPC wrappers import services; services never import wrappers. |
 | Process ownership | [process_tree.rs](../gui/src-tauri/src/process_tree.rs), [cancellation.rs](../gui/src-tauri/src/cancellation.rs) | Review scope cancellation cannot kill independently owned conversation, installer or probe processes. |
 | Project persistence | [operations.rs](../gui/src-tauri/src/workbench/project/operations.rs), [records.rs](../gui/src-tauri/src/workbench/project/records.rs) | The caller holds the project lock. Unknown outcomes are durable before filesystem writes; replay preserves stored JSON. Typed reads retain the raw compatibility boundary. |
 | Review scheduling | [contracts.rs](../gui/src-tauri/src/pipeline/executor/contracts.rs), [run.rs](../gui/src-tauri/src/pipeline/executor/run.rs) | Immutable inputs are separate from scheduling progress. Completed and successful steps remain distinct. Provider failure classification preserves displayed errors. |

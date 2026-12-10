@@ -12,7 +12,7 @@ const events = await vi.hoisted(async () => {
   return nativeEventHarness<WorkbenchEvent>();
 });
 const mocks = vi.hoisted(() => ({
-  activeTurn: vi.fn(),
+  activeTurns: vi.fn(),
   listWorkspaces: vi.fn(),
   pendingRequests: vi.fn(),
   connectCodex: vi.fn(),
@@ -113,7 +113,7 @@ beforeEach(() => {
   mocks.pendingRequests.mockResolvedValue([]);
   mocks.connectCodex.mockResolvedValue({});
   mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   mocks.listSessions.mockImplementation(async () => ({
     sessions: Object.values(saved).map((item) => item.session),
   }));
@@ -154,10 +154,10 @@ it("shows a waiting approval from another conversation after the page remounts",
   });
   first.unmount();
 
-  mocks.activeTurn.mockResolvedValue(hostTurn());
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   mocks.pendingRequests.mockResolvedValue([approval]);
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.backgroundTurn).toEqual({
+  expect(result.current.conversation.activity[0]).toEqual({
     sessionId: "A",
     title: "Conversation A",
     waiting: 1,
@@ -168,55 +168,63 @@ it("shows a waiting approval from another conversation after the page remounts",
 });
 
 it("counts an approval that arrives while the running conversation is out of view", async () => {
-  mocks.activeTurn.mockResolvedValue(hostTurn());
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.backgroundTurn?.waiting).toBe(0);
+  expect(result.current.conversation.activity[0]?.waiting).toBe(0);
   await emit(approval);
-  expect(result.current.conversation.backgroundTurn?.waiting).toBe(1);
+  expect(result.current.conversation.activity[0]?.waiting).toBe(1);
   await emit({ epoch: 1, kind: "serverRequestResolved", requestId: 9 });
-  expect(result.current.conversation.backgroundTurn?.waiting).toBe(0);
+  expect(result.current.conversation.activity[0]?.waiting).toBe(0);
   unmount();
 });
 
 it("follows the host when a running turn ends in the background", async () => {
-  mocks.activeTurn.mockResolvedValue(hostTurn());
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.backgroundTurn?.sessionId).toBe("A");
-  mocks.activeTurn.mockResolvedValue(null);
+  expect(result.current.conversation.activity[0]?.sessionId).toBe("A");
+  mocks.activeTurns.mockResolvedValue([]);
   await emit({ epoch: 0, kind: "activeTurnChanged" });
   await waitFor(() =>
-    expect(result.current.conversation.backgroundTurn).toBeNull(),
+    expect(result.current.conversation.activity[0]).toBeUndefined(),
   );
   unmount();
 });
 
-it("reports a busy host at once and keeps the message for a later send", async () => {
-  mocks.activeTurn.mockResolvedValue(hostTurn());
+it("reports a busy conversation at once and keeps the message for a later send", async () => {
+  // A response in another conversation never refuses a send here.
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   mocks.sendTurn.mockRejectedValueOnce({
     code: "turn_busy",
-    message: "Another response is still running",
+    message: "A response is still running in this conversation",
     retryable: true,
   });
   const { result, unmount } = await open("B");
+  // The host started a response in B after the page read it.
+  mocks.activeTurns.mockResolvedValue([
+    hostTurn(),
+    hostTurn({
+      sessionId: "B",
+      title: "Conversation B",
+      threadId: "thread-B",
+      epoch: 2,
+    }),
+  ]);
   act(() => result.current.persistence.editDraft("A question for B"));
   await act(async () => {
     await result.current.conversation.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   expect(result.current.feedback.error).toBe(
-    "Message not sent: a response is still running in “Conversation A”. Send it when that response finishes, or open that conversation to stop it.",
+    "Message not sent: a response is still running in this conversation. Send it when that response finishes.",
   );
   expect(result.current.persistence.draft).toBe("A question for B");
   expect(result.current.conversation.pendingUser).toBeNull();
   expect(result.current.conversation.submitting).toBe(false);
-  expect(result.current.conversation.backgroundTurn?.sessionId).toBe("A");
+  expect(result.current.conversation.activity[0]?.sessionId).toBe("A");
 
   // The refused text is an ordinary draft: one later send, one delivery.
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   await emit({ epoch: 0, kind: "activeTurnChanged" });
-  await waitFor(() =>
-    expect(result.current.conversation.backgroundTurn).toBeNull(),
-  );
   mocks.sendTurn.mockResolvedValueOnce({
     epoch: 1,
     threadId: "thread-B",
@@ -236,18 +244,27 @@ it("reports a busy host at once and keeps the message for a later send", async (
 });
 
 it("names the automation that refused a send and points at Automations", async () => {
-  mocks.activeTurn.mockResolvedValue(
-    hostTurn({ automated: true, composer: false }),
-  );
+  mocks.activeTurns.mockResolvedValue([]);
   mocks.sendTurn.mockRejectedValueOnce({ code: "turn_busy", message: "Busy" });
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.backgroundTurn?.automated).toBe(true);
+  mocks.activeTurns.mockResolvedValue([
+    hostTurn({
+      sessionId: "B",
+      title: "Conversation B",
+      threadId: "thread-B",
+      automated: true,
+      composer: false,
+    }),
+  ]);
   act(() => result.current.persistence.editDraft("Later"));
   await act(async () => {
     await result.current.conversation.send();
   });
+  expect(result.current.conversation.backgroundNotices).toMatchObject([
+    { sessionId: "B", automated: true, waiting: 0 },
+  ]);
   expect(result.current.feedback.error).toContain(
-    "an automation is running in “Conversation A”",
+    "an automation is running in this conversation",
   );
   expect(result.current.feedback.error).toContain("open Automations");
   expect(result.current.persistence.draft).toBe("Later");
@@ -273,7 +290,7 @@ const unacknowledged = () =>
 
 it("keeps an unacknowledged send locked after a remount with no second copy to send", async () => {
   saved.A = conversation("A", "Question");
-  mocks.activeTurn.mockResolvedValue(unacknowledged());
+  mocks.activeTurns.mockResolvedValue([unacknowledged()]);
   const { result, unmount } = await open("A");
   expect(result.current.conversation.submitting).toBe(true);
   expect(result.current.conversation.pendingUser).toBe("Question");
@@ -294,9 +311,9 @@ it("keeps an unacknowledged send locked after a remount with no second copy to s
 
 it("returns the message when an unacknowledged send fails definitely", async () => {
   saved.A = conversation("A", "Question");
-  mocks.activeTurn.mockResolvedValue(unacknowledged());
+  mocks.activeTurns.mockResolvedValue([unacknowledged()]);
   const { result, unmount } = await open("A");
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   await emit({
     epoch: 0,
     kind: "activeTurnChanged",
@@ -322,9 +339,9 @@ it("returns the message when an unacknowledged send fails definitely", async () 
 
 it("warns instead of calling an uncertain send unsent after a remount", async () => {
   saved.A = conversation("A", "Question");
-  mocks.activeTurn.mockResolvedValue(unacknowledged());
+  mocks.activeTurns.mockResolvedValue([unacknowledged()]);
   const { result, unmount } = await open("A");
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   await emit({
     epoch: 0,
     kind: "activeTurnChanged",
@@ -341,10 +358,10 @@ it("warns instead of calling an uncertain send unsent after a remount", async ()
 
 it("takes over an unacknowledged send once it is accepted, with Stop on the running turn", async () => {
   saved.A = conversation("A", "Question");
-  mocks.activeTurn.mockResolvedValue(unacknowledged());
+  mocks.activeTurns.mockResolvedValue([unacknowledged()]);
   const { result, unmount } = await open("A");
   saved.A = conversation("A", "");
-  mocks.activeTurn.mockResolvedValue(hostTurn());
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   await emit({ epoch: 0, kind: "activeTurnChanged" });
   await waitFor(() =>
     expect(result.current.conversation.active?.turnId).toBe("turn-1"),
@@ -356,7 +373,7 @@ it("takes over an unacknowledged send once it is accepted, with Stop on the runn
   });
   expect(mocks.interruptTurn).toHaveBeenCalledWith("thread-A", "turn-1");
 
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   await emit({
     epoch: 1,
     kind: "turnCompleted",
@@ -372,11 +389,11 @@ it("takes over an unacknowledged send once it is accepted, with Stop on the runn
 
 it("does not restore a message whose turn finished while setup was ending", async () => {
   saved.A = conversation("A", "Question");
-  mocks.activeTurn.mockResolvedValue(unacknowledged());
+  mocks.activeTurns.mockResolvedValue([unacknowledged()]);
   const { result, unmount } = await open("A");
   // The host cleared the draft on acknowledgement, before it announced the end.
   saved.A = conversation("A", "");
-  mocks.activeTurn.mockResolvedValue(null);
+  mocks.activeTurns.mockResolvedValue([]);
   await emit({ epoch: 0, kind: "activeTurnChanged" });
   await waitFor(() =>
     expect(result.current.conversation.submitting).toBe(false),
@@ -387,7 +404,7 @@ it("does not restore a message whose turn finished while setup was ending", asyn
 });
 
 it("reaches Stop from the owning conversation when only the host knows the turn", async () => {
-  mocks.activeTurn.mockResolvedValue(hostTurn({ setup: true }));
+  mocks.activeTurns.mockResolvedValue([hostTurn({ setup: true })]);
   const { result, unmount } = await open("A");
   expect(result.current.conversation.active).toEqual({
     threadId: "thread-A",
@@ -402,7 +419,7 @@ it("reaches Stop from the owning conversation when only the host knows the turn"
 
 it("leaves the composer alone for a follow-up or automation preparing in this conversation", async () => {
   saved.A = conversation("A", "My unsent note");
-  mocks.activeTurn.mockResolvedValue(
+  mocks.activeTurns.mockResolvedValue([
     hostTurn({
       threadId: null,
       turnId: null,
@@ -411,33 +428,33 @@ it("leaves the composer alone for a follow-up or automation preparing in this co
       automated: true,
       composer: false,
     }),
-  );
+  ]);
   const automation = await open("A");
   const { conversation: view, persistence } = automation.result.current;
   expect(view.submitting).toBe(false);
   expect(view.pendingUser).toBeNull();
   expect(view.active).toBeNull();
-  expect(view.backgroundTurn).toMatchObject({
+  expect(view.activity[0]).toMatchObject({
     sessionId: "A",
     automated: true,
   });
   expect(persistence.draft).toBe("My unsent note");
   automation.unmount();
 
-  mocks.activeTurn.mockResolvedValue(
+  mocks.activeTurns.mockResolvedValue([
     hostTurn({ threadId: null, turnId: null, setup: true, composer: false }),
-  );
+  ]);
   const followUp = await open("A");
   expect(followUp.result.current.conversation.submitting).toBe(false);
   expect(followUp.result.current.persistence.draft).toBe("My unsent note");
-  expect(followUp.result.current.conversation.backgroundTurn).toBeNull();
+  expect(followUp.result.current.conversation.activity[0]).toBeUndefined();
   followUp.unmount();
 });
 
 it("does not add Stop for an automation even with a durable running turn", async () => {
-  mocks.activeTurn.mockResolvedValue(
+  mocks.activeTurns.mockResolvedValue([
     hostTurn({ automated: true, composer: false }),
-  );
+  ]);
   saved.A.turns = [
     {
       id: "record",
@@ -448,7 +465,7 @@ it("does not add Stop for an automation even with a durable running turn", async
   ];
   const { result, unmount } = await open("A");
   expect(result.current.conversation.active).toBeNull();
-  expect(result.current.conversation.backgroundTurn).toMatchObject({
+  expect(result.current.conversation.activity[0]).toMatchObject({
     sessionId: "A",
     automated: true,
     waiting: 0,
@@ -508,7 +525,7 @@ async function sendInA() {
   await act(async () => {
     await hook.result.current.conversation.send();
   });
-  mocks.activeTurn.mockResolvedValue(hostTurn());
+  mocks.activeTurns.mockResolvedValue([hostTurn()]);
   return hook;
 }
 const showing = (hook: Awaited<ReturnType<typeof open>>, id: string) =>
@@ -539,7 +556,7 @@ it("clears a running response from the page when an empty project opens", async 
   expect(view.active).toBeNull();
   expect(view.submitting).toBe(false);
   expect(view.streamStore.get()).toBe("");
-  expect(view.backgroundTurn?.sessionId).toBe("A");
+  expect(view.activity[0]?.sessionId).toBe("A");
   hook.unmount();
 });
 
@@ -875,7 +892,7 @@ it("loads a conversation opened while the one left finishes", async () => {
 describe("a send reopened near the end of its setup", () => {
   it("does not offer a message whose turn was just acknowledged", async () => {
     saved.A = conversation("A", "Question");
-    mocks.activeTurn.mockResolvedValue(hostTurn({ setup: true }));
+    mocks.activeTurns.mockResolvedValue([hostTurn({ setup: true })]);
     const { result, unmount } = await open("A");
     expect(result.current.persistence.draft).toBe("");
     expect(result.current.conversation.active?.turnId).toBe("turn-1");
@@ -884,7 +901,7 @@ describe("a send reopened near the end of its setup", () => {
 
   it("does not take a message for a draft when setup ended during the read", async () => {
     saved.A = conversation("A", "Question");
-    mocks.activeTurn.mockResolvedValue(hostTurn());
+    mocks.activeTurns.mockResolvedValue([hostTurn()]);
     const { result, unmount } = await open("A");
     expect(result.current.persistence.draft).toBe("");
     unmount();
@@ -892,7 +909,7 @@ describe("a send reopened near the end of its setup", () => {
 
   it("still shows a real draft beside a follow-up running here", async () => {
     saved.A = conversation("A", "My next question");
-    mocks.activeTurn.mockResolvedValue(hostTurn({ composer: false }));
+    mocks.activeTurns.mockResolvedValue([hostTurn({ composer: false })]);
     const { result, unmount } = await open("A");
     expect(result.current.persistence.draft).toBe("My next question");
     unmount();
@@ -900,9 +917,9 @@ describe("a send reopened near the end of its setup", () => {
 
   it("stays locked when the unsent message can't be read back", async () => {
     saved.A = conversation("A", "Question");
-    mocks.activeTurn.mockResolvedValue(unacknowledged());
+    mocks.activeTurns.mockResolvedValue([unacknowledged()]);
     const { result, unmount } = await open("A");
-    mocks.activeTurn.mockResolvedValue(null);
+    mocks.activeTurns.mockResolvedValue([]);
     mocks.conversationSnapshot.mockRejectedValue(new Error("offline"));
     await emit({ epoch: 0, kind: "activeTurnChanged" });
     await waitFor(() =>
@@ -936,9 +953,9 @@ describe("a send reopened near the end of its setup", () => {
 
   it("returns the unsent message through the next read that lands", async () => {
     saved.A = conversation("A", "Question");
-    mocks.activeTurn.mockResolvedValue(unacknowledged());
+    mocks.activeTurns.mockResolvedValue([unacknowledged()]);
     const { result, unmount } = await open("A");
-    mocks.activeTurn.mockResolvedValue(null);
+    mocks.activeTurns.mockResolvedValue([]);
     mocks.conversationSnapshot.mockRejectedValue(new Error("offline"));
     await emit({ epoch: 0, kind: "activeTurnChanged" });
     await waitFor(() =>

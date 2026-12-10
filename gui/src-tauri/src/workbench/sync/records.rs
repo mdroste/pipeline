@@ -1,6 +1,6 @@
 //! Deliberate portable-data allowlist. Permissions, jobs, bindings, and credentials
 //! are never general-purpose rows in the sync protocol.
-use super::blobs::{Exporter, BLOB_PREFIX, TREE_PREFIX};
+use super::blobs::{Exporter, BLOB_PREFIX, REFERENCE_COLUMNS, TREE_PREFIX, WAITING};
 use super::protocol::{identifier, value_hash_of_encoded, Entity};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
 use crate::workbench::research::{legacy_document_type, validate_document_type};
@@ -272,6 +272,8 @@ pub struct Capture {
     pub skipped: BTreeMap<Entity, String>,
     /// Changed records left for the next pass by the per-pass memory limit.
     pub deferred: usize,
+    /// Records left for a later pass until their stored files are copied.
+    pub waiting: usize,
 }
 /// Changed values held in memory in one pass. More wait for the next pass,
 /// so a large library's first sync takes several passes instead of failing.
@@ -302,8 +304,37 @@ fn read_value(row: &rusqlite::Row<'_>, names: &[&str]) -> WorkbenchResult<Value>
     Ok(Value::Object(value))
 }
 
+/// Copies the files records keep in their reference columns, before the
+/// pass's transaction: each is remembered as it lands, so a pass that fails
+/// later keeps them. Capture then finds them remembered, and reports any that
+/// couldn't be copied, for its record.
+pub fn export_files(exporter: &mut Exporter, connection: &Connection) -> WorkbenchResult<()> {
+    for spec in SPECS {
+        let (kind, filter) = (spec.kind, spec.filter);
+        for column in REFERENCE_COLUMNS {
+            if !spec.columns.contains(&column) {
+                continue;
+            }
+            // Read before copying: an open statement would hold every write
+            // back until it finished.
+            let mut statement = connection
+                .prepare(&format!("SELECT {column} FROM {kind}{filter} ORDER BY id"))
+                .map_err(err)?;
+            let paths = statement
+                .query_map([], |r| Ok(r.get::<_, String>(0).ok()))
+                .map_err(err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(err)?;
+            for path in paths.into_iter().flatten() {
+                exporter.prefetch(connection, &path);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn capture(
-    exporter: &mut Exporter<'_>,
+    exporter: &mut Exporter,
     connection: &Connection,
     synced: &BTreeMap<Entity, String>,
 ) -> WorkbenchResult<Capture> {
@@ -312,6 +343,7 @@ pub fn capture(
         changed: BTreeMap::new(),
         skipped: BTreeMap::new(),
         deferred: 0,
+        waiting: 0,
     };
     let mut held = 0usize;
     let mut queries = SPECS
@@ -358,7 +390,7 @@ pub fn capture(
                             json!(path.rsplit(['/', '\\']).next().unwrap_or("document"));
                     }
                 }
-                exporter.export(&mut value)?;
+                exporter.export(connection, &mut value)?;
                 validate(kind, &id, &value)?;
                 // Serialized once, for the size limit, the hash and the budget.
                 let encoded = serde_json::to_vec(&value).map_err(err)?;
@@ -371,6 +403,12 @@ pub fn capture(
             });
             let (value, encoded) = match prepared {
                 Ok(prepared) => prepared,
+                // Neither published nor overwritten until its files are copied.
+                Err(error) if error.code == WAITING => {
+                    capture.waiting += 1;
+                    capture.skipped.insert(key, String::new());
+                    continue;
+                }
                 Err(error) => {
                     capture.skipped.insert(key, error.message);
                     continue;
@@ -507,7 +545,7 @@ pub fn apply(
         }
     }
     let mut value = held.clone().unwrap_or_else(|| value.clone());
-    super::blobs::import(store, root, kind, &mut value)?;
+    super::blobs::import(store, connection, root, kind, &mut value)?;
     let now = chrono::Utc::now().to_rfc3339();
     if let Some(spec) = SPECS.iter().find(|s| s.kind == kind) {
         // An optional column a 1.7.0 revision lacks keeps its local value.

@@ -2,11 +2,16 @@
 //!
 //! `catalog` owns capture, previews and samples; `csv`, `dta` and `xlsx` are
 //! the bounded format readers. `file_table` and `delimited_table` show live files in the viewer.
+//! `dictionary` is what a Stata or Parquet file in the project folder declares:
+//! variables, labels, types and a row count, read by `dta::live` and `parquet`
+//! without the data. Rows of such a file reach only the viewer.
 mod catalog;
 mod csv;
 mod delimited_table;
+mod dictionary;
 mod dta;
 mod file_table;
+mod parquet;
 mod profile;
 #[cfg(test)]
 mod tests;
@@ -18,8 +23,13 @@ pub use catalog::{
     commit, import, import_metadata, prepare_local, preview_rows, save_sample, PreparedDataset,
 };
 pub use delimited_table::{delimited_table, TableResume};
+pub use dictionary::{
+    codebook_text, data_dictionary, data_rows, is_data_file, DataDictionary, DataVariable,
+};
 pub use file_table::{file_table, FileTable};
 pub use profile::{MissingCell, RowPreview};
+#[cfg(test)]
+pub(crate) use tests::{parquet::sample as parquet_fixture, stata::sample as stata_fixture};
 
 use super::{
     desk::{err, ResearchObjectRef},

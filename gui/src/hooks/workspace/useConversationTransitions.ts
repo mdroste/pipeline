@@ -9,6 +9,7 @@ import { reportConnectionWarning, reportProblem } from "./reportProblem";
 import { addTurnText } from "./turnText";
 import { REQUEST_EVENT_KINDS } from "./pendingRequests";
 import { terminalKey, useAdoptedSubmission } from "./useAdoptedSubmission";
+import { turnIn } from "./useActiveTurn";
 import type { SessionSnapshot } from "../../lib/workbench/sessionTypes";
 import type { WorkspaceConversationRuntime } from "./useWorkspaceConversationRuntime";
 import type { PendingSubmission } from "./conversationRuntimeTypes";
@@ -17,6 +18,8 @@ import type { PendingSubmission } from "./conversationRuntimeTypes";
 const STREAM_FLUSH_MS = 50;
 const MAX_STREAM_FLUSH_MS = 300;
 const FILE_CHANGE_LIMIT = 32;
+/** Running turns whose answer so far is kept for a return to their conversation. */
+const TURN_TEXT_LIMIT = 16;
 /** Each flush parses the whole answer, so a long answer flushes less often. */
 const streamFlushDelay = (length: number) =>
   Math.min(MAX_STREAM_FLUSH_MS, Math.max(STREAM_FLUSH_MS, length / 64));
@@ -33,7 +36,9 @@ function endedMessage(status: string, reason?: string | null) {
 export type WorkbenchEventBridge = Pick<
   WorkspaceConversationRuntime,
   | "activeRef"
-  | "activeTurn"
+  | "activeTurns"
+  | "activeTurnsRef"
+  | "backgroundSendsRef"
   | "clearStream"
   | "completedTurnsRef"
   | "draftEditRevision"
@@ -63,6 +68,7 @@ export type WorkbenchEventBridge = Pick<
   | "streamFlushRef"
   | "streamItemRef"
   | "streamStore"
+  | "submissionIn"
   | "submissionOwner"
   | "submissionRef"
   | "submittingRef"
@@ -74,7 +80,9 @@ export type WorkbenchEventBridge = Pick<
 /** Owns the native runtime event subscription and terminal-turn cleanup. */
 export function useConversationTransitions({
   activeRef,
-  activeTurn,
+  activeTurns,
+  activeTurnsRef,
+  backgroundSendsRef,
   clearStream,
   completedTurnsRef,
   draftEditRevision,
@@ -105,6 +113,7 @@ export function useConversationTransitions({
   streamFlushRef,
   streamItemRef,
   streamStore,
+  submissionIn,
   submissionOwner,
   submissionRef,
   submittingRef,
@@ -195,21 +204,14 @@ export function useConversationTransitions({
       // a finished exchange as a live bubble.
       if (
         sessionRef.current === selected &&
-        !submissionRef.current &&
+        !submissionIn(selected) &&
         !activeRef.current
       ) {
         setPendingUser(null);
         clearStream();
       }
     },
-    [
-      hydrate,
-      sessionRef,
-      submissionRef,
-      activeRef,
-      setPendingUser,
-      clearStream,
-    ],
+    [hydrate, sessionRef, submissionIn, activeRef, setPendingUser, clearStream],
   );
 
   // Put a message back in its composer only when its turn was never
@@ -223,7 +225,8 @@ export function useConversationTransitions({
       reason: string | null | undefined,
       editRevision: number,
     ) => {
-      if (owner.turnId) return;
+      // A second opinion or a suggested reply never was the draft.
+      if (owner.turnId || owner.keepDraft) return;
       const selected = sessionRef.current === owner.sessionId;
       if (selected && draftEditRevision.current !== editRevision) {
         setError(
@@ -258,13 +261,18 @@ export function useConversationTransitions({
     ],
   );
 
+  // Ends the page's newest send, or the earlier send `which` names.
   const finishSubmission = useCallback(
-    (status: string, reason?: string | null) => {
-      const owner = submissionRef.current;
+    (status: string, reason?: string | null, which?: PendingSubmission) => {
+      const owner = which ?? submissionRef.current;
       if (!owner) return;
-      submissionRef.current = null;
-      submittingRef.current = false;
-      setSubmissionOwner(null);
+      if (submissionRef.current === owner) {
+        submissionRef.current = null;
+        submittingRef.current = false;
+        setSubmissionOwner(null);
+      } else if (backgroundSendsRef.current.get(owner.sessionId) === owner)
+        backgroundSendsRef.current.delete(owner.sessionId);
+      else return;
       const selected = sessionRef.current === owner.sessionId;
       const editRevision = draftEditRevision.current;
       if (selected) {
@@ -295,6 +303,7 @@ export function useConversationTransitions({
     },
     [
       submissionRef,
+      backgroundSendsRef,
       submittingRef,
       setSubmissionOwner,
       missedProblemsRef,
@@ -313,7 +322,7 @@ export function useConversationTransitions({
 
   const observeAdoptedSend = useAdoptedSubmission({
     activeRef,
-    activeTurn,
+    activeTurns,
     completedTurnsRef,
     draftOwedRef,
     finishSubmission,
@@ -336,6 +345,12 @@ export function useConversationTransitions({
       observeActiveTurn(payload);
       if (REQUEST_EVENT_KINDS.has(payload.kind)) requestEventsRef.current += 1;
       const owner = submissionRef.current;
+      const sends = [
+        ...(owner ? [owner] : []),
+        ...backgroundSendsRef.current.values(),
+      ];
+      // The send this page follows in the conversation on screen, if any.
+      const ownerHere = submissionIn(sessionRef.current);
       const selectedSnapshot =
         snapshotRef.current?.session.id === sessionRef.current
           ? snapshotRef.current
@@ -345,21 +360,31 @@ export function useConversationTransitions({
         selectedSnapshot?.activeBinding?.providerThreadId;
       const matchesThread = (threadId: unknown) =>
         !!expectedThread && threadId === expectedThread;
-      const ownsTurn =
-        !!owner?.threadId &&
-        owner.threadId === payload.threadId &&
-        owner.turnId === payload.turnId &&
-        owner.epoch === payload.epoch;
+      const owns = (send: PendingSubmission | null) =>
+        !!send?.threadId &&
+        send.threadId === payload.threadId &&
+        send.turnId === payload.turnId &&
+        send.epoch === payload.epoch;
+      const ownsHere = owns(ownerHere);
 
       if (payload.kind === "connectionClosed") {
-        turnTextRef.current = null;
+        for (const [turn, said] of turnTextRef.current)
+          if (said.epoch === payload.epoch) turnTextRef.current.delete(turn);
         completedTurnsRef.current.set(terminalKey(payload.epoch, "", ""), {
           status: "connection closed",
           reason: null,
         });
-        if (owner?.epoch === payload.epoch)
-          finishSubmission("connection closed");
-        else if (!owner && activeRef.current) {
+        // Each conversation's turn has its own connection, so this ends only
+        // the sends it carried.
+        for (const send of sends)
+          if (send.epoch === payload.epoch)
+            finishSubmission("connection closed", null, send);
+        const hostHere = turnIn(activeTurnsRef.current, sessionRef.current);
+        if (
+          !ownerHere &&
+          activeRef.current &&
+          (hostHere?.epoch ?? payload.epoch) === payload.epoch
+        ) {
           // A turn adopted from hydration cannot finish once its connection
           // is gone; leaving it active locks the composer until navigation.
           activeRef.current = null;
@@ -387,7 +412,7 @@ export function useConversationTransitions({
       // adopt it so its deltas end in a real message, not a frozen bubble.
       if (
         payload.kind === "turnStarted" &&
-        !owner &&
+        !ownerHere &&
         !activeRef.current &&
         matchesThread(payload.threadId) &&
         typeof payload.turnId === "string"
@@ -397,7 +422,8 @@ export function useConversationTransitions({
           turnId = payload.turnId;
         setPendingUser(null);
         clearStream();
-        void refreshActiveTurn().then((host) => {
+        void refreshActiveTurn().then((turns) => {
+          const host = turnIn(turns, selected);
           if (
             disposed() ||
             sessionRef.current !== selected ||
@@ -435,7 +461,9 @@ export function useConversationTransitions({
       ) {
         reportConnectionWarning(
           { missedProblemsRef, sessionRef, setError, setWarnings },
-          owner?.sessionId ?? (activeRef.current ? sessionRef.current : null),
+          sends.find((send) => send.epoch === payload.epoch)?.sessionId ??
+            owner?.sessionId ??
+            (activeRef.current ? sessionRef.current : null),
           payload.message,
         );
       }
@@ -482,18 +510,27 @@ export function useConversationTransitions({
       if (
         payload.kind === "agentMessageDelta" &&
         typeof payload.turnId === "string"
-      )
-        turnTextRef.current = addTurnText(
-          turnTextRef.current,
+      ) {
+        const said = turnTextRef.current;
+        said.set(
           payload.turnId,
-          typeof payload.itemId === "string" ? payload.itemId : null,
-          String(payload.delta ?? ""),
+          Object.assign(
+            addTurnText(
+              said.get(payload.turnId) ?? null,
+              payload.turnId,
+              typeof payload.itemId === "string" ? payload.itemId : null,
+              String(payload.delta ?? ""),
+            ),
+            { epoch: payload.epoch },
+          ),
         );
+        if (said.size > TURN_TEXT_LIMIT) said.delete(said.keys().next().value!);
+      }
 
       if (
         payload.kind === "agentMessageDelta" &&
         matchesThread(payload.threadId) &&
-        (!owner || (ownsTurn && owner.sessionId === sessionRef.current))
+        (!ownerHere || ownsHere)
       ) {
         // A turn can write several assistant messages (a preamble before a
         // tool call, then the answer); keep them apart as the transcript does.
@@ -516,8 +553,8 @@ export function useConversationTransitions({
       }
 
       if (payload.kind === "turnCompleted") {
-        if (turnTextRef.current?.turnId === payload.turnId)
-          turnTextRef.current = null;
+        if (typeof payload.turnId === "string")
+          turnTextRef.current.delete(payload.turnId);
         const key = terminalKey(
           payload.epoch,
           payload.threadId,
@@ -532,9 +569,10 @@ export function useConversationTransitions({
           const oldest = completedTurnsRef.current.keys().next().value;
           if (oldest) completedTurnsRef.current.delete(oldest);
         }
-        if (ownsTurn) finishSubmission(status, reason);
+        const send = sends.find(owns);
+        if (send) finishSubmission(status, reason, send);
         else if (
-          !owner &&
+          !ownerHere &&
           matchesThread(payload.threadId) &&
           (!activeRef.current || activeRef.current.turnId === payload.turnId)
         ) {
@@ -572,7 +610,10 @@ export function useConversationTransitions({
       streamFlushRef,
       streamItemRef,
       streamStore,
+      submissionIn,
       submissionRef,
+      backgroundSendsRef,
+      activeTurnsRef,
       turnTextRef,
     ],
   );

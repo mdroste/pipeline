@@ -176,18 +176,20 @@ describe("App attention", () => {
     invoke.mockImplementation((command: string, ...args: unknown[]) => {
       if (command === "workbench_codex_pending_requests")
         return Promise.resolve([approval]);
-      if (command === "workbench_active_turn")
-        return Promise.resolve({
-          sessionId: "session-a",
-          title: "Tariff paper",
-          threadId: "thread-a",
-          turnId: "turn-1",
-          epoch: 1,
-          setup: false,
-          runtime: "codex",
-          automated: false,
-          composer: true,
-        });
+      if (command === "workbench_active_turns")
+        return Promise.resolve([
+          {
+            sessionId: "session-a",
+            title: "Tariff paper",
+            threadId: "thread-a",
+            turnId: "turn-1",
+            epoch: 1,
+            setup: false,
+            runtime: "codex",
+            automated: false,
+            composer: true,
+          },
+        ]);
       if (command === "workbench_session_snapshot")
         return Promise.resolve({ session, workspace: null, sequence: 1 });
       return original(command, ...args);
@@ -231,6 +233,52 @@ describe("App attention", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("workbench_session_snapshot", {
         sessionId: "session-a",
+      }),
+    );
+  });
+
+  it("lists every running response in the Activity tray and opens the one chosen", async () => {
+    const original = invoke.getMockImplementation()!;
+    const turn = (sessionId: string, title: string, epoch: number) => ({
+      sessionId,
+      title,
+      threadId: `thread-${sessionId}`,
+      turnId: "turn-1",
+      epoch,
+      setup: false,
+      runtime: "codex",
+      automated: false,
+      composer: true,
+    });
+    invoke.mockImplementation((command: string, ...args: unknown[]) => {
+      if (command === "workbench_active_turns")
+        return Promise.resolve([
+          turn("session-a", "Tariff paper", 1),
+          turn("session-b", "Trade note", 2),
+        ]);
+      if (command === "workbench_session_snapshot")
+        return Promise.resolve({
+          session: { id: "session-b", workspaceId: null },
+          workspace: null,
+          sequence: 1,
+        });
+      return original(command, ...args);
+    });
+    render(<App />);
+    const tray = await screen.findByRole("button", { name: /^All activity/ });
+    await waitFor(() => expect(tray).toHaveTextContent("2 running"));
+    fireEvent.click(tray);
+    expect(
+      await screen.findByRole("button", {
+        name: "Responding in “Tariff paper”",
+      }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Responding in “Trade note”" }),
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("workbench_session_snapshot", {
+        sessionId: "session-b",
       }),
     );
   });

@@ -638,7 +638,7 @@ impl ScannedInventory {
                 "Project folder or preferences changed during the scan; refresh again",
             ));
         }
-        put_checked(
+        let saved = put_checked(
             store,
             &scan.workspace_id,
             &format!("inventory_{}", scan.workspace_id),
@@ -660,7 +660,16 @@ impl ScannedInventory {
                 }
                 Ok(())
             },
-        )
+        )?;
+        // The first reading of a folder is where it starts, not a change.
+        if let Some(previous) = scan
+            .previous
+            .as_ref()
+            .filter(|previous| previous.root_identity == self.inventory.root_identity)
+        {
+            super::events::files_changed(&scan.workspace_id, previous, &self.inventory);
+        }
+        Ok(saved)
     }
 }
 

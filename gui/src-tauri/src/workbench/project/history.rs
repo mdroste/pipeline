@@ -1,7 +1,11 @@
-//! What changed in a project's folder, read from Git: the commits since a
-//! moment, the lines each file gained and lost since then, and the commits on
-//! the remote branch that are not merged here. Read-only; nothing here reaches
-//! a remote, and a folder outside Git reads as having no history.
+//! What changed in a project's folder, read from Git: the commits that arrived
+//! since a moment, the lines each file gained and lost since then, and the
+//! commits on the remote branch that are not merged here. Read-only; nothing
+//! here reaches a remote, and a folder outside Git reads as having no history.
+//!
+//! A commit arrives when HEAD moves to it on this computer, which this
+//! computer's reflog records. A coauthor's commit made before a visit and pulled
+//! after it arrived after the visit, though its own date is earlier.
 
 use super::repository;
 use super::version_control::Git;
@@ -26,7 +30,11 @@ const MAX_DIFF_LINES: u64 = 40_000;
 const MAX_UNTRACKED: usize = 500;
 const EMPTY_TREE_SHA1: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const EMPTY_TREE_SHA256: &str = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
-const LOG_FORMAT: &str = "--format=%x01%H%x1f%an%x1f%ae%x1f%cI%x1f%s";
+/// Read through the repository's `.mailmap`, so one person's names and emails
+/// read as one author.
+const LOG_FORMAT: &str = "--format=%x01%H%x1f%aN%x1f%aE%x1f%cI%x1f%s";
+/// Reflog entries read to find where HEAD stood at a moment.
+const MAX_REFLOG: usize = 2_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,7 +95,7 @@ pub struct HistorySince {
     pub base: Option<String>,
     /// The name this repository's commits are made under.
     pub you: Option<String>,
-    /// Commits in the period, newest first.
+    /// Commits that arrived in the period, newest first.
     pub commits: Vec<Commit>,
     pub changes: Vec<Change>,
     /// The remote branch this one tracks, as of the last fetch.
@@ -264,10 +272,65 @@ fn identity(git: &Git) -> Identity {
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty())
     };
-    Identity {
+    let configured = Identity {
         name: value("user.name"),
         email: value("user.email"),
-    }
+    };
+    mapped(git, &configured).unwrap_or(configured)
+}
+
+/// The configured identity as the repository's `.mailmap` names it, since
+/// commits are read through it too. `None` without an email to look up, or
+/// when Git can't map it.
+fn mapped(git: &Git, configured: &Identity) -> Option<Identity> {
+    let email = configured.email.as_deref()?;
+    let contact = match configured.name.as_deref() {
+        Some(name) => format!("{name} <{email}>"),
+        None => format!("<{email}>"),
+    };
+    let output = git.read_text(&["check-mailmap", "--", &contact]).ok()?;
+    let (name, rest) = output.trim().rsplit_once('<')?;
+    let email = rest.strip_suffix('>')?.trim();
+    let name = name.trim();
+    (!email.is_empty()).then(|| Identity {
+        name: (!name.is_empty())
+            .then(|| name.to_owned())
+            .or_else(|| configured.name.clone()),
+        email: Some(email.to_owned()),
+    })
+}
+
+/// Where HEAD stood at `at`, in Unix seconds, by this computer's reflog.
+/// `None` when the reflog can't be read or starts after `at`.
+fn head_at(git: &Git, at: i64) -> Option<String> {
+    let limit = format!("-n{MAX_REFLOG}");
+    let output = git
+        .read_listing(&[
+            "log",
+            "-g",
+            &limit,
+            "--no-color",
+            "--date=unix",
+            "--format=%H%x1f%gd%x00",
+            "HEAD",
+            "--",
+        ])
+        .ok()?;
+    output
+        .split(|byte| *byte == 0)
+        .filter_map(|record| {
+            let record = String::from_utf8_lossy(record);
+            let (sha, selector) = record.trim_start_matches('\n').split_once('\x1f')?;
+            let moved: i64 = selector
+                .rsplit_once('{')?
+                .1
+                .strip_suffix('}')?
+                .parse()
+                .ok()?;
+            Some((sha.to_owned(), moved))
+        })
+        .find(|(_, moved)| *moved <= at)
+        .map(|(sha, _)| sha)
 }
 
 fn text(bytes: Vec<u8>) -> String {
@@ -357,14 +420,19 @@ fn changes(git: &Git, diff_args: &[&str]) -> Vec<Change> {
         .collect()
 }
 
-/// Who committed to each path, newest first.
-fn authors(commits: &[Commit]) -> BTreeMap<&str, Vec<String>> {
+/// Who committed to each path, newest first. The researcher's own commits
+/// carry the name in `you`, whatever name each was made under.
+fn authors<'a>(commits: &'a [Commit], you: Option<&str>) -> BTreeMap<&'a str, Vec<String>> {
     let mut found: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for commit in commits {
+        let author = match you {
+            Some(you) if commit.mine => you,
+            _ => commit.author.as_str(),
+        };
         for file in &commit.files {
             let names = found.entry(file.path.as_str()).or_default();
-            if !names.contains(&commit.author) {
-                names.push(commit.author.clone());
+            if !names.iter().any(|name| name == author) {
+                names.push(author.to_owned());
             }
         }
     }
@@ -379,7 +447,8 @@ fn seconds(moment: &str) -> WorkbenchResult<i64> {
 
 /// What changed in `root` since `since`, an RFC 3339 time.
 pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
-    let at = format!("@{}", seconds(since)?);
+    let moment = seconds(since)?;
+    let at = format!("@{moment}");
     let mut view = HistorySince {
         since: since.to_owned(),
         ..HistorySince::default()
@@ -395,16 +464,24 @@ pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
     view.you = identity.name.clone();
 
     if head.is_some() {
-        let since_arg = format!("--since={at}");
-        view.commits = log(&git, &[&since_arg], MAX_COMMITS + 1, &identity);
+        if let Some(base) = head_at(&git, moment) {
+            let range = format!("{base}..HEAD");
+            view.commits = log(&git, &[&range], MAX_COMMITS + 1, &identity);
+            view.base = Some(base);
+        } else {
+            // A reflog that starts after the visit, as in a later clone, leaves
+            // only the commits' own dates.
+            let since_arg = format!("--since={at}");
+            view.commits = log(&git, &[&since_arg], MAX_COMMITS + 1, &identity);
+            let before = format!("--before={at}");
+            view.base = git
+                .read(&["rev-list", "-1", &before, "HEAD", "--"])
+                .ok()
+                .map(text)
+                .filter(|sha| !sha.is_empty());
+        }
         view.truncated = view.commits.len() > MAX_COMMITS;
         view.commits.truncate(MAX_COMMITS);
-        let before = format!("--before={at}");
-        view.base = git
-            .read(&["rev-list", "-1", &before, "HEAD", "--"])
-            .ok()
-            .map(text)
-            .filter(|sha| !sha.is_empty());
     }
     let empty = match &head {
         Some(head) if head.len() == 64 => EMPTY_TREE_SHA256,
@@ -439,7 +516,7 @@ pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
             .map(|change| change.path.clone())
             .collect(),
     };
-    let committed_by = authors(&view.commits);
+    let committed_by = authors(&view.commits, view.you.as_deref());
     for change in &mut view.changes {
         change.uncommitted = uncommitted.contains(&change.path);
         change.authors = committed_by
@@ -480,7 +557,7 @@ pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
             view.incoming = log(&git, &[&range], MAX_INCOMING, &identity);
             let merged = format!("HEAD...refs/remotes/{upstream}");
             view.incoming_changes = changes(&git, &[&merged]);
-            let incoming_by = authors(&view.incoming);
+            let incoming_by = authors(&view.incoming, view.you.as_deref());
             for change in &mut view.incoming_changes {
                 change.authors = incoming_by
                     .get(change.path.as_str())

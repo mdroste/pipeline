@@ -1,5 +1,6 @@
 //! Import identity mapping, content comparison, and decision previews.
 use super::authority::as_sent;
+use super::conflicts::taken;
 use super::package::{extract, Extracted};
 use super::selection::{index, load_object, Index, Package};
 use super::types::{BlobEntry, ExchangeTarget, ImportPreview, ObjectDecision};
@@ -96,6 +97,35 @@ pub(super) struct Plan {
     /// it was when compared. The import records it without reading it again
     /// while it holds the write lock.
     pub(super) conflict_locals: HashMap<(String, String), Value>,
+    /// The local revision each update was planned against, by kind and local
+    /// ID. The import writes over it only while it is still that revision.
+    pub(super) update_revisions: HashMap<(String, String), i64>,
+}
+
+/// The fingerprint of what this project last shared with `namespace` for one
+/// object: the version it imported, found identical, or took.
+fn base_print(
+    conn: &Connection,
+    ws: &str,
+    namespace: &str,
+    kind: &str,
+    source_id: &str,
+    local_id: &str,
+) -> WorkbenchResult<Option<String>> {
+    let base: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM exchange_bases WHERE workspace_id=?1 AND source_namespace=?2 AND kind=?3 AND source_id=?4 AND local_id=?5",
+            params![ws, namespace, kind, source_id, local_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    Ok(base
+        .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+        .map(|mut base| {
+            as_sent(kind, &mut base);
+            fingerprint(&base)
+        }))
 }
 fn derived_id(namespace: &str, id: &str) -> String {
     let prefix = id.split('_').next().unwrap_or("obj");
@@ -306,6 +336,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
     };
     let mut decisions = Vec::with_capacity(values.len());
     let mut conflict_locals = HashMap::new();
+    let mut update_revisions = HashMap::new();
     for ((o, mut value), (outcome, new_id, _)) in x.manifest.objects.iter().zip(values).zip(states)
     {
         // Only an object in the target project is "existing".
@@ -316,15 +347,36 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
                 resolve_hash_refs(&locals.conn, ws, &mut value)?;
                 let id = new_id.clone().unwrap_or_else(|| o.id.clone());
                 let mut local = locals.value(ws, &o.kind, &id, false)?;
+                let revision = local["revision"].as_i64();
                 as_sent(&o.kind, &mut local);
                 as_sent(&o.kind, &mut value);
-                if fingerprint(&local) == fingerprint(&value) {
-                    "identical".to_string()
+                let local_print = fingerprint(&local);
+                // Unchanged here since the version both sides last shared, so
+                // only the sender changed it: theirs is taken without asking.
+                // A copy this store can't take stays a question. Holding back
+                // the sender's status never changes whether it can.
+                let outcome = if local_print == fingerprint(&value) {
+                    "identical"
+                } else if revision.is_some()
+                    && taken(&o.kind, &value, namespace).is_ok()
+                    && base_print(&locals.conn, ws, namespace, &o.kind, &o.id, &id)?.as_deref()
+                        == Some(local_print.as_str())
+                {
+                    "updated"
                 } else {
-                    let local = locals.value(ws, &o.kind, &id, true)?;
-                    conflict_locals.insert((o.kind.clone(), id), local);
-                    "conflict".to_string()
+                    "conflict"
+                };
+                match (outcome, revision) {
+                    ("updated", Some(revision)) => {
+                        update_revisions.insert((o.kind.clone(), id), revision);
+                    }
+                    ("conflict", _) => {
+                        let local = locals.value(ws, &o.kind, &id, true)?;
+                        conflict_locals.insert((o.kind.clone(), id), local);
+                    }
+                    _ => {}
                 }
+                outcome.to_string()
             }
             _ => outcome,
         };
@@ -340,6 +392,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
         decisions,
         map,
         conflict_locals,
+        update_revisions,
     })
 }
 fn child_ids(kind: &str, value: &Value) -> Vec<String> {
@@ -395,6 +448,7 @@ pub fn preview_import(
         target_workspace_id: target_ws,
         new: count("new"),
         identical: count("identical"),
+        updated: count("updated"),
         remapped: count("remapped"),
         conflicts: decisions
             .iter()

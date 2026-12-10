@@ -1,28 +1,14 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repositoryFiles } from "./repository-files.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const explicit = process.argv.slice(2);
-const discovered = execFileSync(
-  "rg",
-  [
-    "--files",
-    // Community files such as CONTRIBUTING.md live in .github/.
-    "--hidden",
-    "-g",
-    "!.git",
-    "-g",
-    "*.md",
-    "-g",
-    "!gui/src-tauri/codex-protocol/**",
-  ],
-  { cwd: repository, encoding: "utf8" },
-)
-  .split(/\r?\n/)
-  .filter(Boolean);
+const discovered = repositoryFiles(repository).filter(
+  (file) => file.endsWith(".md") && !file.startsWith("gui/src-tauri/codex-protocol/"),
+);
 // The agent guides are local-only (gitignored), so they are absent from a clean checkout.
 const localGuides = ["CLAUDE.md", "AGENTS.md"];
 const files = explicit.length

@@ -67,7 +67,28 @@ export type Trigger =
       hour: number;
       minute: number;
       weekdays: number[];
-    };
+    }
+  | { kind: "event"; on: EventMatch; settleSeconds: number };
+export type EventOutcome = "any" | "succeeded" | "failed";
+/** What an event schedule waits for in its conversation's project. */
+export type EventMatch =
+  | { event: "build"; outcome: EventOutcome }
+  | {
+      event: "run";
+      profileId?: string;
+      /** The profile's name when the schedule was saved, for display. */
+      profileName?: string;
+      outcome: EventOutcome;
+    }
+  | { event: "files"; pattern: string }
+  | { event: "commits" };
+/** What an event schedule's next run answers, while it waits to start. */
+export interface PendingEvent {
+  kind: EventMatch["event"];
+  summary: string;
+  at: number;
+  count: number;
+}
 export interface TaskSummary {
   id: string;
   revision: number;
@@ -129,6 +150,7 @@ export interface Schedule {
   trigger: Trigger;
   nextDueAt: number | null;
   blockingRun?: { id: string; state: string } | null;
+  pendingEvent?: PendingEvent | null;
 }
 export interface TaskEvent {
   sequence: number;
@@ -142,6 +164,7 @@ export interface SessionChoice {
   id: string;
   title: string;
   workspaceName: string | null;
+  workspaceId?: string | null;
 }
 export interface TaskProposal {
   id: string;

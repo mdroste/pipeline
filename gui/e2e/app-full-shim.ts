@@ -385,6 +385,9 @@ const executionPlan = {
 const analyzers = [
   { id: "reference_audit", version: 1, label: "Reference check", description: "Finds the bibliography and, when network lookups are enabled, checks each reference against Crossref: whether it can be found, whether its details match, whether another version exists, and whether it was retracted or corrected.", reads: ["Extracted document", "Bibliography files (.bib) beside a LaTeX source"], networkServices: ["Crossref"], networkPayload: "Each reference's text as written in the bibliography (titles, authors, years, venues, DOIs). No other manuscript text." },
   { id: "replication_static", version: 1, label: "Replication package check", description: "Checks a replication package folder against common data-editor requirements.", reads: ["Source folder"], networkServices: [], networkPayload: "" },
+  { id: "paper_code_map", version: 1, label: "Paper and code map", description: "Ties each table and figure in the paper to the script that writes it.", reads: ["Paper source", "Code folder (named input)"], networkServices: [], networkPayload: "" },
+  { id: "paper_code_plan", version: 1, label: "Paper and code comparison list", description: "Chooses the tables and figures to compare with their code.", reads: ["Paper and code map", "Model links", "Code folder (named input)"], networkServices: [], networkPayload: "" },
+  { id: "paper_code_report", version: 1, label: "Paper and code report", description: "Writes the coverage table and the checked findings.", reads: ["Comparison list", "Comparisons", "Checked findings"], networkServices: [], networkPayload: "" },
 ];
 
 // `?update=available` shows the update banner and Settings offer; `&install=ready`
@@ -437,6 +440,7 @@ const commandData: Record<string, unknown> = {
   workbench_list_workspaces: { workspaces: [workspace] },
   workbench_get_workspace: workspace,
   workbench_conversation_index: {items:[{session, projectName:null}],nextCursor:null},
+  workbench_message_search: { hits: [], nextCursor: null, conversations: 0, messages: 0 },
   workbench_list_sessions: { sessions: [session] },
   workbench_conversation_snapshot: snapshot,
   workbench_session_snapshot: snapshot,
@@ -452,7 +456,7 @@ const commandData: Record<string, unknown> = {
     details: { type: "permission", reason: "Write the revised table", cwd: "/fixtures/research",
       permissions: { fileSystem: { write: ["/fixtures/research/tables"] }, network: { enabled: false } } },
   }] : [],
-  workbench_active_turn: null,
+  workbench_active_turns: [],
   workbench_codex_connect: {},
   workbench_codex_model_catalog: workspaceModelCatalog,
   workbench_claude_model_catalog: { models: [{ id: "sonnet", model: "sonnet", displayName: "Sonnet", description: "Balanced reasoning and writing", isDefault: false, defaultReasoningEffort: "", supportedReasoningEfforts: efforts("low", "medium", "high") }, { id: "haiku", model: "haiku", displayName: "Haiku", description: "Fastest for quick answers", isDefault: false, defaultReasoningEffort: "", supportedReasoningEfforts: [] }] },
@@ -482,6 +486,11 @@ const commandData: Record<string, unknown> = {
     base64: null, mime: "text/plain", editable: true, truncated: false,
     externalPath: null, kind: "text",
   }),
+  workbench_file_dictionary: {
+    format: "stata", release: "118", rows: 2, variableCount: 1, label: "County panel",
+    variables: [{ name: "county", label: "County FIPS code", storageType: "long", displayFormat: "%12.0g" }],
+    valueLabels: [], notes: [], rowsReadable: true,
+  },
   workbench_project_tasks: { records: [], nextCursor: null },
   workbench_document_versions: [{...manuscript.revision}, {...manuscript.revision, id:"rev-v7", capturedAt:"2026-08-29T15:00:00Z"}],
   workbench_document_read: (args: {revisionId:string; start:number}) => {
@@ -532,7 +541,7 @@ const commandData: Record<string, unknown> = {
     researchAttention: 0,
   },
   task_sessions: [
-    { id: "sess-aggregation", title: "Interpreting the county-pair estimates", workspaceName: "Minimum wage revision" },
+    { id: "sess-aggregation", title: "Interpreting the county-pair estimates", workspaceName: "Minimum wage revision", workspaceId: "ws-minwage" },
   ],
   workbench_codex_reconcile_session: false,
   sync_project_issue_ledger: {

@@ -3,10 +3,11 @@
 //! model text.
 //!
 //! - `quotes` verifies quoted evidence after every Review.
-//! - `references` and `replication` run as analyzer workflow steps, listed in
-//!   `registry`.
+//! - `references`, `replication`, and `paper_code` run as analyzer workflow
+//!   steps, listed in `registry`.
 
 pub mod fold;
+pub mod paper_code;
 pub mod quotes;
 pub mod references;
 pub mod registry;
@@ -15,12 +16,33 @@ pub mod replication;
 use crate::pipeline_config::AnalyzerSpec;
 use serde_json::Value;
 
+/// A product key holding the check's report as Markdown. The step records
+/// it as the output's rendered view, not in the JSON.
+pub const REPORT_MARKDOWN_KEY: &str = "report_markdown";
+
+/// The report of a step this analyzer step selects, read as JSON.
+#[derive(Debug, Clone, Default)]
+pub struct UpstreamReport {
+    /// The step that wrote it.
+    pub step: String,
+    /// For a step that runs once per item, the item this report is for.
+    pub item: Option<String>,
+    pub value: Value,
+}
+
 /// Run inputs available to an analyzer step.
 pub struct AnalyzerContext<'a> {
     pub document_bundle_path: &'a str,
     pub paper_text_path: &'a str,
     pub source_path: &'a str,
     pub crossref_api: &'a str,
+    /// Captured named inputs by key: a folder or a file.
+    pub named_sources: &'a std::collections::HashMap<String, String>,
+    /// Reports of the steps this step selects, in run order.
+    pub upstream: &'a [UpstreamReport],
+    /// The most items a step that runs once per item of this step's product
+    /// may run.
+    pub fan_out_limit: Option<usize>,
 }
 
 fn read_bounded(path: &str, max: u64) -> Option<Vec<u8>> {
@@ -66,6 +88,26 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
                 .await
                 .map_err(|error| format!("Replication package check stopped: {error}"))?
         }
+        registry::PAPER_CODE_MAP | registry::PAPER_CODE_PLAN => {
+            let paper = std::path::PathBuf::from(context.source_path);
+            let code = context
+                .named_sources
+                .get(paper_code::code_input(&spec.options))
+                .map(std::path::PathBuf::from);
+            let upstream = context.upstream.to_vec();
+            let limit = context.fan_out_limit;
+            let map = info.id == registry::PAPER_CODE_MAP;
+            crate::run_scope::spawn_blocking(move || {
+                if map {
+                    paper_code::run_map(&paper, code.as_deref())
+                } else {
+                    paper_code::run_plan(&paper, code.as_deref(), &upstream, limit)
+                }
+            })
+            .await
+            .map_err(|error| format!("Paper and Code Check stopped: {error}"))?
+        }
+        registry::PAPER_CODE_REPORT => paper_code::run_report(context.upstream),
         other => Err(format!("Analyzer '{other}' has no implementation")),
     }
 }

@@ -9,6 +9,7 @@ import {
   exhibitName,
   exhibitPlace,
   isBehind,
+  isOlderCopy,
   lineage,
   cellName,
   matchLabel,
@@ -29,7 +30,7 @@ import ProjectFlow from "./ProjectFlow";
 import RerunPlanDialog from "./RerunPlanDialog";
 import "./ProjectMap.css";
 
-type Filter = "all" | "behind" | "not_in_code";
+type Filter = "all" | "behind" | "older" | "not_in_code";
 type Order = "paper" | "script";
 type View = "list" | "flow";
 
@@ -89,6 +90,7 @@ export default function ProjectExhibits({
   const counts = {
     all: exhibits.length,
     behind: exhibits.filter(isBehind).length,
+    older: exhibits.filter(isOlderCopy).length,
     not_in_code: exhibits.filter(
       (exhibit) => exhibit.state.state === "not_in_code",
     ).length,
@@ -96,9 +98,11 @@ export default function ProjectExhibits({
   const shown = exhibits.filter((exhibit) =>
     filter === "behind"
       ? isBehind(exhibit)
-      : filter === "not_in_code"
-        ? exhibit.state.state === "not_in_code"
-        : true,
+      : filter === "older"
+        ? isOlderCopy(exhibit)
+        : filter === "not_in_code"
+          ? exhibit.state.state === "not_in_code"
+          : true,
   );
   const groups = useMemo(() => {
     if (order === "paper") return [{ title: null, rows: shown }];
@@ -151,8 +155,8 @@ export default function ProjectExhibits({
       <Empty>
         <p>
           {map.paper
-            ? `${map.paper.root} has no table or figure environments.`
-            : "No LaTeX paper was found in this folder, so there are no tables or figures to list."}
+            ? `${map.paper.root} has no tables or figures.`
+            : "No paper was found in this folder, in LaTeX, Quarto, R Markdown or Word, so there are no tables or figures to list."}
         </p>
         <button type="button" className="ui-button" onClick={reload}>
           Read again
@@ -187,6 +191,15 @@ export default function ProjectExhibits({
                         label: `Behind ${counts.behind}`,
                         disabled: !counts.behind,
                       },
+                      // Only a Word paper holds copies of its pictures.
+                      ...(counts.older
+                        ? [
+                            {
+                              value: "older" as const,
+                              label: `Older than file ${counts.older}`,
+                            },
+                          ]
+                        : []),
                       {
                         value: "not_in_code",
                         label: `Not in code ${counts.not_in_code}`,

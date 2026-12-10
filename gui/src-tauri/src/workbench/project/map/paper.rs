@@ -1,4 +1,5 @@
-//! The paper's structure: sections, floats, labels and words.
+//! A LaTeX paper's structure: sections, floats, labels and words. The
+//! `Document` defined here is what every format's reader fills.
 
 use super::flat::{self, Flat};
 use super::paths::{self, Index};
@@ -11,7 +12,44 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// A figure or table environment in the flat text.
+/// What a paper is written in. Each format has its own reader, and all of
+/// them fill a `Document`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Format {
+    #[default]
+    Tex,
+    /// Quarto or R Markdown; see `quarto.rs` and `markdown.rs`.
+    Markdown,
+    /// See `docx.rs` and `word.rs`.
+    Word,
+}
+
+/// The code chunk of a Quarto or R Markdown paper that makes a float as the
+/// paper is rendered.
+#[derive(Debug, Clone)]
+pub(super) struct Chunk {
+    /// The file of the paper that holds the chunk, and the chunk's line.
+    pub script: String,
+    pub line: usize,
+    pub statement: String,
+    /// The figure file the last render left for it, when one is in the folder.
+    pub output: Option<String>,
+}
+
+/// How a picture stored inside a Word paper relates to a file in the folder.
+#[derive(Debug, Clone)]
+pub(super) struct Stored {
+    pub path: String,
+    /// `same`, `older` or `named`; see `ExhibitFile::copy`.
+    pub kind: &'static str,
+    /// Which picture of the float, so files with one picture's bytes are
+    /// known to be alternatives.
+    pub picture: usize,
+}
+
+/// A figure or table in the flat text: a LaTeX environment, or what another
+/// format's reader found.
+#[derive(Default)]
 pub(super) struct Float {
     pub kind: &'static str,
     pub label: Option<String>,
@@ -29,9 +67,17 @@ pub(super) struct Float {
     pub files: Vec<(String, bool)>,
     pub number: Option<String>,
     pub page: Option<String>,
+    /// The chunk that makes it, for a float a Quarto or R Markdown paper
+    /// computes instead of reading from a file.
+    pub chunk: Option<Chunk>,
+    /// For the files that are copies of pictures stored in a Word paper.
+    pub copies: Vec<Stored>,
+    /// The cells of a table typed into the paper itself.
+    pub grid: Option<super::Grid>,
 }
 
 pub(super) struct Document {
+    pub format: Format,
     pub paper: Paper,
     pub sections: Vec<Section>,
     pub floats: Vec<Float>,
@@ -145,13 +191,20 @@ fn document_class() -> &'static Regex {
 }
 
 /// A document in the folder that could be compiled on its own.
-struct Candidate {
-    path: String,
-    class: String,
+pub(super) struct Candidate {
+    pub path: String,
+    pub class: String,
     size: u64,
 }
 
-fn candidates(folder: &Folder<'_>, coverage: &mut Coverage) -> Vec<Candidate> {
+impl Candidate {
+    /// A document that is the paper, not a deck or a part of another.
+    pub(super) fn is_paper(&self) -> bool {
+        !matches!(self.class.as_str(), "beamer" | "standalone" | "subfiles")
+    }
+}
+
+pub(super) fn candidates(folder: &Folder<'_>, coverage: &mut Coverage) -> Vec<Candidate> {
     let mut sources: Vec<_> = folder
         .files
         .iter()
@@ -198,12 +251,7 @@ fn choose(
         .collect();
     let mut papers: Vec<&Candidate> = candidates
         .iter()
-        .filter(|candidate| {
-            !matches!(
-                candidate.class.as_str(),
-                "beamer" | "standalone" | "subfiles"
-            )
-        })
+        .filter(|candidate| candidate.is_paper())
         .collect();
     let named = context
         .root
@@ -424,13 +472,16 @@ fn aux_labels(folder: &Folder<'_>, root: &str, context: &Context) -> Option<(Str
     Some((path, labels))
 }
 
+/// Read the TeX paper among `candidates`: the one `context` names, else the
+/// likeliest.
 pub(super) fn read(
     folder: &Folder<'_>,
     index: &Index<'_>,
     context: &Context,
     coverage: &mut Coverage,
+    candidates: Vec<Candidate>,
 ) -> Option<Document> {
-    let (root, others, slides) = choose(candidates(folder, coverage), index, context)?;
+    let (root, others, slides) = choose(candidates, index, context)?;
     let flat = flat::flatten(folder, index, &root, coverage);
     coverage.tex_files = flat.files.len();
     let text = flat.text.as_str();
@@ -450,6 +501,7 @@ pub(super) fn read(
 
     let (sections, spans, numbered_within) = sections(&flat, body, end, &skip, &prose);
     let mut document = Document {
+        format: Format::Tex,
         paper: front_matter(&flat, &root, others, body, end, &prose),
         sections,
         floats: Vec::new(),
@@ -504,6 +556,7 @@ pub(super) fn read(
                 path: path.to_owned(),
                 line,
                 section: document.section_at(mark.at).map(str::to_owned),
+                ..Marker::default()
             }
         })
         .collect();
@@ -567,6 +620,8 @@ fn front_matter(
             .sum(),
         files,
         others,
+        format: "tex".into(),
+        ..Paper::default()
     }
 }
 
@@ -804,6 +859,7 @@ fn floats(
             files,
             number: None,
             page: None,
+            ..Float::default()
         });
     }
     floats

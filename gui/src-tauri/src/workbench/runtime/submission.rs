@@ -1,14 +1,58 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
 use super::codex::ensure_event_bridge;
 use super::{
-    active_turn_state, announce_active_turn, begin_turn_setup, clear_sent_draft,
-    close_active_connection, run_store, turn_queue, RuntimeCommandError, SendTurnRequest,
-    SendTurnResult, TurnOrigin,
+    admit_turn, announce_active_turn, begin_turn_setup, bind_turn_project, clear_sent_draft,
+    close_active_connection, conversation_available, finish_turn_setup, run_store, with_turn, Busy,
+    RuntimeCommandError, SendTurnRequest, SendTurnResult, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::store::{UpdateSessionRequest, WorkbenchError};
-pub(crate) fn task_turn_available() -> bool {
-    turn_queue().available_permits() > 0
+/// Whether this conversation could take an automation's turn now. No other
+/// conversation's turn counts.
+pub(crate) fn task_turn_available(session_id: &str) -> bool {
+    conversation_available(session_id)
+}
+
+/// The refusal for a conversation that cannot take a turn right now.
+fn refused(automated: bool, busy: Busy) -> RuntimeCommandError {
+    let (code, message) = match (automated, busy) {
+        (true, Busy::Turn) => (
+            "task_busy",
+            "task_busy: The conversation is running another turn",
+        ),
+        (true, Busy::Hold) => ("task_busy", "task_busy: The conversation is being changed"),
+        (false, Busy::Turn) => (
+            TURN_BUSY,
+            "A response is still running in this conversation",
+        ),
+        (false, Busy::Hold) => (
+            TURN_BUSY,
+            "A change to this conversation or its project is still in progress",
+        ),
+    };
+    RuntimeCommandError {
+        code: code.into(),
+        message: message.into(),
+        retryable: true,
+        recovery: None,
+    }
+}
+
+/// Records the project an admitted turn works in, before anything is written,
+/// so a change to that project's files waits for it. A change already in
+/// progress there refuses the send the way a busy conversation does. Turns in
+/// other projects never look at this.
+async fn bind_project(session_id: &str, automated: bool) -> Result<(), RuntimeCommandError> {
+    let session = session_id.to_owned();
+    let project =
+        run_store(move |store| Ok(store.session_snapshot(&session)?.session.workspace_id))
+            .await
+            .map_err(|error| {
+                let mut error = RuntimeCommandError::from(error);
+                error.code = TURN_NOT_SENT.into();
+                error
+            })?;
+    bind_turn_project(session_id, project.as_deref()).map_err(|busy| refused(automated, busy))
 }
 
 /// `app` is required to reach a runtime. Without it the checks and preparation
@@ -23,22 +67,23 @@ pub(crate) async fn submit_turn(
     control.check()?;
     let mut request = request;
     let automated = task_binding.is_some();
-    let origin = TurnOrigin::of(automated, control.0.is_some());
+    // An automation's turn belongs to the conversation's own model.
+    if automated {
+        request.second = None;
+    }
+    let keeps_draft = request.keeps_draft();
+    // Like a queued follow-up, such a turn has no draft of its own, so a page
+    // that reopens while it runs must not take the draft for its text.
+    let origin = if keeps_draft {
+        TurnOrigin::FollowUp
+    } else {
+        TurnOrigin::of(automated, control.0.is_some())
+    };
     // Admission writes nothing, so a refused send leaves its draft and its
-    // conversation exactly as they were.
-    let permit = turn_queue().clone().try_acquire_owned().map_err(|_| {
-        let (code, message) = if automated {
-            ("task_busy", "task_busy: Workspace is running another turn")
-        } else {
-            (TURN_BUSY, "Another response is still running")
-        };
-        RuntimeCommandError {
-            code: code.into(),
-            message: message.into(),
-            retryable: true,
-            recovery: None,
-        }
-    })?;
+    // conversation exactly as they were. Only this conversation's own turn can
+    // refuse it: every other conversation runs beside it.
+    let permit = admit_turn(&request.session_id).map_err(|busy| refused(automated, busy))?;
+    bind_project(&request.session_id, automated).await?;
     if let Some(binding) = task_binding {
         // Nothing has been written yet, so a stale binding is a definite non-send.
         run_store(move |store| crate::workbench::tasks::validate_binding(&store, &binding))
@@ -61,7 +106,7 @@ pub(crate) async fn submit_turn(
     // each one fails only before its prompt leaves, and succeeds from there on.
     let mut handed_off = false;
     let mut result: Result<SendTurnResult, RuntimeCommandError> = async {
-        if !automated {
+        if !automated && !keeps_draft {
         let draft_operation = format!("send-draft-{}", request.client_submission_id);
         let session_id = request.session_id.clone();
         let text = request.text.clone();
@@ -98,14 +143,22 @@ pub(crate) async fn submit_turn(
         }
 
         let session_id = request.session_id.clone();
-        let (binding, runtime_root, prepared, runtime) = run_store(move |store| {
+        let mut second = request.second.take();
+        let (second_submission, second_text) = (request.client_submission_id.clone(), request.text.clone());
+        let (binding, runtime_root, prepared, runtime, second) = run_store(move |store| {
             if store.session_snapshot(&session_id)?.session.workspace_id.as_deref().is_some_and(crate::workbench::research::jobs::workspace_active) {return Err(WorkbenchError::conflict("This project has a local job holding its write resources. Finish or stop it before starting a research turn."));}
-            if !automated { crate::workbench::project::conversation_copy::prepare(&store, &session_id)?; }
+            // The second model reads the folder the conversation already works
+            // in. It never prepares a working copy of its own.
+            if let Some(turn) = second.as_mut() {
+                crate::workbench::second::prepare(&store, &session_id, &second_submission, &second_text, turn)?;
+            } else if !automated { crate::workbench::project::conversation_copy::prepare(&store, &session_id)?; }
+            let seen = second.as_ref().map(|turn| &turn.overrides);
             Ok::<_, WorkbenchError>((
                 store.active_binding(&session_id)?,
                 store.runtime_root(&session_id)?,
-                crate::workbench::research::prepare_turn(&store, &session_id)?,
-                store.session_snapshot(&session_id)?.session.overrides,
+                crate::workbench::research::prepare_turn_as(&store, &session_id, seen)?,
+                match seen { Some(seen) => seen.clone(), None => store.session_snapshot(&session_id)?.session.overrides },
+                second,
             ))
         })
         .await?;
@@ -113,6 +166,12 @@ pub(crate) async fn submit_turn(
         if automated {
             request.inherit_selection(&runtime);
         }
+        if second.is_some() {
+            // The composer's model and thinking belong to the first model.
+            request.model = runtime["model"].as_str().map(str::to_owned);
+            request.effort = runtime["effort"].as_str().map(str::to_owned);
+        }
+        request.second = second;
         let desktop = |app: Option<tauri::AppHandle>| {
             app.ok_or_else(|| {
                 WorkbenchError::invalid("Workspace execution requires the desktop runtime")
@@ -133,23 +192,25 @@ pub(crate) async fn submit_turn(
         let approval_mode = approval_mode.unwrap_or_default();
         let fingerprint = approval_mode.codex_fingerprint(&prepared.effective.fingerprint);
         let history_fingerprint = fingerprint.clone();
-        let transferred_history = run_store(move |store| crate::workbench::history::codex_context(&store, &history_session, history_binding.as_ref(), &history_fingerprint)).await?;
+        let history_second = request.second.clone();
+        // The second model always starts its own thread: it must not continue
+        // one that holds another turn's instructions.
+        let transferred_history = run_store(move |store| match history_second {
+            Some(second) => crate::workbench::history::turn_context(&store, &history_session, Some(&second)).map(Some),
+            None => crate::workbench::history::codex_context(&store, &history_session, history_binding.as_ref(), &history_fingerprint),
+        }).await?;
         // Codex runs the model's commands in this folder; a verbatim `\\?\` path
         // would put cmd.exe in C:\Windows. Path checks canonicalize both sides.
         let root = crate::file_viewer::system_path(&runtime_root).to_string_lossy().into_owned();
-        let supervisor = crate::workbench::codex::supervisor_manager().connect().await?;
+        // Each conversation has its own App Server, so another conversation's
+        // lost connection or restart cannot end this turn.
+        let supervisor = crate::workbench::codex::supervisor_manager().connect_for(&owner_session).await?;
         let account_lease = supervisor.account_lease().await?;
-        active_turn_state().lock().unwrap_or_else(|error| error.into_inner()).account_lease = account_lease;
-        active_turn_state()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .epoch = Some(supervisor.status().epoch);
+        with_turn(&owner_session, |state| state.account_lease = account_lease);
+        with_turn(&owner_session, |state| state.epoch = Some(supervisor.status().epoch));
         ensure_event_bridge(app, supervisor.clone());
         let connection = open_thread(&supervisor, &request, binding, transferred_history, &prepared, root, approval_mode).await?;
-        active_turn_state()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .thread_id = Some(connection.thread_id.clone());
+        with_turn(&owner_session, |state| state.thread_id = Some(connection.thread_id.clone()));
         let binding_id =
             connection
                 .workbench_binding_id
@@ -189,7 +250,7 @@ pub(crate) async fn submit_turn(
         dispatched_supervisor = Some(supervisor.clone());
         let turn_id = supervisor
             .dispatch_turn(turn_request, |turn_id| {
-                active_turn_state().lock().unwrap_or_else(|error| error.into_inner()).turn_id = Some(turn_id.to_owned());
+                with_turn(&owner_session, |state| state.turn_id = Some(turn_id.to_owned()));
             })
             .await?;
         let snapshot_binding = binding_id.clone();
@@ -206,7 +267,7 @@ pub(crate) async fn submit_turn(
         })
         .await?;
 
-        let draft_cleared = if automated { false } else {
+        let draft_cleared = if automated || keeps_draft { false } else {
         let session_id = request.session_id;
         let submission = request.client_submission_id;
         run_store(move |store| clear_sent_draft(&store, &session_id, &sent_text, &submission))
@@ -228,29 +289,21 @@ pub(crate) async fn submit_turn(
     }
     // An unacknowledged dispatch retains ownership until its connection is reaped.
     let unacknowledged = result.is_err()
-        && active_turn_state()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .turn_id
-            .is_none();
+        && with_turn(&owner_session, |state| state.turn_id.is_none()).unwrap_or(true);
     if unacknowledged {
         if let Some(supervisor) = dispatched_supervisor.as_ref() {
             supervisor.shutdown().await;
             close_active_connection(supervisor.status().epoch);
         }
     }
-    let mut state = active_turn_state()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if state.turn_id.is_some() {
+    if with_turn(&owner_session, |state| state.turn_id.is_some()).unwrap_or(false) {
         if let Err(error) = &mut result {
             error.code = "accepted_turn_bookkeeping_failed".into();
             error.retryable = false;
             error.recovery = Some("The native turn was accepted. Reconcile the conversation before deciding whether another submission is needed.".into());
         }
     }
-    state.finish_setup(result.is_err());
-    drop(state);
+    finish_turn_setup(&owner_session, result.is_err());
     if let Some(app) = &announcer {
         let failure = result.as_ref().err();
         announce_active_turn(app, failure.map(|error| (owner_session.as_str(), error)));
@@ -331,7 +384,6 @@ pub(crate) fn definitely_not_sent(error: &RuntimeCommandError) -> bool {
     matches!(error.code.as_str(), TURN_NOT_SENT | "task_busy")
 }
 
-/// Code for a composer send refused because another turn holds the permit. A
-/// send never waits for one: the turn ahead may be waiting on an approval the
-/// researcher can't see from here.
+/// Code for a composer send refused because its conversation is busy. A send
+/// never waits: the turn ahead may be waiting on an approval.
 const TURN_BUSY: &str = "turn_busy";

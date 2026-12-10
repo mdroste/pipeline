@@ -157,12 +157,14 @@ pub async fn workbench_detect_toolchains(
 pub async fn workbench_run_execution(
     request: crate::workbench::research::RunExecutionRequest,
 ) -> WorkbenchResult<crate::workbench::research::ResearchExecution> {
-    let _turn_guard = turn_queue().clone().try_acquire_owned().map_err(|_| {
-        WorkbenchError::conflict(
-            "Wait for the active research turn before starting a detached local job",
-        )
-    })?;
     let receipt = run_store(move |store| {
+        // Only the responses running in the job's project wait.
+        let profile =
+            crate::workbench::research::get_execution_profile(&store, &request.profile_id)?;
+        let _hold = hold_turns_or(
+            TurnScope::Project(profile.workspace_id),
+            "Wait for the responses running in this project before starting a detached local job",
+        )?;
         crate::workbench::research::jobs::queue(&store, request, "detached", None)
     })
     .await?;
@@ -414,15 +416,12 @@ pub async fn workbench_import_research_archive(
     request: crate::workbench::release::ImportArchiveRequest,
 ) -> WorkbenchResult<crate::workbench::release::ArchiveReport> {
     run_store_exclusive(move |store| {
-        let state = active_turn_state()
-            .lock()
-            .map_err(|_| WorkbenchError::worker("Workspace turn state is unavailable", true))?;
-        if state.setup_in_progress
-            || state.permit.is_some()
-            || crate::workbench::research::jobs::has_active()
-        {
+        // A restore replaces every project, so every running response counts,
+        // and none starts until it is done.
+        let hold = hold_turns(TurnScope::App);
+        if hold.is_none() || crate::workbench::research::jobs::has_active() {
             return Err(WorkbenchError::invalid(
-                "Stop the active Workspace turn before restoring a research archive",
+                "Stop every running response and local job before restoring a research archive",
             ));
         }
         crate::workbench::release::import_archive(&store, request)

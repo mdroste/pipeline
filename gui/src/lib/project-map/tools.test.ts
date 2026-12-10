@@ -281,6 +281,12 @@ describe("assistants' map", () => {
     expect(replaced).toContain("More of ours.");
     expect(replaced).not.toContain("## Project map");
   });
+
+  it("writes the same block from the same files on any day", () => {
+    const later = { ...map, readAt: "2031-07-04T12:00:00Z" };
+    expect(agentsBlock(later)).toBe(agentsBlock(map));
+    expect(agentsBlock(map)).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
 });
 
 describe("standing checks", () => {
@@ -479,5 +485,21 @@ describe("ask", () => {
       "output/tables/t3_size.tex",
       "code/03_regressions.do",
     ]);
+  });
+
+  it("mentions the Stata and Parquet files the scripts use, for their dictionary", () => {
+    const data = all.filter((item) => item.kind === "data");
+    expect(data.map((item) => item.hint)).toContain("data/derived/panel.dta");
+    expect(data.every((item) => /\.(dta|parquet)$/i.test(item.hint))).toBe(
+      true,
+    );
+    const panel = data.find((item) => item.hint === "data/derived/panel.dta")!;
+    expect(panel.label).toBe("panel.dta");
+    const { prompt, files } = mentionPrompt(map, "What is in it?", [panel]);
+    expect(prompt).toMatch(
+      /data\/derived\/panel\.dta: a data file, read by [^\n]*, written by /,
+    );
+    expect(prompt).toContain("without rows");
+    expect(files).toEqual(["data/derived/panel.dta"]);
   });
 });

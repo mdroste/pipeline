@@ -1,9 +1,13 @@
 //! Conversions for formats a webview cannot show: paged tables, a PNG of a
-//! TIFF, and the reading text of a DOCX. These run off the database workers and
-//! bound every read, because the input is whatever sits in the project folder.
+//! TIFF, the reading text of a DOCX, and the dictionary of a Stata or Parquet
+//! file. These run off the database workers and bound every read, because the
+//! input is whatever sits in the project folder.
+//!
+//! `codebook` is that dictionary as text. The assistant's file tool and Ask
+//! about this give it in place of a data file's bytes, so no rows leave the file.
 use super::files::SafeRoot;
 use super::*;
-use crate::workbench::data::{self, FileTable, TableResume};
+use crate::workbench::data::{self, DataDictionary, FileTable, TableResume};
 use std::io::Seek;
 use tiff::decoder::{Decoder, DecodingResult, Limits};
 use tiff::ColorType;
@@ -62,14 +66,53 @@ pub fn file_table(
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if matches!(extension.as_str(), "csv" | "tsv") {
+    if matches!(extension.as_str(), "csv" | "tsv" | "dta") {
         let (file, stat) = SafeRoot::open(folder)?
             .open_read(path)?
             .ok_or_else(|| WorkbenchError::invalid(format!("Missing file: {path}")))?;
+        if extension == "dta" {
+            files::ensure_available(&file)?;
+            return data::data_rows(file, stat.size, resume, stat.stamp());
+        }
         return data::delimited_table(file, &extension, resume, start, stat.stamp());
     }
     let (file, size) = opened(folder, path)?;
     data::file_table(file, size, &extension, sheet, start)
+}
+/// What a Stata or Parquet file declares about itself, for the viewer.
+pub fn file_dictionary(folder: &Path, path: &str) -> WorkbenchResult<DataDictionary> {
+    let (file, size) = opened(folder, path)?;
+    files::ensure_available(&file)?;
+    data::data_dictionary(file, size)
+}
+/// A data file's dictionary as text, with the facts that identify the file.
+pub(super) struct Codebook {
+    pub text: String,
+    pub format: &'static str,
+    pub rows: u64,
+    pub variables: usize,
+    pub size: u64,
+    pub modified_ms: i64,
+}
+/// Reads only what `data_dictionary` reads, so the file can be any size and an
+/// online-only cloud file is refused instead of downloaded.
+pub(super) fn codebook(safe: &SafeRoot, path: &str) -> WorkbenchResult<Codebook> {
+    let (file, stat) = safe
+        .open_read(path)?
+        .ok_or_else(|| WorkbenchError::invalid(format!("Missing file: {path}")))?;
+    if stat.kind != files::EntryKind::File {
+        return Err(WorkbenchError::invalid("Choose a regular project file"));
+    }
+    files::ensure_available(&file)?;
+    let dictionary = data::data_dictionary(file, stat.size)?;
+    Ok(Codebook {
+        text: data::codebook_text(path, stat.size, &dictionary),
+        format: dictionary.format,
+        rows: dictionary.rows,
+        variables: dictionary.variable_count,
+        size: stat.size,
+        modified_ms: stat.modified_ms,
+    })
 }
 pub fn docx_text(folder: &Path, path: &str) -> WorkbenchResult<DocumentText> {
     let bytes = SafeRoot::open(folder)?.read(path)?;
@@ -265,6 +308,37 @@ mod tests {
         fs::write(&file, "id\n1\n").unwrap();
         let error = file_table(folder.path(), "panel.csv", None, 100, Some(&resume)).unwrap_err();
         assert_eq!(error.code, "file_changed");
+    }
+
+    #[test]
+    fn stata_files_open_on_their_dictionary_and_page_rows_by_row_number() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("survey.dta");
+        fs::write(&file, crate::workbench::data::stata_fixture()).unwrap();
+        let dictionary = file_dictionary(folder.path(), "survey.dta").unwrap();
+        assert_eq!((dictionary.rows, dictionary.variable_count), (4, 7));
+        let first = file_table(folder.path(), "survey.dta", None, 0, None).unwrap();
+        assert_eq!(first.rows.len(), 4);
+        let preview = first.preview.as_ref().unwrap();
+        // A row number, not a byte offset: it is where the second page starts.
+        let resume = TableResume {
+            offset: 2,
+            stamp: preview.stamp.clone(),
+        };
+        let second = file_table(folder.path(), "survey.dta", None, 2, Some(&resume)).unwrap();
+        assert_eq!((second.start, second.rows.len()), (2, 2));
+        assert_eq!(second.rows[1][3].as_deref(), Some("Bob"));
+        fs::write(&file, crate::workbench::data::parquet_fixture()).unwrap();
+        let error = file_table(folder.path(), "survey.dta", None, 2, Some(&resume)).unwrap_err();
+        assert_eq!(error.code, "file_changed");
+        // A Parquet file has a dictionary but no rows to page.
+        fs::write(
+            folder.path().join("panel.parquet"),
+            crate::workbench::data::parquet_fixture(),
+        )
+        .unwrap();
+        let parquet = file_dictionary(folder.path(), "panel.parquet").unwrap();
+        assert_eq!((parquet.format, parquet.rows_readable), ("parquet", false));
     }
 
     #[test]

@@ -606,3 +606,6 @@ pub(crate) use relocation::{
 
 mod history;
 pub use history::{TranscriptCursor, TranscriptPage};
+
+mod message_search;
+pub use message_search::{MessageSearchCursor, MessageSearchPage, MessageSearchRequest};

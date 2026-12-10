@@ -127,6 +127,26 @@ it("persists committed routes and restores them, ignoring junk", () => {
   expect(restoreRoute(localStorage)).toBeNull();
 });
 
+it("opens a conversation at a message for one visit only", () => {
+  const route: AppRoute = {
+    page: "workspace",
+    projectId: "trade",
+    sessionId: "talk",
+    surface: "chat",
+    messageId: "item/α?#",
+  };
+  expect(parseRoute(serializeRoute(route))).toEqual(route);
+  // A message belongs to a conversation; alone it names nothing.
+  expect(
+    parseRoute(serializeRoute({ page: "workspace", messageId: "item" })),
+  ).toEqual({ page: "workspace" });
+  expect(parseRoute("#/project?message=item")).toEqual({ page: "workspace" });
+  // A relaunch reopens the conversation where it ends.
+  router.apply(route);
+  const { messageId: _message, ...conversation } = route;
+  expect(restoreRoute(localStorage)).toEqual(conversation);
+});
+
 it("remembers a page's own moves without navigating", () => {
   router.apply({ page: "workspace", projectId: "first" });
   const heard = vi.fn();

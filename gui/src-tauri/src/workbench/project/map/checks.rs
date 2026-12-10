@@ -83,12 +83,27 @@ fn about(exhibit: &Exhibit, text: String, path: Option<&str>) -> Evidence {
     }
 }
 
+/// How a marker reads in a list: a comment or a tracked change says who.
+fn marker_text(marker: &super::Marker) -> String {
+    let by = |verb: &str| match &marker.author {
+        Some(author) => format!("{verb} by {author}: {}", marker.text),
+        None => format!("{verb}: {}", marker.text),
+    };
+    match marker.kind.as_str() {
+        "COMMENT" => by("Comment"),
+        "INSERTION" => by("Inserted"),
+        "DELETION" => by("Deleted"),
+        _ => format!("{} {}", marker.kind, marker.text).trim().to_owned(),
+    }
+}
+
 /// Checks of the paper and its results, from the map alone.
 pub fn from_map(map: &ProjectMap) -> Vec<Check> {
     let mut checks = Vec::new();
-    if map.paper.is_none() {
+    let Some(paper) = &map.paper else {
         return checks;
-    }
+    };
+    let word = paper.format == "word";
 
     let broken: Vec<Evidence> = map
         .references
@@ -96,20 +111,37 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         .map(|reference| Evidence {
             path: Some(reference.path.clone()),
             line: Some(reference.line),
-            text: match &reference.closest {
-                Some(closest) => format!("{} has no label. Closest: {closest}", reference.label),
-                None => format!("{} has no label", reference.label),
+            text: match (&reference.closest, word) {
+                (_, true) => format!("Its target is gone: {}", reference.snippet),
+                (Some(closest), _) => {
+                    format!("{} has no label. Closest: {closest}", reference.label)
+                }
+                (None, _) => format!("{} has no label", reference.label),
             },
             exhibit: None,
         })
         .collect();
+    // What the built paper shows in place of a reference that names nothing.
+    let printed = match paper.format.as_str() {
+        "word" => "Word shows \u{201c}Error! Reference source not found.\u{201d} for each.",
+        "quarto" => "Quarto prints ?@ and the label for each.",
+        "rmarkdown" => "R Markdown prints ?? for each.",
+        _ => "LaTeX prints ?? for each.",
+    };
     checks.push(if broken.is_empty() {
         check(
             "manuscript",
             "references",
             "References point at labels",
             "pass",
-            "Every \\ref in the paper names a label that exists.".into(),
+            match paper.format.as_str() {
+                "word" => "Every cross-reference in the paper points at its target.",
+                "quarto" | "rmarkdown" => {
+                    "Every cross-reference in the paper names a label that exists."
+                }
+                _ => "Every \\ref in the paper names a label that exists.",
+            }
+            .into(),
             broken,
         )
     } else {
@@ -119,7 +151,7 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
             "References point at labels",
             "attention",
             format!(
-                "{} to a label that does not exist. LaTeX prints ?? for each.",
+                "{} to a label that does not exist. {printed}",
                 count(broken.len(), "reference points", "references point")
             ),
             broken,
@@ -172,44 +204,147 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         });
     }
 
-    let paper_files: Vec<&str> = map
-        .paper
-        .iter()
-        .flat_map(|paper| paper.files.iter().map(String::as_str))
-        .collect();
-    let notes: Vec<Evidence> = map
+    let paper_files: Vec<&str> = paper.files.iter().map(String::as_str).collect();
+    let in_paper: Vec<&super::Marker> = map
         .markers
         .iter()
         .filter(|marker| paper_files.contains(&marker.path.as_str()))
+        .collect();
+    let notes: Vec<Evidence> = in_paper
+        .iter()
         .map(|marker| Evidence {
             path: Some(marker.path.clone()),
             line: Some(marker.line),
-            text: format!("{} {}", marker.kind, marker.text).trim().to_owned(),
+            text: marker_text(marker),
             exhibit: None,
         })
         .collect();
+    let comments = in_paper.iter().filter(|m| m.kind == "COMMENT").count();
+    let changes = in_paper
+        .iter()
+        .filter(|m| matches!(m.kind.as_str(), "INSERTION" | "DELETION"))
+        .count();
+    let left = notes.len() - comments - changes;
     checks.push(if notes.is_empty() {
         check(
             "manuscript",
             "markers",
             "Notes left in the text",
             "pass",
-            "No TODO or FIXME is left in the paper's files.".into(),
+            if word {
+                "No comment, tracked change, TODO or FIXME is left in the paper."
+            } else {
+                "No TODO or FIXME is left in the paper's files."
+            }
+            .into(),
             notes,
         )
     } else {
+        let parts: Vec<String> = [
+            (comments, "open comment", "open comments"),
+            (changes, "tracked change", "tracked changes"),
+            (left, "note", "notes"),
+        ]
+        .iter()
+        .filter(|(number, _, _)| *number > 0)
+        .map(|(number, one, many)| count(*number, one, many))
+        .collect();
+        let listed = match parts.as_slice() {
+            [only] => only.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            [] => String::new(),
+        };
         check(
             "manuscript",
             "markers",
             "Notes left in the text",
             "info",
-            format!(
-                "{} in the paper's files.",
-                count(notes.len(), "note is left", "notes are left")
-            ),
+            if word {
+                format!("{listed} in the paper.")
+            } else {
+                format!(
+                    "{} in the paper's files.",
+                    count(notes.len(), "note is left", "notes are left")
+                )
+            },
             notes,
         )
     });
+
+    // A Word paper holds its own copy of each picture.
+    let copies: Vec<(&Exhibit, &super::ExhibitFile)> = map
+        .exhibits
+        .iter()
+        .flat_map(|exhibit| {
+            exhibit
+                .files
+                .iter()
+                .filter(|file| file.copy.is_some())
+                .map(move |file| (exhibit, file))
+        })
+        .collect();
+    if !copies.is_empty() {
+        let of = |kind: &str| -> Vec<Evidence> {
+            copies
+                .iter()
+                .filter(|(_, file)| file.copy.as_deref() == Some(kind))
+                .map(|(exhibit, file)| {
+                    let text = if kind == "older" {
+                        format!("{} holds an earlier copy of {}", name(exhibit), file.path)
+                    } else {
+                        format!(
+                            "{} is named for {}, but stored in another form",
+                            name(exhibit),
+                            file.path
+                        )
+                    };
+                    about(exhibit, text, None)
+                })
+                .collect()
+        };
+        let (older, named) = (of("older"), of("named"));
+        checks.push(if !older.is_empty() {
+            check(
+                "results",
+                "older_copies",
+                "Pictures in the paper are their files as they are now",
+                "attention",
+                if older.len() == 1 {
+                    "1 picture in the paper is an earlier copy of the file it is named for. Insert the file again to update it.".to_owned()
+                } else {
+                    format!(
+                        "{} pictures in the paper are earlier copies of the files they are named for. Insert each file again to update it.",
+                        older.len()
+                    )
+                },
+                older,
+            )
+        } else if !named.is_empty() {
+            check(
+                "results",
+                "older_copies",
+                "Pictures in the paper are their files as they are now",
+                "unknown",
+                format!(
+                    "{} named for a file but stored at another size or in another format, so the two cannot be compared.",
+                    count(named.len(), "picture is", "pictures are")
+                ),
+                named,
+            )
+        } else {
+            check(
+                "results",
+                "older_copies",
+                "Pictures in the paper are their files as they are now",
+                "pass",
+                format!(
+                    "{} the same bytes as a file in the folder.",
+                    count(copies.len(), "picture has", "pictures have")
+                ),
+                Vec::new(),
+            )
+        });
+    }
 
     let generated: Vec<&Exhibit> = map
         .exhibits

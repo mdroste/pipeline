@@ -7,6 +7,7 @@ import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { type Schedule, type Trigger } from "../../lib/taskTypes";
 import { confirmDialog } from "../DialogService";
 import { Timing } from "./Timing";
+import { eventDescription } from "./schedulePresentation";
 
 /** The one action list for a schedule: its ⋯ menu and its right-click menu
  * show these items, in this order. */
@@ -135,9 +136,12 @@ export default function ScheduleCard({
       window.removeEventListener("focus", refresh);
     };
   }, [schedule.enabled, schedule.nextDueAt, schedule.blockingRun]);
+  const watching = schedule.trigger.kind === "event" ? schedule.trigger : null;
+  // An event schedule with nothing waiting has no next run to hold.
   const held =
     schedule.enabled &&
     schedule.blockingRun &&
+    (!watching || schedule.pendingEvent) &&
     (schedule.nextDueAt ?? 0) * 1000 <= clock
       ? schedule.blockingRun
       : null;
@@ -177,13 +181,25 @@ export default function ScheduleCard({
         >
           <div>
             <h3>{schedule.name}</h3>
-            <p className="task-muted">
-              {held
-                ? `Waiting for the previous run · ${stateLabel(held.state)}`
-                : schedule.enabled
-                  ? `Next run ${taskTime(schedule.nextDueAt)}`
-                  : "Paused"}
-            </p>
+            {watching && (
+              <p className="task-muted">
+                {eventDescription(watching.on, schedule.scope.projectName)}
+              </p>
+            )}
+            {(!watching ||
+              held ||
+              !schedule.enabled ||
+              schedule.pendingEvent) && (
+              <p className="task-muted">
+                {held
+                  ? `Waiting for the previous run · ${stateLabel(held.state)}`
+                  : !schedule.enabled
+                    ? "Paused"
+                    : watching && schedule.pendingEvent
+                      ? `Next run ${taskTime(schedule.nextDueAt)} · ${schedule.pendingEvent.summary}`
+                      : `Next run ${taskTime(schedule.nextDueAt)}`}
+              </p>
+            )}
           </div>
           <div className="task-actions">
             {openPrevious && (
@@ -207,7 +223,11 @@ export default function ScheduleCard({
         </div>
         {editing && (
           <>
-            <Timing value={trigger} onChange={setTrigger} />
+            <Timing
+              value={trigger}
+              onChange={setTrigger}
+              workspaceId={schedule.scope.workspaceId}
+            />
             <button
               className="ui-button ui-button--primary"
               disabled={

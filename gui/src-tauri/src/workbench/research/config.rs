@@ -330,7 +330,10 @@ pub(super) fn merge_config(
             // come first, are set only by the project, so harness resolution
             // reads them directly. Only the instructions they produce count
             // toward a fingerprint.
+            // The second model is another assistant's setting: choosing one
+            // must not restart the first model's native thread.
             if key != "browser"
+                && key != crate::workbench::second::SETTING
                 && key != FIELD_CONVENTIONS_KEY
                 && key != WRITING_EXAMPLES_KEY
                 && !value.is_null()

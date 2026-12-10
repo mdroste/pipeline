@@ -40,6 +40,7 @@ const SEARCH_DESCRIPTIONS: Record<string, string> = {
   "about-you-writing": "Add examples of your writing.",
   "about-you-style": "Set your writing style preferences.",
   "send-shortcut": "Choose the keyboard shortcut for sending messages.",
+  "answer-bubbles": "Show assistant answers in softly shaded bubbles.",
   "composer-controls": "Group model and approval controls in one menu.",
   "anthropic-provider": "Connect Claude with an account or API key.",
   "openai-provider": "Connect reviews to OpenAI.",
@@ -193,6 +194,13 @@ export function settingsSearchEntries(
     "Style notes",
     "Writing style, voice, tone, prose, house style, how I write",
     "",
+  );
+  add(
+    "conversations",
+    "answer-bubbles",
+    "Show answer bubbles",
+    "Chat, messages, assistant responses, background, rounded borders, appearance, layout",
+    p.answerBubbles,
   );
   add(
     "conversations",

@@ -40,6 +40,7 @@ it("bounds malformed values and retains unrelated preferences when saving", () =
       editorFontSize: -3,
       reportScale: "large",
       notifyFailure: "false",
+      answerBubbles: "false",
       density: "compact",
     }),
   );
@@ -47,15 +48,25 @@ it("bounds malformed values and retains unrelated preferences when saving", () =
   expect(parsed.editorFontSize).toBe(11);
   expect(parsed.reportScale).toBe(100);
   expect(parsed.notifyFailure).toBe(true);
-  saveAppPreferences({ density: "compact", editorWrap: true });
+  expect(parsed.answerBubbles).toBe(true);
+  expect(parsePreferences('{"sendShortcut":"mod-enter"}').answerBubbles).toBe(
+    true,
+  );
+  saveAppPreferences({
+    density: "compact",
+    editorWrap: true,
+    answerBubbles: false,
+  });
   saveAppPreferences({ reportScale: 125 });
   expect(readAppPreferences()).toMatchObject({
     density: "compact",
     editorWrap: true,
+    answerBubbles: false,
     reportScale: 125,
   });
   expect(JSON.parse(localStorage.getItem(PREFERENCES_KEY)!)).toMatchObject({
     version: 1,
+    answerBubbles: false,
     reportScale: 125,
   });
 });

@@ -103,13 +103,32 @@ pub async fn workbench_citations(
 ) -> WorkbenchResult<serde_json::Value> {
     run_store(move |store| project::citations::inspect(&store, &workspace_id, request)).await
 }
+/// The project's folder and Git are read outside the database workers and the
+/// storage gate: a large folder or a slow volume must hold neither.
+async fn run_folder<T, F>(operation: F) -> WorkbenchResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> WorkbenchResult<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|error| WorkbenchError::worker(format!("Folder reader stopped: {error}"), true))?
+}
+/// The project's folder, checked as `history::since` checks it, for Git to
+/// read outside the store.
+async fn project_folder(workspace_id: String) -> WorkbenchResult<std::path::PathBuf> {
+    run_store(move |store| project::search_folder(&store, &workspace_id, None)).await
+}
 /// The paper's outline, its tables and figures, and the code that writes
 /// them, read from the project folder as it is now.
 #[tauri::command]
 pub async fn workbench_project_map(
     workspace_id: String,
 ) -> WorkbenchResult<project::map::ProjectMapView> {
-    run_store(move |store| project::map::inspect(&store, &workspace_id)).await
+    let asked = std::time::Instant::now();
+    let prepared = run_store(move |store| project::map::prepare(&store, &workspace_id)).await?;
+    let found = run_folder(move || prepared.read_map(asked)).await?;
+    run_store(move |store| Ok(found.remember(&store))).await
 }
 /// What changed in the project's folder since `since`, an RFC 3339 time, read
 /// from Git. Nothing reaches the remote.
@@ -118,7 +137,8 @@ pub async fn workbench_project_since(
     workspace_id: String,
     since: String,
 ) -> WorkbenchResult<project::history::HistorySince> {
-    run_store(move |store| project::history::since(&store, &workspace_id, &since)).await
+    let root = project_folder(workspace_id).await?;
+    run_folder(move || project::history::since_at(&root, &since)).await
 }
 /// One page of the project's commits, newest first.
 #[tauri::command]
@@ -126,7 +146,8 @@ pub async fn workbench_project_history(
     workspace_id: String,
     skip: usize,
 ) -> WorkbenchResult<project::history::HistoryPage> {
-    run_store(move |store| project::history::page(&store, &workspace_id, skip)).await
+    let root = project_folder(workspace_id).await?;
+    run_folder(move || Ok(project::history::page_at(&root, skip))).await
 }
 /// A file as it was before its last change, read from Git, with the copy in
 /// the folder now.
@@ -135,7 +156,14 @@ pub async fn workbench_project_earlier(
     workspace_id: String,
     path: String,
 ) -> WorkbenchResult<project::history::earlier::EarlierCopy> {
-    run_store(move |store| project::history::earlier::earlier(&store, &workspace_id, &path)).await
+    let root = project_folder(workspace_id.clone()).await?;
+    let mut copy = run_folder(move || project::history::earlier::earlier_at(&root, &path)).await?;
+    // The map's readings of a table are kept with the store.
+    run_store(move |store| {
+        copy.readings = project::map::earlier_tables(&store, &workspace_id, &copy.path);
+        Ok(copy)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn workbench_project_map_dismiss(
@@ -145,11 +173,16 @@ pub async fn workbench_project_map_dismiss(
 ) -> WorkbenchResult<()> {
     run_store(move |store| project::map::dismiss(&store, &workspace_id, &key, dismissed)).await
 }
+/// The map's checks and the replication package's. Asked for with the map,
+/// they share its reading of the folder.
 #[tauri::command]
 pub async fn workbench_project_checks(
     workspace_id: String,
 ) -> WorkbenchResult<project::map::ProjectChecksView> {
-    run_store(move |store| project::map::inspect_checks(&store, &workspace_id)).await
+    let asked = std::time::Instant::now();
+    let prepared = run_store(move |store| project::map::prepare(&store, &workspace_id)).await?;
+    let found = run_folder(move || prepared.read_checks(asked)).await?;
+    run_store(move |store| Ok(found.remember(&store))).await
 }
 #[tauri::command]
 pub async fn workbench_zotero_preview(

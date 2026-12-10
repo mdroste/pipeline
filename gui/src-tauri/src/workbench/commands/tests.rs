@@ -9,16 +9,18 @@ use crate::workbench::store::{
     CreateSessionRequest, DeleteSessionRequest, MoveSessionRequest, Store, UpdateSessionRequest,
 };
 
-#[test]
-fn storage_maintenance_and_native_setup_exclude_each_other() {
-    let queue = Arc::new(Semaphore::new(1));
-    let setup = queue.clone().try_acquire_owned().unwrap();
-    assert!(storage_turn_permit(queue.clone()).is_err());
+#[tokio::test]
+async fn storage_maintenance_and_native_setup_exclude_each_other() {
+    let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+    let setup = admit_turn("storage-setup").unwrap();
+    assert!(storage_turn_hold().is_err());
     drop(setup);
-    let maintenance = storage_turn_permit(queue.clone()).unwrap();
-    assert!(queue.clone().try_acquire_owned().is_err());
+    let maintenance = storage_turn_hold().unwrap();
+    // Maintenance touches every project, so no conversation may start.
+    assert_eq!(admit_turn("storage-setup").err(), Some(Busy::Hold));
+    assert_eq!(admit_turn("storage-elsewhere").err(), Some(Busy::Hold));
     drop(maintenance);
-    assert!(queue.try_acquire_owned().is_ok());
+    assert!(admit_turn("storage-setup").is_ok());
 }
 
 #[test]
@@ -90,7 +92,9 @@ fn approval_card_epoch_is_claimed_once_even_when_ids_are_reused() {
         method: "item/fileChange/requestApproval".into(),
         params: json!({"threadId":"new-thread","turnId":"new-turn"}),
     };
-    let mut registry = HashMap::from([("42".into(), pending)]);
+    // Each conversation has its own connection, so a request is filed under both.
+    let key = crate::workbench::runtime::codex::requests::pending_key(8, &json!(42));
+    let mut registry = HashMap::from([(key, pending)]);
     let mut response = ResolveServerRequest {
         epoch: 7,
         request_id: json!(42),
@@ -114,25 +118,32 @@ fn approval_card_epoch_is_claimed_once_even_when_ids_are_reused() {
     );
 }
 
-#[test]
-fn acknowledged_turn_keeps_permit_on_bookkeeping_failure() {
-    let queue = Arc::new(Semaphore::new(1));
-    let mut state = ActiveTurnState {
-        setup_in_progress: true,
-        epoch: Some(8),
-        thread_id: Some("thread".into()),
-        turn_id: Some("turn".into()),
-        permit: Some(queue.clone().try_acquire_owned().unwrap()),
-        ..Default::default()
+#[tokio::test]
+async fn acknowledged_turn_keeps_its_conversation_on_bookkeeping_failure() {
+    let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+    let session = "bookkeeping-session";
+    let admission = admit_turn(session).unwrap();
+    begin_turn_setup(session.into(), TurnOrigin::Composer, admission);
+    with_turn(session, |state| {
+        state.epoch = Some(8);
+        state.thread_id = Some("bookkeeping-thread".into());
+        state.turn_id = Some("bookkeeping-turn".into());
+    });
+    let resetup = |completed: &str| {
+        with_turn(session, |state| {
+            state.setup_in_progress = true;
+            state.completion_during_setup =
+                Some(("bookkeeping-thread".into(), completed.to_owned()));
+        });
     };
-    state.finish_setup(true);
-    assert!(queue.clone().try_acquire_owned().is_err());
-    state.completion_during_setup = Some(("thread".into(), "stale-turn".into()));
-    state.finish_setup(true);
-    assert!(queue.clone().try_acquire_owned().is_err());
-    state.completion_during_setup = Some(("thread".into(), "turn".into()));
-    state.finish_setup(true);
-    assert!(queue.try_acquire_owned().is_ok());
+    finish_turn_setup(session, true);
+    assert!(!conversation_available(session));
+    resetup("stale-turn");
+    finish_turn_setup(session, true);
+    assert!(!conversation_available(session));
+    resetup("bookkeeping-turn");
+    finish_turn_setup(session, true);
+    assert!(conversation_available(session));
 }
 
 #[test]
@@ -169,6 +180,7 @@ fn automated_selection_inherits_saved_model_and_effort_for_every_provider() {
             client_submission_id: "submission".into(),
             model: None,
             effort: None,
+            second: None,
         };
         request.inherit_selection(&saved);
         assert_eq!(request.model.as_deref(), Some("chosen-model"));
@@ -347,6 +359,7 @@ fn send_request(session: &str) -> SendTurnRequest {
         client_submission_id: "submission-next".into(),
         model: None,
         effort: None,
+        second: None,
     }
 }
 
@@ -538,7 +551,7 @@ async fn an_open_turn_with_a_live_owner_is_left_running() {
     let store = crate::orchestration::tests::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "owned", Some("turn-owned"));
     let thread = binding.provider_thread_id.clone();
-    accept_local_turn(11, &thread, "turn-owned");
+    crate::workbench::runtime::turns::run_test_turn(&session, 11, &thread, "turn-owned");
     close_abandoned_turns(None, binding.clone()).await.unwrap();
     assert!(!turn_state(&store, &session, "turn-owned").1);
     finish_local_turn(11, &thread, "turn-owned");
@@ -638,15 +651,20 @@ fn a_revision_conflict_on_the_acknowledgement_gets_one_more_attempt() {
 #[tokio::test]
 async fn a_running_response_refuses_delete_and_move_in_conversation_terms() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
-    let _permit = turn_queue().clone().acquire_owned().await.unwrap();
+    crate::workbench::runtime::turns::run_test_turn(
+        "busy-conversation",
+        31,
+        "busy-thread",
+        "busy-turn",
+    );
     let delete = workbench_delete_session(DeleteSessionRequest {
-        session_id: "any-conversation".into(),
+        session_id: "busy-conversation".into(),
         operation_id: "delete-refused".into(),
     })
     .await
     .unwrap_err();
     let moved = workbench_move_session(MoveSessionRequest {
-        session_id: "any-conversation".into(),
+        session_id: "busy-conversation".into(),
         expected_revision: 1,
         workspace_id: None,
         operation_id: "move-refused".into(),
@@ -658,6 +676,20 @@ async fn a_running_response_refuses_delete_and_move_in_conversation_terms() {
         assert!(error.message.contains("response is still running"));
         assert!(!error.message.contains("private storage"));
     }
+    // Another conversation is not held up: it gets past the turn check and is
+    // refused only because it does not exist.
+    let elsewhere = workbench_delete_session(DeleteSessionRequest {
+        session_id: "idle-conversation".into(),
+        operation_id: "delete-elsewhere".into(),
+    })
+    .await
+    .err()
+    .map(|error| error.message);
+    assert!(!elsewhere
+        .unwrap_or_default()
+        .contains("response is still running"));
+    finish_local_turn(31, "busy-thread", "busy-turn");
+    assert!(conversation_available("busy-conversation"));
 }
 
 fn bridge_client(
@@ -878,12 +910,7 @@ async fn exit_interrupts_the_running_turn_and_stops_app_server() {
         Ok(json!({}))
     });
     let supervisor = Arc::new(supervisor);
-    *active_turn_state().lock().unwrap() = ActiveTurnState {
-        epoch: Some(8),
-        thread_id: Some("thread-exit".into()),
-        turn_id: Some("turn-exit".into()),
-        ..Default::default()
-    };
+    crate::workbench::runtime::turns::run_test_turn("session-exit", 8, "thread-exit", "turn-exit");
     let manager = crate::workbench::codex::SupervisorManager::default();
     manager.install(supervisor.clone()).await;
     stop_codex(&manager).await;

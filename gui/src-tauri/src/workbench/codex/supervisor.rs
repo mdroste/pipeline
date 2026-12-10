@@ -1,4 +1,6 @@
-//! Lazy persistent App Server ownership and qualified thread operations.
+//! Lazy persistent App Server ownership and qualified thread operations. Each
+//! conversation has its own App Server (`pool`); one shared connection serves
+//! account, catalog and side calls and never runs a conversation's turn.
 
 mod thread_contract;
 
@@ -619,7 +621,10 @@ const UNREAD_NOTIFICATIONS: &[&str] = &[
 
 pub struct SupervisorManager {
     next_epoch: AtomicU64,
+    /// The shared connection. No conversation's turn runs on it.
     current: Mutex<Option<Arc<AppServerSupervisor>>>,
+    /// One App Server for each conversation with ChatGPT work.
+    conversations: StdMutex<HashMap<String, Arc<pool::Conversation>>>,
 }
 
 static SUPERVISOR_MANAGER: OnceLock<SupervisorManager> = OnceLock::new();
@@ -633,6 +638,7 @@ impl Default for SupervisorManager {
         Self {
             next_epoch: AtomicU64::new(1),
             current: Mutex::new(None),
+            conversations: StdMutex::new(HashMap::new()),
         }
     }
 }
@@ -663,7 +669,9 @@ impl SupervisorManager {
         *self.current.lock().await = Some(supervisor);
     }
 
+    /// Stops the shared connection and every conversation's App Server.
     pub async fn shutdown(&self) {
+        self.shutdown_conversations().await;
         if let Some(supervisor) = self.current.lock().await.take() {
             supervisor.shutdown().await;
         }
@@ -839,6 +847,7 @@ fn string_array(value: &Value, key: &str) -> Result<Vec<String>, RequestError> {
 }
 
 mod idea_team;
+mod pool;
 mod projection;
 mod side_turn;
 #[cfg(test)]

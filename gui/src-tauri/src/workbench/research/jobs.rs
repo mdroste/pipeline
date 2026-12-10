@@ -527,6 +527,7 @@ pub(crate) fn launch_pending() {
     let work = std::mem::take(&mut *pending().lock().unwrap_or_else(|e| e.into_inner()));
     for mut p in work {
         let id = p.execution_id.clone();
+        let name = p.profile.name.clone();
         let (turn, mut ahead) = join_line(&p);
         tokio::spawn(async move {
             wait_for_turn(&id, &mut ahead).await;
@@ -556,6 +557,9 @@ pub(crate) fn launch_pending() {
             }
             .await;
             crate::workbench::programs::commands::wake_scheduler();
+            if let Ok(execution) = &result {
+                crate::workbench::project::events::execution_finished(execution, &name);
+            }
             if let Err(error) = result {
                 let failed_id = id.clone();
                 let _=super::super::runtime::run_store_owned(job_store,move |store| {

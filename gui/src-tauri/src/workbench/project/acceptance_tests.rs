@@ -548,3 +548,108 @@ fn an_acceptance_stopped_before_its_edit_was_updated_points_at_undo() {
         "ONE\nmiddle\nTWO\n"
     );
 }
+
+/// An edit of the introduction waits for review while a pull changes `pulled`
+/// into the folder's copy of the same file.
+fn edit_then_pull(f: &Fixture, pulled: &str) -> (ProjectRecord, PathBuf) {
+    fs::write(f.root.join("paper.tex"), "intro\n\nmethods\n\nresults\n").unwrap();
+    let c = copy(f, &["paper.tex"]);
+    let task = PathBuf::from(decode::<Checkpoint>(&c).unwrap().task_root);
+    fs::write(task.join("paper.tex"), "INTRO\n\nmethods\n\nresults\n").unwrap();
+    let c = capture(f, &c);
+    fs::write(f.root.join("paper.tex"), pulled).unwrap();
+    (c, task)
+}
+fn bring_up_to_date(f: &Fixture, c: &ProjectRecord) -> serde_json::Value {
+    mutate(
+        &f.store,
+        ProjectMutation {
+            workspace_id: f.ws.clone(),
+            operation_id: id("test").unwrap(),
+            action: ProjectAction::BringUpToDate {
+                checkpoint_id: c.id.clone(),
+                expected_revision: c.revision,
+            },
+        },
+    )
+    .unwrap()
+}
+#[test]
+fn a_pull_that_changed_other_lines_merges_into_the_edit_for_review() {
+    let f = fixture();
+    let (c, task) = edit_then_pull(&f, "intro\n\nmethods\n\nRESULTS\n");
+    let refused = tasks::apply(&f.store, &f.ws, &c.id, vec!["paper.tex".into()], c.revision);
+    assert!(refused.unwrap_err().message.contains("External change"));
+
+    let update = bring_up_to_date(&f, &c);
+    assert_eq!(update["conflicts"], serde_json::json!([]));
+    let updated: ProjectRecord = serde_json::from_value(update).unwrap();
+    assert!(updated.revision > c.revision);
+    // The merge is a proposal against the folder's file; the folder is untouched.
+    assert_eq!(
+        fs::read_to_string(f.root.join("paper.tex")).unwrap(),
+        "intro\n\nmethods\n\nRESULTS\n"
+    );
+    let body: Checkpoint = decode(&updated).unwrap();
+    let text =
+        |entry: &FileEntry| blob_read(&f.store, &f.ws, entry.hash.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        text(&body.base["paper.tex"]),
+        b"intro\n\nmethods\n\nRESULTS\n"
+    );
+    assert_eq!(
+        text(&body.proposed["paper.tex"]),
+        b"INTRO\n\nmethods\n\nRESULTS\n"
+    );
+    assert!(body
+        .limitations
+        .iter()
+        .any(|l| l.contains("brought up to date")));
+    // The edit's copy holds the merge too, so checking for changes keeps it.
+    assert_eq!(
+        fs::read_to_string(task.join("paper.tex")).unwrap(),
+        "INTRO\n\nmethods\n\nRESULTS\n"
+    );
+    let recaptured = capture(&f, &updated);
+    assert_eq!(
+        decode::<Checkpoint>(&recaptured).unwrap().proposed["paper.tex"].hash,
+        body.proposed["paper.tex"].hash
+    );
+
+    mutation(
+        &f,
+        ProjectAction::Apply {
+            checkpoint_id: c.id.clone(),
+            paths: vec!["paper.tex".into()],
+            expected_revision: recaptured.revision,
+        },
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.join("paper.tex")).unwrap(),
+        "INTRO\n\nmethods\n\nRESULTS\n"
+    );
+}
+#[test]
+fn a_pull_that_changed_the_same_lines_shows_the_overlap_and_changes_nothing() {
+    let f = fixture();
+    let (c, task) = edit_then_pull(&f, "Introduction\n\nmethods\n\nresults\n");
+
+    let update = bring_up_to_date(&f, &c);
+    assert_eq!(
+        update["conflicts"],
+        serde_json::json!([{
+            "path": "paper.tex",
+            "conflicts": [{ "folder": "Introduction\n", "edit": "INTRO\n" }],
+        }])
+    );
+    assert_eq!(update["revision"], c.revision);
+    assert_eq!(reread(&f, &c).revision, c.revision);
+    assert_eq!(
+        fs::read_to_string(f.root.join("paper.tex")).unwrap(),
+        "Introduction\n\nmethods\n\nresults\n"
+    );
+    assert_eq!(
+        fs::read_to_string(task.join("paper.tex")).unwrap(),
+        "INTRO\n\nmethods\n\nresults\n"
+    );
+}

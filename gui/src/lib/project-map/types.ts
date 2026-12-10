@@ -7,9 +7,15 @@ export type ExhibitState =
   | "not_in_code"
   | "missing"
   | "unknown"
-  | "in_paper";
-/** How a script's target was matched to a file. */
-export type MatchLevel = "path" | "file_name" | "pattern";
+  | "in_paper"
+  /** A Word paper holds an earlier copy of the picture's file. */
+  | "older_copy";
+/** How a script's target was matched to a file; `chunk` for a code chunk
+ * of a Quarto or R Markdown paper that makes it as the paper renders. */
+export type MatchLevel = "path" | "file_name" | "pattern" | "chunk";
+/** What the paper is written in. Empty in a reading kept from before the map
+ * read other formats, which was TeX. */
+export type PaperFormat = "tex" | "quarto" | "rmarkdown" | "word" | "";
 
 export interface MapPaper {
   root: string;
@@ -19,6 +25,11 @@ export interface MapPaper {
   words: number;
   files: string[];
   others: string[];
+  format?: PaperFormat;
+  /** The file a Quarto or R Markdown render last wrote. */
+  rendered?: string | null;
+  /** A Word paper's own record of its last save. */
+  saved?: { at: string | null; by: string | null; pages: number | null } | null;
 }
 export interface MapSection {
   id: string;
@@ -43,6 +54,9 @@ export interface MapExhibitFile {
   exists: boolean;
   changedMs: number | null;
   producers: MapProducer[];
+  /** For a picture stored in a Word paper: `same` bytes as this file, an
+   * `older` copy of it, or only `named` for it. */
+  copy?: "same" | "older" | "named" | null;
 }
 export interface MapFreshness {
   state: ExhibitState;
@@ -91,11 +105,16 @@ export interface MapReference {
   closestLine: number | null;
 }
 export interface MapMarker {
+  /** `TODO`, `FIXME`, `XXX`; in a Word paper also `COMMENT`, `INSERTION`
+   * and `DELETION`. */
   kind: string;
   text: string;
   path: string;
   line: number;
   section: string | null;
+  /** Who wrote a Word comment or made a tracked change, and when. */
+  author?: string | null;
+  date?: string | null;
 }
 export interface MapNumber {
   key: string;
@@ -125,18 +144,22 @@ export interface MapRoles {
   mainScript: string | null;
   bibliographies: string[];
 }
+/** The PDF LaTeX left, the file a render wrote, or a Word paper itself. */
 export interface MapBuilt {
   pdf: string;
   pages: number | null;
+  /** When it was built, rendered or saved. */
   builtMs: number | null;
   behind: string | null;
   behindMs: number | null;
+  /** Who saved a Word paper last. */
+  by?: string | null;
 }
 export interface ProjectMap {
   state: "ready" | "no_paper" | "empty";
   paper: MapPaper | null;
   sections: MapSection[];
-  /** Which lines of which TeX file each top-level section holds. */
+  /** Which lines of which file of the paper each top-level section holds. */
   extents?: MapExtent[];
   exhibits: MapExhibit[];
   scripts: MapScript[];
@@ -145,7 +168,10 @@ export interface ProjectMap {
   numbers: MapNumber[];
   unusedOutputs: string[];
   roles: MapRoles;
-  numbering: { source: "aux" | "order" | ""; path: string | null };
+  numbering: {
+    source: "aux" | "captions" | "order" | "";
+    path: string | null;
+  };
   coverage: {
     texFiles: number;
     codeFiles: number;

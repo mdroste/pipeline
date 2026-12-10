@@ -1,8 +1,9 @@
 //! Conversation records, draft acknowledgements, and lifecycle edits.
 
-use super::{active_turn_state, run_store, turn_queue};
+use super::run_store;
 use crate::workbench::{
     chat_approval, research,
+    runtime::{hold_turns, turns, TurnHold, TurnScope},
     store::{
         ConversationSnapshot, CreateSessionRequest, DeleteSessionRequest, MoveSessionRequest,
         Mutation, SessionCursor, SessionList, SessionSnapshot, TranscriptCursor, TranscriptPage,
@@ -10,19 +11,20 @@ use crate::workbench::{
     },
 };
 use serde_json::{json, Value};
-use std::sync::Arc;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// Moving or deleting a conversation waits for the app's one running response,
-/// wherever it is, so nothing here can race that turn.
-pub(super) fn conversation_turn_permit(
-    queue: Arc<Semaphore>,
-) -> WorkbenchResult<OwnedSemaphorePermit> {
-    queue.try_acquire_owned().map_err(|_| {
-        WorkbenchError::conflict(
-            "A response is still running. Wait for it to finish or stop it, then try again.",
-        )
-    })
+/// Moving or deleting a conversation, or changing what it reads, waits only for
+/// that conversation's own response, so nothing here can race its turn. No
+/// turn starts in it until the hold is dropped.
+pub(super) fn conversation_turn_hold(session_id: &str) -> WorkbenchResult<TurnHold> {
+    if let Some(hold) = hold_turns(TurnScope::Conversation(session_id.to_owned())) {
+        return Ok(hold);
+    }
+    let starting = turns().get(session_id).map(|state| state.setup_in_progress);
+    Err(WorkbenchError::conflict(match starting {
+        Some(true) => "A response is starting in this conversation. Wait for it to finish or stop it, then try again.",
+        Some(false) => "A response is still running. Wait for it to finish or stop it, then try again.",
+        None => "Another change is still in progress. Try again in a moment.",
+    }))
 }
 
 #[tauri::command]
@@ -71,51 +73,27 @@ pub async fn workbench_clear_chat_approvals(session_id: String) -> WorkbenchResu
     run_store(move |store| chat_approval::clear(&store, &session_id)).await
 }
 
-/// Check the conversation binding and the active turn before a lifecycle edit.
-pub(super) async fn ensure_session_idle(session_id: String) -> WorkbenchResult<()> {
-    let binding = run_store(move |store| store.active_binding(&session_id)).await?;
-    let state = active_turn_state()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if state.setup_in_progress {
-        return Err(WorkbenchError::conflict(
-            "Wait for the Workspace turn that is starting to finish",
-        ));
-    }
-    if let Some(binding) = binding {
-        if state.permit.is_some() && state.thread_id.as_deref() == Some(&binding.provider_thread_id)
-        {
-            return Err(WorkbenchError::conflict(
-                "Stop this conversation's active turn first",
-            ));
-        }
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn workbench_move_session(
     request: MoveSessionRequest,
 ) -> WorkbenchResult<Mutation<WorkbenchSession>> {
-    let _permit = conversation_turn_permit(turn_queue().clone())?;
+    let _hold = conversation_turn_hold(&request.session_id)?;
     if research::artifact_runs::session_active(&request.session_id) {
         return Err(WorkbenchError::conflict(
             "Stop or finish this conversation's local script before moving it.",
         ));
     }
-    ensure_session_idle(request.session_id.clone()).await?;
     run_store(move |store| store.move_session(request)).await
 }
 
 #[tauri::command]
 pub async fn workbench_delete_session(request: DeleteSessionRequest) -> WorkbenchResult<i64> {
-    let _permit = conversation_turn_permit(turn_queue().clone())?;
+    let _hold = conversation_turn_hold(&request.session_id)?;
     if research::artifact_runs::session_active(&request.session_id) {
         return Err(WorkbenchError::conflict(
             "Stop or finish this conversation's local script before deleting it.",
         ));
     }
-    ensure_session_idle(request.session_id.clone()).await?;
     run_store(move |store| store.delete_session(request)).await
 }
 

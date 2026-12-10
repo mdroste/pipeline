@@ -2,7 +2,6 @@
 use super::*;
 
 /// A committed repository with `a.md` in it, for the Git backend.
-#[cfg(unix)]
 fn git_fixture() -> Fixture {
     let f = fixture();
     tasks::git(&f.root, &["init"]).unwrap();
@@ -113,6 +112,47 @@ fn a_failed_capture_leaves_no_worktree_or_branch() {
         "{}",
         String::from_utf8_lossy(&branches)
     );
+}
+
+#[test]
+fn removing_a_settled_git_copy_drops_its_worktree_and_branch() {
+    let f = git_fixture();
+    let worktrees = tasks::git(&f.root, &["worktree", "list", "--porcelain"]).unwrap();
+    let task = task(&f);
+    let copy = mutation(
+        &f,
+        ProjectAction::Checkpoint {
+            task_id: task.id,
+            paths: vec!["a.md".into()],
+            backend: "git".into(),
+        },
+    );
+    let branches = || {
+        String::from_utf8(tasks::git(&f.root, &["branch", "--list", "codex/*"]).unwrap()).unwrap()
+    };
+    assert!(
+        branches().contains(&format!("codex/{}", copy.id)),
+        "{}",
+        branches()
+    );
+    let rejected = mutation(
+        &f,
+        ProjectAction::Reject {
+            checkpoint_id: copy.id.clone(),
+        },
+    );
+    mutation(
+        &f,
+        ProjectAction::DiscardCopy {
+            checkpoint_id: copy.id,
+            expected_revision: rejected.revision,
+        },
+    );
+    assert_eq!(
+        tasks::git(&f.root, &["worktree", "list", "--porcelain"]).unwrap(),
+        worktrees
+    );
+    assert_eq!(branches(), "");
 }
 
 #[test]

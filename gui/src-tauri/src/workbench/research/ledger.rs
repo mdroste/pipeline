@@ -5,8 +5,14 @@ use super::*;
 const IMPORTED_MARK: &str = "imported:";
 const MAX_LEDGER_FLAGS: usize = 10_000;
 
-/// The origin or assessor of a record whose status stayed with its sender.
+/// The origin or assessor of a record whose status stayed with its sender. A
+/// value an earlier import marked keeps one mark, the latest sender's, so a
+/// record passed back and forth between coauthors never stacks them.
 pub(crate) fn imported_mark(status: &str, original: &str) -> String {
+    let mut original = original;
+    while let Some((_, inner)) = split_imported_mark(original) {
+        original = inner;
+    }
     format!("{IMPORTED_MARK}{status}:{original}")
 }
 

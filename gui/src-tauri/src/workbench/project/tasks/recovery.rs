@@ -1,5 +1,7 @@
 //! Explicit recovery and disposal of private copies; never touch the source tree.
+use super::copies::git;
 use super::Checkpoint;
+use crate::workbench::project::git_process::git_path;
 use crate::workbench::project::{decode, err, put, record, root, ProjectRecord};
 use crate::workbench::{
     research,
@@ -157,8 +159,32 @@ pub(in crate::workbench::project) fn discard_settled_copy(
     if target.try_exists().map_err(err)? {
         fs::remove_dir_all(&target).map_err(err)?;
     }
+    if c.backend == "git" {
+        forget_worktree(store, ws, &target, &c);
+    }
     c.copy_discarded = true;
     put(store, ws, id, "checkpoint", revision, &c)
+}
+
+/// Drops a removed Git copy's entry from the repository's worktree list and its
+/// `codex/` branch, so neither lingers in the Branch menu. Best effort. The
+/// branch goes only while it holds nothing that isn't merged, as `branch -d`
+/// decides; files in the project folder are never touched.
+fn forget_worktree(store: &Store, ws: &str, target: &Path, c: &Checkpoint) {
+    let Ok(source) = root(store, ws) else {
+        return;
+    };
+    let path = git_path(target).to_string_lossy().into_owned();
+    let _ = git(&source, &["worktree", "remove", "--force", &path]);
+    let branch = c
+        .git
+        .as_ref()
+        .and_then(|state| state.get("taskBranch"))
+        .and_then(|branch| branch.as_str())
+        .filter(|branch| branch.starts_with("codex/"));
+    if let Some(branch) = branch {
+        let _ = git(&source, &["branch", "-d", "--", branch]);
+    }
 }
 
 fn ensure_idle(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {

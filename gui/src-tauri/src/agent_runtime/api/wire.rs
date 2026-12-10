@@ -1,7 +1,8 @@
 //! API request encoding, bounded exchange, and terminal reply decoding.
 //! Callers own tools, retries, cancellation, and persistence.
 //! Native assistant parts are retained within a turn (including Gemini thought
-//! signatures); tool arguments are validated before any host action.
+//! signatures), except Anthropic thinking that `make_room` would invalidate;
+//! tool arguments are validated before any host action.
 use crate::connections::{ApiConnection as Connection, ApiProvider as Provider};
 use serde_json::{json, Value};
 use std::sync::LazyLock;
@@ -116,8 +117,16 @@ pub(crate) fn body(
 }
 
 /// Replaces the turn's oldest tool images with a note until the request fits, so
-/// a turn that reads many pages keeps its newest ones and goes on. Only tool
-/// results change: assistant parts and their signatures stay byte-for-byte.
+/// a turn that reads many pages keeps its newest ones and goes on. The changes
+/// stay in `messages`, so later requests of the turn send the same history.
+///
+/// Tool results change, and with them, for Anthropic, the thinking after them:
+/// a thinking block is valid only while everything sent before it is unchanged,
+/// and the API can reject a request that sends one back after such a change.
+/// So every thinking block from the first changed message on is left out, and
+/// stays out. The thinking still sent is the oldest, untouched, and any produced
+/// after the change, so each block follows the one it was produced after. Text,
+/// tool calls, and every other provider's parts stay byte-for-byte.
 pub(crate) fn make_room(
     connection: &Connection,
     instructions: &str,
@@ -131,15 +140,39 @@ pub(crate) fn make_room(
     let provider = connection.provider;
     let mut size: usize = messages.iter().map(|message| encoded(message) + 1).sum();
     let mut images: usize = messages.iter().map(|m| tool_images(provider, m)).sum();
-    for message in messages.iter_mut() {
+    let mut first_changed = None;
+    for (index, message) in messages.iter_mut().enumerate() {
         while size > budget || images > MAX_REQUEST_IMAGES {
             let Some(freed) = leave_out_image(provider, message) else {
                 break;
             };
+            first_changed = first_changed.or(Some(index));
             size = size.saturating_sub(freed);
             images -= 1;
         }
     }
+    if let (Provider::Anthropic, Some(first)) = (provider, first_changed) {
+        messages[first..].iter_mut().for_each(leave_out_thinking);
+    }
+}
+
+/// Removes an Anthropic assistant message's thinking and keeps its text and
+/// tool calls. All of a message's thinking goes, because the API checks the
+/// blocks of one message together.
+fn leave_out_thinking(message: &mut Value) {
+    if message["role"] != "assistant" {
+        return;
+    }
+    if let Some(blocks) = message.get_mut("content").and_then(Value::as_array_mut) {
+        blocks.retain(|block| !is_thinking(block));
+    }
+}
+
+fn is_thinking(block: &Value) -> bool {
+    matches!(
+        block["type"].as_str(),
+        Some("thinking" | "redacted_thinking")
+    )
 }
 
 fn is_tool_image(provider: Provider, part: &Value) -> bool {
@@ -572,4 +605,114 @@ fn content(result: &Value, provider: Provider) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn anthropic() -> Connection {
+        Connection {
+            provider: Provider::Anthropic,
+            endpoint: "http://127.0.0.1:1/v1/messages".into(),
+            key: "test-key".into(),
+            model: "test-model".into(),
+            effort: None,
+            thinking: None,
+        }
+    }
+
+    fn thinking(number: usize) -> Value {
+        json!({"type":"thinking","thinking":"","signature":format!("signed-{number}")})
+    }
+
+    /// One tool round: a reply that opens with `opening` and calls a tool, then
+    /// the call's result, holding one small image when `image` is set.
+    fn round(number: usize, opening: Value, image: bool) -> Vec<Value> {
+        let call = Call {
+            id: format!("call-{number}"),
+            name: "workbench_paper_page".into(),
+            response_id: None,
+            arguments: json!({}),
+        };
+        let text = format!("page-{number}");
+        let mut items = vec![json!({"type":"inputText","text":text})];
+        if image {
+            let url = format!("data:image/png;base64,PAGE{number:04}");
+            items.push(json!({"type":"inputImage","imageUrl":url}));
+        }
+        let reply = json!({"role":"assistant","content":[
+            opening,
+            {"type":"text","text":format!("Reading page {number}")},
+            {"type":"tool_use","id":call.id,"name":call.name,"input":{}}
+        ]});
+        let result = json!({"success":true,"contentItems":items});
+        let mut messages = vec![reply];
+        messages.extend(tool_results(Provider::Anthropic, vec![(&call, result)]));
+        messages
+    }
+
+    /// The thinking blocks sent, in order.
+    fn thinking_sent(messages: &[Value]) -> Vec<&Value> {
+        messages
+            .iter()
+            .flat_map(|message| message["content"].as_array().into_iter().flatten())
+            .filter(|block| is_thinking(block))
+            .collect()
+    }
+
+    #[test]
+    fn an_anthropic_request_sends_no_thinking_after_an_image_it_left_out() {
+        let conn = anthropic();
+        let mut messages = initial(Provider::Anthropic, "instructions", "question");
+        for number in 0..20 {
+            messages.extend(round(number, thinking(number), true));
+        }
+        // Twenty images fit, so the turn's thinking is all sent.
+        let before = messages.clone();
+        make_room(&conn, "instructions", &mut messages, &[]);
+        assert_eq!(messages, before);
+        assert_eq!(thinking_sent(&messages).len(), 20);
+
+        // A twenty-first leaves out the oldest, in messages[2]. The thinking
+        // before it goes as it was and none after it does; every reply keeps
+        // its text and its call.
+        let sealed = json!({"type":"redacted_thinking","data":"sealed-20"});
+        messages.extend(round(20, sealed, true));
+        make_room(&conn, "instructions", &mut messages, &[]);
+        let request = body(&conn, "instructions", &messages, &[]);
+        let sent = request["messages"].as_array().unwrap();
+        assert_eq!(sent.len(), 43);
+        assert_eq!(request.to_string().matches("was left out").count(), 1);
+        assert_eq!(sent[2]["content"][0]["content"][1]["text"], IMAGE_LEFT_OUT);
+        assert_eq!(sent[1], before[1]);
+        assert_eq!(thinking_sent(sent), [&thinking(0)]);
+        for (number, reply) in sent.iter().skip(1).step_by(2).enumerate() {
+            let blocks = reply["content"].as_array().unwrap();
+            assert_eq!(blocks.len(), if number == 0 { 3 } else { 2 });
+            let [.., text, call] = blocks.as_slice() else {
+                panic!("{reply}");
+            };
+            assert_eq!(text["text"], format!("Reading page {number}"));
+            assert_eq!(call["id"], format!("call-{number}"));
+        }
+
+        // The next round leaves out the next image, in messages[4], so the
+        // newest reply, produced before that change, loses its thinking too.
+        messages.extend(round(21, thinking(21), true));
+        make_room(&conn, "instructions", &mut messages, &[]);
+        assert_eq!(
+            messages[4]["content"][0]["content"][1]["text"],
+            IMAGE_LEFT_OUT
+        );
+        assert_eq!(thinking_sent(&messages), [&thinking(0)]);
+
+        // Thinking produced after the last change stays while nothing else
+        // changes, because it follows the same blocks it was produced after.
+        messages.extend(round(22, thinking(22), false));
+        let fits = messages.clone();
+        make_room(&conn, "instructions", &mut messages, &[]);
+        assert_eq!(messages, fits);
+        assert_eq!(thinking_sent(&messages), [&thinking(0), &thinking(22)]);
+    }
 }

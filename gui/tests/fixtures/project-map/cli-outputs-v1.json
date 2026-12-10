@@ -1,0 +1,2424 @@
+[
+  {
+    "name": "a paper with slides, a main Stata script, and every kind of table and figure",
+    "map": {
+      "state": "ready",
+      "paper": {
+        "root": "paper/main.tex",
+        "title": "Returns to schooling",
+        "authors": "A. Author and B. Author",
+        "summary": null,
+        "words": 9412,
+        "files": [
+          "paper/main.tex",
+          "paper/sections/intro.tex",
+          "paper/sections/results.tex"
+        ],
+        "others": []
+      },
+      "sections": [
+        {
+          "id": "s1",
+          "number": "1",
+          "title": "Introduction",
+          "level": 1,
+          "appendix": false,
+          "path": "paper/sections/intro.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s2",
+          "number": "2",
+          "title": "Results",
+          "level": 1,
+          "appendix": false,
+          "path": "paper/sections/results.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s21",
+          "number": "2.1",
+          "title": "Robustness",
+          "level": 2,
+          "appendix": false,
+          "path": "paper/sections/results.tex",
+          "line": 10,
+          "words": 400,
+          "parent": "s2"
+        },
+        {
+          "id": "s3",
+          "number": "",
+          "title": "Acknowledgements",
+          "level": 1,
+          "appendix": false,
+          "path": "paper/main.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "sA",
+          "number": "A",
+          "title": "Additional tables",
+          "level": 1,
+          "appendix": true,
+          "path": "paper/main.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        }
+      ],
+      "extents": [],
+      "exhibits": [
+        {
+          "id": "e1",
+          "kind": "table",
+          "number": "1",
+          "page": null,
+          "label": "tab:e1",
+          "caption": "Summary statistics | by group",
+          "path": "paper/main.tex",
+          "line": 27,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "output/t1.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/tables.do",
+                  "line": 12,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e2",
+          "kind": "figure",
+          "number": "1",
+          "page": null,
+          "label": "fig:e2",
+          "caption": "Event study",
+          "path": "paper/main.tex",
+          "line": 34,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "figures/event.pdf",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": []
+            }
+          ],
+          "state": {
+            "state": "not_in_code",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e3",
+          "kind": "table",
+          "number": "2",
+          "page": null,
+          "label": "tab:e3",
+          "caption": null,
+          "path": "paper/main.tex",
+          "line": 41,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [],
+          "state": {
+            "state": "in_paper",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e4",
+          "kind": "figure",
+          "number": null,
+          "page": null,
+          "label": "fig:e4",
+          "caption": "Map of the sample",
+          "path": "paper/main.tex",
+          "line": 48,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "figures/map.png",
+              "exists": false,
+              "changedMs": null,
+              "producers": []
+            }
+          ],
+          "state": {
+            "state": "missing",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e5",
+          "kind": "table",
+          "number": "A1",
+          "page": null,
+          "label": "tab:e5",
+          "caption": "Balance",
+          "path": "paper/main.tex",
+          "line": 55,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "output/a1_header.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": []
+            },
+            {
+              "path": "output/a1.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/tables.do",
+                  "line": 40,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "file_name"
+                },
+                {
+                  "script": "code/old.do",
+                  "line": 3,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "behind_script",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e6",
+          "kind": "table",
+          "number": "",
+          "page": null,
+          "label": "tab:e6",
+          "caption": "Heterogeneity",
+          "path": "paper/main.tex",
+          "line": 62,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "output/het_3.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/het.R",
+                  "line": 7,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "pattern"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "behind_data",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        }
+      ],
+      "scripts": [
+        {
+          "path": "code/master.do",
+          "language": "stata",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        },
+        {
+          "path": "code/tables.do",
+          "language": "stata",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        },
+        {
+          "path": "code/het.R",
+          "language": "r",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        }
+      ],
+      "references": [],
+      "markers": [],
+      "numbers": [],
+      "unusedOutputs": [],
+      "roles": {
+        "slides": ["slides/talk.tex", "slides/job market.tex"],
+        "code": [
+          {
+            "path": "code",
+            "files": 3,
+            "bytes": 6144,
+            "languages": {}
+          }
+        ],
+        "outputs": [
+          {
+            "path": "output",
+            "files": 4,
+            "bytes": 8192,
+            "languages": {}
+          },
+          {
+            "path": "figures",
+            "files": 2,
+            "bytes": 4096,
+            "languages": {}
+          }
+        ],
+        "data": [
+          {
+            "path": "data",
+            "files": 1,
+            "bytes": 2048,
+            "languages": {}
+          },
+          {
+            "path": ".",
+            "files": 1,
+            "bytes": 2048,
+            "languages": {}
+          },
+          {
+            "path": "raw/2024",
+            "files": 1,
+            "bytes": 2048,
+            "languages": {}
+          }
+        ],
+        "mainScript": "code/master.do",
+        "bibliographies": ["paper/refs.bib"]
+      },
+      "numbering": {
+        "source": "aux",
+        "path": "paper/main.aux"
+      },
+      "coverage": {
+        "texFiles": 1,
+        "codeFiles": 1,
+        "complete": true,
+        "skipped": [],
+        "notes": []
+      },
+      "statements": [],
+      "decks": [],
+      "built": null,
+      "readAt": "2026-12-09T23:30:00-05:00"
+    },
+    "readme": "| Table or figure | Program | Line | Output file | Note |\n| --- | --- | --- | --- | --- |\n| Table 1 | code/tables.do | 12 | output/t1.tex | Summary statistics \\| by group |\n| Figure 1 |  |  | figures/event.pdf | Event study |\n| Table 2 |  |  |  |  |\n| Figure |  |  | figures/map.png | Map of the sample |\n| Table A1 | code/tables.do | 40 | output/a1.tex | Balance |\n| Table | code/het.R | 7 | output/het_3.tex | Heterogeneity |",
+    "agents": "## Project map\n\n- Paper: `paper/main.tex`, with 2 included files.\n- Sections: 1 Introduction (`paper/sections/intro.tex`); 2 Results (`paper/sections/results.tex`); Acknowledgements (`paper/main.tex`); A Additional tables (`paper/main.tex`).\n- Slides: `slides/talk.tex`, `slides/job market.tex`.\n- Code: `code/`.\n- Data: `data/`, `./`, `raw/2024/`.\n- Generated tables and figures: `output/`, `figures/`. Do not edit these by hand; rerun the script that writes them.\n\n### How to build\n\n- Run `stata-mp -b do code/master.do` from the project folder to make every table and figure.\n- Build the paper from `paper/main.tex` with LaTeX.\n\n### Which script writes each table and figure\n\n| In the paper | File | Written by |\n| --- | --- | --- |\n| Table 1 | `output/t1.tex` | `code/tables.do`:12 |\n| Table A1 | `output/a1.tex` | `code/tables.do`:40 |\n| Table | `output/het_3.tex` | `code/het.R`:7 |\n\nRead by Pipeline from the files. Links come from literal paths in the code."
+  },
+  {
+    "name": "a MATLAB main script, a paper with no numbered sections, and no table written by code",
+    "map": {
+      "state": "ready",
+      "paper": {
+        "root": "main.tex",
+        "title": "Returns to schooling",
+        "authors": "A. Author and B. Author",
+        "summary": null,
+        "words": 9412,
+        "files": ["main.tex"],
+        "others": []
+      },
+      "sections": [
+        {
+          "id": "s1",
+          "number": "",
+          "title": "Model",
+          "level": 1,
+          "appendix": false,
+          "path": "main.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s11",
+          "number": "",
+          "title": "Setup",
+          "level": 2,
+          "appendix": false,
+          "path": "main.tex",
+          "line": 10,
+          "words": 400,
+          "parent": "s1"
+        }
+      ],
+      "extents": [],
+      "exhibits": [
+        {
+          "id": "e1",
+          "kind": "figure",
+          "number": "1",
+          "page": null,
+          "label": "fig:e1",
+          "caption": "Policy functions",
+          "path": "paper/main.tex",
+          "line": 69,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "fig/policy.eps",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": []
+            }
+          ],
+          "state": {
+            "state": "not_in_code",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        }
+      ],
+      "scripts": [
+        {
+          "path": "code/main.m",
+          "language": "matlab",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        }
+      ],
+      "references": [],
+      "markers": [],
+      "numbers": [],
+      "unusedOutputs": [],
+      "roles": {
+        "slides": [],
+        "code": [
+          {
+            "path": "code",
+            "files": 1,
+            "bytes": 2048,
+            "languages": {}
+          }
+        ],
+        "outputs": [],
+        "data": [],
+        "mainScript": "code/main.m",
+        "bibliographies": []
+      },
+      "numbering": {
+        "source": "aux",
+        "path": "paper/main.aux"
+      },
+      "coverage": {
+        "texFiles": 1,
+        "codeFiles": 1,
+        "complete": true,
+        "skipped": [],
+        "notes": []
+      },
+      "statements": [],
+      "decks": [],
+      "built": null,
+      "readAt": "2026-01-31T12:00:00Z"
+    },
+    "readme": "| Table or figure | Program | Line | Output file | Note |\n| --- | --- | --- | --- | --- |\n| Figure 1 |  |  | fig/policy.eps | Policy functions |",
+    "agents": "## Project map\n\n- Paper: `main.tex`.\n- Sections: Model (`main.tex`).\n- Code: `code/`.\n\n### How to build\n\n- Run `code/main.m` from the project folder to make every table and figure.\n- Build the paper from `main.tex` with LaTeX.\n\nRead by Pipeline from the files. Links come from literal paths in the code."
+  },
+  {
+    "name": "more tables than the block has room for, and a main R script the map did not read",
+    "map": {
+      "state": "ready",
+      "paper": {
+        "root": "paper.tex",
+        "title": "Returns to schooling",
+        "authors": "A. Author and B. Author",
+        "summary": null,
+        "words": 9412,
+        "files": ["paper.tex", "tables.tex"],
+        "others": []
+      },
+      "sections": [
+        {
+          "id": "s1",
+          "number": "1",
+          "title": "Part 1",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s2",
+          "number": "2",
+          "title": "Part 2",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s3",
+          "number": "3",
+          "title": "Part 3",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s4",
+          "number": "4",
+          "title": "Part 4",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s5",
+          "number": "5",
+          "title": "Part 5",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s6",
+          "number": "6",
+          "title": "Part 6",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s7",
+          "number": "7",
+          "title": "Part 7",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s8",
+          "number": "8",
+          "title": "Part 8",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s9",
+          "number": "9",
+          "title": "Part 9",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s10",
+          "number": "10",
+          "title": "Part 10",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s11",
+          "number": "11",
+          "title": "Part 11",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s12",
+          "number": "12",
+          "title": "Part 12",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s13",
+          "number": "13",
+          "title": "Part 13",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        },
+        {
+          "id": "s14",
+          "number": "14",
+          "title": "Part 14",
+          "level": 1,
+          "appendix": false,
+          "path": "paper.tex",
+          "line": 10,
+          "words": 400,
+          "parent": null
+        }
+      ],
+      "extents": [],
+      "exhibits": [
+        {
+          "id": "e1",
+          "kind": "table",
+          "number": "1",
+          "page": null,
+          "label": "tab:e1",
+          "caption": "Estimates for state 1",
+          "path": "paper/main.tex",
+          "line": 76,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_1.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 30,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e2",
+          "kind": "table",
+          "number": "2",
+          "page": null,
+          "label": "tab:e2",
+          "caption": "Estimates for state 2",
+          "path": "paper/main.tex",
+          "line": 83,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_2.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 31,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e3",
+          "kind": "table",
+          "number": "3",
+          "page": null,
+          "label": "tab:e3",
+          "caption": "Estimates for state 3",
+          "path": "paper/main.tex",
+          "line": 90,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_3.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 32,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e4",
+          "kind": "table",
+          "number": "4",
+          "page": null,
+          "label": "tab:e4",
+          "caption": "Estimates for state 4",
+          "path": "paper/main.tex",
+          "line": 97,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_4.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 33,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e5",
+          "kind": "table",
+          "number": "5",
+          "page": null,
+          "label": "tab:e5",
+          "caption": "Estimates for state 5",
+          "path": "paper/main.tex",
+          "line": 104,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_5.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 34,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e6",
+          "kind": "table",
+          "number": "6",
+          "page": null,
+          "label": "tab:e6",
+          "caption": "Estimates for state 6",
+          "path": "paper/main.tex",
+          "line": 111,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_6.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 35,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e7",
+          "kind": "table",
+          "number": "7",
+          "page": null,
+          "label": "tab:e7",
+          "caption": "Estimates for state 7",
+          "path": "paper/main.tex",
+          "line": 118,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_7.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 36,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e8",
+          "kind": "table",
+          "number": "8",
+          "page": null,
+          "label": "tab:e8",
+          "caption": "Estimates for state 8",
+          "path": "paper/main.tex",
+          "line": 125,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_8.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 37,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e9",
+          "kind": "table",
+          "number": "9",
+          "page": null,
+          "label": "tab:e9",
+          "caption": "Estimates for state 9",
+          "path": "paper/main.tex",
+          "line": 132,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_9.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 38,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e10",
+          "kind": "table",
+          "number": "10",
+          "page": null,
+          "label": "tab:e10",
+          "caption": "Estimates for state 10",
+          "path": "paper/main.tex",
+          "line": 139,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_10.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 39,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e11",
+          "kind": "table",
+          "number": "11",
+          "page": null,
+          "label": "tab:e11",
+          "caption": "Estimates for state 11",
+          "path": "paper/main.tex",
+          "line": 146,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_11.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 40,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e12",
+          "kind": "table",
+          "number": "12",
+          "page": null,
+          "label": "tab:e12",
+          "caption": "Estimates for state 12",
+          "path": "paper/main.tex",
+          "line": 153,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_12.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 41,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e13",
+          "kind": "table",
+          "number": "13",
+          "page": null,
+          "label": "tab:e13",
+          "caption": "Estimates for state 13",
+          "path": "paper/main.tex",
+          "line": 160,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_13.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 42,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e14",
+          "kind": "table",
+          "number": "14",
+          "page": null,
+          "label": "tab:e14",
+          "caption": "Estimates for state 14",
+          "path": "paper/main.tex",
+          "line": 167,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_14.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 43,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e15",
+          "kind": "table",
+          "number": "15",
+          "page": null,
+          "label": "tab:e15",
+          "caption": "Estimates for state 15",
+          "path": "paper/main.tex",
+          "line": 174,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_15.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 44,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e16",
+          "kind": "table",
+          "number": "16",
+          "page": null,
+          "label": "tab:e16",
+          "caption": "Estimates for state 16",
+          "path": "paper/main.tex",
+          "line": 181,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_16.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 45,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e17",
+          "kind": "table",
+          "number": "17",
+          "page": null,
+          "label": "tab:e17",
+          "caption": "Estimates for state 17",
+          "path": "paper/main.tex",
+          "line": 188,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_17.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 46,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e18",
+          "kind": "table",
+          "number": "18",
+          "page": null,
+          "label": "tab:e18",
+          "caption": "Estimates for state 18",
+          "path": "paper/main.tex",
+          "line": 195,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_18.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 47,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e19",
+          "kind": "table",
+          "number": "19",
+          "page": null,
+          "label": "tab:e19",
+          "caption": "Estimates for state 19",
+          "path": "paper/main.tex",
+          "line": 202,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_19.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 48,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e20",
+          "kind": "table",
+          "number": "20",
+          "page": null,
+          "label": "tab:e20",
+          "caption": "Estimates for state 20",
+          "path": "paper/main.tex",
+          "line": 209,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_20.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 49,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e21",
+          "kind": "table",
+          "number": "21",
+          "page": null,
+          "label": "tab:e21",
+          "caption": "Estimates for state 21",
+          "path": "paper/main.tex",
+          "line": 216,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_21.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 50,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e22",
+          "kind": "table",
+          "number": "22",
+          "page": null,
+          "label": "tab:e22",
+          "caption": "Estimates for state 22",
+          "path": "paper/main.tex",
+          "line": 223,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_22.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 51,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e23",
+          "kind": "table",
+          "number": "23",
+          "page": null,
+          "label": "tab:e23",
+          "caption": "Estimates for state 23",
+          "path": "paper/main.tex",
+          "line": 230,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_23.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 52,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e24",
+          "kind": "table",
+          "number": "24",
+          "page": null,
+          "label": "tab:e24",
+          "caption": "Estimates for state 24",
+          "path": "paper/main.tex",
+          "line": 237,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_24.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 53,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e25",
+          "kind": "table",
+          "number": "25",
+          "page": null,
+          "label": "tab:e25",
+          "caption": "Estimates for state 25",
+          "path": "paper/main.tex",
+          "line": 244,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_25.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 54,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e26",
+          "kind": "table",
+          "number": "26",
+          "page": null,
+          "label": "tab:e26",
+          "caption": "Estimates for state 26",
+          "path": "paper/main.tex",
+          "line": 251,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_26.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 55,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e27",
+          "kind": "table",
+          "number": "27",
+          "page": null,
+          "label": "tab:e27",
+          "caption": "Estimates for state 27",
+          "path": "paper/main.tex",
+          "line": 258,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_27.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 56,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e28",
+          "kind": "table",
+          "number": "28",
+          "page": null,
+          "label": "tab:e28",
+          "caption": "Estimates for state 28",
+          "path": "paper/main.tex",
+          "line": 265,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_28.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 57,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e29",
+          "kind": "table",
+          "number": "29",
+          "page": null,
+          "label": "tab:e29",
+          "caption": "Estimates for state 29",
+          "path": "paper/main.tex",
+          "line": 272,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_29.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 58,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e30",
+          "kind": "table",
+          "number": "30",
+          "page": null,
+          "label": "tab:e30",
+          "caption": "Estimates for state 30",
+          "path": "paper/main.tex",
+          "line": 279,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_30.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 59,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e31",
+          "kind": "table",
+          "number": "31",
+          "page": null,
+          "label": "tab:e31",
+          "caption": "Estimates for state 31",
+          "path": "paper/main.tex",
+          "line": 286,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_31.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 60,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e32",
+          "kind": "table",
+          "number": "32",
+          "page": null,
+          "label": "tab:e32",
+          "caption": "Estimates for state 32",
+          "path": "paper/main.tex",
+          "line": 293,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_32.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 61,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e33",
+          "kind": "table",
+          "number": "33",
+          "page": null,
+          "label": "tab:e33",
+          "caption": "Estimates for state 33",
+          "path": "paper/main.tex",
+          "line": 300,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_33.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 62,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e34",
+          "kind": "table",
+          "number": "34",
+          "page": null,
+          "label": "tab:e34",
+          "caption": "Estimates for state 34",
+          "path": "paper/main.tex",
+          "line": 307,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_34.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 63,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e35",
+          "kind": "table",
+          "number": "35",
+          "page": null,
+          "label": "tab:e35",
+          "caption": "Estimates for state 35",
+          "path": "paper/main.tex",
+          "line": 314,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_35.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 64,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e36",
+          "kind": "table",
+          "number": "36",
+          "page": null,
+          "label": "tab:e36",
+          "caption": "Estimates for state 36",
+          "path": "paper/main.tex",
+          "line": 321,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_36.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 65,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e37",
+          "kind": "table",
+          "number": "37",
+          "page": null,
+          "label": "tab:e37",
+          "caption": "Estimates for state 37",
+          "path": "paper/main.tex",
+          "line": 328,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_37.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 66,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e38",
+          "kind": "table",
+          "number": "38",
+          "page": null,
+          "label": "tab:e38",
+          "caption": "Estimates for state 38",
+          "path": "paper/main.tex",
+          "line": 335,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_38.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 67,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e39",
+          "kind": "table",
+          "number": "39",
+          "page": null,
+          "label": "tab:e39",
+          "caption": "Estimates for state 39",
+          "path": "paper/main.tex",
+          "line": 342,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_39.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 68,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e40",
+          "kind": "table",
+          "number": "40",
+          "page": null,
+          "label": "tab:e40",
+          "caption": "Estimates for state 40",
+          "path": "paper/main.tex",
+          "line": 349,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_40.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 69,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e41",
+          "kind": "table",
+          "number": "41",
+          "page": null,
+          "label": "tab:e41",
+          "caption": "Estimates for state 41",
+          "path": "paper/main.tex",
+          "line": 356,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_41.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 70,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e42",
+          "kind": "table",
+          "number": "42",
+          "page": null,
+          "label": "tab:e42",
+          "caption": "Estimates for state 42",
+          "path": "paper/main.tex",
+          "line": 363,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_42.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 71,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e43",
+          "kind": "table",
+          "number": "43",
+          "page": null,
+          "label": "tab:e43",
+          "caption": "Estimates for state 43",
+          "path": "paper/main.tex",
+          "line": 370,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_43.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 72,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        },
+        {
+          "id": "e44",
+          "kind": "table",
+          "number": "44",
+          "page": null,
+          "label": "tab:e44",
+          "caption": "Estimates for state 44",
+          "path": "paper/main.tex",
+          "line": 377,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "out/state_44.tex",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "code/states.R",
+                  "line": 73,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        }
+      ],
+      "scripts": [
+        {
+          "path": "code/states.R",
+          "language": "r",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        }
+      ],
+      "references": [],
+      "markers": [],
+      "numbers": [],
+      "unusedOutputs": [],
+      "roles": {
+        "slides": [],
+        "code": [
+          {
+            "path": "code",
+            "files": 2,
+            "bytes": 4096,
+            "languages": {}
+          }
+        ],
+        "outputs": [
+          {
+            "path": "out",
+            "files": 44,
+            "bytes": 90112,
+            "languages": {}
+          }
+        ],
+        "data": [],
+        "mainScript": "code/run_all.R",
+        "bibliographies": []
+      },
+      "numbering": {
+        "source": "aux",
+        "path": "paper/main.aux"
+      },
+      "coverage": {
+        "texFiles": 1,
+        "codeFiles": 1,
+        "complete": true,
+        "skipped": [],
+        "notes": []
+      },
+      "statements": [],
+      "decks": [],
+      "built": null,
+      "readAt": "2026-06-15T01:00:00+02:00"
+    },
+    "readme": "| Table or figure | Program | Line | Output file | Note |\n| --- | --- | --- | --- | --- |\n| Table 1 | code/states.R | 30 | out/state_1.tex | Estimates for state 1 |\n| Table 2 | code/states.R | 31 | out/state_2.tex | Estimates for state 2 |\n| Table 3 | code/states.R | 32 | out/state_3.tex | Estimates for state 3 |\n| Table 4 | code/states.R | 33 | out/state_4.tex | Estimates for state 4 |\n| Table 5 | code/states.R | 34 | out/state_5.tex | Estimates for state 5 |\n| Table 6 | code/states.R | 35 | out/state_6.tex | Estimates for state 6 |\n| Table 7 | code/states.R | 36 | out/state_7.tex | Estimates for state 7 |\n| Table 8 | code/states.R | 37 | out/state_8.tex | Estimates for state 8 |\n| Table 9 | code/states.R | 38 | out/state_9.tex | Estimates for state 9 |\n| Table 10 | code/states.R | 39 | out/state_10.tex | Estimates for state 10 |\n| Table 11 | code/states.R | 40 | out/state_11.tex | Estimates for state 11 |\n| Table 12 | code/states.R | 41 | out/state_12.tex | Estimates for state 12 |\n| Table 13 | code/states.R | 42 | out/state_13.tex | Estimates for state 13 |\n| Table 14 | code/states.R | 43 | out/state_14.tex | Estimates for state 14 |\n| Table 15 | code/states.R | 44 | out/state_15.tex | Estimates for state 15 |\n| Table 16 | code/states.R | 45 | out/state_16.tex | Estimates for state 16 |\n| Table 17 | code/states.R | 46 | out/state_17.tex | Estimates for state 17 |\n| Table 18 | code/states.R | 47 | out/state_18.tex | Estimates for state 18 |\n| Table 19 | code/states.R | 48 | out/state_19.tex | Estimates for state 19 |\n| Table 20 | code/states.R | 49 | out/state_20.tex | Estimates for state 20 |\n| Table 21 | code/states.R | 50 | out/state_21.tex | Estimates for state 21 |\n| Table 22 | code/states.R | 51 | out/state_22.tex | Estimates for state 22 |\n| Table 23 | code/states.R | 52 | out/state_23.tex | Estimates for state 23 |\n| Table 24 | code/states.R | 53 | out/state_24.tex | Estimates for state 24 |\n| Table 25 | code/states.R | 54 | out/state_25.tex | Estimates for state 25 |\n| Table 26 | code/states.R | 55 | out/state_26.tex | Estimates for state 26 |\n| Table 27 | code/states.R | 56 | out/state_27.tex | Estimates for state 27 |\n| Table 28 | code/states.R | 57 | out/state_28.tex | Estimates for state 28 |\n| Table 29 | code/states.R | 58 | out/state_29.tex | Estimates for state 29 |\n| Table 30 | code/states.R | 59 | out/state_30.tex | Estimates for state 30 |\n| Table 31 | code/states.R | 60 | out/state_31.tex | Estimates for state 31 |\n| Table 32 | code/states.R | 61 | out/state_32.tex | Estimates for state 32 |\n| Table 33 | code/states.R | 62 | out/state_33.tex | Estimates for state 33 |\n| Table 34 | code/states.R | 63 | out/state_34.tex | Estimates for state 34 |\n| Table 35 | code/states.R | 64 | out/state_35.tex | Estimates for state 35 |\n| Table 36 | code/states.R | 65 | out/state_36.tex | Estimates for state 36 |\n| Table 37 | code/states.R | 66 | out/state_37.tex | Estimates for state 37 |\n| Table 38 | code/states.R | 67 | out/state_38.tex | Estimates for state 38 |\n| Table 39 | code/states.R | 68 | out/state_39.tex | Estimates for state 39 |\n| Table 40 | code/states.R | 69 | out/state_40.tex | Estimates for state 40 |\n| Table 41 | code/states.R | 70 | out/state_41.tex | Estimates for state 41 |\n| Table 42 | code/states.R | 71 | out/state_42.tex | Estimates for state 42 |\n| Table 43 | code/states.R | 72 | out/state_43.tex | Estimates for state 43 |\n| Table 44 | code/states.R | 73 | out/state_44.tex | Estimates for state 44 |",
+    "agents": "## Project map\n\n- Paper: `paper.tex`, with 1 included files.\n- Sections: 1 Part 1 (`paper.tex`); 2 Part 2 (`paper.tex`); 3 Part 3 (`paper.tex`); 4 Part 4 (`paper.tex`); 5 Part 5 (`paper.tex`); 6 Part 6 (`paper.tex`); 7 Part 7 (`paper.tex`); 8 Part 8 (`paper.tex`); 9 Part 9 (`paper.tex`); 10 Part 10 (`paper.tex`); 11 Part 11 (`paper.tex`); 12 Part 12 (`paper.tex`).\n- Code: `code/`.\n- Generated tables and figures: `out/`. Do not edit these by hand; rerun the script that writes them.\n\n### How to build\n\n- Run `Rscript code/run_all.R` from the project folder to make every table and figure.\n- Build the paper from `paper.tex` with LaTeX.\n\n### Which script writes each table and figure\n\n| In the paper | File | Written by |\n| --- | --- | --- |\n| Table 1 | `out/state_1.tex` | `code/states.R`:30 |\n| Table 2 | `out/state_2.tex` | `code/states.R`:31 |\n| Table 3 | `out/state_3.tex` | `code/states.R`:32 |\n| Table 4 | `out/state_4.tex` | `code/states.R`:33 |\n| Table 5 | `out/state_5.tex` | `code/states.R`:34 |\n| Table 6 | `out/state_6.tex` | `code/states.R`:35 |\n| Table 7 | `out/state_7.tex` | `code/states.R`:36 |\n| Table 8 | `out/state_8.tex` | `code/states.R`:37 |\n| Table 9 | `out/state_9.tex` | `code/states.R`:38 |\n| Table 10 | `out/state_10.tex` | `code/states.R`:39 |\n| Table 11 | `out/state_11.tex` | `code/states.R`:40 |\n| Table 12 | `out/state_12.tex` | `code/states.R`:41 |\n| Table 13 | `out/state_13.tex` | `code/states.R`:42 |\n| Table 14 | `out/state_14.tex` | `code/states.R`:43 |\n| Table 15 | `out/state_15.tex` | `code/states.R`:44 |\n| Table 16 | `out/state_16.tex` | `code/states.R`:45 |\n| Table 17 | `out/state_17.tex` | `code/states.R`:46 |\n| Table 18 | `out/state_18.tex` | `code/states.R`:47 |\n| Table 19 | `out/state_19.tex` | `code/states.R`:48 |\n| Table 20 | `out/state_20.tex` | `code/states.R`:49 |\n| Table 21 | `out/state_21.tex` | `code/states.R`:50 |\n| Table 22 | `out/state_22.tex` | `code/states.R`:51 |\n| Table 23 | `out/state_23.tex` | `code/states.R`:52 |\n| Table 24 | `out/state_24.tex` | `code/states.R`:53 |\n| Table 25 | `out/state_25.tex` | `code/states.R`:54 |\n| Table 26 | `out/state_26.tex` | `code/states.R`:55 |\n| Table 27 | `out/state_27.tex` | `code/states.R`:56 |\n| Table 28 | `out/state_28.tex` | `code/states.R`:57 |\n| Table 29 | `out/state_29.tex` | `code/states.R`:58 |\n| Table 30 | `out/state_30.tex` | `code/states.R`:59 |\n| Table 31 | `out/state_31.tex` | `code/states.R`:60 |\n| Table 32 | `out/state_32.tex` | `code/states.R`:61 |\n| Table 33 | `out/state_33.tex` | `code/states.R`:62 |\n| Table 34 | `out/state_34.tex` | `code/states.R`:63 |\n| Table 35 | `out/state_35.tex` | `code/states.R`:64 |\n| Table 36 | `out/state_36.tex` | `code/states.R`:65 |\n| Table 37 | `out/state_37.tex` | `code/states.R`:66 |\n| Table 38 | `out/state_38.tex` | `code/states.R`:67 |\n| Table 39 | `out/state_39.tex` | `code/states.R`:68 |\n| Table 40 | `out/state_40.tex` | `code/states.R`:69 |\n| Table 41 | `out/state_41.tex` | `code/states.R`:70 |\n| 3 more | | |\n\nRead by Pipeline from the files. Links come from literal paths in the code."
+  },
+  {
+    "name": "a folder with code and data but no paper",
+    "map": {
+      "state": "no_paper",
+      "paper": null,
+      "sections": [],
+      "extents": [],
+      "exhibits": [],
+      "scripts": [
+        {
+          "path": "analysis/main.py",
+          "language": "python",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        },
+        {
+          "path": "analysis/clean.py",
+          "language": "python",
+          "writes": [],
+          "reads": [],
+          "calls": [],
+          "order": null,
+          "changedMs": null
+        }
+      ],
+      "references": [],
+      "markers": [],
+      "numbers": [],
+      "unusedOutputs": [],
+      "roles": {
+        "slides": [],
+        "code": [
+          {
+            "path": "analysis",
+            "files": 2,
+            "bytes": 4096,
+            "languages": {}
+          }
+        ],
+        "outputs": [],
+        "data": [
+          {
+            "path": "data",
+            "files": 3,
+            "bytes": 6144,
+            "languages": {}
+          }
+        ],
+        "mainScript": "analysis/main.py",
+        "bibliographies": []
+      },
+      "numbering": {
+        "source": "",
+        "path": null
+      },
+      "coverage": {
+        "texFiles": 1,
+        "codeFiles": 1,
+        "complete": true,
+        "skipped": [],
+        "notes": []
+      },
+      "statements": [],
+      "decks": [],
+      "built": null,
+      "readAt": "2026-12-09T08:00:00Z"
+    },
+    "readme": "| Table or figure | Program | Line | Output file | Note |\n| --- | --- | --- | --- | --- |",
+    "agents": "## Project map\n\n- Code: `analysis/`.\n- Data: `data/`.\n\n### How to build\n\n- Run `python analysis/main.py` from the project folder to make every table and figure.\n\nRead by Pipeline from the files. Links come from literal paths in the code."
+  },
+  {
+    "name": "a paper alone, with no code and no tables or figures",
+    "map": {
+      "state": "ready",
+      "paper": {
+        "root": "draft.tex",
+        "title": "Returns to schooling",
+        "authors": "A. Author and B. Author",
+        "summary": null,
+        "words": 9412,
+        "files": ["draft.tex"],
+        "others": []
+      },
+      "sections": [],
+      "extents": [],
+      "exhibits": [],
+      "scripts": [],
+      "references": [],
+      "markers": [],
+      "numbers": [],
+      "unusedOutputs": [],
+      "roles": {
+        "slides": [],
+        "code": [],
+        "outputs": [],
+        "data": [],
+        "mainScript": null,
+        "bibliographies": []
+      },
+      "numbering": {
+        "source": "aux",
+        "path": "paper/main.aux"
+      },
+      "coverage": {
+        "texFiles": 1,
+        "codeFiles": 1,
+        "complete": true,
+        "skipped": [],
+        "notes": []
+      },
+      "statements": [],
+      "decks": [],
+      "built": null,
+      "readAt": "2026-03-01T00:00:00Z"
+    },
+    "readme": "| Table or figure | Program | Line | Output file | Note |\n| --- | --- | --- | --- | --- |",
+    "agents": "## Project map\n\n- Paper: `draft.tex`.\n\n### How to build\n\n- No main script was found; run each script listed below.\n- Build the paper from `draft.tex` with LaTeX.\n\nRead by Pipeline from the files. Links come from literal paths in the code."
+  },
+  {
+    "name": "a main script in a language with no command",
+    "map": {
+      "state": "ready",
+      "paper": {
+        "root": "paper/main.tex",
+        "title": "Returns to schooling",
+        "authors": "A. Author and B. Author",
+        "summary": null,
+        "words": 9412,
+        "files": ["paper/main.tex"],
+        "others": []
+      },
+      "sections": [],
+      "extents": [],
+      "exhibits": [
+        {
+          "id": "e1",
+          "kind": "figure",
+          "number": "1",
+          "page": null,
+          "label": "fig:e1",
+          "caption": "Results",
+          "path": "paper/main.tex",
+          "line": 384,
+          "section": "s2",
+          "discussedIn": null,
+          "files": [
+            {
+              "path": "results/fig1.pdf",
+              "exists": true,
+              "changedMs": 1765000000000,
+              "producers": [
+                {
+                  "script": "run.sh",
+                  "line": 4,
+                  "statement": "esttab using \"output/x.tex\", replace",
+                  "match": "path"
+                }
+              ]
+            }
+          ],
+          "state": {
+            "state": "current",
+            "because": null,
+            "becauseMs": null,
+            "writtenMs": null,
+            "basis": null
+          }
+        }
+      ],
+      "scripts": [],
+      "references": [],
+      "markers": [],
+      "numbers": [],
+      "unusedOutputs": [],
+      "roles": {
+        "slides": [],
+        "code": [
+          {
+            "path": ".",
+            "files": 1,
+            "bytes": 2048,
+            "languages": {}
+          }
+        ],
+        "outputs": [
+          {
+            "path": "results",
+            "files": 1,
+            "bytes": 2048,
+            "languages": {}
+          }
+        ],
+        "data": [],
+        "mainScript": "run.sh",
+        "bibliographies": []
+      },
+      "numbering": {
+        "source": "aux",
+        "path": "paper/main.aux"
+      },
+      "coverage": {
+        "texFiles": 1,
+        "codeFiles": 1,
+        "complete": true,
+        "skipped": [],
+        "notes": []
+      },
+      "statements": [],
+      "decks": [],
+      "built": null,
+      "readAt": "2026-12-09T10:00:00Z"
+    },
+    "readme": "| Table or figure | Program | Line | Output file | Note |\n| --- | --- | --- | --- | --- |\n| Figure 1 | run.sh | 4 | results/fig1.pdf | Results |",
+    "agents": "## Project map\n\n- Paper: `paper/main.tex`.\n- Code: `./`.\n- Generated tables and figures: `results/`. Do not edit these by hand; rerun the script that writes them.\n\n### How to build\n\n- Run `run.sh` from the project folder to make every table and figure.\n- Build the paper from `paper/main.tex` with LaTeX.\n\n### Which script writes each table and figure\n\n| In the paper | File | Written by |\n| --- | --- | --- |\n| Figure 1 | `results/fig1.pdf` | `run.sh`:4 |\n\nRead by Pipeline from the files. Links come from literal paths in the code."
+  }
+]

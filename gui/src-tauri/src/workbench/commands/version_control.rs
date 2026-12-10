@@ -25,18 +25,18 @@ where
         .map_err(|error| WorkbenchError::worker(format!("Git worker stopped: {error}"), true))?
 }
 
-/// The permit every other file change holds: an action that changes files must
-/// not switch the branch or commit half a file under a running response.
-fn file_turn(
-    action: &Action,
-    queue: Arc<Semaphore>,
-) -> WorkbenchResult<Option<OwnedSemaphorePermit>> {
+/// The hold every other change to a project's files takes: an action that
+/// changes files must not switch the branch or commit half a file under a
+/// response running in this project. Other projects' responses keep running.
+fn file_turn(action: &Action, workspace_id: &str) -> WorkbenchResult<Option<TurnHold>> {
     if !action.changes_files() {
         return Ok(None);
     }
-    queue.try_acquire_owned().map(Some).map_err(|_| {
-        WorkbenchError::conflict("Stop the active research turn before changing files")
-    })
+    hold_turns_or(
+        TurnScope::Project(workspace_id.to_owned()),
+        "Stop the responses running in this project before changing files",
+    )
+    .map(Some)
 }
 
 /// These refusals clear on their own, so the record-editing advice a conflict
@@ -87,6 +87,7 @@ pub async fn workbench_version_control_action(
     action: Action,
 ) -> WorkbenchResult<version_control::ActionResult> {
     let root = required_folder(workspace_id.clone()).await?;
+    let notified = workspace_id.clone();
     let (check_ws, check_action) = (workspace_id.clone(), action.clone());
     run_store(move |store| {
         crate::workbench::project::connections::check_transport_action(
@@ -97,7 +98,7 @@ pub async fn workbench_version_control_action(
     })
     .await?;
     version_control::check_idle(&root).map_err(plain)?;
-    let turn = file_turn(&action, turn_queue().clone()).map_err(plain)?;
+    let turn = file_turn(&action, &workspace_id).map_err(plain)?;
     let project = if action.changes_files() {
         let (root, action) = (root.clone(), action.clone());
         let claimed = run_store(move |store| {
@@ -107,12 +108,16 @@ pub async fn workbench_version_control_action(
     } else {
         None
     };
-    run_git(move || {
+    let result = run_git(move || {
         // Held by the worker: a dropped await must not free them while Git runs.
         let _held = (turn, project);
         version_control::perform(&root, action)
     })
-    .await
+    .await?;
+    if let Some(arrived) = &result.arrived {
+        crate::workbench::project::events::commits_arrived(&notified, arrived);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -130,10 +135,13 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    #[test]
-    fn a_running_turn_refuses_every_action_that_changes_files() {
-        let queue = Arc::new(Semaphore::new(1));
-        let _turn = queue.clone().try_acquire_owned().unwrap();
+    #[tokio::test]
+    async fn a_running_turn_refuses_every_action_that_changes_files() {
+        let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+        let session = "vc-running-session";
+        let admission = admit_turn(session).unwrap();
+        bind_turn_project(session, Some("vc-busy-project")).unwrap();
+        let _ = admission.begin();
         for changing in [
             json!({ "kind": "initialize" }),
             json!({ "kind": "commit", "paths": ["a"], "summary": "s", "description": null }),
@@ -146,12 +154,18 @@ mod tests {
             json!({ "kind": "resolve", "path": "a", "choice": "theirs" }),
             json!({ "kind": "abortOperation" }),
         ] {
-            let refused = file_turn(&action(changing.clone()), queue.clone())
+            let refused = file_turn(&action(changing.clone()), "vc-busy-project")
                 .err()
                 .unwrap_or_else(|| panic!("{changing} ran under a turn"));
             assert_eq!(refused.code, "storage_conflict");
-            assert!(refused.message.starts_with("Stop the active research turn"));
+            assert!(refused
+                .message
+                .starts_with("Stop the responses running in this project"));
             assert_eq!(plain(refused).recovery, None);
+            // A response in another project changes nothing here.
+            assert!(file_turn(&action(changing.clone()), "vc-quiet-project")
+                .unwrap()
+                .is_some());
         }
         for leaving_files_alone in [
             json!({ "kind": "fetch" }),
@@ -159,19 +173,29 @@ mod tests {
             json!({ "kind": "setRemote", "url": "x" }),
             json!({ "kind": "setIdentity", "name": "a", "email": "b" }),
         ] {
-            assert!(file_turn(&action(leaving_files_alone), queue.clone())
+            assert!(file_turn(&action(leaving_files_alone), "vc-busy-project")
                 .unwrap()
                 .is_none());
         }
+        turns().release(session);
     }
 
-    #[test]
-    fn a_change_holds_the_turn_for_as_long_as_it_runs() {
-        let queue = Arc::new(Semaphore::new(1));
-        let held = file_turn(&action(json!({ "kind": "pull" })), queue.clone()).unwrap();
+    #[tokio::test]
+    async fn a_change_holds_the_turn_for_as_long_as_it_runs() {
+        let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+        let held = file_turn(&action(json!({ "kind": "pull" })), "vc-held-project").unwrap();
         assert!(held.is_some());
-        assert_eq!(queue.available_permits(), 0);
+        let session = "vc-waiting-session";
+        let admission = admit_turn(session).unwrap();
+        assert_eq!(
+            bind_turn_project(session, Some("vc-held-project")),
+            Err(Busy::Hold)
+        );
+        drop(admission);
         drop(held);
-        assert_eq!(queue.available_permits(), 1);
+        let admission = admit_turn(session).unwrap();
+        assert_eq!(bind_turn_project(session, Some("vc-held-project")), Ok(()));
+        drop(admission);
+        assert!(conversation_available(session));
     }
 }

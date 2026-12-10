@@ -1,6 +1,6 @@
 //! Durable per-turn configuration and context snapshots.
 
-use super::harness::resolve_harness;
+use super::harness::{resolve_harness, resolve_harness_as};
 use super::{
     hash_bytes, new_id, now, open_connection, EffectiveHarness, PreparedHarness,
     HARNESS_SCHEMA_VERSION,
@@ -10,7 +10,19 @@ use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::json;
 
 pub fn prepare_turn(store: &Store, session_id: &str) -> WorkbenchResult<PreparedHarness> {
-    let effective = resolve_harness(store, session_id)?;
+    prepare_turn_as(store, session_id, None)
+}
+
+/// `overrides` replaces the conversation's saved settings for this turn only.
+pub(crate) fn prepare_turn_as(
+    store: &Store,
+    session_id: &str,
+    overrides: Option<&serde_json::Value>,
+) -> WorkbenchResult<PreparedHarness> {
+    let effective = match overrides {
+        Some(overrides) => resolve_harness_as(store, session_id, overrides)?,
+        None => resolve_harness(store, session_id)?,
+    };
     let timestamp = now();
     let config_body = stored_config_body(&effective)?;
     let context_hash = (!effective.context_preview.is_empty())

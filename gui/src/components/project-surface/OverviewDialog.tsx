@@ -36,12 +36,15 @@ export default function OverviewDialog({
   }, [open, title, dialog]);
   if (open) visited.current = true;
   if (!visited.current) return null;
+  // A closed panel stays in the page for its drafts. It must not read as an
+  // open modal to the checks that look for one (shortcuts, background sync).
+  const modal = open && !embeddedDialogs;
   const content = (
     <div
       ref={dialog}
       hidden={!open}
-      role={embeddedDialogs ? "group" : "dialog"}
-      aria-modal={embeddedDialogs ? undefined : true}
+      role={embeddedDialogs ? "group" : open ? "dialog" : undefined}
+      aria-modal={modal ? true : undefined}
       aria-labelledby={heading}
       tabIndex={-1}
       className="overview-dialog-backdrop"

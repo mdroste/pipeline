@@ -8,6 +8,7 @@ import {
 } from "../../hooks/useDropboxSync";
 import {
   dropboxSyncClient,
+  isExistingLibrary,
   type SyncDevice,
 } from "../../lib/dropboxSyncClient";
 import {
@@ -61,11 +62,27 @@ export default function DropboxSyncSettings() {
         multiple: false,
       });
       if (typeof folder !== "string") return;
-      await configureDropboxSync({
+      const request = {
         folder,
         deviceName: name.trim() || config?.deviceName || "",
         enabled: true,
-      });
+      };
+      try {
+        await configureDropboxSync(request);
+      } catch (cause) {
+        if (!isExistingLibrary(cause)) throw cause;
+        if (
+          !(await confirmDialog(
+            "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer's projects and conversations will merge with everything in it, and the other computers will see them. To share a project with a coauthor, use Git or Share project in the project's settings.",
+            {
+              title: "Join this sync library?",
+              confirmLabel: "Join my library",
+            },
+          ))
+        )
+          return;
+        await configureDropboxSync({ ...request, joinExisting: true });
+      }
       await runDropboxSync();
     });
   const resumeLayout = async (device?: SyncDevice) => {
@@ -116,6 +133,10 @@ export default function DropboxSyncSettings() {
         layouts available on your other computers. Choose the same Dropbox
         folder on each computer. Pipeline creates a separate “Pipeline Sync”
         folder inside it.
+      </p>
+      <p className="mt-2 text-sm text-ink-muted">
+        Sync is for your own computers. It shares your whole library, so don't
+        share its folder with a coauthor; use Git or Share project instead.
       </p>
       <p className="mt-2 text-xs text-ink-muted">
         Use the Dropbox desktop app and make the sync folder available offline.

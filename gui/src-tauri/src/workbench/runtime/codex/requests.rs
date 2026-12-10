@@ -1,4 +1,6 @@
-//! Codex server request validation and resolution.
+//! Codex server request validation and resolution. Requests are kept by
+//! connection and request id: each conversation has its own connection, and
+//! two connections can number their requests alike.
 
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::runtime::{
@@ -17,21 +19,39 @@ fn pending_server_requests() -> std::sync::MutexGuard<'static, HashMap<String, N
         .unwrap_or_else(|error| error.into_inner())
 }
 
-pub(crate) fn clear_pending() {
-    pending_server_requests().clear();
+fn event_epoch(event: &NormalizedEvent) -> Option<u64> {
+    match event {
+        NormalizedEvent::ServerRequest { epoch, .. } => Some(*epoch),
+        _ => None,
+    }
+}
+
+/// Forgets one connection's requests. Every other connection keeps its own.
+pub(crate) fn clear_pending(epoch: u64) {
+    pending_server_requests().retain(|_, event| event_epoch(event) != Some(epoch));
+}
+
+/// Whether this connection has a request waiting for an answer.
+pub(crate) fn has_pending(epoch: u64) -> bool {
+    pending_server_requests()
+        .values()
+        .any(|event| event_epoch(event) == Some(epoch))
 }
 
 pub(crate) fn record_pending(request_id: &Value, event: &NormalizedEvent) {
-    pending_server_requests().insert(request_key(request_id), event.clone());
+    let Some(epoch) = event_epoch(event) else {
+        return;
+    };
+    pending_server_requests().insert(pending_key(epoch, request_id), event.clone());
 }
 
-pub(crate) fn remove_pending(request_id: &Value) {
-    pending_server_requests().remove(&request_key(request_id));
+pub(crate) fn remove_pending(epoch: u64, request_id: &Value) {
+    pending_server_requests().remove(&pending_key(epoch, request_id));
 }
 
-pub(crate) fn pending_request(request_id: &Value) -> Option<NormalizedEvent> {
+pub(crate) fn pending_request(epoch: u64, request_id: &Value) -> Option<NormalizedEvent> {
     pending_server_requests()
-        .get(&request_key(request_id))
+        .get(&pending_key(epoch, request_id))
         .cloned()
 }
 
@@ -46,9 +66,16 @@ pub(crate) async fn codex_resolve_server_request(
             request.result.as_ref(),
         );
     }
+    // A request is answered on the connection that asked it. One that has
+    // closed is never answered through another.
     let supervisor = crate::workbench::codex::supervisor_manager()
-        .connect()
-        .await?;
+        .for_epoch(request.epoch)
+        .await
+        .ok_or_else(|| {
+            crate::workbench::codex::RequestError::invalid(
+                "Server request belongs to an expired connection",
+            )
+        })?;
     let response = if let Some(result) = request.result.clone() {
         validate_server_response(&request.method, &result)?;
         Ok(result)
@@ -82,7 +109,7 @@ pub(crate) fn claim_pending_request(
             "Server request belongs to an expired connection",
         ));
     }
-    let key = request_key(&request.request_id);
+    let key = pending_key(request.epoch, &request.request_id);
     let event = pending.get(&key).ok_or_else(|| {
         crate::workbench::codex::RequestError::invalid("Server request is no longer pending")
     })?;
@@ -99,10 +126,10 @@ pub(crate) fn codex_pending_requests() -> Vec<PendingRequest> {
         .collect::<Vec<_>>();
     pending.extend(crate::workbench::claude::approval::pending());
     pending.sort_by_key(|event| match event {
-        crate::agent_runtime::events::NormalizedEvent::ServerRequest { request_id, .. } => {
-            request_key(request_id)
-        }
-        _ => String::new(),
+        crate::agent_runtime::events::NormalizedEvent::ServerRequest {
+            epoch, request_id, ..
+        } => (*epoch, request_key(request_id)),
+        _ => (0, String::new()),
     });
     pending.into_iter().map(with_session).collect()
 }
@@ -134,6 +161,11 @@ pub(crate) async fn refuse_unsupported_request(
 
 fn request_key(request_id: &Value) -> String {
     serde_json::to_string(request_id).unwrap_or_else(|_| "invalid-request-id".to_string())
+}
+
+/// A request's place in the registry: its connection, then its id.
+pub(crate) fn pending_key(epoch: u64, request_id: &Value) -> String {
+    format!("{epoch}:{}", request_key(request_id))
 }
 
 pub(crate) fn validate_pending_request(

@@ -88,6 +88,9 @@ pub struct Schedule {
     pub next_due_at: Option<i64>,
     pub created_at: i64,
     pub tzdb_version: String,
+    /// What an event schedule's next run answers, while it waits to start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_event: Option<crate::orchestration::triggers::PendingEvent>,
 }
 /// The unfinished run a schedule waits for, shown beside it on the Scheduled tab.
 #[derive(Debug, Clone, Serialize)]

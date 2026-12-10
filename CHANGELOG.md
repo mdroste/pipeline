@@ -5,6 +5,14 @@ public release was not tracked as a stable release series.
 
 ## Unreleased
 
+- Add a second model to a conversation. **Second opinion**, under the latest
+  answer, asks a model from another connection to check it: a verdict, what
+  it checked and where, and what it did not check. Start a message with **@**
+  to address the second model, or **Both** for two answers written without
+  sight of each other. The second model reads the conversation and project
+  files and cannot change them. Choose it, with its own model and thinking
+  level, under **Second model** in the model selector. Select a passage in an
+  answer to ask about that passage alone.
 - Make the built-in review designs read-only. **Duplicate to edit** copies one,
   and changes made in the designer save as a new design, so a built-in always
   runs as shipped and picks up each release's improvements. Edits saved into a
@@ -15,7 +23,8 @@ public release was not tracked as a stable release series.
   stays as an ordinary design.
 - Rename Declaude to Deslopify. Its ID, `declaude`, is unchanged.
 - Show where the paper stands on a project's Overview: its sections, tables,
-  and figures, read from the LaTeX and code in the folder. **Tables & figures**
+  and figures, read from the paper and code in the folder. The paper can be
+  LaTeX, Quarto, R Markdown, or Word. **Tables & figures**
   ties each one to the script line that writes it and says when it is older
   than its code or data. **Checks** lists undefined references, numbers in the
   text whose table cell changed, and replication-package gaps, and fills in
@@ -47,9 +56,69 @@ public release was not tracked as a stable release series.
   slides show the paper's current tables and figures, and write a project map
   for coding assistants into `AGENTS.md` on request.
 - Draft a session note from a day in the Journal and save it to Notes.
+- Open a project's Overview without a layout switch. On the first visit it
+  says it is reading the folder until the paper's map arrives, without waiting
+  for the checks. On a return it shows the last reading at once and reads the
+  folder again behind it.
 - Put a project area's tabs in the desk toolbar, beside the project's name,
   and start the Overview at the paper's status line. The tab row and the
   repeated project name no longer take two rows above the page.
+- List a coauthor's commit under **Since your last visit** when it reaches
+  your computer. A commit made before your visit and pulled after it was left
+  out, and a merge could hide its changes. Names follow the repository's
+  `.mailmap`, and commits you pushed from another computer show as yours.
+- Keep Pipeline's generated program folder out of commits made from a terminal
+  or another Git program, not only those made in Pipeline.
+- Write the `AGENTS.md` project map without a date, so two coauthors writing
+  it from the same files make no change.
+- Remove a Git edit copy's worktree entry and `codex/` branch with the copy.
+- Ask before Dropbox sync joins a folder that already holds a library, and say
+  that sync is for your own computers, not for sharing with a coauthor.
+- Take a coauthor's change to a note or project item from their package
+  without asking when you had not changed it since their last package. A
+  change on both sides is still listed for review. A package from a project
+  you imported from before merges into your copy by default instead of making
+  a second one. Taking back a note your coauthor had accepted no longer marks
+  it as imported twice, which listed it for review again on the next import.
+- Add **Bring this edit up to date** where accepting an assistant edit is
+  refused because the file changed in your folder, such as with a pull. Git
+  merges those changes into the edit for you to review before accepting.
+  Where both changed the same lines, it shows them and changes nothing.
+- Read Quarto, R Markdown, and Word papers on the Overview, **Tables &
+  figures**, **Flow**, and **Checks**. A Quarto or R Markdown chunk that
+  makes a table or figure is its script, and a render older than its source
+  puts its tables and figures behind. A picture in a Word paper is matched to
+  the file that made it by its bytes, and an outdated copy is marked **Older
+  than its file**. Word's tracked changes and comments appear under **Since
+  your last visit**.
+- Add **Paper and Code Check** to the review gallery. It takes the paper and
+  the code folder, ties each table and figure to the script that writes it,
+  and compares the paper's notes and text with the code: the sample, standard
+  errors and clustering, fixed effects and controls, variable definitions,
+  the estimator, weights, and the number of observations. The report starts
+  with a coverage table that marks every link a model made, and each finding
+  quotes both the paper and the code, with the file and line.
+- Let conversations respond at the same time. Each conversation runs one
+  response at a time, on any provider, and no longer waits for another
+  conversation or an automation. Stop, approvals, and **All activity** follow
+  each conversation, and an automation's step holds only its own
+  conversation.
+- Start an automation when something happens in a project: after a build or a
+  run, when files matching a pattern change, or when **Check GitHub**, **Check
+  for updates**, or **Pull** brings new commits. Events close together start
+  one run, and its steps read what happened as `{{input:event}}`.
+- Search conversation messages with Command/Ctrl+K. **Messages** results show
+  your messages and the assistant's answers around the phrase, with who wrote
+  them, the conversation, its project, and the date. Opening one scrolls the
+  conversation to that message.
+- Open Stata (`.dta`) files in **Files** with their variables, value labels,
+  and pages of rows, and Parquet files with their columns, without loading the
+  data. The assistant's file tool, **Ask about this**, and `@` mentions in Ask
+  get a data file's dictionary instead of its rows.
+- Add `pipeline-cli project status`, `checks`, and `map`, which print what a
+  project's Overview reads from a folder, with no Pipeline data needed.
+  `checks` exits with status 3 when a check needs a look, so a CI job can fail
+  on it.
 
 ## 1.7.1 — 2026-12-03
 

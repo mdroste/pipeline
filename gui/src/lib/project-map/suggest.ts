@@ -24,7 +24,7 @@ export interface Suggestion {
   files: string[];
 }
 
-export type MentionKind = "section" | "exhibit" | "script" | "file";
+export type MentionKind = "section" | "exhibit" | "script" | "file" | "data";
 export interface Mention {
   id: string;
   kind: MentionKind;
@@ -93,12 +93,25 @@ export function suggestions({
     const section = map.sections.find(
       (item) => item.path === broken.path && item.line <= broken.line,
     );
-    found.push({
-      id: `reference-${broken.label}`,
-      title: `Fix the undefined reference${section ? ` in ${section.number ? `${section.number} ` : ""}${section.title}` : ""}`,
-      prompt: `${broken.path}, line ${broken.line}, refers to the label “${broken.label}”, which no \\label defines.${broken.closest ? ` The closest label is “${broken.closest}”${broken.closestPath ? ` (${broken.closestPath}:${broken.closestLine})` : ""}.` : ""} Propose the fix. ${ANSWER}`,
-      files: [broken.path],
-    });
+    const where = section
+      ? ` in ${section.number ? `${section.number} ` : ""}${section.title}`
+      : "";
+    const format = map.paper?.format || "tex";
+    found.push(
+      format === "word"
+        ? {
+            id: `reference-${broken.label}`,
+            title: `Fix the broken cross-reference${where}`,
+            prompt: `Paragraph ${broken.line} of ${broken.path} has a cross-reference whose target is gone: “${broken.snippet}”. Say which caption, heading or bookmark it should point at. Do not edit the document. ${ANSWER}`,
+            files: [broken.path],
+          }
+        : {
+            id: `reference-${broken.label}`,
+            title: `Fix the undefined reference${where}`,
+            prompt: `${broken.path}, line ${broken.line}, refers to the label “${broken.label}”, which no ${format === "tex" ? "\\label" : "label in the paper"} defines.${broken.closest ? ` The closest label is “${broken.closest}”${broken.closestPath ? ` (${broken.closestPath}:${broken.closestLine})` : ""}.` : ""} Propose the fix. ${ANSWER}`,
+            files: [broken.path],
+          },
+    );
   }
   const reread = theory.find((row) => row.reread.length > 0);
   if (reread)
@@ -169,7 +182,25 @@ export function mentions(map: ProjectMap | null): Mention[] {
       hint: path,
       action: openFile(path),
     });
+  for (const path of dataFiles(map))
+    found.push({
+      id: `data:${path}`,
+      kind: "data",
+      label: fileName(path),
+      hint: path,
+      action: openFile(path),
+    });
   return found;
+}
+
+/** Stata and Parquet files: attaching one gives its dictionary, not its rows. */
+const DICTIONARY_FILE = /\.(dta|parquet)$/i;
+/** The data files the scripts read or write, as the map's data lane shows. */
+function dataFiles(map: ProjectMap): string[] {
+  const paths = map.scripts.flatMap((script) =>
+    [...script.reads, ...script.writes].map((link) => link.path),
+  );
+  return [...new Set(paths.filter((path) => DICTIONARY_FILE.test(path)))];
 }
 
 /** Mentions whose label starts with or contains every typed word. */
@@ -234,6 +265,23 @@ export function resolveMention(
         files: [script.path],
       };
     }
+  }
+  if (kind === "data") {
+    const readers = map.scripts.filter((script) =>
+      script.reads.some((link) => link.path === id),
+    );
+    const writers = map.scripts.filter((script) =>
+      script.writes.some((link) => link.path === id),
+    );
+    const names = (scripts: typeof readers) =>
+      scripts
+        .slice(0, 6)
+        .map((script) => script.path)
+        .join(", ");
+    return {
+      text: `${id}: a data file${readers.length ? `, read by ${names(readers)}` : ""}${writers.length ? `, written by ${names(writers)}` : ""}. Pipeline attaches its dictionary when it can read the file: variables, labels, types and the row count, without rows.`,
+      files: [id],
+    };
   }
   return { text: `${mention.hint}.`, files: [id] };
 }

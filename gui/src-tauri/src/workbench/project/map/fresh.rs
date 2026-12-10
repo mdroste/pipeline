@@ -15,7 +15,8 @@ const ONE_RUN_MS: u64 = 6 * 60 * 60 * 1_000;
 
 fn severity(state: &str) -> u8 {
     match state {
-        "missing" => 6,
+        "missing" => 7,
+        "older_copy" => 6,
         "behind_script" => 5,
         "behind_data" => 4,
         "not_in_code" => 3,
@@ -184,6 +185,22 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                     .push(script);
             }
         }
+        // What a chunk makes is as new as the paper's last render, and depends
+        // on every file of the paper that runs code: chunks share one session.
+        let paper_files: Vec<&str> = map
+            .paper
+            .iter()
+            .flat_map(|paper| paper.files.iter().map(String::as_str))
+            .collect();
+        let rendered = map
+            .paper
+            .as_ref()
+            .and_then(|paper| paper.rendered.as_deref());
+        let paper_scripts: Vec<&str> = paper_files
+            .iter()
+            .copied()
+            .filter(|path| times.scripts.contains_key(path))
+            .collect();
         for exhibit in &map.exhibits {
             // A table typed into the paper has no file to compare.
             let mut worst = Freshness {
@@ -202,6 +219,34 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                         because: Some(file.path.clone()),
                         ..Freshness::default()
                     }
+                } else if file.copy.as_deref() == Some("older") {
+                    // The picture in the paper is named for this file, and
+                    // its bytes are not the file's. Nothing says when it was
+                    // pasted, so there is no time to give for it.
+                    Freshness {
+                        state: "older_copy".into(),
+                        because: Some(file.path.clone()),
+                        because_ms: times.at(&file.path).map(|time| time.content_ms()),
+                        ..Freshness::default()
+                    }
+                } else if file
+                    .producers
+                    .first()
+                    .is_some_and(|producer| producer.matched == "chunk")
+                {
+                    // The figure the render left, else the render itself.
+                    let made = if paper_files.contains(&file.path.as_str()) {
+                        rendered
+                    } else {
+                        Some(file.path.as_str())
+                    };
+                    match made {
+                        Some(made) => times.file(made, &paper_scripts),
+                        None => Freshness {
+                            state: "unknown".into(),
+                            ..Freshness::default()
+                        },
+                    }
                 } else if file.producers.is_empty() {
                     Freshness {
                         state: "not_in_code".into(),
@@ -215,6 +260,16 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                         .map(|producer| producer.script.as_str())
                         .collect();
                     times.file(&file.path, &producers)
+                };
+                // A picture Word stored in another form may be an older copy:
+                // the file being current says nothing of the copy.
+                let state = if file.copy.as_deref() == Some("named") && state.state == "current" {
+                    Freshness {
+                        state: "unknown".into(),
+                        ..state
+                    }
+                } else {
+                    state
                 };
                 if severity(&state.state) > severity(&worst.state)
                     || (worst.written_ms.is_none() && state.state == worst.state)

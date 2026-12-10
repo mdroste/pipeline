@@ -9,7 +9,7 @@ import {
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { isMessage, TRANSCRIPT_WINDOW } from "../lib/workspaceTranscript";
+import { shownMessages, TRANSCRIPT_WINDOW } from "../lib/workspaceTranscript";
 
 export default function useWorkspaceTranscript(
   snapshot: ConversationSnapshot | null,
@@ -22,8 +22,8 @@ export default function useWorkspaceTranscript(
   const current = useRef(snapshot);
   current.current = snapshot;
   const allRenderedItems = useMemo(
-    () => snapshot?.items.filter(isMessage) ?? [],
-    [snapshot?.items],
+    () => shownMessages(snapshot?.items ?? [], snapshot?.turns ?? []),
+    [snapshot?.items, snapshot?.turns],
   );
   const maximumPage = Math.max(
     0,

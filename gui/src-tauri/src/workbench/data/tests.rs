@@ -1,7 +1,8 @@
 //! Format readers and catalog capture. Stata and Excel fixtures are built in
 //! the submodules as bytes, so the tests need neither Stata nor Excel.
 mod excel;
-mod stata;
+pub(crate) mod parquet;
+pub(crate) mod stata;
 
 use super::*;
 use crate::workbench::store::{CreateWorkspaceRequest, Store};

@@ -8,6 +8,7 @@ pub(super) struct Device {
     pub(super) store: Store,
 }
 impl Device {
+    /// One of the researcher's own computers, joining whatever the folder holds.
     pub(super) fn new(folder: &Path, name: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::open_at(&temp.path().join("library")).unwrap();
@@ -17,6 +18,7 @@ impl Device {
                 folder: Some(folder.to_string_lossy().into_owned()),
                 device_name: name.into(),
                 enabled: true,
+                join_existing: true,
             },
         )
         .unwrap();
@@ -330,6 +332,7 @@ fn paused_or_missing_folder_does_not_publish_or_replace_data() {
             folder: None,
             device_name: "A".into(),
             enabled: false,
+            join_existing: false,
         },
     )
     .unwrap();
@@ -343,6 +346,7 @@ fn paused_or_missing_folder_does_not_publish_or_replace_data() {
             folder: None,
             device_name: "A".into(),
             enabled: true,
+            join_existing: false,
         },
     )
     .unwrap();

@@ -190,26 +190,56 @@ pub(super) fn builtin_stock(id: &str) -> Option<ProfileData> {
     }
 }
 
-/// Display names built-ins shipped under before a rename that kept their ID.
-const FORMER_STOCK_NAMES: &[(&str, &str)] = &[(DECLAUDE_ID, "Declaude")];
+/// Text built-ins shipped with before a rename that kept their ID, and the
+/// text that replaced it. Declaude became Deslopify in its name, prompts, and
+/// orientation schema; no migration rewrites a saved copy, so an untouched one
+/// from 1.7.1 or earlier still says Declaude. The former text must not occur
+/// in the current definition, or a stock copy would stop matching.
+const FORMER_STOCK_TEXT: &[(&str, &str, &str)] = &[(DECLAUDE_ID, "Declaude", "Deslopify")];
+
+/// `text` as built-in `id` ships it now.
+fn with_current_text(id: &str, text: &str) -> String {
+    let mut text = text.to_string();
+    for &(former_id, former, current) in FORMER_STOCK_TEXT {
+        if former_id == id {
+            text = text.replace(former, current);
+        }
+    }
+    text
+}
+
+/// Bring every string value of a saved built-in to its current text. Object
+/// keys are field and property names, not shipped text, and stay as they are.
+fn update_former_text(id: &str, value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => *text = with_current_text(id, text),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                update_former_text(id, item);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for field in fields.values_mut() {
+                update_former_text(id, field);
+            }
+        }
+        _ => {}
+    }
+}
 
 /// Whether `name` is, or was, the shipped display name of built-in `id`.
 fn is_stock_name(id: &str, name: &str, stock: &ProfileData) -> bool {
-    name == stock.name
-        || FORMER_STOCK_NAMES
-            .iter()
-            .any(|&(former_id, former)| former_id == id && former == name)
+    with_current_text(id, name) == stock.name
 }
 
 /// Whether a saved copy of built-in `id` is its shipped definition, allowing
-/// for a display name it shipped under before.
+/// for text it shipped with before a rename.
 pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData) -> bool {
-    let mut profile = profile.clone();
-    if is_stock_name(id, &profile.name, stock) {
-        profile.name = stock.name.clone();
-    }
-    match (serde_json::to_value(&profile), serde_json::to_value(stock)) {
-        (Ok(saved), Ok(stock)) => saved == stock,
+    match (serde_json::to_value(profile), serde_json::to_value(stock)) {
+        (Ok(mut saved), Ok(stock)) => {
+            update_former_text(id, &mut saved);
+            saved == stock
+        }
         _ => false,
     }
 }

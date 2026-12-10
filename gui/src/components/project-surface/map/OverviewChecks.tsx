@@ -158,8 +158,8 @@ export function OverviewFolder({
       </ul>
       {!map.paper && (
         <p className="overview-meta">
-          No LaTeX paper was found in this folder, so there is no outline and no
-          list of tables and figures yet.
+          No paper was found in this folder, in LaTeX, Quarto, R Markdown or
+          Word, so there is no outline and no list of tables and figures yet.
         </p>
       )}
     </section>

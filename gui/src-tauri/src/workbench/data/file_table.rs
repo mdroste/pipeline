@@ -1,12 +1,13 @@
 //! Paged tables over a live workbook, for the file viewer. CSV and TSV files can
 //! be any size, so `delimited_table` streams them instead of reading them here.
-//! Stata files are usually too large to page, so the viewer does not show them.
+//! Stata files are read by offset in `dta::live`, and return the same table.
 //! Captured datasets keep `catalog::preview_rows`; this retains nothing.
 use super::delimited_table::TablePreview;
 use super::profile::{MissingCell, Window};
 use super::xlsx;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::io::Read;
 
 const TABLE_ROWS: usize = 200;
@@ -24,6 +25,10 @@ pub struct FileTable {
     pub sheets: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing_codes: Vec<MissingCell>,
+    /// For a Stata file: column, then stored value or missing code, then the
+    /// label the file gives it. Only values on this page are listed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub value_labels: BTreeMap<usize, BTreeMap<String, String>>,
     /// Set for a streamed file, where `total_rows` is the rows read so far.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<TablePreview>,
@@ -43,6 +48,7 @@ fn table(
         sheet,
         sheets,
         missing_codes: window.missing_codes,
+        value_labels: BTreeMap::new(),
         preview: None,
     }
 }

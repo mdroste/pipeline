@@ -98,7 +98,7 @@ it("previews a package with the selected kinds and all papers, never conversatio
   ).toBeInTheDocument();
 });
 
-function mockPackage() {
+function mockPackage(importedInto: string[] = []) {
   mocks.open.mockResolvedValue("/tmp/coauthor.pwex");
   mocks.inspectProjectExchange.mockResolvedValue({
     path: "/tmp/coauthor.pwex",
@@ -114,6 +114,7 @@ function mockPackage() {
     externalReferences: 0,
     limitations: [],
     ownExport: false,
+    importedInto,
   });
 }
 
@@ -123,6 +124,7 @@ it("defaults an import to a new separate project and records conflicts for revie
     targetWorkspaceId: null,
     new: 2,
     identical: 0,
+    updated: 0,
     remapped: 0,
     conflicts: [],
     decisions: [],
@@ -134,6 +136,7 @@ it("defaults an import to a new separate project and records conflicts for revie
     workspaceId: "ws2",
     new: 2,
     identical: 0,
+    updated: 0,
     remapped: 0,
     conflicts: 0,
     blobs: 0,
@@ -165,6 +168,68 @@ it("defaults an import to a new separate project and records conflicts for revie
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Imported 2 new object(s)",
   );
+});
+
+it("merges by default a package from a sender this project imported before", async () => {
+  mockPackage(["ws"]);
+  mocks.previewProjectExchangeImport.mockResolvedValue({
+    targetWorkspaceId: "ws",
+    new: 0,
+    identical: 1,
+    updated: 1,
+    remapped: 0,
+    conflicts: [],
+    decisions: [],
+    blobCount: 0,
+    limitations: [],
+  });
+  mocks.importProjectExchange.mockResolvedValue({
+    importId: "i",
+    workspaceId: "ws",
+    new: 0,
+    identical: 1,
+    updated: 1,
+    remapped: 0,
+    conflicts: 0,
+    blobs: 0,
+    limitations: [],
+  });
+  render(<WorkspaceExchangePanel {...props()} />);
+  fireEvent.click(await screen.findByText("Inspect package…"));
+  await screen.findByText("Preview import");
+  expect(screen.getByLabelText("Import target")).toHaveValue(
+    "existingWorkspace",
+  );
+  expect(screen.getByText(/merges into it by default/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("New project name")).toBeNull();
+  fireEvent.click(screen.getByText("Preview import"));
+  await waitFor(() =>
+    expect(mocks.previewProjectExchangeImport).toHaveBeenCalledWith(
+      "/tmp/coauthor.pwex",
+      { kind: "existingWorkspace", workspaceId: "ws" },
+    ),
+  );
+  await screen.findByText(/1 updated \(changed only by the sender\)/);
+  fireEvent.click(screen.getByText("Import"));
+  await waitFor(() =>
+    expect(mocks.importProjectExchange).toHaveBeenCalledWith(
+      "/tmp/coauthor.pwex",
+      { kind: "existingWorkspace", workspaceId: "ws" },
+      expect.any(String),
+    ),
+  );
+  expect(await screen.findByRole("status")).toHaveTextContent("1 updated");
+});
+
+it("keeps a new project the default when another project imported from the sender", async () => {
+  mockPackage(["other"]);
+  render(<WorkspaceExchangePanel {...props()} />);
+  fireEvent.click(await screen.findByText("Inspect package…"));
+  await screen.findByText("Preview import");
+  expect(screen.getByLabelText("Import target")).toHaveValue("newWorkspace");
+  expect(
+    screen.getByText(/Another project imported from the same sender/),
+  ).toBeInTheDocument();
 });
 
 it("resolves an open conflict either way through the client", async () => {
@@ -404,6 +469,7 @@ it("imports only into the target that was previewed", async () => {
     targetWorkspaceId: null,
     new: 2,
     identical: 0,
+    updated: 0,
     remapped: 0,
     conflicts: [],
     decisions: [],

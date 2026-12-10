@@ -2,6 +2,8 @@
 
 pub(crate) mod account;
 pub(crate) mod bridge_events;
+#[cfg(test)]
+mod conversation_servers_tests;
 pub(crate) mod requests;
 
 // Include the generated Tauri registration macros with the public handlers.
@@ -10,22 +12,100 @@ pub(crate) use requests::refuse_unsupported_request;
 pub(crate) use requests::validate_pending_request;
 #[cfg(test)]
 pub(crate) use requests::{claim_pending_request, validate_server_response};
-use requests::{clear_pending, record_pending, remove_pending};
+use requests::{clear_pending, has_pending, record_pending, remove_pending};
 
 use super::{
-    active_turn_state, announce_active_turn, close_active_connection, complete_active_turn,
-    has_saved_chat_approval, run_store, spawn_title_generation, stop_connection_tools, submit_turn,
-    turn_has_live_owner, turn_setup_in_progress, with_session, RuntimeCommandError,
+    announce_active_turn, close_active_connection, complete_active_turn, has_saved_chat_approval,
+    run_store, spawn_title_generation, stop_connection_tools, submit_turn, turn_has_live_owner,
+    turn_in_setup, turn_origin, turns, turns_on_connection, with_session, RuntimeCommandError,
     SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::store::{ReconcileResult, WorkbenchError, WorkbenchResult};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use tauri::Emitter;
 
-static EVENT_BRIDGE_EPOCH: AtomicU64 = AtomicU64::new(0);
+/// The connections with a live event bridge. Each conversation's App Server has
+/// its own bridge, and one ending leaves the others running.
+static EVENT_BRIDGES: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
+
+fn event_bridges() -> MutexGuard<'static, HashSet<u64>> {
+    EVENT_BRIDGES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+fn bridge_live(epoch: u64) -> bool {
+    event_bridges().contains(&epoch)
+}
+
+/// Retires a connection's bridge when its event loop ends on any path.
+struct Bridge(u64);
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        event_bridges().remove(&self.0);
+    }
+}
+
+/// How long a conversation's App Server may sit unused before it is stopped.
+const IDLE_APP_SERVER: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Checks every half minute for conversations whose App Server sits unused.
+fn start_idle_reaper() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        tokio::spawn(async {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                interval.tick().await;
+                stop_idle_app_servers(
+                    crate::workbench::codex::supervisor_manager(),
+                    IDLE_APP_SERVER,
+                )
+                .await;
+            }
+        });
+    });
+}
+
+/// Stops each conversation's App Server that has had no turn, no request
+/// waiting and no other use for `idle`. Its bridge is retired first, so a
+/// deliberate stop is never reported as a lost connection.
+pub(crate) async fn stop_idle_app_servers(
+    manager: &crate::workbench::codex::SupervisorManager,
+    idle: std::time::Duration,
+) -> usize {
+    let retired = manager.take_idle(idle, |session, epoch| {
+        turns().get(session).is_some() || has_pending(epoch)
+    });
+    for supervisor in &retired {
+        let epoch = supervisor.status().epoch;
+        event_bridges().remove(&epoch);
+        clear_pending(epoch);
+        supervisor.shutdown().await;
+    }
+    retired.len()
+}
+
+/// The connection running this thread's turn: its own conversation's.
+async fn thread_supervisor(
+    thread_id: &str,
+) -> Option<Arc<crate::workbench::codex::AppServerSupervisor>> {
+    let epoch = {
+        let turns = turns();
+        turns
+            .session_for_thread(thread_id)
+            .and_then(|session| turns.get(session))
+            .and_then(|state| state.epoch)
+    }?;
+    crate::workbench::codex::supervisor_manager()
+        .for_epoch(epoch)
+        .await
+}
 pub(crate) use bridge_events::BridgeEvents;
 
 pub(crate) async fn reconcile_workspace_roots(
@@ -45,21 +125,10 @@ pub(crate) async fn codex_interrupt_turn(
     thread_id: String,
     turn_id: String,
 ) -> Result<(), crate::workbench::codex::RequestError> {
-    {
-        let state = active_turn_state()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if state.thread_id.as_deref() == Some(&thread_id)
-            && state.turn_id.as_deref() == Some(&turn_id)
-            && state
-                .owner
-                .as_ref()
-                .is_some_and(|owner| owner.origin == TurnOrigin::Automation)
-        {
-            return Err(crate::workbench::codex::RequestError::invalid(
-                "Stop this turn from its automation.",
-            ));
-        }
+    if turn_origin(&thread_id, &turn_id) == Some(TurnOrigin::Automation) {
+        return Err(crate::workbench::codex::RequestError::invalid(
+            "Stop this turn from its automation.",
+        ));
     }
     interrupt_runtime_turn(thread_id, turn_id).await
 }
@@ -81,11 +150,14 @@ pub(crate) async fn interrupt_runtime_turn(
         .await;
         return result;
     }
-    let result = crate::workbench::codex::supervisor_manager()
-        .connect()
-        .await?
-        .interrupt_turn(&thread_id, &turn_id)
-        .await;
+    // The turn is stopped on its own conversation's connection. No other
+    // conversation's turn, tools or local jobs are touched.
+    let result = match thread_supervisor(&thread_id).await {
+        Some(supervisor) => supervisor.interrupt_turn(&thread_id, &turn_id).await,
+        None => Err(crate::workbench::codex::RequestError::invalid(
+            "This response is no longer running",
+        )),
+    };
     let cancellation_thread = thread_id.clone();
     let cancellation_turn = turn_id.clone();
     let _ = run_store(move |store| {
@@ -155,7 +227,7 @@ async fn close_retired_turns(session_id: String) -> Result<bool, RuntimeCommandE
                 continue;
             }
             for turn in store.open_provider_turns(&binding)? {
-                if turn_is_abandoned(&thread, &turn) {
+                if turn_is_abandoned(&session_id, &thread, &turn) {
                     project_interrupted(&store, &binding, &thread, turn)?;
                     closed = true;
                 }
@@ -207,7 +279,7 @@ async fn settle_abandoned_turns(
         let thread = binding.provider_thread_id.as_str();
         Ok(open
             .iter()
-            .any(|turn| turn_is_abandoned(thread, turn))
+            .any(|turn| turn_is_abandoned(&session_id, thread, turn))
             .then_some(binding))
     })
     .await?;
@@ -215,7 +287,7 @@ async fn settle_abandoned_turns(
         return Ok(false);
     };
     let native = crate::workbench::codex::supervisor_manager()
-        .connect()
+        .connect_for(&binding.session_id)
         .await
         .ok();
     if let Some(supervisor) = &native {
@@ -226,8 +298,9 @@ async fn settle_abandoned_turns(
 }
 
 /// Read after the turn list: a turn recorded during setup has its owner by now.
-fn turn_is_abandoned(thread: &str, turn: &str) -> bool {
-    !turn_setup_in_progress() && !turn_has_live_owner(thread, turn)
+/// Only this conversation's own setup counts.
+fn turn_is_abandoned(session_id: &str, thread: &str, turn: &str) -> bool {
+    !turn_in_setup(session_id) && !turn_has_live_owner(thread, turn)
 }
 
 /// Projects Codex's own ending for each open turn it still knows, then marks
@@ -241,10 +314,11 @@ pub(crate) async fn close_abandoned_turns(
         // An error means the thread is unavailable, which the next step covers.
         let _ = supervisor.reconcile_thread(&binding.id, &thread).await;
     }
+    let session = binding.session_id;
     let binding = binding.id;
     run_store(move |store| {
         for turn in store.open_provider_turns(&binding)? {
-            if !turn_is_abandoned(&thread, &turn) {
+            if !turn_is_abandoned(&session, &thread, &turn) {
                 continue;
             }
             project_interrupted(&store, &binding, &thread, turn)?;
@@ -281,9 +355,24 @@ async fn reconcile_codex_thread(
         return Ok(false);
     };
     let permission_profile = harness.permission_profile.as_str();
-    let supervisor = crate::workbench::codex::supervisor_manager()
-        .connect()
-        .await?;
+    // A conversation's App Server starts when the conversation needs it: here,
+    // when a turn's ending is not recorded yet. Opening a settled conversation
+    // starts nothing, and one already connected is reconciled as it is.
+    let manager = crate::workbench::codex::supervisor_manager();
+    let supervisor = match manager.existing_for(session_id) {
+        Some(supervisor) => supervisor,
+        None => {
+            let open_binding = binding.id.clone();
+            let unsettled =
+                run_store(move |store| Ok(!store.open_provider_turns(&open_binding)?.is_empty()))
+                    .await
+                    .map_err(RuntimeCommandError::from)?;
+            if !unsettled {
+                return Ok(false);
+            }
+            manager.connect_for(session_id).await?
+        }
+    };
     ensure_event_bridge(app.clone(), supervisor.clone());
     let root = crate::file_viewer::system_path(&root)
         .to_string_lossy()
@@ -326,10 +415,11 @@ pub(crate) fn ensure_event_bridge(
     supervisor: Arc<crate::workbench::codex::AppServerSupervisor>,
 ) {
     let epoch = supervisor.status().epoch;
-    if EVENT_BRIDGE_EPOCH.swap(epoch, Ordering::AcqRel) == epoch {
+    if !event_bridges().insert(epoch) {
         return;
     }
-    clear_pending();
+    start_idle_reaper();
+    clear_pending(epoch);
     let mut source = BridgeEvents::new(supervisor.subscribe(), supervisor.request_sink());
     let recovery = supervisor.clone();
     let recovery_app = app.clone();
@@ -337,7 +427,7 @@ pub(crate) fn ensure_event_bridge(
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
         loop {
             interval.tick().await;
-            if EVENT_BRIDGE_EPOCH.load(Ordering::Acquire) != epoch {
+            if !bridge_live(epoch) {
                 break;
             }
             if !recovery.status().connected {
@@ -351,10 +441,11 @@ pub(crate) fn ensure_event_bridge(
         }
     });
     tokio::spawn(async move {
+        let _bridge = Bridge(epoch);
         while let Some(received) = source.next().await {
             match received {
                 Ok(event) => {
-                    if EVENT_BRIDGE_EPOCH.load(Ordering::Acquire) != epoch {
+                    if !bridge_live(epoch) {
                         return;
                     }
                     // Host-owned side calls (conversation titles) run in their
@@ -486,13 +577,13 @@ pub(crate) fn ensure_event_bridge(
                             request_id,
                             ..
                         } => {
-                            remove_pending(request_id);
+                            remove_pending(epoch, request_id);
                         }
                         crate::agent_runtime::events::NormalizedEvent::ConnectionClosed {
                             epoch,
                             ..
                         } => {
-                            clear_pending();
+                            clear_pending(*epoch);
                             // Transport failure alone does not prove the native
                             // process stopped. Reap it before releasing account use.
                             supervisor.shutdown().await;
@@ -555,9 +646,9 @@ pub(crate) fn ensure_event_bridge(
     });
 }
 
-/// Stops ChatGPT conversations for an app exit: the running turn is asked to
-/// stop and given a moment to record how it ended, then App Server is stopped.
-/// A turn left open is closed as interrupted on the next launch, and a
+/// Stops ChatGPT conversations for an app exit: every running turn is asked to
+/// stop and given a moment to record how it ended, then each App Server is
+/// stopped. A turn left open is closed as interrupted on the next launch, and a
 /// connection still starting can't hold up the exit: App Server stops by itself
 /// when this process ends.
 pub(crate) async fn stop_codex_runtime() {
@@ -566,58 +657,48 @@ pub(crate) async fn stop_codex_runtime() {
 }
 
 pub(crate) async fn stop_codex(manager: &crate::workbench::codex::SupervisorManager) {
-    let Some(supervisor) = manager.current().await else {
-        return;
-    };
-    let identity = {
-        let state = active_turn_state()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        state
-            .thread_id
-            .clone()
-            .zip(state.turn_id.clone())
-            .filter(|_| state.epoch == Some(supervisor.status().epoch))
-    };
-    if let Some((thread, turn)) = identity {
-        let interrupted = tokio::time::timeout(
-            std::time::Duration::from_secs(3),
-            supervisor.interrupt_turn(&thread, &turn),
-        )
-        .await;
-        if matches!(interrupted, Ok(Ok(()))) {
-            for _ in 0..40 {
-                if !turn_has_live_owner(&thread, &turn) {
-                    break;
+    // Conversations stop side by side, so one slow connection costs the exit
+    // no more than its own few seconds.
+    let mut stopping = tokio::task::JoinSet::new();
+    for supervisor in manager.all().await {
+        for (thread, turn) in turns_on_connection(supervisor.status().epoch) {
+            let supervisor = supervisor.clone();
+            stopping.spawn(async move {
+                let interrupted = tokio::time::timeout(
+                    std::time::Duration::from_secs(3),
+                    supervisor.interrupt_turn(&thread, &turn),
+                )
+                .await;
+                if matches!(interrupted, Ok(Ok(()))) {
+                    for _ in 0..40 {
+                        if !turn_has_live_owner(&thread, &turn) {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
+            });
         }
     }
+    while stopping.join_next().await.is_some() {}
     manager.shutdown().await;
+    // Quitting is the one stop that reaches every conversation's tools.
+    crate::workbench::conversation_tools::stop_all().await;
 }
 
-/// Recover permit ownership from authoritative native state after event loss.
+/// Recover each turn's ownership on this connection from authoritative native
+/// state after event loss.
 async fn reconcile_active_turn(
     app: &tauri::AppHandle,
     supervisor: &crate::workbench::codex::AppServerSupervisor,
 ) {
     let epoch = supervisor.status().epoch;
-    let identity = {
-        let state = active_turn_state()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if state.epoch != Some(epoch) {
-            return;
-        }
-        state.thread_id.clone().zip(state.turn_id.clone())
-    };
-    let Some((thread, turn)) = identity else {
-        return;
-    };
-    // Status only: the heartbeat runs every few seconds for the whole turn,
-    // so it must not reread the conversation's items.
-    if let Ok(recent) = supervisor.recent_turns(&thread).await {
+    for (thread, turn) in turns_on_connection(epoch) {
+        // Status only: the heartbeat runs every few seconds for the whole turn,
+        // so it must not reread the conversation's items.
+        let Ok(recent) = supervisor.recent_turns(&thread).await else {
+            continue;
+        };
         if let Some(native_turn) = recovered_terminal(&recent, &turn) {
             crate::workbench::conversation_tools::report_capture(
                 app,

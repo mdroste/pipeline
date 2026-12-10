@@ -4,7 +4,7 @@ import type {
   WorkbenchEvent,
 } from "../../lib/workbench/runtimeTypes";
 
-/** Events after which the host's running turn may have changed. */
+/** Events after which the host's running turns may have changed. */
 const TURN_EVENTS = new Set([
   "activeTurnChanged",
   "turnStarted",
@@ -12,13 +12,23 @@ const TURN_EVENTS = new Set([
   "connectionClosed",
 ]);
 
+/** The running turn of one conversation, if it has one. */
+export const turnIn = (
+  turns: readonly ActiveTurn[] | null | undefined,
+  sessionId: string | null | undefined,
+) =>
+  sessionId
+    ? (turns?.find((turn) => turn.sessionId === sessionId) ?? null)
+    : null;
+
 /**
- * The app's one running turn. The host owns it, so it survives every page
- * change: a consumer reads it after subscribing to `workbench:event`, then
- * passes each event to `observeActiveTurn`. Undefined means not read yet.
+ * Every running turn, one for each busy conversation. The host owns them, so
+ * they survive every page change: a consumer reads them after subscribing to
+ * `workbench:event`, then passes each event to `observeActiveTurn`. Undefined
+ * means not read yet.
  */
-export function useActiveTurn(read: () => Promise<ActiveTurn | null>) {
-  const [activeTurn, setActiveTurn] = useState<ActiveTurn | null | undefined>(
+export function useActiveTurn(read: () => Promise<ActiveTurn[]>) {
+  const [activeTurns, setActiveTurns] = useState<ActiveTurn[] | undefined>(
     undefined,
   );
   const lastRequest = useRef(0);
@@ -26,9 +36,9 @@ export function useActiveTurn(read: () => Promise<ActiveTurn | null>) {
   /** Resolves to undefined when the host could not be asked. */
   const refreshActiveTurn = useCallback(async () => {
     const request = ++lastRequest.current;
-    let turn: ActiveTurn | null;
+    let turns: ActiveTurn[];
     try {
-      turn = (await read()) ?? null;
+      turns = (await read()) ?? [];
     } catch {
       return undefined;
     }
@@ -36,9 +46,9 @@ export function useActiveTurn(read: () => Promise<ActiveTurn | null>) {
     // applied still lands, so a caller's answer is on screen when it returns.
     if (request > lastApplied.current) {
       lastApplied.current = request;
-      setActiveTurn(turn);
+      setActiveTurns(turns);
     }
-    return turn;
+    return turns;
   }, [read]);
   const observeActiveTurn = useCallback(
     (event: WorkbenchEvent) => {
@@ -46,5 +56,5 @@ export function useActiveTurn(read: () => Promise<ActiveTurn | null>) {
     },
     [refreshActiveTurn],
   );
-  return { activeTurn, refreshActiveTurn, observeActiveTurn };
+  return { activeTurns, refreshActiveTurn, observeActiveTurn };
 }

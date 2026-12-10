@@ -401,7 +401,7 @@
       "name": "project_files"
     },
     {
-      "description": "Read a project text file up to 256 KiB and return its hash for a subsequent edit.",
+      "description": "Read a project text file up to 256 KiB and return its hash for a subsequent edit. A Stata (.dta) or Parquet (.parquet) data file of any size returns its dictionary instead: variables, labels, types and the row count, with no rows.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -514,7 +514,7 @@
       "name": "web_download"
     }
   ],
-  "fingerprint": "06d4f34e361f60ddc02f7940db8708f38f4a392a4775265e92011370b9d3df33",
+  "fingerprint": "d3a100518cd45f0f7aa5f41460b5fb8eb6e99f2e111aac31e6e2f2e4f1d2b8cc",
   "valueSources": {
     "commandDomains": "builtIn",
     "commandNetwork": "workspace",

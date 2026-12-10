@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ProjectOverview from "./ProjectOverview";
+import { resetProjectMaps } from "../../hooks/useProjectMap";
+import { projectMapFixture } from "../../../e2e/projectMapFixture";
 import type { ProjectHome } from "../../lib/projectClient";
 import type {
   Workspace,
@@ -150,11 +152,41 @@ function mount(
   return handlers;
 }
 
+/** A folder's cards appear once its first reading has settled. */
+const folderRead = () =>
+  waitFor(() =>
+    expect(screen.queryByText("Reading the project folder…")).toBeNull(),
+  );
+
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  resetProjectMaps();
 });
 afterEach(cleanup);
+
+it("waits for the folder's first reading instead of drawing a layout", async () => {
+  backend({});
+  const fallback = invoke.getMockImplementation()!;
+  let answer: (map: unknown) => void = () => {};
+  invoke.mockImplementation((command: string, args?: unknown) =>
+    command === "workbench_project_map"
+      ? new Promise((resolve) => (answer = resolve))
+      : fallback(command, args),
+  );
+  mount(home());
+  expect(screen.getByText("Reading the project folder…")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Working set" })).toBeNull();
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("workbench_project_map", {
+      workspaceId: "ws",
+    }),
+  );
+  answer(projectMapFixture().map);
+  expect(await screen.findByRole("region", { name: "Paper" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Working set" })).toBeVisible();
+  expect(screen.queryByText("Reading the project folder…")).toBeNull();
+});
 
 it("opens the named document in the requested mode and targets a specific task", async () => {
   backend({});
@@ -168,6 +200,7 @@ it("opens the named document in the requested mode and targets a specific task",
   ] as never;
   const onOpenTarget = vi.fn();
   const handlers = mount(data, { onOpenTarget });
+  await folderRead();
   fireEvent.click(
     screen.getByRole("button", { name: "Edit Minimum wage draft" }),
   );
@@ -192,6 +225,7 @@ it("stays silent about sources that fail or have nothing to report", async () =>
   await waitFor(() =>
     expect(screen.queryByText("Checking the state of the draft…")).toBeNull(),
   );
+  await folderRead();
   const draft = screen.getByRole("region", { name: "Working set" });
   expect(within(draft).getByText("Minimum wage draft")).toBeVisible();
   for (const name of [
@@ -430,6 +464,7 @@ it("keeps document rows beyond the preview reachable, including the full library
     revision: { ...original.revision!, id: `revision-${i}` },
   }));
   const handlers = mount(data);
+  await folderRead();
   expect(screen.getByText("Document 3")).toBeVisible();
   expect(screen.queryByText("Document 4")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "All documents →" }));

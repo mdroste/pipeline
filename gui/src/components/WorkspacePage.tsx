@@ -1,5 +1,6 @@
 import { appEvents } from "../lib/appEvents";
 import { providerName } from "../lib/workspaceProviders";
+import useSecondModel from "../hooks/workspace/useSecondModel";
 import type { AppRoute } from "../lib/router";
 import { useWorkspacePageController } from "../hooks/useWorkspacePageController";
 import WorkspaceMenu from "./WorkspaceMenu";
@@ -149,16 +150,26 @@ function WorkspacePage({
       actionError,
       actionNotice,
       send,
+      sendBoth,
+      liveSecond,
       resolve,
       visibleRequests,
       requestItem,
-      backgroundTurn,
+      activity,
+      backgroundNotices,
+      runningSessions,
       notice,
       warnings,
       acceptSnapshot,
       setSubmitting,
     },
-    persistence: { draft, editDraft, saveCurrentDraft, saveSelection },
+    persistence: {
+      draft,
+      editDraft,
+      saveCurrentDraft,
+      saveSelection,
+      saveSecondModel,
+    },
     context: { contextBusy, setContextBusy, contextBusyRef },
     mutations: {
       moveTarget,
@@ -195,6 +206,15 @@ function WorkspacePage({
     entrySurface,
     newProjectRequest,
     onNewProjectRequestHandled,
+  });
+  const secondModel = useSecondModel({
+    sessionId,
+    snapshot,
+    runtime,
+    live: liveSecond,
+    send,
+    sendBoth,
+    saveSecondModel,
   });
   const [conversationFirst, setConversationFirst] = useState(0);
   const [automationFilesFor, setAutomationFilesFor] = useState<string | null>(
@@ -337,9 +357,9 @@ function WorkspacePage({
     () =>
       listedSessions(sessions, [
         openStarted ? sessionId : null,
-        backgroundTurn?.sessionId,
+        ...activity.map((item) => item.sessionId),
       ]),
-    [sessions, openStarted, sessionId, backgroundTurn?.sessionId],
+    [sessions, openStarted, sessionId, activity],
   );
   const projectSessions = useMemo(
     () =>
@@ -423,7 +443,7 @@ function WorkspacePage({
         onSelectSession={(id) => void selectSession(id).catch(reportError)}
         onCreateSession={() => void createSession().catch(reportError)}
         conversationActions={conversationActions}
-        background={backgroundTurn}
+        background={activity}
       />
     ) : null;
   return (
@@ -440,7 +460,7 @@ function WorkspacePage({
             onLoadOlderSessions={() => void loadOlderSessions()}
             sessionId={sessionId}
             chatOpen={surface === "chat"}
-            background={backgroundTurn}
+            background={activity}
             disabled={contextBusy || harnessEditor}
             onNavigate={(view) => {
               dismissRail();
@@ -505,7 +525,8 @@ function WorkspacePage({
           onTools={workspaceId ? () => setToolPickerOpen(true) : undefined}
           toolsDisabled={contextBusy || harnessEditor}
           attentionCount={
-            visibleRequests.length + (backgroundTurn?.waiting ?? 0)
+            visibleRequests.length +
+            backgroundNotices.reduce((count, item) => count + item.waiting, 0)
           }
           active={Boolean(active) || submitting}
           onStop={active ? () => void stopCurrent() : undefined}
@@ -673,7 +694,22 @@ function WorkspacePage({
               }
             }}
           >
-            <header className="workspace-chat-header workspace-chat-header-minimal workspace-chat-header-tabs">
+            <header className="workspace-chat-header workspace-chat-header-tabs">
+              <button
+                type="button"
+                className="workspace-conversation-browser"
+                aria-label="Browse conversations"
+                title="Browse and search conversations"
+                disabled={contextBusy || harnessEditor}
+                onClick={() =>
+                  appEvents.emit("open-search", { kind: "Conversations" })
+                }
+              >
+                <Icon name="assistant" className="h-4 w-4" />
+                <span>Conversations</span>
+                <Icon name="chevron-down" className="h-3 w-3" />
+              </button>
+              <span className="workspace-conversation-header-space" />
               {/* The tabs name the conversation on screen. */}
               <div className="sr-only">
                 {workspaceId ? (
@@ -682,48 +718,18 @@ function WorkspacePage({
                   <h1>{snapshot?.session.title ?? DEFAULT_TITLE}</h1>
                 )}
                 {(active || submitting) && (
-                  <p role="status">{providerName(runtime)} is working…</p>
+                  <p role="status">
+                    {(liveSecond && secondModel.view?.name) ||
+                      providerName(runtime)}{" "}
+                    is working…
+                  </p>
                 )}
               </div>
-              {conversationTabs.tabs.length > 0 ? (
-                <ConversationTabs
-                  tabs={conversationTabs.tabs}
-                  active={sessionId}
-                  working={Boolean(active) || submitting}
-                  disabled={contextBusy || harnessEditor}
-                  onSelect={(id) => {
-                    if (id !== sessionId)
-                      void selectSession(id).catch(reportError);
-                  }}
-                  onClose={closeTab}
-                  onMove={conversationTabs.move}
-                  conversationItems={(id) => {
-                    const session = paneSessions.find(
-                      (candidate) => candidate.id === id,
-                    );
-                    return (
-                      session && (
-                        <ConversationMenuItems
-                          session={session}
-                          onShowAutomationFiles={() =>
-                            setAutomationFilesFor(id)
-                          }
-                          {...conversationActions(session)}
-                        />
-                      )
-                    );
-                  }}
-                />
-              ) : (
-                <span className="workspace-conversation-tabs-empty">
-                  {snapshot?.session.title ?? DEFAULT_TITLE}
-                </span>
-              )}
               {workspaceId && (
-                <IconButton
-                  label="New conversation"
-                  size="sm"
-                  tooltipSide="bottom"
+                <button
+                  type="button"
+                  className="workspace-conversation-new"
+                  aria-label="New conversation"
                   disabled={contextBusy || harnessEditor}
                   onClick={() =>
                     void createSession().catch((cause) =>
@@ -731,8 +737,9 @@ function WorkspacePage({
                     )
                   }
                 >
-                  <Icon name="plus" />
-                </IconButton>
+                  <Icon name="plus" className="h-3.5 w-3.5" />
+                  <span>New</span>
+                </button>
               )}
               <IconButton
                 label="Conversation files"
@@ -811,6 +818,41 @@ function WorkspacePage({
                   </MenuItem>
                 )}
               </WorkspaceMenu>
+              {conversationTabs.tabs.length > 0 ? (
+                <ConversationTabs
+                  tabs={conversationTabs.tabs}
+                  active={sessionId}
+                  working={Boolean(active) || submitting}
+                  running={runningSessions}
+                  disabled={contextBusy || harnessEditor}
+                  onSelect={(id) => {
+                    if (id !== sessionId)
+                      void selectSession(id).catch(reportError);
+                  }}
+                  onClose={closeTab}
+                  onMove={conversationTabs.move}
+                  conversationItems={(id) => {
+                    const session = paneSessions.find(
+                      (candidate) => candidate.id === id,
+                    );
+                    return (
+                      session && (
+                        <ConversationMenuItems
+                          session={session}
+                          onShowAutomationFiles={() =>
+                            setAutomationFilesFor(id)
+                          }
+                          {...conversationActions(session)}
+                        />
+                      )
+                    );
+                  }}
+                />
+              ) : (
+                <span className="workspace-conversation-tabs-empty">
+                  {snapshot?.session.title ?? DEFAULT_TITLE}
+                </span>
+              )}
             </header>
             {/* The brief heads the conversation only when the chat stands
               alone; beside the overview it would repeat what is on screen. */}
@@ -824,6 +866,7 @@ function WorkspacePage({
             )}
             <WorkspaceConversationView
               assistantName={providerName(runtime)}
+              second={secondModel.view}
               header={null}
               onOpenFile={openArtifacts}
               dropState={dropState}
@@ -898,6 +941,8 @@ function WorkspacePage({
                   setModel={setModel}
                   setEffort={setEffort}
                   saveSelection={saveSelection}
+                  second={secondModel.setting}
+                  onSecondChange={secondModel.change}
                 />
               }
               composerSetup={
@@ -951,7 +996,7 @@ function WorkspacePage({
               submitting={submitting}
               contextBusy={contextBusy}
               onDraft={editDraft}
-              onSend={() => void send()}
+              onSend={secondModel.sendMessage}
               onStop={() => void stopCurrent()}
               onNewConversation={
                 sessionId
@@ -964,24 +1009,25 @@ function WorkspacePage({
               followLatestRef={followLatestRef}
               requests={
                 <>
-                  {backgroundTurn && (
+                  {backgroundNotices.map((item) => (
                     <WorkspaceBackgroundTurnNotice
-                      title={backgroundTurn.title}
-                      waiting={backgroundTurn.waiting}
+                      key={item.sessionId}
+                      title={item.title}
+                      waiting={item.waiting}
                       onOpen={() =>
                         onOpenConversation
-                          ? onOpenConversation(backgroundTurn.sessionId)
-                          : void selectSession(backgroundTurn.sessionId).catch(
-                              (cause) => setError(workbenchErrorMessage(cause)),
+                          ? onOpenConversation(item.sessionId)
+                          : void selectSession(item.sessionId).catch((cause) =>
+                              setError(workbenchErrorMessage(cause)),
                             )
                       }
                       onOpenAutomations={
-                        backgroundTurn.automated && onTasks
-                          ? () => onTasks(backgroundTurn.sessionId)
+                        item.automated && onTasks
+                          ? () => onTasks(item.sessionId)
                           : undefined
                       }
                     />
-                  )}
+                  ))}
                   {visibleRequests.map((request) => (
                     <RequestCard
                       key={`${request.epoch}:${String(request.requestId)}`}

@@ -89,6 +89,7 @@ export default function NavRail({
   onDismissRuns,
   onConfigureRuns,
   workspaceActive = false,
+  workspaceTurns,
   workspaceAttention = false,
   tasksAttention = false,
   dependenciesReady,
@@ -109,6 +110,7 @@ export default function NavRail({
   onOpenProject,
   onDependencies,
   onOpenConversations,
+  onOpenConversation,
   onOpenAutomations,
   onActivity,
 }: Props) {
@@ -417,6 +419,7 @@ export default function NavRail({
       activeRunKey={activePage === "main" ? activeRunKey : null}
       unseenRuns={unseenRuns}
       workspaceActive={workspaceActive}
+      workspaceTurns={workspaceTurns}
       workspaceAttention={workspaceAttention}
       tasksAttention={tasksAttention}
       onOpenRun={onOpenRun}
@@ -424,6 +427,7 @@ export default function NavRail({
       onDismissRuns={onDismissRuns}
       onConfigureRuns={onConfigureRuns}
       onOpenConversations={onOpenConversations}
+      onOpenConversation={onOpenConversation}
       onOpenAutomations={onOpenAutomations ?? (() => onNavigate("tasks"))}
       onActivity={onActivity}
     />

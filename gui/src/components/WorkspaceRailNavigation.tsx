@@ -56,7 +56,8 @@ export default function WorkspaceRailNavigation({
   sessionId: string | null;
   /** The conversation fills the page, so its row is the current location. */
   chatOpen: boolean;
-  background: { sessionId: string; waiting: number } | null;
+  /** Conversations other than this one with a response running. */
+  background: readonly { sessionId: string; waiting: number }[] | null;
   disabled: boolean;
   onNavigate: (destination: WorkspaceDestination) => void;
   onSelectSession: (id: string) => void;
@@ -153,11 +154,17 @@ export default function WorkspaceRailNavigation({
             disabled={disabled}
             onNavigate={onNavigate}
             conversations={
-              background ? (
+              background?.length ? (
                 <Badge
-                  kind={background.waiting ? "attention" : "running"}
+                  kind={
+                    background.some((item) => item.waiting)
+                      ? "attention"
+                      : "running"
+                  }
                   label={
-                    background.waiting ? "Needs your approval" : "Responding"
+                    background.some((item) => item.waiting)
+                      ? "Needs your approval"
+                      : "Responding"
                   }
                 />
               ) : undefined
@@ -184,7 +191,9 @@ export default function WorkspaceRailNavigation({
               <p className="nav-empty">No conversations yet.</p>
             )}
             {listed.map((session) => {
-              const running = background?.sessionId === session.id;
+              const running = background?.find(
+                (item) => item.sessionId === session.id,
+              );
               return (
                 <div
                   key={session.id}
@@ -201,9 +210,9 @@ export default function WorkspaceRailNavigation({
                     suffix={
                       running ? (
                         <Badge
-                          kind={background.waiting ? "attention" : "running"}
+                          kind={running.waiting ? "attention" : "running"}
                           label={
-                            background.waiting
+                            running.waiting
                               ? "Needs your approval"
                               : "Responding"
                           }

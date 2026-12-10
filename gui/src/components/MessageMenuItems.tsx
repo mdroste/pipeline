@@ -12,6 +12,8 @@ export type MessageMenuTarget =
       text: string;
       /** Opens the message's Remember this decision form. */
       remember?: () => void;
+      /** Asks the second model for its opinion on this answer. */
+      secondOpinion?: () => void;
     }
   | { kind: "streaming"; text: string }
   | { kind: "pending"; text: string }
@@ -52,6 +54,11 @@ export default function MessageMenuItems({
           target.kind === "message" && quote && (
             <MenuItem key="quote" onSelect={() => quote(text)}>
               Quote in reply
+            </MenuItem>
+          ),
+          target.kind === "message" && target.secondOpinion && (
+            <MenuItem key="second-opinion" onSelect={target.secondOpinion}>
+              Second opinion on this answer
             </MenuItem>
           ),
           target.kind === "message" && target.remember && (

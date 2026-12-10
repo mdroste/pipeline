@@ -5,29 +5,47 @@
 //! it never touches the store or the disk. `inspect.rs` binds it to a project.
 //! Nothing here is authoritative: each link says how it was matched, and what
 //! could not be followed is listed in `coverage`.
+//!
+//! The paper may be LaTeX (`paper.rs`), Quarto or R Markdown (`quarto.rs`,
+//! `markdown.rs`) or Word (`word.rs`, `docx.rs`, `pictures.rs`); `papers.rs`
+//! chooses which.
+//! Each reader fills the same `Document`, so what follows never asks which.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 pub mod checks;
+mod chunks;
 mod code;
+mod docx;
 mod expr;
 mod flat;
 mod fresh;
 mod inspect;
 mod join;
+mod markdown;
 mod numbers;
+mod outline;
 mod paper;
+mod papers;
 mod paths;
+mod pictures;
+mod quarto;
 mod slides;
 mod tables;
 mod tex;
 mod theory;
+mod word;
+mod yaml;
 
 #[cfg(test)]
 mod tests;
 
-pub use inspect::{dismiss, earlier_tables, inspect, inspect_checks, Built, ProjectChecksView, ProjectMapView};
+pub use inspect::{
+    dismiss, earlier_tables, inspect, inspect_checks, prepare, Built, Found, Prepared,
+    ProjectChecksView, ProjectMapView,
+};
+pub(crate) use inspect::{read_listing, GitTimes, Inputs};
 pub use tables::Grid;
 
 /// One file of the project, as listed. Nothing is read to make this.
@@ -42,18 +60,26 @@ pub struct SourceFile {
 /// in `files`, such as LaTeX's `.aux`.
 pub struct Folder<'a> {
     pub files: &'a [SourceFile],
-    pub read: &'a dyn Fn(&str) -> Option<String>,
+    /// `Sync`: the code and the paper are read on two threads.
+    pub read: &'a (dyn Fn(&str) -> Option<String> + Sync),
 }
+
+/// A file's bytes, or `None` when it is missing or too large. The map asks
+/// for a Word paper's own file and for the files that may hold the same
+/// bytes as a picture stored in it; see `read_with_bytes`.
+pub type Bytes<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
 
 /// What a caller knows from outside the folder's text.
 #[derive(Default)]
 pub struct Context {
-    /// The main TeX file, when a build configuration names one.
+    /// The paper's main file, when the project's settings or a build
+    /// configuration name one: a TeX, Quarto, R Markdown or Word file.
     pub root: Option<String>,
     /// Folders where LaTeX may have left its `.aux`, besides the root's own.
     pub aux_folders: Vec<String>,
     /// When each file last changed. Only the files `timed_paths` names are
-    /// ever asked for.
+    /// ever asked for, and Word documents, the likeliest paper among several
+    /// being the one changed last.
     pub changed: HashMap<String, Changed>,
     /// Earlier readings of generated tables, newest first.
     pub earlier_tables: HashMap<String, Vec<Grid>>,
@@ -84,12 +110,14 @@ impl Changed {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMap {
-    /// `ready`, `no_paper` (no LaTeX document found) or `empty` (no files).
+    /// `ready`, `no_paper` (no TeX, Quarto, R Markdown or Word paper found)
+    /// or `empty` (no files).
     pub state: String,
     pub paper: Option<Paper>,
     pub sections: Vec<Section>,
-    /// Which lines of which TeX file each top-level section holds, so a
-    /// changed line can be named by its section.
+    /// Which lines of which file of the paper each top-level section holds,
+    /// so a changed line can be named by its section. A Word paper's lines
+    /// are its paragraphs.
     pub extents: Vec<Extent>,
     pub exhibits: Vec<Exhibit>,
     pub scripts: Vec<Script>,
@@ -168,17 +196,41 @@ pub struct Extent {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Paper {
-    /// The main TeX file.
+    /// The main file: TeX, Quarto, R Markdown or Word.
     pub root: String,
     pub title: Option<String>,
     pub authors: Option<String>,
     pub summary: Option<String>,
     /// Words of prose, without floats, mathematics or the bibliography.
     pub words: usize,
-    /// Every TeX file the main file includes, itself first.
+    /// Every file of the paper the main file includes, itself first. A Word
+    /// paper is its one file.
     pub files: Vec<String>,
     /// Other documents in the folder that could be the paper.
     pub others: Vec<String>,
+    /// `tex`, `quarto`, `rmarkdown` or `word`. Empty in a reading kept from
+    /// before the map read other formats, which was TeX.
+    #[serde(default)]
+    pub format: String,
+    /// What the last render of a Quarto or R Markdown paper left: the PDF,
+    /// HTML or Word file it wrote, when one is in the folder.
+    #[serde(default)]
+    pub rendered: Option<String>,
+    /// A Word paper's own record of its last save.
+    #[serde(default)]
+    pub saved: Option<Saved>,
+}
+
+/// What a Word document says of its last save, from its document properties.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Saved {
+    /// When, as Word wrote it: an ISO 8601 time such as `2026-12-01T09:30:00Z`.
+    pub at: Option<String>,
+    /// Who saved it last.
+    pub by: Option<String>,
+    /// Pages when it was saved, as Word counted them.
+    pub pages: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -192,6 +244,7 @@ pub struct Section {
     pub level: u8,
     pub appendix: bool,
     pub path: String,
+    /// In a Word paper, the paragraph.
     pub line: usize,
     pub words: usize,
     /// For a subsection, the section it belongs to.
@@ -204,7 +257,8 @@ pub struct Exhibit {
     pub id: String,
     /// `figure` or `table`.
     pub kind: String,
-    /// From LaTeX's last run when there is one, else from order of appearance.
+    /// From LaTeX's last run or a Word caption when there is one, else from
+    /// order of appearance.
     pub number: Option<String>,
     pub page: Option<String>,
     pub label: Option<String>,
@@ -227,6 +281,14 @@ pub struct ExhibitFile {
     pub exists: bool,
     pub changed_ms: Option<u64>,
     pub producers: Vec<Producer>,
+    /// For a picture stored in a Word paper, how this file was matched to it:
+    /// `same` when the picture has the file's bytes; `older` when the picture
+    /// is named for the file and has its format and size in pixels but other
+    /// bytes, so it is an earlier copy; `named` when it is named for the file
+    /// but stored in another form, so the two cannot be compared. `None` for
+    /// a file the paper names, as LaTeX and Quarto do.
+    #[serde(default)]
+    pub copy: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -236,6 +298,8 @@ pub struct Producer {
     pub line: usize,
     pub statement: String,
     /// `path`, `file_name` or `pattern`: how the script's target was matched.
+    /// `chunk` for a code chunk of a Quarto or R Markdown paper that makes
+    /// the table or figure as the paper is rendered.
     #[serde(rename = "match")]
     pub matched: String,
 }
@@ -244,8 +308,9 @@ pub struct Producer {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Freshness {
-    /// `current`, `behind_script`, `behind_data`, `not_in_code`, `missing` or
-    /// `unknown`.
+    /// `current`, `behind_script`, `behind_data`, `not_in_code`, `missing`,
+    /// `older_copy` (a Word paper holds an earlier copy of the file),
+    /// `in_paper` (typed or pasted into the paper, with no file) or `unknown`.
     pub state: String,
     /// The file that changed after the exhibit was written.
     pub because: Option<String>,
@@ -297,12 +362,19 @@ pub struct BrokenReference {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Marker {
-    /// `TODO`, `FIXME` or `XXX`.
+    /// `TODO`, `FIXME` or `XXX`; in a Word paper also `COMMENT`, and
+    /// `INSERTION` or `DELETION` for a tracked change.
     pub kind: String,
     pub text: String,
     pub path: String,
     pub line: usize,
     pub section: Option<String>,
+    /// Who wrote a Word comment or made a tracked change.
+    #[serde(default)]
+    pub author: Option<String>,
+    /// When, as Word recorded it: an ISO 8601 time.
+    #[serde(default)]
+    pub date: Option<String>,
 }
 
 /// A number in the prose that equals, or used to equal, a table's cell.
@@ -354,7 +426,8 @@ pub struct FolderRole {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Numbering {
-    /// `aux` or `order`.
+    /// `aux` (LaTeX's last run), `captions` (a Word paper's captions as last
+    /// saved) or `order` (order of appearance).
     pub source: String,
     pub path: Option<String>,
 }
@@ -362,6 +435,8 @@ pub struct Numbering {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Coverage {
+    /// Files of the paper that were read: TeX, Quarto or R Markdown files,
+    /// or the one Word document.
     pub tex_files: usize,
     pub code_files: usize,
     /// False when a limit stopped the reading early.
@@ -370,6 +445,23 @@ pub struct Coverage {
     /// Plain statements of what this reading does not follow.
     pub notes: Vec<String>,
 }
+
+impl Coverage {
+    /// Add what another part of the same reading covered, as if it had been
+    /// read after this one. Each part lists at most `MAX_SKIPPED` files, and
+    /// so does the whole.
+    fn merge(&mut self, other: Coverage) {
+        self.tex_files += other.tex_files;
+        self.code_files += other.code_files;
+        self.complete &= other.complete;
+        self.skipped.extend(other.skipped);
+        self.skipped.truncate(MAX_SKIPPED);
+        self.notes.extend(other.notes);
+    }
+}
+
+/// The most skipped files a reading lists.
+const MAX_SKIPPED: usize = 50;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -384,9 +476,21 @@ const MAX_CODE_FILES: usize = 2_000;
 /// Larger text files are generated output or data, not source.
 pub(crate) const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
 
-/// Read the map. `tables` receives the grid of every generated table that was
-/// parsed, by path, so the caller can keep it for the next reading.
+/// Read the map without a byte reader, so a Word paper is not read. The
+/// second value holds the grid of every table that was parsed, by path, so
+/// the caller can keep it for the next reading.
 pub fn read(folder: &Folder<'_>, context: &Context) -> (ProjectMap, HashMap<String, Grid>) {
+    read_with_bytes(folder, None, context)
+}
+
+/// Read the map. With `bytes`, a Word paper is read too, and a picture stored
+/// in it is matched to the folder's file with the same bytes. The grids
+/// returned include the tables typed into the paper, by `path#name`.
+pub fn read_with_bytes(
+    folder: &Folder<'_>,
+    bytes: Option<Bytes<'_>>,
+    context: &Context,
+) -> (ProjectMap, HashMap<String, Grid>) {
     let mut map = ProjectMap {
         coverage: Coverage {
             complete: true,
@@ -399,8 +503,29 @@ pub fn read(folder: &Folder<'_>, context: &Context) -> (ProjectMap, HashMap<Stri
         return (map, HashMap::new());
     }
     let index = paths::Index::new(folder.files);
-    let scan = code::scan(folder, &mut map.coverage);
-    let document = paper::read(folder, &index, context, &mut map.coverage);
+    // The code and the paper are read from the same files but apart from each
+    // other, so they are read at once.
+    let (scan, document) = std::thread::scope(|scope| {
+        let scanning = scope.spawn(|| {
+            let mut coverage = Coverage {
+                complete: true,
+                ..Coverage::default()
+            };
+            (code::scan(folder, &mut coverage), coverage)
+        });
+        let mut coverage = Coverage {
+            complete: true,
+            ..Coverage::default()
+        };
+        let document = papers::read(folder, bytes, &index, context, &mut coverage);
+        let (scan, code) = scanning
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        // As if read one after the other, the code first, as before.
+        map.coverage.merge(code);
+        map.coverage.merge(coverage);
+        (scan, document)
+    });
     let mut grids = HashMap::new();
     match document {
         Some(document) => {
@@ -412,7 +537,8 @@ pub fn read(folder: &Folder<'_>, context: &Context) -> (ProjectMap, HashMap<Stri
             map.markers = document.markers.clone();
             map.exhibits = join::exhibits(&document, &scan);
             grids = tables::read_all(folder, &map.exhibits);
-            map.numbers = numbers::notes(&document, &map.exhibits, &grids, context);
+            let typed = join::typed_tables(&document, &map.exhibits, &mut grids);
+            map.numbers = numbers::notes(&document, &map.exhibits, &grids, &typed, context);
             map.paper = Some(document.paper.clone());
             map.roles.slides = document.slides.clone();
             map.roles.bibliographies = document.bibliographies.clone();
@@ -447,6 +573,12 @@ pub fn timed_paths(map: &ProjectMap) -> Vec<String> {
         paths.push(&script.path);
         paths.extend(script.reads.iter().map(|link| link.path.as_str()));
     }
+    // What a chunk makes is as new as the last render.
+    paths.extend(
+        map.paper
+            .iter()
+            .filter_map(|paper| paper.rendered.as_deref()),
+    );
     paths.sort_unstable();
     paths.dedup();
     paths.into_iter().map(str::to_owned).collect()
@@ -459,15 +591,26 @@ pub fn assess(map: &mut ProjectMap, context: &Context) {
 
 fn notes(map: &ProjectMap) -> Vec<String> {
     let mut notes = Vec::new();
+    let format = map.paper.as_ref().map_or("", |paper| paper.format.as_str());
     if map.numbering.source == "order" && !map.exhibits.is_empty() {
-        notes.push(
-            "No LaTeX run was found, so tables and figures are numbered in order of appearance."
-                .into(),
-        );
+        notes.push(match format {
+            "quarto" | "rmarkdown" => {
+                "Tables and figures are numbered in order of appearance, as a render numbers them."
+            }
+            "word" => "Tables and figures without a numbered caption are numbered in order of appearance.",
+            _ => "No LaTeX run was found, so tables and figures are numbered in order of appearance.",
+        }
+        .into());
     }
     notes.push(
         "Links come from literal paths in the code. Notebooks and paths built at run time are not followed."
             .into(),
     );
+    if format == "word" {
+        notes.push(
+            "A picture stored in the Word document is tied to the file in the folder with the same bytes, or to the file its name gives."
+                .into(),
+        );
+    }
     notes
 }

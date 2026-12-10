@@ -1,0 +1,334 @@
+{
+  "type": "profile",
+  "schema_version": 11,
+  "name": "Paper and Code Check",
+  "use_orientation": true,
+  "orientation_prompt": "",
+  "extraction": {
+    "method": "",
+    "input_mode": "document",
+    "extra_inputs": [
+      {
+        "key": "code",
+        "label": "Code folder",
+        "mode": "folder",
+        "required": true
+      }
+    ]
+  },
+  "variables": [],
+  "context_cache": { "enabled": false },
+  "parallel_context_template": "",
+  "merge": { "enabled": false, "prompt": "", "agents": [] },
+  "outputs": { "primary_step": "report", "findings_step": "check" },
+  "steps": [
+    {
+      "id": "map",
+      "label": "Map Paper and Code",
+      "kind": "analyzer",
+      "analyzer": { "id": "paper_code_map", "version": 1 },
+      "prompt": "",
+      "enabled": true,
+      "phase": "sequential",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          { "kind": "primary", "parts": ["source"] },
+          { "kind": "named_input", "key": "code", "parts": ["source"] }
+        ]
+      }
+    },
+    {
+      "id": "orient",
+      "label": "Tie Tables and Figures to Code",
+      "prompt": "",
+      "enabled": true,
+      "phase": "sequential",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          {
+            "kind": "primary",
+            "parts": ["text", "structure", "visuals", "source"]
+          },
+          { "kind": "named_input", "key": "code", "parts": ["source"] },
+          { "kind": "step", "step": "map", "parts": ["report"] }
+        ]
+      },
+      "run_if": {
+        "kind": "output_matches",
+        "step": "map",
+        "pattern": "\"orientation_needed\":\\s*true"
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["links"],
+        "properties": {
+          "links": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "One entry for each table or figure looked for, including those not tied.",
+            "items": {
+              "type": "object",
+              "required": [
+                "item_id",
+                "kind",
+                "number",
+                "caption",
+                "appendix",
+                "script",
+                "line",
+                "output_file",
+                "reason"
+              ],
+              "properties": {
+                "item_id": {
+                  "type": "string",
+                  "description": "The id from Pipeline's list, or empty for a table or figure listed here."
+                },
+                "kind": { "type": "string", "enum": ["table", "figure"] },
+                "number": {
+                  "type": "string",
+                  "description": "As printed, such as 2 or A1."
+                },
+                "caption": { "type": "string" },
+                "appendix": { "type": "boolean" },
+                "script": {
+                  "type": "string",
+                  "description": "Path relative to the code folder, or empty when no script was found."
+                },
+                "line": {
+                  "type": "integer",
+                  "description": "1-based line of the command that writes it; 0 when there is no script."
+                },
+                "output_file": { "type": "string" },
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "plan",
+      "label": "List What to Compare",
+      "kind": "analyzer",
+      "analyzer": { "id": "paper_code_plan", "version": 1 },
+      "prompt": "",
+      "enabled": true,
+      "phase": "sequential",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          { "kind": "primary", "parts": ["source"] },
+          { "kind": "named_input", "key": "code", "parts": ["source"] },
+          { "kind": "step", "step": "map", "parts": ["report"] },
+          { "kind": "step", "step": "orient", "parts": ["report"] }
+        ]
+      }
+    },
+    {
+      "id": "compare",
+      "label": "Compare with Code",
+      "prompt": "",
+      "enabled": true,
+      "phase": "parallel",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          {
+            "kind": "primary",
+            "parts": ["text", "structure", "visuals", "source"]
+          },
+          { "kind": "survey" },
+          { "kind": "named_input", "key": "code", "parts": ["source"] }
+        ]
+      },
+      "for_each": {
+        "glob": "",
+        "max": 20,
+        "artifact": { "step": "plan", "pointer": "/items" }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["item_id", "checked", "could_not_check", "findings"],
+        "properties": {
+          "item_id": { "type": "string", "minLength": 1 },
+          "checked": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Each area compared, with what matched or differed.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "could_not_check": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "required": ["what", "why"],
+              "properties": {
+                "what": { "type": "string", "minLength": 1 },
+                "why": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "findings": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "category",
+                "severity",
+                "confidence",
+                "problem",
+                "consequence",
+                "recommended_action",
+                "evidence"
+              ],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "title": { "type": "string", "minLength": 1 },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "Sample",
+                    "Standard errors and clustering",
+                    "Fixed effects and controls",
+                    "Variables and transformations",
+                    "Estimator",
+                    "Weights",
+                    "Number of observations",
+                    "Other mismatch"
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": ["high", "medium", "low"]
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": ["high", "medium", "low"]
+                },
+                "problem": { "type": "string", "minLength": 1 },
+                "consequence": { "type": "string", "minLength": 1 },
+                "recommended_action": { "type": "string", "minLength": 1 },
+                "evidence": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "required": ["evidence_type", "description", "quote"],
+                    "properties": {
+                      "evidence_type": {
+                        "type": "string",
+                        "enum": ["document", "source"]
+                      },
+                      "page": { "type": "integer" },
+                      "node_id": { "type": "string", "minLength": 1 },
+                      "source_path": { "type": "string", "minLength": 1 },
+                      "line_start": { "type": "integer" },
+                      "line_end": { "type": "integer" },
+                      "description": { "type": "string", "minLength": 1 },
+                      "quote": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "combine",
+      "label": "Combine Findings",
+      "prompt": "",
+      "enabled": true,
+      "phase": "sequential",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          { "kind": "primary", "parts": ["text", "structure", "source"] },
+          { "kind": "named_input", "key": "code", "parts": ["source"] },
+          { "kind": "step", "step": "compare", "parts": ["report"] }
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "x-pipeline-schema": "findings-v2",
+        "x-pipeline-findings-taxonomy": [
+          "Sample",
+          "Standard errors and clustering",
+          "Fixed effects and controls",
+          "Variables and transformations",
+          "Estimator",
+          "Weights",
+          "Number of observations",
+          "Other mismatch"
+        ]
+      }
+    },
+    {
+      "id": "check",
+      "label": "Check Findings",
+      "prompt": "",
+      "enabled": true,
+      "phase": "sequential",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          {
+            "kind": "primary",
+            "parts": ["text", "structure", "visuals", "source"]
+          },
+          { "kind": "named_input", "key": "code", "parts": ["source"] },
+          { "kind": "step", "step": "combine", "parts": ["report"] }
+        ]
+      },
+      "dependency_policy": { "required": ["combine"] },
+      "output_schema": {
+        "type": "object",
+        "x-pipeline-schema": "findings-v2-validation",
+        "x-pipeline-findings-taxonomy": [
+          "Sample",
+          "Standard errors and clustering",
+          "Fixed effects and controls",
+          "Variables and transformations",
+          "Estimator",
+          "Weights",
+          "Number of observations",
+          "Other mismatch"
+        ],
+        "x-pipeline-preserve-findings-from": "combine"
+      }
+    },
+    {
+      "id": "report",
+      "label": "Paper and Code Report",
+      "kind": "analyzer",
+      "analyzer": { "id": "paper_code_report", "version": 1 },
+      "prompt": "",
+      "enabled": true,
+      "phase": "sequential",
+      "tools": [],
+      "agents": [],
+      "context": {
+        "include": [
+          { "kind": "step", "step": "plan", "parts": ["report"] },
+          { "kind": "step", "step": "compare", "parts": ["report"] },
+          { "kind": "step", "step": "check", "parts": ["report"] }
+        ]
+      }
+    }
+  ]
+}

@@ -425,7 +425,7 @@ it("says plainly when a table cannot be previewed in this view", async () => {
   expect(screen.queryByText("Pipeline cannot show this type")).toBeNull();
 });
 
-it("shows a data file's size and actions without reading it", async () => {
+it("shows a data file's size and actions when it has no dictionary", async () => {
   const table = vi.fn();
   const read = vi.fn(async (path: string) =>
     file(path, {
@@ -443,12 +443,64 @@ it("shows a data file's size and actions without reading it", async () => {
     />,
   );
   expect(
-    await screen.findByText("Data files are not shown here"),
+    await screen.findByText("This data file cannot be shown here"),
   ).toBeInTheDocument();
   expect(screen.getByText("Data file · 3.0 GB")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();
   expect(screen.queryByRole("table")).toBeNull();
   expect(table).not.toHaveBeenCalled();
+});
+
+it("opens a data file on its variables, and on its size when they are unreadable", async () => {
+  const table = vi.fn();
+  const read = vi.fn(async (path: string) =>
+    file(path, {
+      kind: "data",
+      text: null,
+      mime: "application/octet-stream",
+      bytes: 3 * 1024 * 1024 * 1024,
+    }),
+  );
+  const dictionary = vi.fn(async (path: string) => {
+    if (path === "locked.parquet")
+      throw { message: "Parquet file refused: its footer is encrypted" };
+    return {
+      format: "parquet" as const,
+      rows: 3,
+      variableCount: 1,
+      variables: [{ name: "wage", storageType: "double" }],
+      valueLabels: [],
+      notes: [],
+      rowsReadable: false,
+    };
+  });
+  const adapter = { id: "data", read, table, dictionary, external: vi.fn() };
+  const view = render(
+    <FileWorkspace
+      adapter={adapter}
+      paths={[]}
+      initial={{ path: "panel.parquet" }}
+    />,
+  );
+  expect(
+    await screen.findByRole("table", { name: "Columns: panel.parquet" }),
+  ).toBeVisible();
+  expect(screen.getByText("Parquet · 3 rows · 1 column")).toBeVisible();
+  expect(screen.queryByRole("radiogroup", { name: "Show" })).toBeNull();
+  expect(table).not.toHaveBeenCalled();
+  view.unmount();
+  render(
+    <FileWorkspace
+      adapter={adapter}
+      paths={[]}
+      initial={{ path: "locked.parquet" }}
+    />,
+  );
+  expect(
+    await screen.findByText("Parquet file refused: its footer is encrypted"),
+  ).toBeVisible();
+  expect(screen.getByText("Data file · 3.0 GB")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();
 });
 
 it("loads the rest of a large text file on request", async () => {

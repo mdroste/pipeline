@@ -3,6 +3,11 @@
 //! profiles every row and keeps at most a preview window, so dictionary-only
 //! captures never hold the data in memory. Missing values are classified from
 //! their stored bit patterns and are never decoded as numbers.
+//!
+//! `live` reads the same layouts by seeking, for a file in the project folder:
+//! the header and one page of rows, with no pass over the data.
+pub(super) mod live;
+
 use super::profile::{cell_text, Profile, Window, MAX_COLUMNS, PREVIEW_COLUMNS};
 use super::{MissingCell, SourceFormat, ValueLabel, ValueLabelSet, VariableDefinition};
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
@@ -309,19 +314,31 @@ fn descriptors<R: Read>(
     }
     Ok(vars)
 }
-fn check_variables(k: u64) -> WorkbenchResult<()> {
+/// `limit` is the caller's: a capture keeps every variable in a stored record.
+fn check_variables(k: u64, limit: usize) -> WorkbenchResult<()> {
     if k == 0 {
         return Err(bad("it has no variables"));
     }
-    if k > MAX_COLUMNS as u64 {
+    if k > limit as u64 {
         return Err(WorkbenchError::invalid(format!(
-            "This Stata file has {k} variables; Pipeline catalogs at most {MAX_COLUMNS}. Save a subset with `keep` first."
+            "This Stata file has {k} variables; Pipeline catalogs at most {limit}. Save a subset with `keep` first."
         )));
     }
     Ok(())
 }
+/// The header and variable lists of either layout, read up to the first
+/// observation. `input.pos` is then where the data starts.
+fn header<R: Read>(input: &mut Input<R>, limit: usize) -> WorkbenchResult<Meta> {
+    let first = input.uint(1)? as u8;
+    match first {
+        b'<' => modern(input, limit),
+        113..=115 => legacy(input, first, limit),
+        102..=112 | 116 => Err(unsupported(u16::from(first))),
+        _ => Err(bad("it is not a Stata dataset")),
+    }
+}
 /// Releases 117–119 (the leading `<` has been read).
-fn modern<R: Read>(input: &mut Input<R>) -> WorkbenchResult<Meta> {
+fn modern<R: Read>(input: &mut Input<R>, limit: usize) -> WorkbenchResult<Meta> {
     input.expect("stata_dta><header><release>")?;
     let release = String::from_utf8(input.vec(3)?)
         .ok()
@@ -361,7 +378,7 @@ fn modern<R: Read>(input: &mut Input<R>) -> WorkbenchResult<Meta> {
     {
         return Err(bad("its section map does not match the file"));
     }
-    check_variables(k)?;
+    check_variables(k, limit)?;
     input.skip_to(map[2])?;
     input.expect("<variable_types>")?;
     let mut kinds = Vec::with_capacity(k as usize);
@@ -386,7 +403,7 @@ fn modern<R: Read>(input: &mut Input<R>) -> WorkbenchResult<Meta> {
     })
 }
 /// Releases 113–115 (the release byte has been read).
-fn legacy<R: Read>(input: &mut Input<R>, release: u8) -> WorkbenchResult<Meta> {
+fn legacy<R: Read>(input: &mut Input<R>, release: u8, limit: usize) -> WorkbenchResult<Meta> {
     let mut head = [0u8; 3];
     input.fill(&mut head)?;
     input.big = match head[0] {
@@ -401,7 +418,7 @@ fn legacy<R: Read>(input: &mut Input<R>, release: u8) -> WorkbenchResult<Meta> {
     let rows = input.uint(4)?;
     let label = input.vec(81)?;
     let timestamp = input.vec(18)?;
-    check_variables(k)?;
+    check_variables(k, limit)?;
     let mut kinds = Vec::with_capacity(k as usize);
     for code in input.vec(k)? {
         kinds.push(Kind::legacy(code).ok_or_else(|| bad("a variable type is unknown"))?);
@@ -654,13 +671,7 @@ pub(super) fn scan<R: Read>(reader: R, len: u64, start: Option<usize>) -> Workbe
         hasher: Sha256::new(),
         big: false,
     };
-    let first = input.uint(1)? as u8;
-    let meta = match first {
-        b'<' => modern(&mut input)?,
-        113..=115 => legacy(&mut input, first)?,
-        102..=112 | 116 => return Err(unsupported(u16::from(first))),
-        _ => return Err(bad("it is not a Stata dataset")),
-    };
+    let meta = header(&mut input, MAX_COLUMNS)?;
     if let Some(w) = window.as_mut() {
         w.columns = meta
             .vars

@@ -1,28 +1,94 @@
-/* Conversation tabs share the file tab styles; these fit them to the chat
-   header, which has its own height and padding. */
+/* A labeled pane toolbar above open conversations. Tab behavior is shared
+   with files; the current conversation uses the page accent and a thin rule. */
 .workspace-chat-header-tabs {
-  gap: var(--ui-space-1);
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-left: var(--ui-space-2);
+  flex-wrap: wrap;
+  gap: 0 var(--ui-space-1);
+  padding: 0 var(--ui-space-3);
+}
+.workspace-conversation-browser,
+.workspace-conversation-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  min-height: 1.75rem;
+  margin-block: 0.375rem;
+  padding: 0 var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: 500;
+}
+.workspace-conversation-browser {
+  color: var(--ui-text);
+  font-size: var(--ui-text-label);
+  font-weight: 600;
+}
+.workspace-conversation-browser:hover:not(:disabled),
+.workspace-conversation-new:hover:not(:disabled) {
+  background: var(--ui-sunken);
+  color: var(--ui-text);
+}
+.workspace-conversation-browser:focus-visible,
+.workspace-conversation-new:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.workspace-conversation-browser:disabled,
+.workspace-conversation-new:disabled {
+  opacity: 0.4;
+}
+.workspace-conversation-header-space {
+  flex: 1;
 }
 .workspace-conversation-tabs {
+  flex-basis: 100%;
+  min-height: 2.25rem;
   margin-left: 0;
   align-self: stretch;
+  border-top: 1px solid var(--ui-border);
   font-size: var(--ui-text-label);
+}
+.workspace-conversation-tabs .file-tab {
+  max-width: 19rem;
+  margin-block: 0;
+  padding: 0 0.375rem 0 0.625rem;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.workspace-conversation-tabs .file-tab[data-active="true"] {
+  border-bottom-color: var(--ui-page-accent);
+  background: var(--ui-sunken);
+  color: var(--ui-text);
 }
 .workspace-conversation-tabs .file-tab-name {
   cursor: default;
 }
+.workspace-conversation-tabs .file-tab[data-active="true"] .file-tab-name {
+  font-weight: 550;
+}
+.workspace-conversation-tabs .file-tab-close {
+  width: 1.5rem;
+  height: 1.5rem;
+}
 .workspace-conversation-tabs-empty {
-  flex: 1;
+  flex-basis: 100%;
   min-width: 0;
   overflow: hidden;
-  padding-left: var(--ui-space-2);
+  padding: 0.5rem var(--ui-space-2);
+  border-top: 1px solid var(--ui-border);
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@container (max-width: 460px) {
+  .workspace-chat-header-tabs {
+    padding-inline: var(--ui-space-2);
+  }
+  .workspace-conversation-tabs .file-tab {
+    max-width: min(19rem, 85cqw);
+  }
 }
 .workspace-chat-brief {
   overflow: hidden;

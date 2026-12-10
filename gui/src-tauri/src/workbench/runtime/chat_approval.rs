@@ -1,7 +1,8 @@
-//! Broker saved approvals only for live composer turns.
+//! Broker saved approvals only for live composer turns, each in its own
+//! conversation.
 
 use super::codex::validate_pending_request;
-use super::{active_turn_state, run_store, ResolveServerRequest, TurnOrigin};
+use super::{run_store, turns, ResolveServerRequest, TurnOrigin};
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::{chat_approval as grants, codex::RequestError};
 use serde_json::json;
@@ -23,12 +24,10 @@ fn command_grant(event: &NormalizedEvent) -> Option<CommandGrant> {
         return None;
     };
     let thread = params["threadId"].as_str()?;
-    let state = active_turn_state()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let turns = turns();
+    let state = turns.get(turns.session_for_thread(thread)?)?;
     let owner = state.owner.as_ref()?;
     if state.epoch != Some(*epoch)
-        || state.thread_id.as_deref() != Some(thread)
         || state
             .turn_id
             .as_deref()
@@ -75,8 +74,12 @@ pub(crate) async fn remember_pending(
     {
         let event = if request.method == crate::workbench::claude::approval::METHOD {
             crate::workbench::claude::approval::pending()
+                .into_iter()
+                .find(|event| {
+                    matches!(event, NormalizedEvent::ServerRequest { epoch, .. } if *epoch == request.epoch)
+                })
         } else {
-            super::codex::requests::pending_request(&request.request_id)
+            super::codex::requests::pending_request(request.epoch, &request.request_id)
         };
         let event = event.filter(|event| matches!(event,
             NormalizedEvent::ServerRequest { request_id, .. } if request_id == &request.request_id

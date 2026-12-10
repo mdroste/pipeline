@@ -78,6 +78,70 @@ it("reads nothing without a folder or while the view is hidden", async () => {
   expect(hidden.result.current.loading).toBe(false);
 });
 
+it("shows the last reading at once when a view opens again", async () => {
+  const first = renderHook(() => useProjectMap(options));
+  expect(first.result.current.pending).toBe(true);
+  await waitFor(() => expect(first.result.current.pending).toBe(false));
+  first.unmount();
+  // The next reading never arrives; the view still has the last one.
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+  const again = renderHook(() => useProjectMap({ ...options, stamp: 2 }));
+  expect(again.result.current.map?.state).toBe("ready");
+  expect(again.result.current.pending).toBe(false);
+  // A different folder starts from nothing.
+  const other = renderHook(() =>
+    useProjectMap({ ...options, workspaceId: "other" }),
+  );
+  expect(other.result.current.map).toBeNull();
+  expect(other.result.current.pending).toBe(true);
+});
+
+it("shows the reading kept on this computer when the app starts again", async () => {
+  const first = renderHook(() =>
+    useProjectMap({ ...options, withChecks: true }),
+  );
+  await waitFor(() => expect(first.result.current.checks).not.toBeNull());
+  first.unmount();
+  // A new start of the app: nothing is held in memory, and the folder's
+  // reading has not arrived yet.
+  vi.resetModules();
+  const { default: restarted } = await import("./useProjectMap");
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+  const again = renderHook(() => restarted({ ...options, withChecks: true }));
+  expect(again.result.current.map?.state).toBe("ready");
+  expect(again.result.current.checks?.checks).toEqual([]);
+  expect(again.result.current.pending).toBe(false);
+  expect(again.result.current.loading).toBe(true);
+  // The kept reading is of one folder: the project's other folder starts empty.
+  const moved = renderHook(() => restarted({ ...options, root: "/moved" }));
+  expect(moved.result.current.map).toBeNull();
+  expect(moved.result.current.pending).toBe(true);
+});
+
+it("does not hold the map back for the checks", async () => {
+  vi.mocked(invoke).mockImplementation((command) =>
+    command === "workbench_project_map"
+      ? Promise.resolve({ state: "ready" })
+      : new Promise(() => {}),
+  );
+  const { result } = renderHook(() =>
+    useProjectMap({ ...options, withChecks: true }),
+  );
+  await waitFor(() => expect(result.current.map?.state).toBe("ready"));
+  expect(result.current.pending).toBe(false);
+  expect(result.current.loading).toBe(true);
+  expect(result.current.checks).toBeNull();
+});
+
+it("is not pending for a project it will not read", () => {
+  const none = renderHook(() => useProjectMap({ ...options, root: null }));
+  const hidden = renderHook(() =>
+    useProjectMap({ ...options, enabled: false }),
+  );
+  expect(none.result.current.pending).toBe(false);
+  expect(hidden.result.current.pending).toBe(false);
+});
+
 it("keeps the last map and reports the error when a reading fails", async () => {
   const { result } = renderHook(() => useProjectMap(options));
   await waitFor(() => expect(result.current.map).not.toBeNull());

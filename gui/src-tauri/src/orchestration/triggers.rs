@@ -1,6 +1,12 @@
 use chrono::{Datelike, Duration, LocalResult, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
+mod events;
+pub use events::{
+    EventKind, EventMatch, Outcome, PendingEvent, ProjectNotice, DEFAULT_SETTLE_SECONDS,
+    MAX_SETTLE_SECONDS, MIN_SETTLE_SECONDS,
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(
     tag = "kind",
@@ -23,10 +29,23 @@ pub enum Trigger {
         minute: u32,
         weekdays: Vec<u32>,
     },
+    /// Starts when something happens in the conversation's project. Events
+    /// inside one settle window start one run.
+    Event {
+        on: EventMatch,
+        #[serde(default = "events::default_settle")]
+        settle_seconds: u64,
+    },
 }
 impl Trigger {
     pub fn validate(&self) -> Result<(), String> {
         match self {
+            Self::Event { on, settle_seconds } => {
+                if !(MIN_SETTLE_SECONDS..=MAX_SETTLE_SECONDS).contains(settle_seconds) {
+                    return Err("The wait must be between 10 seconds and one hour".into());
+                }
+                on.validate()
+            }
             Self::Once { at } if chrono::DateTime::from_timestamp(*at, 0).is_none() => {
                 Err("Invalid start time".into())
             }
@@ -58,14 +77,19 @@ impl Trigger {
             _ => Ok(()),
         }
     }
+    /// Whether starting it creates a schedule, not one run.
     pub fn recurring(&self) -> bool {
-        matches!(self, Self::Interval { .. } | Self::Calendar { .. })
+        matches!(
+            self,
+            Self::Interval { .. } | Self::Calendar { .. } | Self::Event { .. }
+        )
     }
     /// First occurrence strictly after `after`. Gaps are skipped; folds run once, earliest.
+    /// An event schedule has no time of its own: an event gives it one.
     pub fn next(&self, after: i64) -> Result<Option<i64>, String> {
         self.validate()?;
         match self {
-            Self::Now => Ok(None),
+            Self::Now | Self::Event { .. } => Ok(None),
             Self::Once { at } => Ok((*at > after).then_some(*at)),
             Self::Interval { seconds, anchor } => {
                 let interval = *seconds as i64;

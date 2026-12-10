@@ -35,6 +35,7 @@ mod notices;
 mod receipts;
 mod records;
 mod runs;
+mod schedule_events;
 mod schedules;
 mod signals;
 pub use automations::{AutomationFilters, AutomationSummary};

@@ -15,7 +15,9 @@ it("copies original Markdown, math, and code and confirms only after success", a
   const text = "## Result\n\n$x^2$\n\n```r\nx <- 1\n```";
   render(<WorkspaceMessageActions text={text} label="response" />);
   fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
-  await screen.findByText("Copied");
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent("Copied to clipboard"),
+  );
   expect(writeText).toHaveBeenCalledWith(text);
 });
 it("falls back in native webviews and restores keyboard focus", async () => {
@@ -31,7 +33,9 @@ it("falls back in native webviews and restores keyboard focus", async () => {
   );
   screen.getByLabelText("Draft").focus();
   fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
-  await screen.findByText("Copied");
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent("Copied to clipboard"),
+  );
   expect(screen.getByLabelText("Draft")).toHaveFocus();
   expect(document.querySelector("textarea")).toBeNull();
 });

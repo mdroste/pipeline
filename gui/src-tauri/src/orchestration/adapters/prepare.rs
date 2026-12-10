@@ -254,7 +254,11 @@ pub fn available(action: &Action, scope: &Scope) -> bool {
         | Action::Check { .. }
         | Action::CapturedCheck { .. }
         | Action::Deliver { .. } => {
-            crate::workbench::runtime::task_turn_available()
+            // Only the step's own conversation can be busy for it.
+            scope
+                .session_id
+                .as_deref()
+                .is_none_or(crate::workbench::runtime::task_turn_available)
                 && !scope
                     .workspace_id
                     .as_deref()

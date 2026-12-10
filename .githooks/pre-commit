@@ -1,0 +1,4 @@
+#!/bin/sh
+# Rejects a commit whose staged TypeScript, CSS or Rust files aren't formatted.
+# Enable once per checkout: git config core.hooksPath .githooks
+exec node scripts/check-staged-format.mjs

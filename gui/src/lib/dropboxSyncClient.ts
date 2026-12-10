@@ -1,5 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 
+/**
+ * Configure refuses a folder that already holds a library this computer has
+ * never synced with, until the researcher says it is theirs.
+ */
+export const isExistingLibrary = (cause: unknown) =>
+  typeof cause === "object" &&
+  cause !== null &&
+  (cause as { code?: unknown }).code === "sync_existing_library";
+
 export interface SyncConfig {
   folder: string;
   deviceId: string;
@@ -52,6 +61,8 @@ export const dropboxSyncClient = {
     folder: string | null;
     deviceName: string;
     enabled: boolean;
+    /** The folder already holds a library and the researcher said it is theirs. */
+    joinExisting?: boolean;
   }) => invoke<SyncStatus>("workbench_sync_configure", { request }),
   sync: (layout: WorkspaceLayout, resolution: SyncResolution | null = null) =>
     invoke<SyncStatus>("workbench_sync_now", { layout, resolution }),

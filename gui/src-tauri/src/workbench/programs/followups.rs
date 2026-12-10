@@ -273,9 +273,9 @@ pub fn prepare_dispatch(
     }
     let r: Request = serde_json::from_str(&body).map_err(err)?;
     tasks::validate_binding(store, &r.binding)?;
-    if !host::task_turn_available() {
+    if !host::task_turn_available(session) {
         return Err(WorkbenchError::conflict(
-            "Wait for the active Workspace turn",
+            "Wait for the response running in this conversation",
         ));
     }
     c.execute("UPDATE research_followups SET state='dispatching',revision=revision+1,updated_at=?2 WHERE id=?1 AND state='queued'",params![id,desk::now()]).map_err(err)?;
@@ -286,6 +286,7 @@ pub fn prepare_dispatch(
             model: r.model,
             effort: r.effort,
             client_submission_id: operation,
+            second: None,
         },
         r.binding,
     ))

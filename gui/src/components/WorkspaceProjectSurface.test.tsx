@@ -289,9 +289,10 @@ it("keeps proposed research questions out of the brief while showing their pendi
   data.settings.body.briefNoteIds = ["proposed"];
   mocks.home.mockResolvedValue(data);
   await mount();
-  expect(screen.getByRole("region", { name: "Attention" })).toHaveTextContent(
-    "An unaccepted claim",
-  );
+  // The page lays out its cards once the folder's first reading settles.
+  expect(
+    await screen.findByRole("region", { name: "Attention" }),
+  ).toHaveTextContent("An unaccepted claim");
   fireEvent.click(screen.getByRole("button", { name: "Context" }));
   expect(
     screen.getByRole("dialog", { name: "Project context" }),

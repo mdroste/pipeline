@@ -349,6 +349,14 @@ export default function WorkspaceExchangePanel({
                 const i = await releaseClient.inspectProjectExchange(path);
                 setInspection(i);
                 setTargetName(`${i.workspaceName} (imported)`);
+                // A package from a sender this project imported before is a
+                // round trip: merging matches its records instead of copying
+                // them into a new project.
+                setTargetKind(
+                  i.importedInto.includes(workspaceId)
+                    ? "existingWorkspace"
+                    : "newWorkspace",
+                );
                 setImportPreview(null);
               })
             }
@@ -379,6 +387,19 @@ export default function WorkspaceExchangePanel({
                 {l}
               </p>
             ))}
+            {inspection.importedInto.includes(workspaceId) ? (
+              <p className="text-gray-600 dark:text-gray-400">
+                This project imported from the same sender before, so the
+                package merges into it by default.
+              </p>
+            ) : (
+              inspection.importedInto.length > 0 && (
+                <p className="text-gray-600 dark:text-gray-400">
+                  Another project imported from the same sender before. To
+                  update that copy, import from there.
+                </p>
+              )
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label="Import target"
@@ -390,7 +411,7 @@ export default function WorkspaceExchangePanel({
                 }}
               >
                 <option value="newWorkspace">
-                  Into a new separate project (default)
+                  Into a new separate project
                 </option>
                 <option value="existingWorkspace">
                   Merge into this project
@@ -469,7 +490,7 @@ export default function WorkspaceExchangePanel({
                       `exchange-${crypto.randomUUID()}`,
                     );
                     setNotice(
-                      `Imported ${report.new + report.remapped} new object(s); ${report.identical} identical; ${report.conflicts} conflict(s) recorded for review; ${report.blobs} file contents saved.`,
+                      `Imported ${report.new + report.remapped} new object(s); ${report.updated} updated; ${report.identical} identical; ${report.conflicts} conflict(s) recorded for review; ${report.blobs} file contents saved.`,
                     );
                     setImportPreview(null);
                     if (report.workspaceId === workspaceId)
@@ -482,8 +503,9 @@ export default function WorkspaceExchangePanel({
             </div>
             {importPreview && previewMatchesTarget && (
               <p>
-                {importPreview.new} new · {importPreview.remapped} remapped from
-                another namespace · {importPreview.identical} identical
+                {importPreview.new} new · {importPreview.updated} updated
+                (changed only by the sender) · {importPreview.remapped} remapped
+                from another namespace · {importPreview.identical} identical
                 (skipped) · {importPreview.conflicts.length} conflict(s) will be
                 recorded and local versions kept.
               </p>

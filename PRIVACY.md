@@ -53,7 +53,10 @@ A paper you import into a project goes to a model only when you select it as
 context or an allowed tool reads it. Output from a local command can reach a
 provider later in the same way, even if the command itself ran offline.
 Switching providers sends recent history with your next message to the newly
-selected provider. Automatic API conversation titles use an additional call
+selected provider. A conversation's second model receives the same recent
+history when you ask it for a second opinion or address a message to it, and
+can read project files as the conversation's own model can. Nothing is sent
+to it until you do. Automatic API conversation titles use an additional call
 to the same model, with excerpts from the first exchange. **Draft from my
 papers** in About you sends excerpts of the papers you marked as style
 examples to your default model, only when you choose it.

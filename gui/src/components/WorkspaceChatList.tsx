@@ -98,9 +98,14 @@ export default function WorkspaceChatList({
   onSelectSession: (id: string) => void;
   onCreateSession?: () => void;
   conversationActions?: (session: WorkbenchSession) => Actions;
-  background?: { sessionId: string; waiting: number } | null;
+  /** Conversations other than the open one with a response running. */
+  background?: readonly { sessionId: string; waiting: number }[] | null;
 }) {
   const [query, setQuery] = useState("");
+  // Approvals waiting in each conversation with a response running.
+  const running = new Map(
+    (background ?? []).map((item) => [item.sessionId, item.waiting]),
+  );
   const rowMenu = useContextMenu<WorkbenchSession>();
   const menuSession = rowMenu.target;
   const [filesFor, setFilesFor] = useState<string | null>(null);
@@ -191,11 +196,13 @@ export default function WorkspaceChatList({
                       .join(" · ")}
                   </span>
                 </button>
-                {background?.sessionId === session.id && (
+                {running.get(session.id) !== undefined && (
                   <Badge
-                    kind={background.waiting ? "attention" : "running"}
+                    kind={running.get(session.id) ? "attention" : "running"}
                     label={
-                      background.waiting ? "Needs your approval" : "Responding"
+                      running.get(session.id)
+                        ? "Needs your approval"
+                        : "Responding"
                     }
                   />
                 )}

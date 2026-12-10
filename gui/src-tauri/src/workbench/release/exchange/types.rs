@@ -154,6 +154,9 @@ pub struct ExchangeInspection {
     pub external_references: usize,
     pub limitations: Vec<String>,
     pub own_export: bool,
+    /// Projects here that already imported a package from the same sender
+    /// project. Importing into one of them merges rather than duplicating.
+    pub imported_into: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,6 +191,8 @@ pub struct ImportPreview {
     pub target_workspace_id: Option<String>,
     pub new: usize,
     pub identical: usize,
+    /// Changed only by the sender since the version both last shared; taken.
+    pub updated: usize,
     pub remapped: usize,
     pub conflicts: Vec<ObjectDecision>,
     pub decisions: Vec<ObjectDecision>,
@@ -201,6 +206,7 @@ pub struct ImportReport {
     pub workspace_id: String,
     pub new: usize,
     pub identical: usize,
+    pub updated: usize,
     pub remapped: usize,
     pub conflicts: usize,
     pub blobs: usize,

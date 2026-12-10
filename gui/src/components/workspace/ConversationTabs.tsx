@@ -23,6 +23,7 @@ export default function ConversationTabs({
   tabs,
   active,
   working,
+  running,
   disabled,
   onSelect,
   onClose,
@@ -33,6 +34,8 @@ export default function ConversationTabs({
   active: string | null;
   /** The active conversation is replying. */
   working: boolean;
+  /** Other open conversations that are replying. */
+  running?: ReadonlySet<string>;
   /** Switching is unavailable, as while context is being changed. */
   disabled: boolean;
   onSelect: (id: string) => void;
@@ -177,7 +180,7 @@ export default function ConversationTabs({
                 } else props.onKeyDown(event);
               }}
             >
-              {selected && working && (
+              {(selected ? working : running?.has(tab.id)) && (
                 <span className="workspace-tab-working" aria-hidden="true" />
               )}
               <span className="file-tab-label">{tab.title}</span>

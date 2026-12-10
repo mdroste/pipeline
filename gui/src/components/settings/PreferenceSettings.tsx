@@ -336,6 +336,15 @@ export function ConversationBehavior() {
   return (
     <>
       <SectionHeader title="Messages" />
+      <div id="answer-bubbles" className="settings-anchor">
+        <Toggle
+          label="Show answer bubbles"
+          description="Give assistant answers a softly shaded background and rounded border."
+          checked={p.answerBubbles}
+          onChange={(value) => update("answerBubbles", value)}
+        />
+        {feedback.key === "answerBubbles" && <SaveFeedback {...feedback} />}
+      </div>
       <SettingRow
         id="send-shortcut"
         label="Send message with"

@@ -114,8 +114,8 @@ even when they do not fit in one index file.
 
 The gallery also has **Revision Response Check**, **Literature Positioning
 Scan**, **Thesis Chapter Review**, **Rubric-Based Review**, **Reference
-Check**, and **Replication Package Readiness**. Each template lists the inputs
-it needs.
+Check**, **Replication Package Readiness**, and **Paper and Code Check**. Each
+template lists the inputs it needs.
 
 A review of a folder, such as a replication package, reads a private copy. The
 copy leaves out hidden items, symbolic links, and generated folders such as
@@ -125,6 +125,43 @@ A review of three or more folders gives each a smaller share of the file limit.
 The preview says when files won't fit, and the review's log lists everything
 left out. The review sees the names and sizes of large files but can't open
 them.
+
+### Check a paper against its code
+
+**Paper and Code Check** compares each table and figure in a paper with the
+code that writes it. Choose the paper as the document: LaTeX, Quarto, R
+Markdown, Word, or PDF. Then choose the code folder, such as the replication
+package. The paper can be inside that folder or elsewhere. Nothing in the code
+is run.
+
+The review has four parts:
+
+1. Pipeline reads the paper and the code without a model. It ties each table
+   and figure to the script that writes the file it shows, and records what it
+   couldn't tie and why. A picture in a Word paper is tied by its bytes to the
+   file a script wrote. A PDF has no source to read, so Pipeline uses the
+   paper's source in the code folder if there is one.
+2. A model fills the gaps. It proposes the script for each table and figure
+   Pipeline couldn't tie. When Pipeline can't read the paper's tables and
+   figures, the model lists them too. Pipeline's own links always stand.
+3. A model compares each table and figure with its code: the sample, standard
+   errors and clustering, fixed effects and controls, variable definitions,
+   the estimator, weights, and the number of observations. It also lists what
+   it checked and what it couldn't.
+4. The comparisons are combined, then checked against the paper and the code,
+   as in Paper Review.
+
+The report starts with a coverage table. Each row names a table or figure,
+the script and line that writes it, and who made the link. Its status is
+checked, not tied to code, typed in the paper, or not checked, with the reason.
+**Model** in the link column, or "listed by the model" after a name, means a
+model made that link or found that table, not Pipeline. Check those links
+before you rely on a finding. The findings follow, grouped by area. Each
+quotes the paper and the code, with the file and line.
+
+The review compares up to 20 tables and figures, main text first, and lists
+the rest as not checked. To compare more, raise **Max items** on the **Compare
+with Code** step, up to 100.
 
 ### Editing prose with Deslopify
 
@@ -454,8 +491,9 @@ text.
 ## How Pipeline checks quotes
 
 After each review, Pipeline looks for every quoted passage in the extracted
-document, or in the cited file for a folder input. Each piece of evidence gets
-a label:
+document, or in the cited file for a folder input. A cited file can also come
+from a folder given as an extra input, such as the code folder in Paper and
+Code Check. Each piece of evidence gets a label:
 
 | Label | Meaning |
 | --- | --- |
@@ -476,12 +514,16 @@ are saved in the run as `products/evidence_verification.json`, listed in
 
 A workflow can include checks that Pipeline runs itself, without a model. In
 the designer, choose **+ Add step**, then **Pipeline check**. Or start from the
-**Reference Check** or **Replication Package Readiness** template.
+**Reference Check**, **Replication Package Readiness**, or **Paper and Code
+Check** template.
 
 | Check | What it does | Network |
 | --- | --- | --- |
 | Reference check | Finds the bibliography and reports undefined citation keys, duplicate entries, and malformed DOIs. With lookups on, it checks each reference against Crossref: found, mismatched details, another version (such as a working paper later published), retracted, partly retracted, expression of concern, or corrected | Only when you turn on lookups |
 | Replication package check | Reads a package folder and checks the README against the Social Science Data Editors template. Also checks for a main script, absolute paths, package installation, random seeds, missing files, exported tables and figures, very large files, and a license. It doesn't run the code. A code file over 2 MB, such as a notebook with stored output, isn't read, and a finding names it | None |
+| Paper and code map | Reads the paper's source and a code folder given as an extra input. Lists each table and figure with its notes and the sentences that describe it, and ties it to the script that writes the file it shows. Records what it couldn't tie, and why | None |
+| Paper and code comparison list | Chooses what to compare. Keeps the map's links, adds a model's links only where the map found none, and marks them. Takes main-text tables and figures first, up to **Max items** of the step that compares them | None |
+| Paper and code report | Writes the coverage table and the checked findings | None |
 
 The templates pair each check with a model step that explains the problems
 found. If Crossref can't find a reference, it may be a book, report, or

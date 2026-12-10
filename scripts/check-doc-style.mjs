@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Checks tracked Markdown against the writing rules in CONTRIBUTING.md.
 // Errors fail the check; warnings print only with --warnings.
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repositoryFiles } from "./repository-files.mjs";
 
 const repository = resolve(fileURLToPath(import.meta.url), "../..");
 const args = process.argv.slice(2);
@@ -12,38 +12,19 @@ const showWarnings = args.includes("--warnings");
 // --root=<dir> names files relative to another folder, such as a draft copy of the repository.
 const root = resolve(args.find((arg) => arg.startsWith("--root="))?.slice(7) ?? repository);
 const explicit = args.filter((arg) => !arg.startsWith("--"));
+const skippedFolders = ["gui/src-tauri/prompts/", "docs/skills/", "gui/src-tauri/codex-protocol/"];
+// Local agent guides are gitignored and not published.
+const skippedNames = ["CLAUDE.md", "AGENTS.md"];
 const files = explicit.length
   ? explicit
-  : execFileSync(
-      "rg",
-      [
-        "--files",
-        // Community files such as CONTRIBUTING.md live in .github/.
-        "--hidden",
-        "-g",
-        "!.git",
-        "-g",
-        "*.md",
-        "-g",
-        "!gui/src-tauri/prompts/**",
-        "-g",
-        "gui/src-tauri/prompts/auto_review/catalog/README.md",
-        "-g",
-        "!docs/skills/**",
-        "-g",
-        "!gui/src-tauri/codex-protocol/**",
-        "-g",
-        "!.github/pull_request_template.md",
-        // Local agent guides are gitignored and not published.
-        "-g",
-        "!CLAUDE.md",
-        "-g",
-        "!AGENTS.md",
-      ],
-      { cwd: repository, encoding: "utf8" },
-    )
-      .split(/\r?\n/)
-      .filter(Boolean);
+  : repositoryFiles(repository).filter(
+      (file) =>
+        file.endsWith(".md") &&
+        (file === "gui/src-tauri/prompts/auto_review/catalog/README.md" ||
+          !skippedFolders.some((folder) => file.startsWith(folder))) &&
+        file !== ".github/pull_request_template.md" &&
+        !skippedNames.includes(file.split("/").pop()),
+    );
 
 // Researcher-facing pages use the app's words, not implementation terms.
 const userPages = (file) =>

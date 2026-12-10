@@ -179,7 +179,7 @@ function AppShell() {
     tasksAttention,
     workspaceActive,
     workspaceAttention,
-    workspaceTurn,
+    workspaceTurns,
     waitingSession,
   } = attention;
   const {
@@ -307,8 +307,8 @@ function AppShell() {
     );
   };
   // A listed conversation can be gone by the time it is clicked.
-  const openConversation = (id: string) => {
-    void openWorkspaceSession(id).catch((error: unknown) => {
+  const openConversation = (id: string, messageId?: string) => {
+    void openWorkspaceSession(id, messageId).catch((error: unknown) => {
       notify(
         `The conversation could not be opened: ${workbenchErrorMessage(error)}`,
       );
@@ -524,6 +524,8 @@ function AppShell() {
             })
           }
           workspaceActive={workspaceActive}
+          workspaceTurns={workspaceTurns}
+          onOpenConversation={openConversation}
           workspaceAttention={workspaceAttention}
           dependenciesReady={systemReady}
           dependenciesLoading={depsLoading}
@@ -569,9 +571,9 @@ function AppShell() {
             <div className="px-4 pt-3">
               <WorkspaceBackgroundTurnNotice
                 title={
-                  workspaceTurn?.sessionId === waitingSession
-                    ? (workspaceTurn?.title ?? null)
-                    : null
+                  workspaceTurns.find(
+                    (turn) => turn.sessionId === waitingSession,
+                  )?.title ?? null
                 }
                 waiting={1}
                 onOpen={() =>

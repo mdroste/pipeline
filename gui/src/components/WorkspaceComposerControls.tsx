@@ -5,6 +5,10 @@ import {
   isApiProvider,
   type ConversationProvider,
 } from "../lib/workspaceProviders";
+import { describeSelection, effortLabel } from "../lib/modelSelection";
+import type { SecondChoice } from "../lib/secondModel";
+import ModelIdField from "./ModelIdField";
+import SecondModelSettings from "./workspace/SecondModelSettings";
 import {
   useEffect,
   useRef,
@@ -29,18 +33,6 @@ import type {
   WorkspaceModel,
   WorkspaceRateLimits,
 } from "../lib/workbench/runtimeTypes";
-
-const effortLabel = (value: string) =>
-  ({
-    none: "None",
-    minimal: "Minimal",
-    low: "Low",
-    medium: "Medium",
-    high: "High",
-    xhigh: "Extra high",
-    max: "Maximum",
-    ultra: "Ultra",
-  })[value] ?? value;
 
 export interface AccountSummary {
   account: WorkspaceAccountState | null;
@@ -198,6 +190,9 @@ interface Props {
   approvalMode?: ChatApprovalMode;
   onApprovalModeChange?: (mode: ChatApprovalMode) => void;
   onClearApprovals?: () => Promise<void>;
+  /** The model that gives second opinions. Null when none is chosen. */
+  second?: SecondChoice | null;
+  onSecondChange?: (second: SecondChoice | null) => void;
 }
 
 /**
@@ -218,59 +213,6 @@ export default function WorkspaceComposerControls({
 }
 
 type ControlProps = Omit<Props, "layout">;
-
-/** What the saved choices mean against the current catalog. */
-function describeSelection(
-  models: WorkspaceModel[],
-  model: string,
-  effort: string,
-  runtime: ConversationProvider,
-) {
-  // Automatic may also include connection defaults; do not infer an effective
-  // model from the catalog's isDefault flag when the connection has overrides.
-  const selected = models.find((item) => item.model === model);
-  const supported = selected?.supportedReasoningEfforts ?? [];
-  const unknownModel = Boolean(model) && !selected && !isApiProvider(runtime);
-  const unknownEffort =
-    Boolean(effort) &&
-    !supported.some((item) => item.reasoningEffort === effort);
-  const effortOptions: SelectOption[] = [
-    {
-      value: "",
-      label: selected?.defaultReasoningEffort
-        ? `Default · ${effortLabel(selected.defaultReasoningEffort)}`
-        : "Default",
-    },
-    ...(unknownEffort
-      ? [{ value: effort, label: `${effortLabel(effort)} · unavailable` }]
-      : []),
-    ...supported.map((item) => ({
-      value: item.reasoningEffort,
-      label: effortLabel(item.reasoningEffort),
-      description:
-        item.description !== effortLabel(item.reasoningEffort)
-          ? item.description
-          : undefined,
-    })),
-  ];
-  return {
-    supported,
-    unknownModel,
-    unknownEffort,
-    effortOptions,
-    modelName: model ? (selected?.displayName ?? model) : "Auto",
-    shownEffort: effort || selected?.defaultReasoningEffort || "",
-    thinkingHint: !model
-      ? "Uses your connection's default. Choose a model to set a level."
-      : !supported.length
-        ? selected
-          ? "This model does not offer adjustable thinking."
-          : "Choose an available model to set a level."
-        : unknownEffort
-          ? `${effortLabel(effort)} is not offered for this model. Choose another level.`
-          : null,
-  };
-}
 
 /** Account and usage reports, read each time the model menu opens. */
 function useAccountDetails(
@@ -475,59 +417,6 @@ function ModelPanel({
   );
 }
 
-/** Each saved model change writes the conversation, so a typed ID is saved
- * when the field loses focus, on Enter, or when the picker closes, not on
- * every keystroke. */
-function ModelIdField({
-  model,
-  disabled,
-  onCommit,
-}: {
-  model: string;
-  disabled: boolean;
-  onCommit: (model: string) => void;
-}) {
-  const [draft, setDraft] = useState(model);
-  // A blur and the picker closing can both follow one edit before the saved
-  // model comes back, so the value already sent is not sent again.
-  const sent = useRef<string | null>(null);
-  useEffect(() => {
-    setDraft(model);
-    sent.current = null;
-  }, [model]);
-  const pending = useRef({ draft, model, onCommit });
-  pending.current = { draft, model, onCommit };
-  const commit = () => {
-    const { draft, model, onCommit } = pending.current;
-    const next = draft.trim();
-    if (next === model || next === sent.current) return;
-    sent.current = next;
-    onCommit(next);
-  };
-  // Closing the picker removes the field without a blur event.
-  useEffect(() => commit, []);
-  return (
-    <label className="block px-3 py-2 text-ui-label">
-      Model ID
-      <input
-        aria-label="Model ID"
-        className="mt-1 w-full rounded border border-line bg-surface px-2 py-1"
-        value={draft}
-        disabled={disabled}
-        placeholder="Automatic"
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-      />
-    </label>
-  );
-}
-
 function ClearApprovals({
   disabled,
   onClearApprovals,
@@ -580,6 +469,8 @@ function CombinedControls({
   approvalMode,
   onApprovalModeChange,
   onClearApprovals,
+  second = null,
+  onSecondChange,
 }: ControlProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -655,6 +546,14 @@ function CombinedControls({
             <p className="mt-2 text-ui-meta text-ink-muted">{thinkingHint}</p>
           )}
         </div>
+        {onSecondChange && (
+          <SecondModelSettings
+            runtime={runtime}
+            second={second}
+            disabled={disabled}
+            onSecondChange={onSecondChange}
+          />
+        )}
         <AccountDetails
           runtime={runtime}
           loadAccount={loadAccount}
@@ -708,6 +607,8 @@ function SeparateControls({
   approvalMode,
   onApprovalModeChange,
   onClearApprovals,
+  second = null,
+  onSecondChange,
 }: ControlProps) {
   const modelChip = useRef<HTMLButtonElement>(null);
   const thinkingChip = useRef<HTMLButtonElement>(null);
@@ -763,6 +664,14 @@ function SeparateControls({
             done(modelChip);
           }}
         />
+        {onSecondChange && (
+          <SecondModelSettings
+            runtime={runtime}
+            second={second}
+            disabled={disabled}
+            onSecondChange={onSecondChange}
+          />
+        )}
         <AccountDetails
           runtime={runtime}
           loadAccount={loadAccount}

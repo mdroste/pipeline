@@ -597,6 +597,33 @@ Custom instruction.",
 }
 
 #[test]
+fn a_v1_7_1_backup_keeps_an_untouched_declaude_on_the_built_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = declaude_saved_by_v1_7_1();
+    let restore = vec![(DECLAUDE_ID.to_string(), saved.clone(), None)];
+    let (restore, moved) = builtins_restored_as_copies(restore, dir.path()).unwrap();
+    // Neither restored nor moved, so an active `declaude` stays on the built-in.
+    assert!(restore.is_empty());
+    assert!(moved.is_empty());
+
+    // An edit saved under the former name is still restored as a copy, as saved.
+    let mut edited = saved;
+    edited.steps[0]
+        .prompt
+        .push_str("\nRetain British spelling.");
+    let restore = vec![(DECLAUDE_ID.to_string(), edited.clone(), None)];
+    let (restore, moved) = builtins_restored_as_copies(restore, dir.path()).unwrap();
+    assert_eq!(moved, [(DECLAUDE_ID.to_string(), restore[0].0.clone())]);
+    assert_eq!(restore[0].0, "deslopify-customized");
+    // Only the name changes; the copy keeps every former text it was saved with.
+    edited.name = "Deslopify (customized)".into();
+    assert_eq!(
+        serde_json::to_value(&restore[0].1).unwrap(),
+        serde_json::to_value(&edited).unwrap()
+    );
+}
+
+#[test]
 fn retired_fast_review_resolves_to_paper_review_until_a_file_claims_it() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(

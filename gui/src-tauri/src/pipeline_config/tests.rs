@@ -59,6 +59,42 @@ fn bundle_profile(id: &str, steps: Vec<StepConfig>) -> ProfileExport {
     }
 }
 
+/// Declaude as v1.7.1 saved it, never edited. Its rename to Deslopify is the
+/// only change to the definition since: these five lines (`git diff v1.7.1 --
+/// gui/src-tauri/prompts/declaude gui/src-tauri/src/pipeline_config/declaude*`).
+fn declaude_saved_by_v1_7_1() -> ProfileData {
+    fn as_shipped(text: &str, now: &str, then: &str) -> String {
+        assert!(text.contains(now), "{now}");
+        text.replacen(now, then, 1)
+    }
+    let mut profile = declaude_profile();
+    profile.name = "Declaude".into();
+    profile.parallel_context_template = as_shipped(
+        &profile.parallel_context_template,
+        "You are an independent editorial reviewer in Deslopify.",
+        "You are an independent editorial reviewer in Declaude.",
+    );
+    profile.orientation_prompt = as_shipped(
+        &profile.orientation_prompt,
+        "Read the supplied document and prepare an editing brief for Deslopify.",
+        "Read the supplied document and prepare an editing brief for Declaude.",
+    );
+    for step in &mut profile.steps {
+        step.system_prompt = as_shipped(
+            &step.system_prompt,
+            "You are a Deslopify editor.",
+            "You are a Declaude editor.",
+        );
+    }
+    profile.orientation_schema.as_mut().unwrap()["title"] =
+        "Declaude document and editing brief".into();
+    // v1.7.1 shipped the new name nowhere, so nothing else was renamed.
+    assert!(!serde_json::to_string(&profile)
+        .unwrap()
+        .contains("Deslopify"));
+    profile
+}
+
 // ── apply_agent_defaults ──────────────────────────────────────
 
 #[test]

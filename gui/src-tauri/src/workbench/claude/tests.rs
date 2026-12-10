@@ -190,11 +190,11 @@ fn claude_recovery_keeps_history_and_interrupts_without_replay() {
             )
             .unwrap();
     }
-    let prompt = protocol::prompt(&f.store, &f.session, "Next question").unwrap();
+    let prompt = protocol::prompt(&f.store, &f.session, "Next question", None).unwrap();
     assert!(prompt.text.contains("Prior question"));
     assert!(prompt.text.contains("Prior answer"));
     assert_eq!(prompt.user_text, "Next question");
-    assert!(protocol::prompt(&f.store, &f.session, " ").is_err());
+    assert!(protocol::prompt(&f.store, &f.session, " ", None).is_err());
     let lease = crate::workbench::submission::session_lease(&f.store, &f.session)
         .unwrap()
         .unwrap();

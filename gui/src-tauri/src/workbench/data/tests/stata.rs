@@ -1,4 +1,7 @@
-//! Stata `.dta` fixtures written byte by byte, and reader tests.
+//! Stata `.dta` fixtures written byte by byte, and reader tests. `live` reads
+//! the same fixtures as files in the project folder.
+mod live;
+
 use super::*;
 
 const DOUBLE_MISSING: u64 = 0x7fe0_0000_0000_0000;
@@ -369,6 +372,10 @@ pub(super) fn survey(release: u16, big: bool) -> Dta {
             ("unused", vec![(1, "Never attached")]),
         ],
     }
+}
+/// The release-118 survey, for tests elsewhere.
+pub(crate) fn sample() -> Vec<u8> {
+    survey(118, false).modern()
 }
 pub(super) fn scan(bytes: &[u8], start: Option<usize>) -> WorkbenchResult<dta::Scan> {
     dta::scan(bytes, bytes.len() as u64, start)

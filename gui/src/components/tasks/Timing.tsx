@@ -14,13 +14,17 @@ import {
   readLocalDateTime,
 } from "../../lib/localDateTime";
 import { NumberField } from "./NumberField";
+import { EventTiming, eventNote, startingEvent } from "./EventTiming";
 
 export function Timing({
   value,
   onChange,
+  workspaceId,
 }: {
   value: Trigger;
   onChange: (trigger: Trigger) => void;
+  /** The project of the chosen conversation, which event timing watches. */
+  workspaceId?: string | null;
 }) {
   const [times, setTimes] = useState<number[]>([]);
   const [error, setError] = useState("");
@@ -55,6 +59,11 @@ export function Timing({
     let current = true;
     setError("");
     setTimes([]);
+    // Event timing has no times to show.
+    if (value.kind === "event") {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     void taskClient
       .times(value)
@@ -124,7 +133,9 @@ export function Timing({
                         minute: 0,
                         weekdays: [0, 1, 2, 3, 4],
                       }
-                    : { kind: "now" },
+                    : e.target.value === "event"
+                      ? startingEvent
+                      : { kind: "now" },
             );
           }}
         >
@@ -132,7 +143,15 @@ export function Timing({
           <option value="once">Later</option>
           <option value="interval">At an interval</option>
           <option value="calendar">On a schedule</option>
+          <option value="event">When something happens</option>
         </select>
+        {value.kind === "event" && (
+          <EventTiming
+            value={value}
+            workspaceId={workspaceId}
+            onChange={onChange}
+          />
+        )}
         {value.kind === "once" && (
           <>
             <input
@@ -289,11 +308,15 @@ export function Timing({
           </p>
         )
       )}
-      {value.kind !== "now" && (
-        <p className="task-muted">
-          Requires Pipeline to be running and this computer awake. Missed runs
-          combine into one; runs never overlap.
-        </p>
+      {value.kind === "event" ? (
+        <p className="task-muted">{eventNote(value.on)}</p>
+      ) : (
+        value.kind !== "now" && (
+          <p className="task-muted">
+            Requires Pipeline to be running and this computer awake. Missed runs
+            combine into one; runs never overlap.
+          </p>
+        )
       )}
     </fieldset>
   );

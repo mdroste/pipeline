@@ -573,6 +573,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         &orientation_sampling,
         orientation,
         &scoped_source_path,
+        &runtime_extra_sources,
     );
 
     let diff_text = if diff || settings.auto_revision_reconciliation {

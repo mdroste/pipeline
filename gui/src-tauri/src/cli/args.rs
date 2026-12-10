@@ -1,7 +1,8 @@
 //! Command arguments and the existing handwritten CLI parser.
 
 use super::help::{
-    BATCH_HELP, CHECK_HELP, ENGINES_HELP, MAIN_HELP, PROFILES_HELP, RUN_HELP, WORKFLOW_HELP,
+    BATCH_HELP, CHECK_HELP, ENGINES_HELP, MAIN_HELP, PROFILES_HELP, PROJECT_HELP, RUN_HELP,
+    WORKFLOW_HELP,
 };
 use std::collections::HashMap;
 
@@ -21,6 +22,7 @@ pub(super) enum Command {
     Workflow(WorkflowArgs),
     Profiles(ProfilesArgs),
     Engines(EnginesArgs),
+    Project(ProjectArgs),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -261,6 +263,36 @@ pub(super) enum EnginesArgs {
     Uninstall { id: String },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ProjectAction {
+    Status,
+    Checks,
+    Map,
+}
+
+/// How a `project` command prints what it read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ProjectOutput {
+    #[default]
+    Text,
+    Json,
+    /// The README's list of tables and programs.
+    Markdown,
+    /// The block for AGENTS.md.
+    Agents,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ProjectArgs {
+    pub(super) action: ProjectAction,
+    /// The project folder; the current directory when none is named.
+    pub(super) folder: Option<String>,
+    /// The paper's main file, when Pipeline should not pick it.
+    pub(super) root: Option<String>,
+    pub(super) output: ProjectOutput,
+    pub(super) no_fail: bool,
+}
+
 pub(super) fn parse_cli(args: &[String]) -> Result<ParseAction, String> {
     let Some(command) = args.first().map(String::as_str) else {
         return Ok(ParseAction::Help(MAIN_HELP));
@@ -272,6 +304,7 @@ pub(super) fn parse_cli(args: &[String]) -> Result<ParseAction, String> {
         "workflow" => parse_workflow(&args[1..]),
         "profiles" => parse_profiles(&args[1..]),
         "engines" => parse_engines(&args[1..]),
+        "project" => parse_project(&split_inline_values(&args[1..])),
         "help" => parse_help(&args[1..]),
         "--help" | "-h" => {
             reject_trailing(&args[1..], "--help")?;
@@ -294,6 +327,7 @@ fn parse_help(args: &[String]) -> Result<ParseAction, String> {
         [command] if command == "workflow" => Ok(ParseAction::Help(WORKFLOW_HELP)),
         [command] if command == "profiles" => Ok(ParseAction::Help(PROFILES_HELP)),
         [command] if command == "engines" => Ok(ParseAction::Help(ENGINES_HELP)),
+        [command] if command == "project" => Ok(ParseAction::Help(PROJECT_HELP)),
         [command] => Err(format!("unknown command '{command}'")),
         _ => Err("help accepts at most one command name".to_string()),
     }
@@ -613,6 +647,68 @@ fn parse_engines(args: &[String]) -> Result<ParseAction, String> {
         }
         unknown => Err(format!("engines: unknown command or argument '{unknown}'")),
     }
+}
+
+fn parse_project(args: &[String]) -> Result<ParseAction, String> {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
+    {
+        return Ok(ParseAction::Help(PROJECT_HELP));
+    }
+    let Some((verb, rest)) = args.split_first() else {
+        return Err("project: expected status, checks, or map".to_string());
+    };
+    let action = match verb.as_str() {
+        "status" => ProjectAction::Status,
+        "checks" => ProjectAction::Checks,
+        "map" => ProjectAction::Map,
+        other => return Err(format!("project: unknown command or argument '{other}'")),
+    };
+    let mut parsed = ProjectArgs {
+        action,
+        folder: None,
+        root: None,
+        output: ProjectOutput::Text,
+        no_fail: false,
+    };
+    let mut output = None;
+    let mut choose = |chosen: ProjectOutput| match output.replace(chosen) {
+        None => Ok(()),
+        Some(_) => Err(format!(
+            "project {verb}: --json, --format, and --agents cannot be combined or repeated"
+        )),
+    };
+    let mut index = 0;
+    while index < rest.len() {
+        match rest[index].as_str() {
+            "--root" => {
+                let value = next_value(rest, &mut index, "--root")?;
+                set_once(&mut parsed.root, value, "--root")?;
+            }
+            "--json" => choose(ProjectOutput::Json)?,
+            "--no-fail" if action == ProjectAction::Checks => parsed.no_fail = true,
+            "--agents" if action == ProjectAction::Map => choose(ProjectOutput::Agents)?,
+            "--format" if action == ProjectAction::Map => {
+                choose(match next_value(rest, &mut index, "--format")?.as_str() {
+                    "text" => ProjectOutput::Text,
+                    "markdown" => ProjectOutput::Markdown,
+                    other => {
+                        return Err(format!(
+                            "project map: --format expects text or markdown; got '{other}'"
+                        ))
+                    }
+                })?;
+            }
+            value if !value.starts_with('-') && parsed.folder.is_none() => {
+                parsed.folder = Some(value.to_string());
+            }
+            unknown => return Err(format!("project {verb}: unknown argument '{unknown}'")),
+        }
+        index += 1;
+    }
+    parsed.output = output.unwrap_or_default();
+    Ok(ParseAction::Execute(Command::Project(parsed)))
 }
 
 fn normalize_engine_id(value: &str) -> Result<String, String> {

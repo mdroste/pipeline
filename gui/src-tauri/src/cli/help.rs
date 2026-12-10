@@ -13,6 +13,7 @@ USAGE:
   pipeline-cli engines [status] [--json]
   pipeline-cli engines install paddle
   pipeline-cli engines uninstall paddle --yes
+  pipeline-cli project <status|checks|map> [FOLDER] [OPTIONS]
 
 COMMANDS:
   run       Run one workflow
@@ -21,6 +22,7 @@ COMMANDS:
   workflow  Author, validate, or explicitly install portable workflow JSON
   profiles  List or inspect installed workflows
   engines   Inspect or manage the PaddleOCR-VL Full Parser bundle
+  project   Read a project folder: what is behind, its checks, and its map
   help      Show help for Pipeline or one command
 
 Run `pipeline-cli help <COMMAND>` for command-specific help.
@@ -215,4 +217,38 @@ or llama.cpp installation is used.
 
 On Windows, `paddle-gpu` adds graphics card recognition to an installed parser.
 It downloads roughly 1.9 GB and uses the Vulkan build included with Pipeline.
+";
+
+pub(super) const PROJECT_HELP: &str = "\
+Read what the project Overview knows about a folder
+
+USAGE:
+  pipeline-cli project status [FOLDER] [--root <FILE>] [--json]
+  pipeline-cli project checks [FOLDER] [--root <FILE>] [--json] [--no-fail]
+  pipeline-cli project map [FOLDER] [--root <FILE>]
+                           [--json | --format <text|markdown> | --agents]
+
+COMMANDS:
+  status  The paper's main file, when it was last built, its pages and words,
+          and each table or figure that is not current, with its state and
+          the script line that writes it.
+  checks  The checks on the Overview's Checks page. Each holds or needs a
+          look, with the file and line behind it.
+  map     Each table and figure with the script line that writes it, how it
+          was matched, and the data that script reads.
+
+OPTIONS:
+      FOLDER             The project folder. Defaults to the current folder.
+      --root <FILE>      The paper's main file, when Pipeline should not pick.
+      --json             Print structured output.
+      --no-fail          checks: exit 0 even when a check needs a look.
+      --format <FORMAT>  map: text, or markdown for the README's list of
+                         tables and programs.
+      --agents           map: print the block for AGENTS.md that Write a map
+                         for coding assistants writes.
+  -h, --help             Show this help.
+
+Nothing is run, no model is called, and nothing is written. The folder is read
+as it is now, with Git commit times for files that are committed. Exit status
+3 means `checks` read the folder and at least one check needs a look.
 ";

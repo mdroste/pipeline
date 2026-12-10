@@ -26,7 +26,8 @@ vi.mock("../../hooks/useDropboxSync", () => ({
   runDropboxSync: mocks.run,
   refreshDropboxSync: mocks.refresh,
 }));
-vi.mock("../../lib/dropboxSyncClient", () => ({
+vi.mock("../../lib/dropboxSyncClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/dropboxSyncClient")>()),
   dropboxSyncClient: { version: mocks.version },
 }));
 vi.mock("../../lib/router", () => ({ router: { navigate: mocks.navigate } }));
@@ -84,6 +85,51 @@ describe("Dropbox sync settings", () => {
       enabled: true,
     });
     expect(mocks.run).toHaveBeenCalledOnce();
+  });
+
+  it("asks before joining a folder that already holds a library", async () => {
+    mocks.open.mockResolvedValue("/Dropbox");
+    const existing = {
+      code: "sync_existing_library",
+      message: "This folder already holds a Pipeline sync library.",
+    };
+    mocks.configure.mockRejectedValueOnce(existing);
+    const user = userEvent.setup();
+    render(<DropboxSyncSettings />);
+    expect(
+      screen.getByText(/don't\s+share its folder with a coauthor/),
+    ).toBeVisible();
+    await user.type(screen.getByRole("textbox"), "Office");
+    await user.click(
+      screen.getByRole("button", { name: "Enable Dropbox sync…" }),
+    );
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("To share a project with a coauthor, use Git"),
+      expect.objectContaining({ confirmLabel: "Join my library" }),
+    );
+    expect(mocks.configure).toHaveBeenLastCalledWith({
+      folder: "/Dropbox",
+      deviceName: "Office",
+      enabled: true,
+      joinExisting: true,
+    });
+    expect(mocks.run).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("joins nothing when the researcher says the library isn't theirs", async () => {
+    mocks.open.mockResolvedValue("/Dropbox");
+    mocks.configure.mockRejectedValueOnce({ code: "sync_existing_library" });
+    mocks.confirm.mockResolvedValue(false);
+    const user = userEvent.setup();
+    render(<DropboxSyncSettings />);
+    await user.type(screen.getByRole("textbox"), "Office");
+    await user.click(
+      screen.getByRole("button", { name: "Enable Dropbox sync…" }),
+    );
+    expect(mocks.configure).toHaveBeenCalledOnce();
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("cancelling folder selection does not enable sync", async () => {

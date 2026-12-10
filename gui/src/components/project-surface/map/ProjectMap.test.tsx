@@ -168,7 +168,7 @@ it("says how the folder was read when it holds no paper", () => {
   const card = screen.getByRole("region", {
     name: "How Pipeline reads this folder",
   });
-  expect(card).toHaveTextContent("No LaTeX paper was found");
+  expect(card).toHaveTextContent("No paper was found");
   expect(card).toHaveTextContent("6 Stata do-files and 1 R script");
   expect(within(card).queryByText("Paper")).not.toBeInTheDocument();
   fireEvent.click(within(card).getAllByRole("button", { name: "Open" })[1]);
@@ -302,7 +302,7 @@ it("says why there is no list when there is nothing to list", async () => {
   sample.map = { ...sample.map, state: "no_paper", paper: null, exhibits: [] };
   exhibitsPage();
   expect(
-    await screen.findByText(/No LaTeX paper was found in this folder/),
+    await screen.findByText(/No paper was found in this folder/),
   ).toBeVisible();
 });
 

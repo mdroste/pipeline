@@ -39,9 +39,6 @@ Release tests need Python 3.11 or later. The test launcher tries `python3`,
 then `py -3` on Windows, then `python`. Set `PYTHON` to an interpreter path to
 choose one. The app itself doesn't need Python.
 
-The documentation and size checks call `rg`, so install
-[ripgrep](https://github.com/BurntSushi/ripgrep) and keep it on your `PATH`.
-
 A build from source doesn't include Poppler. It uses the `pdftotext` and
 `pdftoppm` on your `PATH`, unless you first fill
 `gui/src-tauri/resources/poppler/` with
@@ -85,21 +82,37 @@ node scripts/check-markdown-links.mjs
 node scripts/check-doc-style.mjs --warnings
 ```
 
-For code changes, run the tests and formatting checks for what you touched.
-Before you ask for review of a release-related change, run everything:
+Before you commit, run the fast checks from `gui/`:
+
+```bash
+npm run check
+```
+
+It runs Prettier and rustfmt, the source size budget, the source ownership
+tests, and both documentation checks: the same list as the first CI job. It
+runs every check even after one fails, then lists the failures.
+
+To have Git refuse a commit with unformatted staged TypeScript, CSS, or Rust
+files, turn on the repository's hook once per checkout:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hook checks the staged text, not your working files, so unstaged edits
+don't affect it.
+
+For code changes, also run the tests for what you touched. Before you ask for
+review of a release-related change, run everything:
 
 ```bash
 cd gui
+npm run check
 npm run test:release
 npm test
 npm run build
-npm run format:check
-npm run check:source-size
-npm run check:links
-npm run check:docs
 cd src-tauri
 cargo test --locked --all-targets
-cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 ```
 
@@ -149,8 +162,28 @@ in that module's header comment, not in a guide.
 
 ## Clean up build output
 
-From `gui/`, preview what can be removed, then stop builds, tests, and
-development servers and apply it:
+Cargo keeps every build it has superseded, so each version bump,
+`Cargo.lock` update, or toolchain change adds another copy of the app to
+`gui/src-tauri/target/`, about 2 to 5 GB each. `npm run tauri dev` prunes
+those copies before it builds. To prune by hand from `gui/`:
+
+```bash
+npm run prune
+npm run prune -- --apply
+```
+
+Pruning keeps the newest build of each configuration (tests, the dev app,
+Clippy, `e2e`), anything built in the last 3 days, and everything those builds
+link against, so the next build doesn't start over. It also removes stale
+incremental caches and compiler leftovers. A configuration nobody has built
+for 14 days is removed, except the latest build of each test, binary, and
+example. Expect the folder to settle at about 10 to 15 GB. If a build of an
+older configuration is running while you prune, it can lose files it still
+needs; run it again. Pass `--target-dir <folder>` to prune another Cargo
+target folder, such as a worktree's.
+
+To remove all build output instead, preview what can be removed, then stop
+builds, tests, and development servers and apply it:
 
 ```bash
 npm run clean

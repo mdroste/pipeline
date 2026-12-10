@@ -7,7 +7,8 @@ import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { WorkspaceModel } from "../lib/workbench/runtimeTypes";
 
-function loadCatalog(
+/** The models a connection offers. Connecting Codex is part of reading them. */
+export function loadCatalog(
   runtime: ConversationProvider,
 ): Promise<{ models: WorkspaceModel[] }> {
   if (isApiProvider(runtime)) return runtimeClient.apiModelCatalog(runtime);

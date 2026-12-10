@@ -86,6 +86,17 @@ export interface SendTurnRequest {
   clientSubmissionId: string;
   model?: string | null;
   effort?: string | null;
+  /** Set when the conversation's second model takes this turn. */
+  second?: SecondTurnRequest | null;
+}
+
+/** One read-only turn by the second model. The submission ID names the kind too. */
+export interface SecondTurnRequest {
+  kind: "opinion" | "independent" | "reply";
+  /** The answer an opinion is about. The latest answer when absent. */
+  subjectItemId?: string | null;
+  /** Text selected in that answer, for an opinion on it alone. */
+  passage?: string | null;
 }
 
 export interface SendTurnResult {
@@ -95,9 +106,11 @@ export interface SendTurnResult {
   draftCleared: boolean;
 }
 
-/** The app's one running turn, as the host reports it. */
+/** A conversation's running turn, as the host reports it. */
 export interface ActiveTurn {
   sessionId: string;
+  /** The conversation's project. */
+  workspaceId?: string | null;
   title: string | null;
   threadId: string | null;
   turnId: string | null;

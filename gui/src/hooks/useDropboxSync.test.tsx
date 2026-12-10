@@ -76,6 +76,13 @@ describe("Dropbox synchronization coordinator", () => {
     expect(result.current.error).toBe("");
     mocks.sync.mockRejectedValue({
       code: "storage_conflict",
+      message:
+        "Stop or finish the running responses before changing private storage",
+    });
+    await act(() => runDropboxSync(null, true));
+    expect(result.current.error).toBe("");
+    mocks.sync.mockRejectedValue({
+      code: "storage_conflict",
       message: "Sync dependencies are incomplete",
     });
     await act(() => runDropboxSync(null, true));
@@ -106,6 +113,24 @@ describe("Dropbox synchronization coordinator", () => {
     await act(() => refreshDropboxSync());
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(mocks.sync).toHaveBeenCalledOnce();
+  });
+
+  it("waits for an open dialog but not for one kept hidden in the page", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    renderHook(useDropboxSyncBackground);
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "dialog");
+    document.body.append(panel);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.sync).not.toHaveBeenCalled();
+    panel.hidden = true;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.sync).toHaveBeenCalledOnce();
+    panel.remove();
   });
 
   it("does not launch overlapping synchronization passes", async () => {

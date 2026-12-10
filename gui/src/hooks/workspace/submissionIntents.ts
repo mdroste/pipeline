@@ -4,11 +4,23 @@ import { conversationClient } from "../../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { reportProblem } from "./reportProblem";
 import { busyMessage, terminalKey } from "./useAdoptedSubmission";
+import { turnIn } from "./useActiveTurn";
 import type { WorkspaceSessionPersistence } from "./useWorkspaceSessionPersistence";
 import type { WorkspaceConversationState } from "./useWorkspaceConversationRuntime";
 import type { PendingSubmission } from "./conversationRuntimeTypes";
 
-import type { SendTurnResult } from "../../lib/workbench/runtimeTypes";
+import type {
+  SecondTurnRequest,
+  SendTurnResult,
+} from "../../lib/workbench/runtimeTypes";
+
+/** A send that differs from the composer's own. */
+export interface SendOptions {
+  /** Sent in place of the composer's text, which stays where it is. */
+  text?: string;
+  /** The second model takes the turn. */
+  second?: SecondTurnRequest;
+}
 type SubmissionRuntime = Pick<
   WorkspaceConversationState,
   | "hydrationGeneration"
@@ -18,6 +30,8 @@ type SubmissionRuntime = Pick<
   | "active"
   | "submittingRef"
   | "submissionRef"
+  | "backgroundSendsRef"
+  | "submissionIn"
   | "setSubmitting"
   | "setSubmissionOwner"
   | "clearStream"
@@ -37,6 +51,7 @@ type SubmissionRuntime = Pick<
   | "hydrate"
   | "refreshActiveTurn"
   | "missedProblemsRef"
+  | "draftRef"
 >;
 
 type Persistence = Pick<
@@ -52,6 +67,8 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     active,
     submittingRef,
     submissionRef,
+    backgroundSendsRef,
+    submissionIn,
     setSubmitting,
     setSubmissionOwner,
     clearStream,
@@ -70,49 +87,73 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     refreshRequests,
     hydrate,
     refreshActiveTurn,
+    draftRef,
   } = conversation;
   return {
-    begin(contextBusy: boolean) {
-      if (
-        !sessionId ||
-        snapshotRef.current?.session.id !== sessionId ||
-        !draft.trim()
-      )
+    begin(contextBusy: boolean, options: SendOptions = {}) {
+      const keepDraft = options.text !== undefined;
+      const text = (options.text ?? draft).trim();
+      if (!sessionId || snapshotRef.current?.session.id !== sessionId || !text)
         return;
+      if (active || submissionIn(sessionId) || contextBusy) return;
       const running = submissionRef.current;
-      if (running && running.sessionId !== sessionId) {
-        setError(
-          "Message not sent: a response is still running in another conversation. Send it when that response finishes, or open that conversation to stop it.",
-        );
-        return;
-      }
-      if (active || submittingRef.current || running || contextBusy) return;
+      // A send still being dispatched holds the composer it came from. One in
+      // another conversation runs on its own and never holds this one.
+      if (submittingRef.current && !running) return;
+      // The page follows its newest send; an earlier one keeps running in its
+      // own conversation. One adopted after a reload is the host's to follow.
+      if (running && !running.adopted)
+        backgroundSendsRef.current.set(running.sessionId, running);
       hydrationGeneration.current += 1;
       submittingRef.current = true;
       setSubmitting(true);
-      const text = draft.trim();
-      const submission: PendingSubmission = { sessionId, text };
+      // A second opinion and an independent answer show no message of their
+      // own: one has none, the other answers a message already on screen.
+      const quiet = options.second
+        ? options.second.kind !== "reply"
+        : undefined;
+      const submission: PendingSubmission = {
+        sessionId,
+        text,
+        keepDraft: keepDraft || undefined,
+        quiet,
+      };
       submissionRef.current = submission;
       setSubmissionOwner({ sessionId, threadId: null });
       clearStream();
       setError(null);
       setNotice(null);
       setWarnings([]);
-      setPendingUser(text);
-      setDraft("");
-      try {
-        localStorage.removeItem(`pipeline.pendingDraft.${sessionId}`);
-      } catch {
-        /* The host retains submission recovery. */
+      setPendingUser(quiet ? null : text);
+      if (!keepDraft) {
+        setDraft("");
+        try {
+          localStorage.removeItem(`pipeline.pendingDraft.${sessionId}`);
+        } catch {
+          /* The host retains submission recovery. */
+        }
       }
       const editRevisionAtSend = draftEditRevision.current; // see catch
-      return { sessionId, text, submission, editRevisionAtSend, model, effort };
+      return {
+        sessionId,
+        text,
+        submission,
+        editRevisionAtSend,
+        model,
+        effort,
+        keepDraft,
+        second: options.second ?? null,
+      };
     },
     async acknowledge(
       ticket: SubmissionTicket,
       result: SendTurnResult,
       { persistDraft }: Persistence,
-      finishSubmission: (status: string, reason?: string | null) => void,
+      finishSubmission: (
+        status: string,
+        reason?: string | null,
+        owner?: PendingSubmission,
+      ) => void,
     ) {
       const { sessionId, text, submission, editRevisionAtSend } = ticket;
       Object.assign(submission, {
@@ -120,10 +161,18 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
         turnId: result.turnId,
         epoch: result.epoch,
       });
-      setSubmissionOwner({ sessionId, threadId: result.threadId });
+      const newest = submissionRef.current === submission;
+      if (newest) setSubmissionOwner({ sessionId, threadId: result.threadId });
+      // The host saves an ordinary turn's text as the draft until the turn is
+      // accepted. For a suggested reply that replaced what the researcher has
+      // typed, so their text is saved again.
+      if (ticket.keepDraft) {
+        if (!ticket.second && sessionRef.current === sessionId)
+          void persistDraft(sessionId, draftRef.current).catch(() => undefined);
+      }
       // With nothing typed since, what the host left saved is the sent message,
       // which would return on reopen and could be sent twice.
-      if (
+      else if (
         result.draftCleared === false &&
         draftEditRevision.current === editRevisionAtSend
       )
@@ -143,14 +192,14 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
         completedTurnsRef.current.get(terminalKey(result.epoch, "", ""));
       if (terminal) {
         completedTurnsRef.current.delete(key);
-        finishSubmission(terminal.status, terminal.reason);
+        finishSubmission(terminal.status, terminal.reason, submission);
       } else if (sessionRef.current === sessionId) {
         const turn = { threadId: result.threadId, turnId: result.turnId };
         activeRef.current = turn;
         setActive(turn);
         setSubmitting(false);
       }
-      submittingRef.current = false;
+      if (newest) submittingRef.current = false;
       void refreshRequests().catch(() => undefined);
     },
     async fail(
@@ -159,11 +208,16 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       dispatched: boolean,
       { editDraft }: Persistence,
     ) {
-      const { sessionId, text, editRevisionAtSend } = ticket;
-      submittingRef.current = false;
+      const { sessionId, text, submission, editRevisionAtSend, keepDraft } =
+        ticket;
+      const what = ticket.second?.kind === "opinion" ? "Request" : "Message";
+      if (submissionRef.current === submission) {
+        submittingRef.current = false;
+        submissionRef.current = null;
+        setSubmissionOwner(null);
+      } else if (backgroundSendsRef.current.get(sessionId) === submission)
+        backgroundSendsRef.current.delete(sessionId);
       if (sessionRef.current === sessionId) setSubmitting(false);
-      submissionRef.current = null;
-      setSubmissionOwner(null);
       // The host marks failures that happened before the message left
       // Pipeline, so those are restored as unsent rather than uncertain.
       const code = (cause as { code?: unknown } | null)?.code;
@@ -172,19 +226,35 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       if (!dispatched || notSent || busy) {
         if (sessionRef.current === sessionId) {
           setPendingUser(null);
-          setDraft(text);
+          if (!keepDraft) setDraft(text);
         }
-        try {
-          localStorage.setItem(`pipeline.pendingDraft.${sessionId}`, text);
-        } catch {
-          /* Keep the visible draft. */
-        }
+        if (!keepDraft)
+          try {
+            localStorage.setItem(`pipeline.pendingDraft.${sessionId}`, text);
+          } catch {
+            /* Keep the visible draft. */
+          }
         const message = busy
-          ? busyMessage(await refreshActiveTurn(), sessionId)
+          ? busyMessage(
+              await refreshActiveTurn().then((turns) =>
+                turns ? turnIn(turns, sessionId) : undefined,
+              ),
+              sessionId,
+            )
           : notSent
-            ? `Message not sent: ${workbenchErrorMessage(cause)}`
-            : `Message not sent because its settings or draft could not be saved: ${workbenchErrorMessage(cause)}`;
+            ? `${what} not sent: ${workbenchErrorMessage(cause)}`
+            : `${what} not sent because its settings or draft could not be saved: ${workbenchErrorMessage(cause)}`;
         reportProblem(conversation, sessionId, message);
+        return;
+      }
+      if (keepDraft) {
+        if (sessionRef.current === sessionId) setPendingUser(null);
+        reportProblem(
+          conversation,
+          sessionId,
+          `Delivery is unconfirmed. Pipeline will not send it again automatically. ${workbenchErrorMessage(cause)}`,
+        );
+        await hydrate(sessionId);
         return;
       }
       if (sessionRef.current === sessionId) setPendingUser(null);
@@ -216,5 +286,7 @@ export interface SubmissionTicket {
   editRevisionAtSend: number;
   model: string;
   effort: string;
+  keepDraft: boolean;
+  second: SecondTurnRequest | null;
 }
 export type SubmissionIntents = ReturnType<typeof createSubmissionIntents>;

@@ -223,3 +223,24 @@ it("closes other tabs from a tab's right-click menu, opening the kept one first"
   fireEvent.click(screen.getByRole("menuitem", { name: "Move tab left" }));
   expect(move).toHaveBeenCalledWith("b", 0);
 });
+
+it("marks every tab whose conversation is responding", () => {
+  render(
+    <ConversationTabs
+      tabs={sessions}
+      active="a"
+      working
+      running={new Set(["a", "c"])}
+      disabled={false}
+      onSelect={vi.fn()}
+      onClose={vi.fn()}
+      onMove={vi.fn()}
+    />,
+  );
+  const tabs = within(
+    screen.getByRole("tablist", { name: "Open conversations" }),
+  ).getAllByRole("tab");
+  expect(
+    tabs.map((tab) => Boolean(tab.querySelector(".workspace-tab-working"))),
+  ).toEqual([true, false, true]);
+});

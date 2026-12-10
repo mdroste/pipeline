@@ -637,6 +637,7 @@ pub(super) async fn rerun_run_inner(
         &orientation_sampling,
         orientation_value,
         &scoped_source_path,
+        &runtime_extra_sources,
     );
     report.paper_hash = resumed_extraction.paper_hash.clone();
     let elapsed = start.elapsed();

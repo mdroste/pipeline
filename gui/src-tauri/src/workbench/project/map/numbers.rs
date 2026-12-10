@@ -5,7 +5,7 @@
 //! the prose has not. A number that matches nothing is never reported; most
 //! numbers in a paper come from no table.
 
-use super::paper::Document;
+use super::paper::{Document, Format};
 use super::tables::{self, Grid, Number};
 use super::tex::{self, regex};
 use super::{Context, Exhibit, NumberNote};
@@ -151,6 +151,15 @@ fn paragraph(text: &str, at: usize) -> &str {
     &text[from..to]
 }
 
+/// Whether `line` names `Table 3` or `Figure 3`, the number ending there.
+fn named(line: &str, noun: &str, number: &str) -> bool {
+    let wanted = format!("{noun} {number}").to_lowercase();
+    let line = line.to_lowercase().replace('\u{a0}', " ");
+    line.match_indices(&wanted).any(|(at, found)| {
+        !line[at + found.len()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+    })
+}
+
 /// A short, stable name for one number in one sentence.
 fn key(value: &str, table: &str, snippet: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -181,10 +190,13 @@ fn row_name(label: &str, line: usize) -> String {
     }
 }
 
+/// `typed` names the exhibit, by index, of each table typed into the paper,
+/// whose grid is among `grids` under a name of its own.
 pub(super) fn notes(
     document: &Document,
     exhibits: &[Exhibit],
     grids: &HashMap<String, Grid>,
+    typed: &HashMap<String, usize>,
     context: &Context,
 ) -> Vec<NumberNote> {
     if grids.is_empty() {
@@ -192,7 +204,7 @@ pub(super) fn notes(
     }
     let text = document.flat.text.as_str();
     // The exhibit each table file belongs to.
-    let owner: HashMap<&str, &Exhibit> = exhibits
+    let mut owner: HashMap<&str, &Exhibit> = exhibits
         .iter()
         .flat_map(|exhibit| {
             exhibit
@@ -201,6 +213,11 @@ pub(super) fn notes(
                 .map(move |file| (file.path.as_str(), exhibit))
         })
         .collect();
+    for (key, at) in typed {
+        if let Some(exhibit) = exhibits.get(*at) {
+            owner.insert(key.as_str(), exhibit);
+        }
+    }
     let mut tables: Vec<(&str, &Grid)> = grids
         .iter()
         .map(|(path, grid)| (path.as_str(), grid))
@@ -215,11 +232,37 @@ pub(super) fn notes(
 
     // Whether the prose near a number points at a table: by a reference in
     // the same paragraph, or by sitting in the section that discusses it.
+    // LaTeX writes `\ref{label}` and Quarto `@label`; a Word paragraph is one
+    // line, and names the table by its number.
+    let format = document.format;
     let cited = |written: &Written, table: &str| {
-        owner
-            .get(table)
-            .and_then(|exhibit| exhibit.label.as_deref())
-            .is_some_and(|label| paragraph(text, written.at).contains(&format!("{{{label}}}")))
+        let Some(exhibit) = owner.get(table) else {
+            return false;
+        };
+        let around = paragraph(text, written.at);
+        match format {
+            Format::Tex => exhibit
+                .label
+                .as_deref()
+                .is_some_and(|label| around.contains(&format!("{{{label}}}"))),
+            Format::Markdown => exhibit.label.as_deref().is_some_and(|label| {
+                around.contains(&format!("@{label}")) || around.contains(&format!("{{{label}}}"))
+            }),
+            Format::Word => {
+                let line = tex::line_at(text, written.at);
+                exhibit.number.as_deref().is_some_and(|number| {
+                    named(
+                        line,
+                        if exhibit.kind == "figure" {
+                            "Figure"
+                        } else {
+                            "Table"
+                        },
+                        number,
+                    )
+                })
+            }
+        }
     };
     let beside = |written: &Written, table: &str| {
         let section = document.section_at(written.at);

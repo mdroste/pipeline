@@ -86,6 +86,9 @@ it("opens General with eight categories and persists appearance, editor, startup
     "home",
   );
   await user.click(screen.getByRole("button", { name: "Conversations" }));
+  const bubbles = screen.getByRole("switch", { name: "Show answer bubbles" });
+  expect(bubbles).toBeChecked();
+  await user.click(bubbles);
   await user.selectOptions(
     screen.getByLabelText("Send message with"),
     "mod-enter",
@@ -96,9 +99,11 @@ it("opens General with eight categories and persists appearance, editor, startup
     editorWrap: true,
     startup: "home",
     sendShortcut: "mod-enter",
+    answerBubbles: false,
   });
   expect(JSON.parse(localStorage.getItem(PREFERENCES_KEY)!)).toMatchObject({
     startup: "home",
+    answerBubbles: false,
   });
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "save_settings"),

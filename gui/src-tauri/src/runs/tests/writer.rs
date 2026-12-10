@@ -50,6 +50,85 @@ fn cited_source_files_become_bounded_run_artifacts() {
 }
 
 #[test]
+fn cited_files_in_a_named_folder_are_captured_after_the_primary_source() {
+    let paper = tempfile::tempdir().unwrap();
+    fs::write(paper.path().join("main.tex"), "Clustered by state.\n").unwrap();
+    let code = tempfile::tempdir().unwrap();
+    fs::create_dir_all(code.path().join("code")).unwrap();
+    fs::write(
+        code.path().join("code/analysis.do"),
+        "reg y x, vce(robust)\n",
+    )
+    .unwrap();
+    // The primary source of a PDF is a file, not a folder.
+    let pdf = paper.path().join("paper.pdf");
+    fs::write(&pdf, "%PDF").unwrap();
+    let runs = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(runs.path(), "named-source-evidence").unwrap();
+    let cite = |path: &str| crate::models::FindingEvidence {
+        source_path: path.into(),
+        line_start: Some(1),
+        ..Default::default()
+    };
+    let mut products = crate::models::RunProducts {
+        findings: Some(crate::models::FindingSet {
+            findings: vec![crate::models::Finding {
+                id: "clustering".into(),
+                title: "Clustering differs".into(),
+                evidence: vec![
+                    cite("main.tex"),
+                    cite("code/analysis.do"),
+                    cite("missing.do"),
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let warnings = writer.capture_source_evidence_in(&mut products, &[paper.path(), code.path()]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("missing.do"));
+    let evidence = &products.findings.as_ref().unwrap().findings[0].evidence;
+    assert_eq!(
+        evidence[0].artifact_path,
+        "context/source-evidence/main.tex"
+    );
+    assert_eq!(
+        evidence[1].artifact_path,
+        "context/source-evidence/code/analysis.do"
+    );
+    assert!(evidence[2].artifact_path.is_empty());
+    assert_eq!(
+        fs::read_to_string(writer.dir().join(&evidence[1].artifact_path)).unwrap(),
+        "reg y x, vce(robust)\n"
+    );
+
+    // A file as the primary source leaves the named folder to resolve.
+    let mut writer = RunWriter::create_in(runs.path(), "pdf-source-evidence").unwrap();
+    let mut products = crate::models::RunProducts {
+        findings: Some(crate::models::FindingSet {
+            findings: vec![crate::models::Finding {
+                id: "clustering".into(),
+                title: "Clustering differs".into(),
+                evidence: vec![cite("code/analysis.do")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(writer
+        .capture_source_evidence_in(&mut products, &[pdf.as_path(), code.path()])
+        .is_empty());
+    assert_eq!(
+        products.findings.unwrap().findings[0].evidence[0].artifact_path,
+        "context/source-evidence/code/analysis.do"
+    );
+}
+
+#[test]
 fn source_evidence_capture_rejects_path_traversal() {
     let source = tempfile::tempdir().unwrap();
     let runs = tempfile::tempdir().unwrap();

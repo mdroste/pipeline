@@ -68,6 +68,7 @@ fn missed_intervals_coalesce_and_overlap_does_not_spawn() {
             next_due_at: Some(60),
             created_at: 0,
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+            pending_event: None,
         },
         None,
     )
@@ -101,6 +102,7 @@ fn blocked_schedule_page_does_not_starve_later_eligible_schedule() {
                 next_due_at: Some(60),
                 created_at: 0,
                 tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+                pending_event: None,
             },
             None,
         )
@@ -226,6 +228,7 @@ fn coalescing_calendar_after_years_chooses_a_recent_occurrence() {
             trigger,
             created_at: 0,
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+            pending_event: None,
         },
         None,
     )
@@ -279,6 +282,7 @@ async fn prepared_schedule() -> (crate::workbench::store::Store, String, Schedul
         next_due_at: Some(now() - 1),
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+        pending_event: None,
     };
     (w, session, schedule)
 }
@@ -464,7 +468,7 @@ async fn a_slot_blocked_task_records_its_wait_once() {
             true,
         )
         .unwrap();
-    // Another Workspace step holds the only slot for the whole wait.
+    // Another step in the same conversation holds its slot for the whole wait.
     let (holder, _watch) = watch::channel(false);
     coordinator
         .active
@@ -562,6 +566,7 @@ fn interval_schedule(id: &str, due: i64) -> Schedule {
         next_due_at: Some(due),
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+        pending_event: None,
     }
 }
 

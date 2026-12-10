@@ -335,8 +335,8 @@ pub fn deliver(
 
 pub fn session_choices(store: &Store) -> WorkbenchResult<Vec<Value>> {
     let c = store.connection()?;
-    let mut q=c.prepare("SELECT s.id,s.title,w.name,COALESCE(json_extract(s.overrides_json,'$.runtime'),'codex') FROM sessions s LEFT JOIN workspaces w ON w.id=s.workspace_id WHERE s.archived_at IS NULL AND s.id NOT IN (SELECT session_id FROM discovery_roles) AND (w.id IS NULL OR w.archived_at IS NULL) ORDER BY s.updated_at DESC,s.id LIMIT 500").map_err(error)?;
-    let rows=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"workspaceName":r.get::<_,Option<String>>(2)?,"connectionId":r.get::<_,String>(3)?}))).map_err(error)?.collect::<Result<Vec<_>,_>>().map_err(error)?;
+    let mut q=c.prepare("SELECT s.id,s.title,w.name,COALESCE(json_extract(s.overrides_json,'$.runtime'),'codex'),w.id FROM sessions s LEFT JOIN workspaces w ON w.id=s.workspace_id WHERE s.archived_at IS NULL AND s.id NOT IN (SELECT session_id FROM discovery_roles) AND (w.id IS NULL OR w.archived_at IS NULL) ORDER BY s.updated_at DESC,s.id LIMIT 500").map_err(error)?;
+    let rows=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"workspaceName":r.get::<_,Option<String>>(2)?,"connectionId":r.get::<_,String>(3)?,"workspaceId":r.get::<_,Option<String>>(4)?}))).map_err(error)?.collect::<Result<Vec<_>,_>>().map_err(error)?;
     Ok(rows)
 }
 

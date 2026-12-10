@@ -145,7 +145,11 @@ pub async fn run(
     if !(1..=crate::orchestration::discovery::model::MAX_IDEA_AGENTS).contains(&count) {
         return Err("Invalid idea subagent count".into());
     }
-    let _permit = runtime::research_team_permit(binding.session_id.clone(), app)?;
+    let _permit = runtime::research_team_permit(
+        binding.session_id.clone(),
+        binding.workspace_id.clone(),
+        app,
+    )?;
     let (provider, model, effort) = runtime::run_store(move |s| {
         tasks::validate_binding(&s, &binding)?;
         if !matches!(

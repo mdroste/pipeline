@@ -19,6 +19,7 @@ import {
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { lineDiff } from "../../lib/diff";
 import { confirmDialog } from "../DialogService";
+import EditUpToDate, { externalChangePath } from "./EditUpToDate";
 import {
   Card,
   button,
@@ -56,6 +57,7 @@ function ChangePreview({
   path,
   canAccept,
   onError,
+  onRefused,
   onAccepted,
 }: {
   workspaceId: string;
@@ -63,6 +65,8 @@ function ChangePreview({
   path: string;
   canAccept: boolean;
   onError: (message: string) => void;
+  /** Hears why an acceptance was refused; the diff shows the reason too. */
+  onRefused: (cause: unknown) => void;
   onAccepted: () => Promise<void>;
 }) {
   const checkpoint = record.body;
@@ -123,13 +127,18 @@ function ChangePreview({
             sides[0]?.text != null &&
             sides[1]?.text != null
               ? async (content) => {
-                  await projectClient.mutate(workspaceId, {
-                    action: "acceptChanges",
-                    checkpointId: record.id,
-                    path,
-                    content,
-                    expectedRevision: record.revision,
-                  });
+                  try {
+                    await projectClient.mutate(workspaceId, {
+                      action: "acceptChanges",
+                      checkpointId: record.id,
+                      path,
+                      content,
+                      expectedRevision: record.revision,
+                    });
+                  } catch (cause) {
+                    onRefused(cause);
+                    throw cause;
+                  }
                   await onAccepted();
                 }
               : undefined
@@ -510,6 +519,22 @@ export default function ProjectEdits(props: Props) {
   const [accepted, setAccepted] = useState<string[]>([]);
   const [preview, setPreview] = useState("");
   const [finished, setFinished] = useState("");
+  // A file that changed in the folder after the edit started, named by a
+  // refused acceptance, and the revision a merge brought the edit up to. Each
+  // shows only while the edit is still at that revision.
+  const [outdated, setOutdated] = useState<{
+    id: string;
+    revision: number;
+    path: string;
+  } | null>(null);
+  const [merged, setMerged] = useState<{ id: string; revision: number } | null>(
+    null,
+  );
+  const refused = (cause: unknown) => {
+    const path = externalChangePath(cause);
+    if (path && selected)
+      setOutdated({ id: selected.id, revision: selected.revision, path });
+  };
   const fileMenu = useContextMenu<string>();
   const toggleAccepted = (path: string, checked: boolean) =>
     setAccepted((old) =>
@@ -709,6 +734,25 @@ export default function ProjectEdits(props: Props) {
             </div>
             {selected.body.state !== "isolated" && (
               <>
+                {outdated?.id === selected.id &&
+                  outdated.revision === selected.revision && (
+                    <EditUpToDate
+                      workspaceId={workspaceId}
+                      record={selected}
+                      path={outdated.path}
+                      run={props.run}
+                      onMerged={(revision) =>
+                        setMerged({ id: selected.id, revision })
+                      }
+                    />
+                  )}
+                {merged?.id === selected.id &&
+                  merged.revision === selected.revision && (
+                    <p role="status" className={notice}>
+                      This edit now includes the changes in your folder. Review
+                      the merged changes before accepting them.
+                    </p>
+                  )}
                 <div className="grid gap-4 xl:grid-cols-[18rem_1fr]">
                   <div className="space-y-2">
                     <p className={muted}>
@@ -770,6 +814,7 @@ export default function ProjectEdits(props: Props) {
                         data.fileAcceptance && selected.body.state === "review"
                       }
                       onError={reportError}
+                      onRefused={refused}
                       // The quick check re-reads only files whose size or
                       // time changed, such as the one just written; a full
                       // Refresh would re-hash the whole project folder.
@@ -797,11 +842,18 @@ export default function ProjectEdits(props: Props) {
                       !accepted.length
                     }
                     onClick={() =>
-                      void act({
-                        action: "apply",
-                        checkpointId: selected.id,
-                        paths: accepted,
-                        expectedRevision: selected.revision,
+                      void props.run(async () => {
+                        try {
+                          await projectClient.mutate(workspaceId, {
+                            action: "apply",
+                            checkpointId: selected.id,
+                            paths: accepted,
+                            expectedRevision: selected.revision,
+                          });
+                        } catch (cause) {
+                          refused(cause);
+                          throw cause;
+                        }
                       })
                     }
                   >

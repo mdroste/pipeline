@@ -46,10 +46,76 @@ impl Default for GitLimits<'_> {
 }
 /// Runs a prepared Git command in `root` with bounded, file-backed capture.
 pub(super) fn capture_git(
-    mut command: std::process::Command,
+    command: std::process::Command,
     root: &Path,
     limits: GitLimits<'_>,
 ) -> WorkbenchResult<Vec<u8>> {
+    let (max_output, keep_prefix) = (limits.max_output, limits.keep_prefix);
+    let (status, mut bytes, error) = run(command, root, limits)?;
+    // `None` is Git stopped at `max_output`, which the caller asked for.
+    if status.is_some_and(|status| !status.success()) {
+        let mut message = printed(error)?;
+        // Some refusals, such as "nothing to commit", only reach stdout.
+        if message.trim().is_empty() {
+            message = String::from_utf8_lossy(&bytes[..bytes.len().min(8192)]).into_owned();
+        }
+        return Err(WorkbenchError::invalid(format!(
+            "Git task setup failed: {message}"
+        )));
+    }
+    if bytes.len() as u64 > max_output {
+        if !keep_prefix {
+            return Err(WorkbenchError::invalid("Git metadata exceeds its limit"));
+        }
+        bytes.truncate(max_output as usize);
+    }
+    Ok(bytes)
+}
+
+/// How a Git process whose exit code is part of its answer ended.
+pub(super) struct GitExit {
+    /// None when the process ended without a code, such as from a signal.
+    pub(super) code: Option<i32>,
+    pub(super) stdout: Vec<u8>,
+    pub(super) stderr: String,
+}
+
+/// `capture_git` for a command such as `git merge-file`, which exits with the
+/// number of conflicts it marked: a code other than 0 is not a failure here.
+/// Output past `max_output` is an error, whatever `keep_prefix` says.
+pub(super) fn capture_git_exit(
+    command: std::process::Command,
+    root: &Path,
+    limits: GitLimits<'_>,
+) -> WorkbenchResult<GitExit> {
+    let limits = GitLimits {
+        keep_prefix: false,
+        ..limits
+    };
+    let (status, stdout, error) = run(command, root, limits)?;
+    Ok(GitExit {
+        code: status.and_then(|status| status.code()),
+        stdout,
+        stderr: printed(error)?,
+    })
+}
+
+/// Up to 8 KiB of what Git printed to `error`. A hook may print any bytes, and
+/// the limit can split a character.
+fn printed(error: std::fs::File) -> WorkbenchResult<String> {
+    let mut raw = Vec::new();
+    error.take(8192).read_to_end(&mut raw).map_err(err)?;
+    Ok(String::from_utf8_lossy(&raw).into_owned())
+}
+
+/// Runs `command` to its end, or until a limit stops it. Returns its status,
+/// None when it was stopped at `max_output` as `keep_prefix` allows, then up
+/// to one byte past `max_output` of standard output, and standard error.
+fn run(
+    mut command: std::process::Command,
+    root: &Path,
+    limits: GitLimits<'_>,
+) -> WorkbenchResult<(Option<std::process::ExitStatus>, Vec<u8>, std::fs::File)> {
     use std::process::Stdio;
     command.current_dir(git_path(root)).stdin(Stdio::null());
     // File-backed capture cannot block behind inherited pipes. Independent owner:
@@ -105,6 +171,7 @@ pub(super) fn capture_git(
     let _ = child.kill();
     let _ = child.wait();
     crate::process_tree::unregister_independent_child_pid(pid);
+    let status = result?;
     use std::io::{Seek, SeekFrom};
     let mut out = out;
     let mut error = error;
@@ -114,25 +181,5 @@ pub(super) fn capture_git(
     out.take(limits.max_output + 1)
         .read_to_end(&mut bytes)
         .map_err(err)?;
-    // `None` is Git stopped at `max_output`, which the caller asked for.
-    if result?.is_some_and(|status| !status.success()) {
-        // A hook may print any bytes, and the limit can split a character.
-        let mut raw = Vec::new();
-        error.take(8192).read_to_end(&mut raw).map_err(err)?;
-        let mut message = String::from_utf8_lossy(&raw).into_owned();
-        // Some refusals, such as "nothing to commit", only reach stdout.
-        if message.trim().is_empty() {
-            message = String::from_utf8_lossy(&bytes[..bytes.len().min(8192)]).into_owned();
-        }
-        return Err(WorkbenchError::invalid(format!(
-            "Git task setup failed: {message}"
-        )));
-    }
-    if bytes.len() as u64 > limits.max_output {
-        if !limits.keep_prefix {
-            return Err(WorkbenchError::invalid("Git metadata exceeds its limit"));
-        }
-        bytes.truncate(limits.max_output as usize);
-    }
-    Ok(bytes)
+    Ok((status, bytes, error))
 }

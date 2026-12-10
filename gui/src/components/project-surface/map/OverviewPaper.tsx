@@ -89,6 +89,7 @@ export default function OverviewPaper({
   const paper = map.paper;
   if (!paper) return null;
   const rows = sectionRows(map, changes);
+  const word = paper.format === "word";
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) =>
     setOpen((current) => {
@@ -143,9 +144,19 @@ export default function OverviewPaper({
                       <button
                         type="button"
                         className="map-section-title"
-                        title={`Open ${section.path} at line ${section.line}`}
+                        title={
+                          word
+                            ? `Open ${section.path}`
+                            : `Open ${section.path} at line ${section.line}`
+                        }
                         onClick={() =>
-                          onAction(openFile(section.path, section.line))
+                          onAction(
+                            // The Files viewer shows a Word paper's text, but
+                            // cannot go to a paragraph.
+                            word
+                              ? openFile(section.path)
+                              : openFile(section.path, section.line),
+                          )
                         }
                       >
                         {section.title}

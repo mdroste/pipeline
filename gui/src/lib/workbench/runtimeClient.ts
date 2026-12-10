@@ -76,7 +76,8 @@ export const runtimeClient = {
   clearChatApprovals(sessionId: string) {
     return invoke<void>("workbench_clear_chat_approvals", { sessionId });
   },
-  activeTurn() {
-    return invoke<ActiveTurn | null>("workbench_active_turn");
+  /** Every running turn, oldest first: one for each busy conversation. */
+  activeTurns() {
+    return invoke<ActiveTurn[]>("workbench_active_turns");
   },
 };

@@ -24,7 +24,6 @@ permissions:
 env:
   NODE_VERSION: 24.18.0
   RUST_VERSION: 1.97.1
-  CARGO_INCREMENTAL: 1
 
 concurrency:
   group: release-cache-${{ github.ref }}
@@ -69,6 +68,12 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.rust_target }}
+
+      # rust-cache keys on every installed toolchain, so an update to the
+      # image's own Rust would miss every cache. Keep only the pinned one.
+      - name: Remove the image's Rust toolchain
+        shell: bash
+        run: rustup toolchain uninstall stable
 
       - name: Restore Rust build cache
         id: rust-cache

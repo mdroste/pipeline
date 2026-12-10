@@ -11,7 +11,6 @@ pub const FORMAT: u32 = 2;
 /// Revisions written by Pipeline 1.7.0, still read but never written.
 const LEGACY_FORMAT: u32 = 1;
 pub const MAX_RECORD_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_VERSIONS: usize = 250_000;
 /// Author of merge revisions. Every device builds the same merge of the same
 /// heads, so merges converge instead of merging each other's merges.
 const MERGE_DEVICE: &str = "merge";
@@ -210,8 +209,13 @@ pub fn heads(versions: &[Meta]) -> WorkbenchResult<BTreeMap<Entity, Vec<Meta>>> 
     Ok(result)
 }
 
-/// Whether every ancestor of `id` has arrived.
-pub fn complete(id: &str, versions: &HashMap<&str, &Meta>) -> bool {
+/// Whether every ancestor of `id` has arrived. An ancestor this computer has
+/// forgotten counts: it and all of its own ancestors had arrived first.
+pub fn complete(
+    id: &str,
+    versions: &HashMap<&str, &Meta>,
+    mut forgotten: impl FnMut(&str) -> bool,
+) -> bool {
     let mut pending = vec![id];
     let mut visited = BTreeSet::new();
     while let Some(id) = pending.pop() {
@@ -219,6 +223,9 @@ pub fn complete(id: &str, versions: &HashMap<&str, &Meta>) -> bool {
             continue;
         }
         let Some(value) = versions.get(id) else {
+            if forgotten(id) {
+                continue;
+            }
             return false;
         };
         pending.extend(value.parents.iter().map(String::as_str));

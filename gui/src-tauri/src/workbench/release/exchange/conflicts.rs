@@ -52,6 +52,74 @@ fn load_conflict(store: &Store, ws: &str, conflict_id: &str) -> WorkbenchResult<
         .map_err(err)?
         .ok_or_else(|| WorkbenchError::invalid("Conflict was not found"))
 }
+/// What taking an imported copy writes over a note or a project record. The
+/// sender's decisions stay held back, as on a first import.
+pub(super) enum Taken {
+    Note {
+        body: String,
+        state: String,
+        origin: String,
+        pinned: bool,
+    },
+    Record(Value),
+}
+
+/// The imported copy of `kind` as this store would keep it. Papers, executions,
+/// sources and ledger entries are immutable and can only be kept.
+pub(super) fn taken(kind: &str, imported: &Value, namespace: &str) -> WorkbenchResult<Taken> {
+    match kind {
+        "note" => {
+            let body = validate_text("Imported note", &text(imported, "body"), 64 * 1024)?;
+            let (state, origin) = note_status(imported);
+            let pinned = imported["pinned"].as_bool().unwrap_or(false);
+            Ok(Taken::Note {
+                body,
+                state,
+                origin,
+                pinned,
+            })
+        }
+        kind if RECORD_KINDS.contains(&kind) => {
+            if !imported["body"].is_object() {
+                return Err(WorkbenchError::invalid(
+                    "The imported copy of this record has no content; keep the local version",
+                ));
+            }
+            Ok(Taken::Record(record_body(
+                kind,
+                &imported["body"],
+                namespace,
+            )))
+        }
+        _ => Err(WorkbenchError::invalid(
+            "Immutable objects keep the local version; the imported copy stays reviewable here",
+        )),
+    }
+}
+
+/// Writes `taken` over local `id` under a fresh revision; the previous one
+/// stays in history. With `revision`, it writes only while the local copy is
+/// still at that revision. Returns whether it wrote.
+pub(super) fn write_taken(
+    tx: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+    taken: &Taken,
+    revision: Option<i64>,
+) -> WorkbenchResult<bool> {
+    let written = match taken {
+        Taken::Note {
+            body,
+            state,
+            origin,
+            pinned,
+        } => tx.execute("UPDATE research_notes SET body=?2, state=?3, origin=?4, pinned=?5, revision=revision+1, updated_at=?6 WHERE id=?1 AND workspace_id=?7 AND (?8 IS NULL OR revision=?8)", params![id, body, state, origin, pinned, now(), ws, revision]),
+        Taken::Record(body) => tx.execute("UPDATE project_records SET revision=revision+1, body_json=?2, updated_at=?3 WHERE id=?1 AND workspace_id=?4 AND (?5 IS NULL OR revision=?5)", params![id, body.to_string(), now(), ws, revision]),
+    }
+    .map_err(err)?;
+    Ok(written > 0)
+}
+
 /// Resolve a conflict. `keep_local` records the decision; `take_imported`
 /// replaces the local project record or note body with the imported one under
 /// a fresh revision (the previous body stays in history). Papers, executions,
@@ -90,40 +158,16 @@ pub fn resolve_conflict(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
     if take_imported {
-        match conflict.object_kind.as_str() {
-            "note" => {
-                let body = validate_text(
-                    "Imported note",
-                    &text(&conflict.imported, "body"),
-                    64 * 1024,
-                )?;
-                refuse_stale()?;
-                let (state, origin) = note_status(&conflict.imported);
-                tx.execute("UPDATE research_notes SET body=?2, state=?3, origin=?4, pinned=?5, revision=revision+1, updated_at=?6 WHERE id=?1 AND workspace_id=?7", params![conflict.object_id, body, state, origin, conflict.imported["pinned"].as_bool().unwrap_or(false), now(), ws]).map_err(err)?;
-            }
-            kind if RECORD_KINDS.contains(&kind) => {
-                if !conflict.imported["body"].is_object() {
-                    return Err(WorkbenchError::invalid(
-                        "The imported copy of this record has no content; keep the local version",
-                    ));
-                }
-                refuse_stale()?;
-                let namespace: String = tx
-                    .query_row(
-                        "SELECT source_namespace FROM exchange_imports WHERE id=?1",
-                        [&conflict.import_id],
-                        |r| r.get(0),
-                    )
-                    .map_err(err)?;
-                let body = record_body(kind, &conflict.imported["body"], &namespace);
-                tx.execute("UPDATE project_records SET revision=revision+1, body_json=?2, updated_at=?3 WHERE id=?1 AND workspace_id=?4", params![conflict.object_id, body.to_string(), now(), ws]).map_err(err)?;
-            }
-            _ => return Err(WorkbenchError::invalid(
-                "Immutable objects keep the local version; the imported copy stays reviewable here",
-            )),
-        }
-    }
-    if take_imported {
+        let namespace: String = tx
+            .query_row(
+                "SELECT source_namespace FROM exchange_imports WHERE id=?1",
+                [&conflict.import_id],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        let taken = taken(&conflict.object_kind, &conflict.imported, &namespace)?;
+        refuse_stale()?;
+        write_taken(&tx, ws, &conflict.object_id, &taken, None)?;
         tx.execute("INSERT INTO exchange_bases(workspace_id,source_namespace,kind,source_id,local_id,value_json) SELECT ?1,i.source_namespace,?2,json_extract(d.value,'$.id'),?3,?4 FROM exchange_imports i,json_each(i.decisions_json) d WHERE i.id=?5 AND json_extract(d.value,'$.kind')=?2 AND COALESCE(json_extract(d.value,'$.newId'),json_extract(d.value,'$.id'))=?3 ON CONFLICT(workspace_id,source_namespace,kind,source_id) DO UPDATE SET value_json=excluded.value_json,local_id=excluded.local_id",params![ws,conflict.object_kind,conflict.object_id,conflict.imported.to_string(),conflict.import_id]).map_err(err)?;
     }
     tx.execute(

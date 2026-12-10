@@ -31,7 +31,11 @@ pub(super) fn ensure_no_application(
 /// builds could write in the generated folder. Those paths stay reachable so that
 /// old edits can still be accepted, undone, and recovered. Capture gives a new
 /// edit no path there, so this reaches nothing a model has written since.
-fn original(store: &Store, ws: &str, identity: &str) -> WorkbenchResult<files::SafeRoot> {
+pub(super) fn original(
+    store: &Store,
+    ws: &str,
+    identity: &str,
+) -> WorkbenchResult<files::SafeRoot> {
     let p = root(store, ws)?;
     if store::root_identity(&p)? != identity {
         return Err(WorkbenchError::conflict(
@@ -40,7 +44,7 @@ fn original(store: &Store, ws: &str, identity: &str) -> WorkbenchResult<files::S
     }
     files::SafeRoot::for_records(&p)
 }
-fn changed(c: &Checkpoint) -> BTreeSet<String> {
+pub(super) fn changed(c: &Checkpoint) -> BTreeSet<String> {
     c.base
         .keys()
         .chain(c.proposed.keys())
@@ -73,6 +77,8 @@ fn external_change(
     Ok(WorkbenchError::conflict(if interrupted {
         format!("An earlier acceptance in {path} was interrupted. Its change is in the project; choose Undo under Accepted edits, then accept again.")
     } else {
+        // The review offers to bring the edit up to date on this exact text
+        // (`externalChangePath` in the UI); `update.rs` does that.
         format!("External change detected in {path}; no changes applied")
     }))
 }

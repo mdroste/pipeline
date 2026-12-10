@@ -1127,5 +1127,9 @@ fn names_each_line_of_the_paper_by_its_section() {
     );
 }
 
+mod choosing;
+mod code_paths;
 mod discussed;
+mod quarto;
 mod theory;
+mod word;

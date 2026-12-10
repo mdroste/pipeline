@@ -203,3 +203,144 @@ it("cancels a timing edit without saving and restores the saved timing", () => {
   fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
   expect(screen.getAllByRole("spinbutton")[0]).not.toHaveValue(99);
 });
+
+const afterBuilds: Schedule = {
+  ...schedule,
+  name: "Check the paper",
+  scope: { ...schedule.scope, projectName: "Port Harlan" },
+  trigger: {
+    kind: "event",
+    on: { event: "build", outcome: "any" },
+    settleSeconds: 60,
+  },
+  nextDueAt: null,
+};
+
+it("describes an event schedule and what its next run answers", () => {
+  const { rerender } = render(
+    <ScheduleCard
+      schedule={afterBuilds}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText("After each build in Port Harlan"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/^Next run/)).not.toBeInTheDocument();
+  // A run in progress with nothing waiting holds nothing back.
+  rerender(
+    <ScheduleCard
+      schedule={{
+        ...afterBuilds,
+        blockingRun: { id: "current", state: "running" },
+      }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+      onOpenRun={vi.fn()}
+    />,
+  );
+  expect(screen.queryByText(/^Waiting for the previous run/)).toBeNull();
+  const pendingEvent = {
+    kind: "build" as const,
+    summary: "The build “Paper” failed",
+    at: 100,
+    count: 1,
+  };
+  rerender(
+    <ScheduleCard
+      schedule={{
+        ...afterBuilds,
+        nextDueAt: Math.floor(Date.now() / 1000) + 60,
+        pendingEvent,
+      }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText(/^Next run .* · The build “Paper” failed$/),
+  ).toBeInTheDocument();
+  rerender(
+    <ScheduleCard
+      schedule={{
+        ...afterBuilds,
+        nextDueAt: 100,
+        pendingEvent,
+        blockingRun: { id: "current", state: "running" },
+      }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+      onOpenRun={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText(/^Waiting for the previous run · /),
+  ).toBeInTheDocument();
+  rerender(
+    <ScheduleCard
+      schedule={{ ...afterBuilds, enabled: false }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Paused")).toBeInTheDocument();
+  expect(
+    screen.getByText("After each build in Port Harlan"),
+  ).toBeInTheDocument();
+});
+
+it("pauses, retimes, and deletes an event schedule like any other", async () => {
+  const updated = vi.fn();
+  mocks.confirm.mockResolvedValue(true);
+  render(
+    <ScheduleCard
+      schedule={afterBuilds}
+      onUpdated={updated}
+      onError={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  await waitFor(() => expect(updated).toHaveBeenCalledTimes(1));
+  expect(mocks.invoke).toHaveBeenLastCalledWith("task_update_schedule", {
+    id: "weekly",
+    revision: 4,
+    enabled: false,
+    trigger: null,
+    refresh: false,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Event" }), {
+    target: { value: "files" },
+  });
+  expect(screen.getByRole("textbox", { name: "File pattern" })).toHaveValue(
+    "output/**",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+  await waitFor(() => expect(updated).toHaveBeenCalledTimes(2));
+  expect(mocks.invoke).toHaveBeenLastCalledWith("task_update_schedule", {
+    id: "weekly",
+    revision: 4,
+    enabled: true,
+    trigger: {
+      kind: "event",
+      on: { event: "files", pattern: "output/**" },
+      settleSeconds: 60,
+    },
+    refresh: false,
+  });
+  expect(
+    mocks.invoke.mock.calls.some(
+      ([command]) => command === "task_preview_times",
+    ),
+  ).toBe(false);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Actions for Check the paper" }),
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete schedule…" }));
+  await waitFor(() => expect(updated).toHaveBeenCalledTimes(3));
+  expect(mocks.invoke).toHaveBeenLastCalledWith("task_delete_schedule", {
+    id: "weekly",
+    revision: 4,
+  });
+});

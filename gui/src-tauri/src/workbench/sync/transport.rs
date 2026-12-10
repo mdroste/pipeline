@@ -1,5 +1,5 @@
 //! Dropbox transports only completed, immutable files. Never a database/WAL.
-use super::protocol::{hash_id, Version, MAX_RECORD_BYTES, MAX_VERSIONS};
+use super::protocol::{hash_id, Version, MAX_RECORD_BYTES};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
@@ -147,6 +147,15 @@ pub fn same_library(candidate: &Path, published: &[String]) -> bool {
     found > 0 && found * 2 >= published.len()
 }
 
+/// Whether `root` already holds any library's revisions.
+pub fn holds_revisions(root: &Path) -> bool {
+    fs::read_dir(root.join("revisions")).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".json"))
+    })
+}
+
 pub(super) fn read_bounded(path: &Path, limit: u64) -> WorkbenchResult<Vec<u8>> {
     let metadata = fs::symlink_metadata(path).map_err(err)?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > limit {
@@ -227,10 +236,9 @@ pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<D
         }
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         if hash_id(name) {
+            // Dropbox keeps every revision, so this folder only grows and has
+            // no count limit: a known revision costs its id, and is not read.
             delivery.present.insert(name.to_string());
-            if delivery.present.len() > MAX_VERSIONS {
-                return Err(WorkbenchError::invalid("This sync folder exceeds the supported revision count. Pause sync and contact support before pruning history."));
-            }
             if known.contains(name) {
                 continue;
             }

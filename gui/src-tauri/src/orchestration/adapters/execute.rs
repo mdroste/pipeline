@@ -82,7 +82,7 @@ pub(in crate::orchestration) async fn await_turn(
             let _ = workspace::interrupt_runtime_turn(thread.to_string(), turn.to_string()).await;
             return Err(unanswered_request(&question));
         }
-        if workspace::turn_has_live_owner(thread, turn) || workspace::turn_setup_in_progress() {
+        if workspace::turn_has_live_owner(thread, turn) || workspace::turn_in_setup(session) {
             unowned_since = None;
         } else if unowned_since
             .get_or_insert_with(std::time::Instant::now)
@@ -283,6 +283,7 @@ async fn execute_inner(
                         client_submission_id: submission.clone(),
                         model: model.clone(),
                         effort: effort.clone(),
+                        second: None,
                     },
                     Some(binding),
                     crate::workbench::submission::Control(Some(stop.clone())),

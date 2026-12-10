@@ -76,8 +76,15 @@ export function agentsBlock(map: ProjectMap): string {
         : `- Run \`${main}\` from the project folder to make every table and figure.`,
     );
   else lines.push("- No main script was found; run each script listed below.");
+  const format = map.paper?.format || "tex";
   if (map.paper)
-    lines.push(`- Build the paper from \`${map.paper.root}\` with LaTeX.`);
+    lines.push(
+      format === "word"
+        ? `- The paper is the Word document \`${map.paper.root}\`. Pictures in it are copies; insert a figure again after its script writes it.`
+        : format === "tex"
+          ? `- Build the paper from \`${map.paper.root}\` with LaTeX.`
+          : `- Render the paper with \`${format === "quarto" ? `quarto render ${map.paper.root}` : `Rscript -e 'rmarkdown::render("${map.paper.root}")'`}\`. Its code chunks run as it renders.`,
+    );
   const rows = map.exhibits
     .map((exhibit) => {
       const producer = producerOf(exhibit);
@@ -95,9 +102,11 @@ export function agentsBlock(map: ProjectMap): string {
     lines.push(...rows.slice(0, room));
     if (rows.length > room) lines.push(`| ${rows.length - room} more | | |`);
   }
+  // No date: coauthors who write the block from the same files write the
+  // same text, so Git has nothing to merge.
   lines.push(
     "",
-    `Read by Pipeline from the files on ${new Date(map.readAt).toISOString().slice(0, 10)}. Links come from literal paths in the code.`,
+    "Read by Pipeline from the files. Links come from literal paths in the code.",
   );
   return lines.slice(0, MAX_LINES).join("\n");
 }

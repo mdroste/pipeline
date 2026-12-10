@@ -13,6 +13,27 @@ pub(super) const WILD: char = '\u{1}';
 /// Variables that hold a path, by name, as templates.
 pub(super) type Vars = HashMap<String, String>;
 
+/// Where a template's variables are looked up.
+pub(super) trait Scope {
+    fn value(&self, name: &str) -> Option<&String>;
+}
+
+impl Scope for Vars {
+    fn value(&self, name: &str) -> Option<&String> {
+        self.get(name)
+    }
+}
+
+/// A file's own variables, then those every file can see. Looking through
+/// both spares copying the shared table, which holds the whole project's.
+pub(super) struct Layered<'a>(pub &'a Vars, pub &'a Vars);
+
+impl Scope for Layered<'_> {
+    fn value(&self, name: &str) -> Option<&String> {
+        self.0.get(name).or_else(|| self.1.get(name))
+    }
+}
+
 /// The text with comments replaced by spaces, keeping every offset. `marker`
 /// starts a comment outside a string.
 pub(super) fn without_comments(text: &str, marker: u8) -> String {
@@ -175,7 +196,7 @@ fn literal(text: &str) -> Option<&str> {
 }
 
 /// A literal's text as a template: `{name}` and `%s` are run-time values.
-fn filled(literal: &str, vars: &Vars) -> String {
+fn filled(literal: &str, vars: &dyn Scope) -> String {
     let mut out = String::with_capacity(literal.len());
     let mut rest = literal;
     while let Some(at) = rest.find(['{', '%']) {
@@ -227,10 +248,12 @@ fn identifier(text: &str) -> bool {
 
 /// A variable's template, by its whole name or by the part after `self.`,
 /// `cfg$` and the like.
-fn lookup<'a>(name: &str, vars: &'a Vars) -> Option<&'a String> {
-    vars.get(name).or_else(|| {
+fn lookup<'a>(name: &str, vars: &'a dyn Scope) -> Option<&'a String> {
+    vars.value(name).or_else(|| {
         let last = name.rsplit(['.', '$', '@']).next()?;
-        (last.len() < name.len()).then(|| vars.get(last)).flatten()
+        (last.len() < name.len())
+            .then(|| vars.value(last))
+            .flatten()
     })
 }
 
@@ -245,11 +268,11 @@ fn joined(parts: impl Iterator<Item = String>) -> String {
 
 /// `expression` as a path template, or `None` when it is not a path this
 /// reading understands.
-pub(super) fn template(expression: &str, vars: &Vars) -> Option<String> {
+pub(super) fn template(expression: &str, vars: &dyn Scope) -> Option<String> {
     template_at(expression, vars, 0)
 }
 
-fn template_at(expression: &str, vars: &Vars, depth: usize) -> Option<String> {
+fn template_at(expression: &str, vars: &dyn Scope, depth: usize) -> Option<String> {
     let expression = expression.trim();
     if expression.is_empty() || depth > 6 {
         return None;
@@ -359,7 +382,11 @@ pub(super) fn names_a_file(template: &str) -> bool {
 
 /// The path a call is given. A named argument such as `file =` wins; else the
 /// first argument that names a file, unless `named_only`.
-pub(super) fn path_argument(arguments: &[&str], vars: &Vars, named_only: bool) -> Option<String> {
+pub(super) fn path_argument(
+    arguments: &[&str],
+    vars: &dyn Scope,
+    named_only: bool,
+) -> Option<String> {
     const NAMES: &[&str] = &[
         "file",
         "filename",

@@ -260,3 +260,83 @@ it("writes times and cells in plain words", () => {
     "Exposure, column 3",
   );
 });
+
+it("speaks of a Word paper as saved and a Quarto paper as rendered", () => {
+  const now = Date.now();
+  const top = map.sections.find((section) => section.level === 1)!;
+  const note = (kind: string, author: string | null) => ({
+    kind,
+    text: "words",
+    path: "paper.docx",
+    line: top.line,
+    section: top.id,
+    author,
+    date: "2026-12-01T10:00:00Z",
+  });
+  const word = {
+    ...map,
+    paper: {
+      ...map.paper!,
+      root: "paper.docx",
+      files: ["paper.docx"],
+      format: "word" as const,
+    },
+    built: {
+      pdf: "paper.docx",
+      pages: 14,
+      builtMs: now - 3 * 3_600_000,
+      behind: null,
+      behindMs: null,
+      by: "J. Okafor",
+    },
+    numbering: { source: "captions" as const, path: null },
+    exhibits: map.exhibits.map((item, index) =>
+      index === 0
+        ? {
+            ...item,
+            state: {
+              ...item.state,
+              state: "older_copy" as const,
+              because: "output/wages.png",
+            },
+          }
+        : item,
+    ),
+    markers: [
+      note("COMMENT", "M. Chen"),
+      note("INSERTION", "J. Okafor"),
+      note("TODO", null),
+    ],
+  };
+  expect(statusFacts(word, now)).toEqual([
+    "last saved 3 hours ago by J. Okafor",
+    "14 pages",
+    "11,840 words",
+  ]);
+  const pills = statusPills(word).map((pill) => pill.label);
+  expect(pills).toContain("1 picture older than its file");
+  expect(pills).toContain("1 broken cross-reference");
+  expect(stateSentence(word.exhibits[0], now)).toBe(
+    "The picture in the paper is an earlier copy of wages.png; insert the file again to update it",
+  );
+  const items = sectionRows(word)
+    .find((row) => row.section.id === top.id)!
+    .items.map((item) => item.text);
+  expect(items).toContain("1 open comment");
+  expect(items).toContain("1 tracked change");
+  expect(items).toContain("1 note left in the text");
+  expect(coverageSentence(word)).toMatch(
+    /^Numbers come from the captions as Word last saved them\. Pipeline read the Word document and \d+ scripts\./,
+  );
+
+  const quarto = {
+    ...map,
+    paper: { ...map.paper!, format: "quarto" as const },
+    built: null,
+    numbering: { source: "order" as const, path: null },
+  };
+  expect(statusFacts(quarto, now)[0]).toBe("not rendered yet");
+  expect(coverageSentence(quarto)).toMatch(
+    /^Numbers follow the order of appearance\. Pipeline read 10 Quarto files/,
+  );
+});

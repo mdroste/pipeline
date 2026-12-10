@@ -336,6 +336,7 @@ fn a_moved_sync_folder_can_be_reconnected_but_another_library_cannot() {
             folder: Some(moved.to_string_lossy().into_owned()),
             device_name: "A".into(),
             enabled: true,
+            join_existing: false,
         },
     )
     .unwrap();
@@ -358,12 +359,71 @@ fn a_moved_sync_folder_can_be_reconnected_but_another_library_cannot() {
             folder: Some(other.path().to_string_lossy().into_owned()),
             device_name: "A".into(),
             enabled: true,
+            join_existing: false,
         },
     )
     .unwrap_err();
     assert!(error
         .message
         .contains("doesn't hold this computer's sync library"));
+}
+
+#[test]
+fn joining_a_folder_that_holds_a_library_needs_a_yes() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    a.run();
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open_at(&temp.path().join("library")).unwrap();
+    let request = |join_existing| ConfigureRequest {
+        folder: Some(folder.path().to_string_lossy().into_owned()),
+        device_name: "Coauthor's laptop".into(),
+        enabled: true,
+        join_existing,
+    };
+    let error = configure(&store, request(false)).unwrap_err();
+    assert_eq!(error.code, EXISTING_LIBRARY);
+    assert!(error.message.contains("use Git or Share project"));
+    // Nothing was set up, so nothing syncs.
+    assert!(status(&store).unwrap().config.is_none());
+    configure(&store, request(true)).unwrap();
+    cycle(&store, json!({}), None).unwrap();
+    let title: String = store
+        .connection()
+        .unwrap()
+        .query_row("SELECT title FROM sessions WHERE id='chat'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(title, "Analysis");
+    // Pausing and resuming choose no folder, so they never ask.
+    for enabled in [false, true] {
+        configure(
+            &store,
+            ConfigureRequest {
+                folder: None,
+                device_name: "Coauthor's laptop".into(),
+                enabled,
+                join_existing: false,
+            },
+        )
+        .unwrap();
+    }
+    // An empty folder starts a new library without asking.
+    let empty = tempfile::tempdir().unwrap();
+    let fresh = tempfile::tempdir().unwrap();
+    let store = Store::open_at(&fresh.path().join("library")).unwrap();
+    configure(
+        &store,
+        ConfigureRequest {
+            folder: Some(empty.path().to_string_lossy().into_owned()),
+            device_name: "New".into(),
+            enabled: true,
+            join_existing: false,
+        },
+    )
+    .unwrap();
 }
 
 #[cfg(any(windows, target_os = "macos"))]

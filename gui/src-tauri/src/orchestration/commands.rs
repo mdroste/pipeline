@@ -17,10 +17,11 @@ pub struct PrepareTask {
 pub async fn task_prepare(app: tauri::AppHandle, request: PrepareTask) -> Result<TaskRun> {
     request.trigger.validate()?;
     let scope = adapters::prepare(&request.chain, request.session_id, &request.inputs).await?;
+    project_events::check_trigger(&request.trigger, &scope, &request.inputs).await?;
     let m = manager(app).await?;
     let _gate = m.gate.lock().await;
     let due = match request.trigger {
-        Trigger::Now => now(),
+        Trigger::Now | Trigger::Event { .. } => now(),
         Trigger::Once { at } => at,
         _ => request
             .trigger
@@ -393,6 +394,7 @@ pub async fn task_update_schedule(
     refresh: Option<bool>,
 ) -> Result<Schedule> {
     let m = manager(app).await?;
+    project_events::check_new_timing(&m, &id, trigger.as_ref()).await?;
     // Preparing a refreshed scope pins Review profiles: do it before taking
     // the gate. The save below refuses a schedule that changed meanwhile.
     let refreshed = if refresh.unwrap_or(false) {
@@ -498,6 +500,13 @@ pub(super) fn update_schedule_timing(
     }
     if changed || (enabled && !schedule.enabled) {
         schedule.next_due_at = schedule.trigger.next(time - 1)?;
+        // A waiting event belongs to the timing that took it.
+        schedule.pending_event = None;
+    }
+    // A paused event schedule takes nothing, and lets go of what it held.
+    if !enabled && matches!(schedule.trigger, Trigger::Event { .. }) {
+        schedule.next_due_at = None;
+        schedule.pending_event = None;
     }
     schedule.enabled = enabled;
     Ok(())

@@ -476,9 +476,50 @@ pub(super) fn remote_urls(
         .collect()
 }
 
+/// Commits a fetch brought to the remote branch the project's branch follows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arrived {
+    /// The remote branch, such as `origin/main`.
+    pub upstream: String,
+    pub count: u32,
+    /// The newest of them, newest first.
+    pub commits: Vec<RepositoryCommit>,
+}
+
+/// What the remote branch `before` followed gained since then. Nothing when it
+/// followed none, or the branch is where it was.
+pub(super) fn arrived_since(before: &RepositoryStatus, run: &GitRunner<'_>) -> Option<Arrived> {
+    let (upstream, old) = (before.upstream.as_ref()?, before.remote_head.as_ref()?);
+    let new = text(run(&["rev-parse", "--verify", &format!("refs/remotes/{upstream}")]).ok()?);
+    if new == *old {
+        return None;
+    }
+    let range = format!("{old}..{new}");
+    let count: u32 = text(run(&["rev-list", "--count", &range, "--"]).ok()?)
+        .parse()
+        .ok()?;
+    if count == 0 {
+        return None;
+    }
+    let limit = format!("-n{INCOMING_COMMITS}");
+    let commits = run(&["log", &limit, "--no-color", LOG_FORMAT, &range, "--"])
+        .map(|log| parse_log(&String::from_utf8_lossy(&log)))
+        .unwrap_or_default();
+    Some(Arrived {
+        upstream: upstream.clone(),
+        count,
+        commits,
+    })
+}
+
 /// Updates remote-tracking refs from the project's remote. The working tree,
 /// index, and local branches are left alone.
 pub fn fetch(root: &Path) -> WorkbenchResult<RepositoryStatus> {
+    fetch_reporting(root).map(|(status, _)| status)
+}
+
+/// `fetch`, with the commits it brought to the remote branch.
+pub fn fetch_reporting(root: &Path) -> WorkbenchResult<(RepositoryStatus, Option<Arrived>)> {
     let status = inspect(root)
         .ok_or_else(|| WorkbenchError::invalid("The project folder is not a Git repository"))?;
     let direct = Git::open(root).ok_or_else(|| WorkbenchError::invalid("Git is not installed"))?;
@@ -495,8 +536,10 @@ pub fn fetch(root: &Path) -> WorkbenchResult<RepositoryStatus> {
         ))
     })?;
     direct.record_fetch(&remote)?;
-    inspect(root)
-        .ok_or_else(|| WorkbenchError::invalid("The project folder is not a Git repository"))
+    let arrived = arrived_since(&status, &|args| direct.read(args));
+    let after = inspect(root)
+        .ok_or_else(|| WorkbenchError::invalid("The project folder is not a Git repository"))?;
+    Ok((after, arrived))
 }
 
 /// The project's folder, or None when no folder is attached.
@@ -581,6 +624,28 @@ mod tests {
                 vec![incoming.as_str()]
             );
         }
+        // Two more commits reach the remote branch, as a fetch would bring them.
+        let before = inspect(temp.path()).unwrap();
+        let direct = Git::open(temp.path()).unwrap();
+        let read: &GitRunner<'_> = &|args| direct.read(args);
+        assert_eq!(arrived_since(&before, read), None);
+        let second = git(&["commit-tree", &tree, "-p", &incoming, "-m", "Add table 3"]);
+        let third = git(&["commit-tree", &tree, "-p", &second, "-m", "Fix the seed"]);
+        git(&["update-ref", "refs/remotes/other/review", &third]);
+        let arrived = arrived_since(&before, read).unwrap();
+        assert_eq!(arrived.upstream, "other/review");
+        assert_eq!(arrived.count, 2);
+        assert_eq!(
+            arrived
+                .commits
+                .iter()
+                .map(|c| c.subject.as_str())
+                .collect::<Vec<_>>(),
+            ["Fix the seed", "Add table 3"]
+        );
+        // Merging what arrived does not make it arrive again.
+        git(&["merge", "--ff-only", "other/review"]);
+        assert_eq!(arrived_since(&inspect(temp.path()).unwrap(), read), None);
     }
     #[cfg(unix)]
     use std::process::Command;
@@ -726,7 +791,13 @@ mod tests {
         assert_eq!(before.commits[0].subject, "First draft");
         assert_eq!(before.commits[0].author, "Ada Author");
 
-        let after = fetch(&mine).unwrap();
+        let (after, arrived) = fetch_reporting(&mine).unwrap();
+        let arrived = arrived.unwrap();
+        assert_eq!(
+            (arrived.upstream.as_str(), arrived.count),
+            ("origin/main", 1)
+        );
+        assert_eq!(arrived.commits[0].subject, "Tighten the introduction");
         assert_eq!(after.behind, 1);
         assert_eq!(after.incoming.len(), 1);
         assert_eq!(after.incoming[0].subject, "Tighten the introduction");

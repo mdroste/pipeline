@@ -3,9 +3,20 @@ import { Fragment, useEffect, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import { connections } from "../../lib/connections";
 import { reviewConnectionLabel } from "../../lib/connections";
-import type { Json, SessionChoice, Step, TaskRun } from "../../lib/taskTypes";
+import type {
+  EventMatch,
+  Json,
+  SessionChoice,
+  Step,
+  TaskRun,
+} from "../../lib/taskTypes";
 import { childLists } from "./language";
-import { localZone, scheduledTime, zoneLabel } from "./schedulePresentation";
+import {
+  eventDescription,
+  localZone,
+  scheduledTime,
+  zoneLabel,
+} from "./schedulePresentation";
 
 export function flattenSteps(steps: Step[]): Step[] {
   return steps.flatMap((step) => [
@@ -188,17 +199,34 @@ export default function ScopePreview({
             Set up background running
           </button>
         )}
-        <p>
-          <strong>Next run:</strong>{" "}
-          {trigger?.kind === "now"
-            ? "When you start"
-            : scheduledTime(run.dueAt, timezone)}{" "}
-          · {zoneLabel(timezone, run.dueAt ?? undefined)}
-        </p>
-        <p className="task-muted">
-          Missed runs combine into one when Pipeline resumes; runs never
-          overlap. Each scheduled run starts a separate conversation.
-        </p>
+        {trigger?.kind === "event" && object(trigger.on) ? (
+          <>
+            <p>
+              <strong>Runs:</strong>{" "}
+              {eventDescription(
+                trigger.on as unknown as EventMatch,
+                run.scope.projectName || session?.workspaceName,
+              )}
+            </p>
+            <p className="task-muted">
+              Runs never overlap. Each run starts a separate conversation.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              <strong>Next run:</strong>{" "}
+              {trigger?.kind === "now"
+                ? "When you start"
+                : scheduledTime(run.dueAt, timezone)}{" "}
+              · {zoneLabel(timezone, run.dueAt ?? undefined)}
+            </p>
+            <p className="task-muted">
+              Missed runs combine into one when Pipeline resumes; runs never
+              overlap. Each scheduled run starts a separate conversation.
+            </p>
+          </>
+        )}
       </section>
       <details>
         <summary>Details</summary>

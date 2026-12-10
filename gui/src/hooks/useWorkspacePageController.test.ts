@@ -93,7 +93,7 @@ it.each(
       expect(result.current.conversation.snapshot?.session.id).toBe("A"),
     );
     act(() => result.current.persistence.editDraft("A original question"));
-    let sending!: Promise<void>;
+    let sending!: Promise<unknown>;
     await act(async () => {
       sending = result.current.conversation.send();
       if (!beforeAck) await sending;
@@ -537,7 +537,7 @@ it("preserves a newer composer edit after an ambiguously dispatched send fails w
       }),
   );
   act(() => result.current.persistence.editDraft("first question"));
-  let sending!: Promise<void>;
+  let sending!: Promise<unknown>;
   await act(async () => {
     sending = result.current.conversation.send();
   });

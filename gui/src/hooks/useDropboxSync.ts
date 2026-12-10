@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   dropboxSyncClient,
+  isExistingLibrary,
   type SyncResolution,
   type SyncStatus,
 } from "../lib/dropboxSyncClient";
@@ -95,7 +96,7 @@ async function syncOnce(resolution: SyncResolution | null, quiet: boolean) {
       typeof cause === "object" &&
       "code" in cause &&
       cause.code === "storage_conflict" &&
-      /^Stop or finish (the Workspace turn|local jobs) before changing private storage/.test(
+      /^Stop or finish (the running responses|the Workspace turn|local jobs) before changing private storage/.test(
         message,
       );
     if (!quiet || !deferred) update({ error: message });
@@ -109,7 +110,9 @@ export async function configureDropboxSync(
     try {
       return await dropboxSyncClient.configure(request);
     } catch (cause) {
-      update({ error: workbenchErrorMessage(cause) });
+      // A question for the researcher, asked by the caller; not a failure.
+      if (!isExistingLibrary(cause))
+        update({ error: workbenchErrorMessage(cause) });
       throw cause;
     }
   });
@@ -125,6 +128,12 @@ export function useDropboxSync() {
   }, []);
   return current;
 }
+const DIALOG = '[role="dialog"], dialog[open]';
+// Some panels stay in the page while closed so their drafts survive; a hidden
+// dialog must not hold background sync off.
+const shown = (dialog: Element | null) =>
+  !!dialog && !dialog.closest("[hidden], [inert]");
+
 export function useDropboxSyncBackground() {
   const current = useDropboxSync();
   useEffect(() => {
@@ -136,14 +145,13 @@ export function useDropboxSyncBackground() {
       )
         return;
       const target = document.activeElement;
-      const dialog = '[role="dialog"], dialog[open]';
       if (
         target instanceof HTMLElement &&
         (target.matches("input,textarea,select,[contenteditable=true]") ||
-          target.closest(dialog))
+          shown(target.closest(DIALOG)))
       )
         return;
-      if (document.querySelector(dialog)) return;
+      if (Array.from(document.querySelectorAll(DIALOG)).some(shown)) return;
       void runDropboxSync(null, true);
     };
     const timer = window.setInterval(tick, 30_000);

@@ -1,10 +1,10 @@
 //! Where the paper and the code meet: which script writes each exhibit's file.
 
 use super::code::{Scan, ScriptScan, Shape, Target};
-use super::paper::Document;
+use super::paper::{Document, Float};
 use super::paths::{self, Index};
 use super::{
-    Exhibit, ExhibitFile, Folder, FolderRole, Freshness, Link, Producer, ProjectMap, Script,
+    Exhibit, ExhibitFile, Folder, FolderRole, Freshness, Grid, Link, Producer, ProjectMap, Script,
     SourceFile,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -194,9 +194,15 @@ pub(super) fn exhibits(document: &Document, scan: &Scan) -> Vec<Exhibit> {
                         exists: *exists,
                         changed_ms: None,
                         producers,
+                        copy: float
+                            .copies
+                            .iter()
+                            .find(|copy| copy.path == *path)
+                            .map(|copy| copy.kind.to_owned()),
                     }
                 })
                 .collect();
+            let files = computed(float, one_copy(float, files));
             Exhibit {
                 id: format!("e{}", number + 1),
                 kind: float.kind.to_owned(),
@@ -213,6 +219,111 @@ pub(super) fn exhibits(document: &Document, scan: &Scan) -> Vec<Exhibit> {
             }
         })
         .collect()
+}
+
+/// When several files have one stored picture's bytes, keep the ones a
+/// script writes, by the strongest match: the others are copies of them.
+/// With none written by a script, the first stands for all.
+fn one_copy(float: &Float, files: Vec<ExhibitFile>) -> Vec<ExhibitFile> {
+    let picture = |path: &str| {
+        float
+            .copies
+            .iter()
+            .find(|copy| copy.kind == "same" && copy.path == path)
+            .map(|copy| copy.picture)
+    };
+    // A script that names the whole path writes this file; one that names
+    // only its file name may write another file of that name.
+    let strength = |file: &ExhibitFile| {
+        file.producers
+            .iter()
+            .map(|producer| match producer.matched.as_str() {
+                "path" => 3,
+                "file_name" => 2,
+                _ => 1,
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    let mut kept: Vec<ExhibitFile> = Vec::with_capacity(files.len());
+    for file in &files {
+        let Some(group) = picture(&file.path) else {
+            kept.push(file.clone());
+            continue;
+        };
+        let best = files
+            .iter()
+            .filter(|other| picture(&other.path) == Some(group))
+            .map(strength)
+            .max()
+            .unwrap_or(0);
+        let first = !kept.iter().any(|other| picture(&other.path) == Some(group));
+        if strength(file) == best && (best > 0 || first) {
+            kept.push(file.clone());
+        }
+    }
+    kept
+}
+
+/// A float the paper computes in a chunk has the chunk as its producer. Its
+/// file is the figure the last render left, or the paper's own file when the
+/// render left none.
+fn computed(float: &Float, mut files: Vec<ExhibitFile>) -> Vec<ExhibitFile> {
+    if let (Some(chunk), true) = (&float.chunk, files.is_empty()) {
+        files.push(ExhibitFile {
+            path: chunk.output.clone().unwrap_or_else(|| chunk.script.clone()),
+            exists: true,
+            changed_ms: None,
+            producers: vec![Producer {
+                script: chunk.script.clone(),
+                line: chunk.line,
+                statement: chunk.statement.clone(),
+                matched: "chunk".into(),
+            }],
+            copy: None,
+        });
+    }
+    files
+}
+
+/// A name for a table typed into the paper, steady across readings so that
+/// an earlier reading of its cells can be held against this one.
+fn typed_key(float: &Float, place: usize) -> String {
+    let name: String = float
+        .label
+        .as_deref()
+        .or(float.caption.as_deref())
+        .map(|name| name.chars().take(60).collect())
+        .unwrap_or_else(|| format!("table {}", place + 1));
+    format!("{}#{name}", float.path)
+}
+
+/// Put the grid of every table typed into the paper among `grids`, and say
+/// which exhibit each belongs to, by exhibit index.
+pub(super) fn typed_tables(
+    document: &Document,
+    exhibits: &[Exhibit],
+    grids: &mut HashMap<String, Grid>,
+) -> HashMap<String, usize> {
+    let mut typed = HashMap::new();
+    let tables = document
+        .floats
+        .iter()
+        .enumerate()
+        .filter_map(|(at, float)| Some((at, float, float.grid.as_ref()?)));
+    for (place, (at, float, grid)) in tables.enumerate() {
+        let has_number = grid.rows.iter().any(|row| {
+            row.cells
+                .iter()
+                .any(|cell| super::tables::number(cell).is_some())
+        });
+        let key = typed_key(float, place);
+        if has_number && at < exhibits.len() && grids.len() < 400 && !grids.contains_key(&key) {
+            grids.insert(key.clone(), grid.clone());
+            typed.insert(key, at);
+        }
+    }
+    typed
 }
 
 fn links(targets: &[Target], script: &ScriptScan, index: &Index<'_>) -> Vec<Link> {
@@ -405,8 +516,14 @@ pub(super) fn roles(map: &mut ProjectMap, files: &[SourceFile]) {
     map.roles.main_script = main_script(&map.scripts).map(|at| map.scripts[at].path.clone());
 
     let mut outputs: BTreeMap<String, FolderRole> = BTreeMap::new();
+    // A chunk's exhibit with no figure file names the paper, which is no output.
+    let paper: Vec<&str> = map
+        .paper
+        .iter()
+        .flat_map(|paper| paper.files.iter().map(String::as_str))
+        .collect();
     for file in map.exhibits.iter().flat_map(|exhibit| exhibit.files.iter()) {
-        if file.exists {
+        if file.exists && !paper.contains(&file.path.as_str()) {
             let folder = paths::folder(&file.path).to_owned();
             let entry = outputs
                 .entry(folder.clone())

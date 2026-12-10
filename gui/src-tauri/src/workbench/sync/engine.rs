@@ -158,7 +158,8 @@ pub fn cycle(
     let root = library_root(&connection, &mut config)?;
     let mut pending = Vec::new();
     // Read and verify new deliveries before committing any incoming data.
-    let delivery = transport::read_versions(&root, &history::known(&connection)?)?;
+    let known = history::known(&connection)?;
+    let delivery = transport::read_versions(&root, &known)?;
     for message in &delivery.rejected {
         pending_push(&mut pending, message.clone());
     }
@@ -171,10 +172,17 @@ pub fn cycle(
             ),
         );
     }
+    // Stored files are copied before the transaction, within one pass's
+    // budget, and each is remembered as it lands: a pass that fails later, or
+    // is stopped, doesn't copy them again.
+    let mut exporter = blobs::Exporter::new(store, &root)?;
+    records::export_files(&mut exporter, &connection)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
-    for v in &delivery.versions {
+    // A copy of a forgotten revision, such as Dropbox's conflicted copy of
+    // its file, stays forgotten.
+    for v in delivery.versions.iter().filter(|v| !known.contains(&v.id)) {
         history::insert(&tx, v, true)?;
     }
     let previous = history::baselines(&tx, true)?;
@@ -182,10 +190,7 @@ pub fn cycle(
         .iter()
         .map(|(key, b)| (key.clone(), b.hash.clone()))
         .collect();
-    let mut captured = {
-        let mut exporter = blobs::Exporter::new(store, &tx, &root)?;
-        records::capture(&mut exporter, &tx, &synced)?
-    };
+    let mut captured = records::capture(&mut exporter, &tx, &synced)?;
     for ((kind, id), reason) in &captured.skipped {
         if !reason.is_empty() {
             let title = records::title(kind, &Value::Null, id);
@@ -198,6 +203,15 @@ pub fn cycle(
             format!(
                 "{} changed records will be sent in the next sync.",
                 captured.deferred
+            ),
+        );
+    }
+    if captured.waiting > 0 {
+        pending_push(
+            &mut pending,
+            format!(
+                "{} records will sync once their files are copied to Dropbox.",
+                captured.waiting
             ),
         );
     }
@@ -341,6 +355,11 @@ pub fn cycle(
         }
     }
     let current = history::baselines(&tx, true)?;
+    // A long history keeps only what this computer still needs. Only records
+    // this pass leaves alone are compacted.
+    if metas.len() > history::COMPACT_AT {
+        history::compact(&tx, &metas, &heads, &current, &known)?;
+    }
     let by_id = metas
         .iter()
         .map(|m| (m.id.as_str(), m))
@@ -360,7 +379,10 @@ pub fn cycle(
         if captured.skipped.contains_key(&key) {
             continue;
         }
-        if heads.iter().any(|v| !protocol::complete(&v.id, &by_id)) {
+        if heads
+            .iter()
+            .any(|v| !protocol::complete(&v.id, &by_id, |id| known.contains(id)))
+        {
             pending_push(
                 &mut pending,
                 format!("Waiting for Dropbox history: {} · {}", key.0, key.1),

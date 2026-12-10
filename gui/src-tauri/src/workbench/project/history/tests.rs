@@ -2,6 +2,7 @@
 
 use super::*;
 use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 fn git(dir: &Path, who: (&str, &str), date: &str, args: &[&str]) -> String {
@@ -220,6 +221,180 @@ fn reads_what_changed_since_a_visit_and_what_is_waiting() {
     assert_eq!(all, ["Rewrite section two", "Start the paper"]);
     assert!(!page.more);
     assert!(page_at(&mine, 2).commits.is_empty());
+}
+
+/// A remote, the researcher's clone with a first commit pushed, and a
+/// coauthor's clone of it.
+fn two_clones(temp: &Path) -> (PathBuf, PathBuf) {
+    let remote = temp.join("remote.git");
+    fs::create_dir(&remote).unwrap();
+    git(&remote, OKAFOR, NOVEMBER, &["init", "-q", "--bare"]);
+    let url = remote.to_str().unwrap();
+    git(temp, OKAFOR, NOVEMBER, &["clone", "-q", url, "mine"]);
+    let mine = temp.join("mine");
+    git(&mine, OKAFOR, NOVEMBER, &["config", "user.name", OKAFOR.0]);
+    git(&mine, OKAFOR, NOVEMBER, &["config", "user.email", OKAFOR.1]);
+    fs::write(mine.join("paper.tex"), paper(&[])).unwrap();
+    commit_all(&mine, OKAFOR, NOVEMBER, "Start the paper");
+    git(&mine, OKAFOR, NOVEMBER, &["push", "-q", "origin", "main"]);
+    git(temp, RIVERA, NOVEMBER, &["clone", "-q", url, "theirs"]);
+    (mine, temp.join("theirs"))
+}
+
+const BEFORE_THE_VISIT: &str = "2026-11-28T15:00:00Z";
+const VISIT: &str = "2026-12-01T00:00:00Z";
+
+#[test]
+fn a_coauthor_commit_made_before_the_visit_and_pulled_after_it_is_listed() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mine, theirs) = two_clones(temp.path());
+    // Committed before the visit, pushed and pulled after it.
+    fs::write(
+        theirs.join("paper.tex"),
+        paper(&[(3, "line three, theirs")]),
+    )
+    .unwrap();
+    commit_all(&theirs, RIVERA, BEFORE_THE_VISIT, "Rewrite section one");
+    git(&theirs, RIVERA, DECEMBER, &["push", "-q", "origin", "main"]);
+    git(
+        &mine,
+        OKAFOR,
+        DECEMBER,
+        &["pull", "-q", "--ff-only", "origin", "main"],
+    );
+
+    let view = since_at(&mine, VISIT).unwrap();
+    let subjects: Vec<&str> = view.commits.iter().map(|c| c.subject.as_str()).collect();
+    assert_eq!(subjects, ["Rewrite section one"]);
+    let start = git(&mine, OKAFOR, NOW, &["rev-parse", "HEAD~1"]);
+    assert_eq!(view.base.as_deref(), Some(start.as_str()));
+    let tex = view.changes.iter().find(|c| c.path == "paper.tex").unwrap();
+    assert_eq!(tex.authors, ["A. Rivera"]);
+    assert_eq!(tex.hunks.iter().map(|h| h.line).collect::<Vec<_>>(), [3]);
+}
+
+#[test]
+fn a_coauthor_commit_merged_after_the_visit_keeps_its_author() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mine, theirs) = two_clones(temp.path());
+    fs::write(theirs.join("paper.tex"), paper(&[(9, "line nine, theirs")])).unwrap();
+    commit_all(&theirs, RIVERA, BEFORE_THE_VISIT, "Rewrite the conclusion");
+    git(&theirs, RIVERA, DECEMBER, &["push", "-q", "origin", "main"]);
+    // The researcher's own commit after the visit, then a merge.
+    fs::write(mine.join("paper.tex"), paper(&[(2, "line two, mine")])).unwrap();
+    commit_all(
+        &mine,
+        OKAFOR,
+        "2026-12-02T10:00:00Z",
+        "Tighten the introduction",
+    );
+    git(&mine, OKAFOR, DECEMBER, &["fetch", "-q", "origin"]);
+    git(
+        &mine,
+        OKAFOR,
+        DECEMBER,
+        &["merge", "-q", "--no-edit", "origin/main"],
+    );
+
+    let view = since_at(&mine, VISIT).unwrap();
+    let mut subjects: Vec<(&str, bool)> = view
+        .commits
+        .iter()
+        .map(|c| (c.subject.as_str(), c.mine))
+        .collect();
+    subjects.sort();
+    assert_eq!(
+        subjects,
+        [
+            ("Merge remote-tracking branch 'origin/main'", true),
+            ("Rewrite the conclusion", false),
+            ("Tighten the introduction", true),
+        ]
+    );
+    let tex = view.changes.iter().find(|c| c.path == "paper.tex").unwrap();
+    assert!(tex.authors.contains(&"A. Rivera".to_owned()));
+    let mut lines: Vec<u32> = tex.hunks.iter().map(|h| h.line).collect();
+    lines.sort();
+    assert_eq!(lines, [2, 9]);
+}
+
+#[test]
+fn a_clone_made_after_the_visit_falls_back_to_commit_dates() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mine, _) = two_clones(temp.path());
+    let start = git(&mine, OKAFOR, NOW, &["rev-parse", "HEAD"]);
+    // A clone made in December has no reflog from before the visit.
+    let url = temp.path().join("remote.git");
+    git(
+        temp.path(),
+        RIVERA,
+        DECEMBER,
+        &["clone", "-q", url.to_str().unwrap(), "late"],
+    );
+    let late = temp.path().join("late");
+    fs::write(late.join("notes.md"), "to do\n").unwrap();
+    commit_all(&late, RIVERA, NOW, "Add notes");
+    let view = since_at(&late, VISIT).unwrap();
+    let subjects: Vec<&str> = view.commits.iter().map(|c| c.subject.as_str()).collect();
+    assert_eq!(subjects, ["Add notes"]);
+    assert_eq!(view.base.as_deref(), Some(start.as_str()));
+}
+
+#[test]
+fn a_mailmap_makes_one_author_of_two_emails_and_names_the_researcher() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mine, theirs) = two_clones(temp.path());
+    let old = ("arivera", "a.rivera@old.example.org");
+    fs::write(theirs.join("paper.tex"), paper(&[(4, "four")])).unwrap();
+    commit_all(&theirs, old, DECEMBER, "From the old address");
+    fs::write(theirs.join("paper.tex"), paper(&[(4, "four"), (6, "six")])).unwrap();
+    commit_all(&theirs, RIVERA, DECEMBER, "From the new address");
+    git(&theirs, RIVERA, DECEMBER, &["push", "-q", "origin", "main"]);
+    git(
+        &mine,
+        OKAFOR,
+        DECEMBER,
+        &["pull", "-q", "--ff-only", "origin", "main"],
+    );
+    // The researcher commits from a second address that the mailmap claims.
+    git(
+        &mine,
+        OKAFOR,
+        DECEMBER,
+        &["config", "user.email", "jo@home.example.org"],
+    );
+    fs::write(
+        mine.join(".mailmap"),
+        format!(
+            "{} <{}> {} <{}>\n{} <{}> <jo@home.example.org>\n",
+            RIVERA.0, RIVERA.1, old.0, old.1, OKAFOR.0, OKAFOR.1
+        ),
+    )
+    .unwrap();
+    fs::write(
+        mine.join("paper.tex"),
+        paper(&[(4, "four"), (6, "six"), (8, "eight")]),
+    )
+    .unwrap();
+    commit_all(&mine, ("Jo", "jo@home.example.org"), NOW, "From home");
+
+    let view = since_at(&mine, VISIT).unwrap();
+    assert_eq!(view.you.as_deref(), Some(OKAFOR.0));
+    let commits: Vec<(&str, &str, bool)> = view
+        .commits
+        .iter()
+        .map(|c| (c.subject.as_str(), c.author.as_str(), c.mine))
+        .collect();
+    assert_eq!(
+        commits,
+        [
+            ("From home", OKAFOR.0, true),
+            ("From the new address", RIVERA.0, false),
+            ("From the old address", RIVERA.0, false),
+        ]
+    );
+    let tex = view.changes.iter().find(|c| c.path == "paper.tex").unwrap();
+    assert_eq!(tex.authors, [OKAFOR.0, RIVERA.0]);
 }
 
 #[test]

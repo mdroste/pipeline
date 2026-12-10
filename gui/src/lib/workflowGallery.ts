@@ -1,3 +1,9 @@
+import paperCodeDesign from "../../src-tauri/prompts/paper_code/workflow.json";
+import paperCodeCheckPrompt from "../../src-tauri/prompts/paper_code/check.md?raw";
+import paperCodeCombinePrompt from "../../src-tauri/prompts/paper_code/combine.md?raw";
+import paperCodeComparePrompt from "../../src-tauri/prompts/paper_code/compare.md?raw";
+import paperCodeOrientPrompt from "../../src-tauri/prompts/paper_code/orient.md?raw";
+import paperCodeContext from "../../src-tauri/prompts/paper_code/parallel_context.md?raw";
 import type { PipelineConfig, StepConfig } from "./workflowTypes";
 
 export interface WorkflowGalleryItem {
@@ -396,6 +402,34 @@ const replicationReadiness: PipelineConfig = {
   ],
 };
 
+/** Paper and Code Check. The design and its prompts sit with the backend's
+ *  prompts, so the backend tests validate the same file the gallery adds. */
+function paperAndCodeCheck(): PipelineConfig {
+  const prompts: Record<string, string> = {
+    orient: paperCodeOrientPrompt,
+    compare: paperCodeComparePrompt,
+    combine: paperCodeCombinePrompt,
+    check: paperCodeCheckPrompt,
+  };
+  const document = JSON.parse(JSON.stringify(paperCodeDesign)) as Record<
+    string,
+    unknown
+  >;
+  // The file is a workflow document; the gallery holds only its settings.
+  delete document.type;
+  delete document.schema_version;
+  delete document.name;
+  const config = document as unknown as PipelineConfig;
+  return {
+    ...config,
+    parallel_context_template: paperCodeContext,
+    steps: config.steps.map((item) => ({
+      ...item,
+      prompt: prompts[item.id] ?? item.prompt,
+    })),
+  };
+}
+
 export const WORKFLOW_GALLERY: WorkflowGalleryItem[] = [
   {
     id: "revision-response-check",
@@ -457,6 +491,17 @@ export const WORKFLOW_GALLERY: WorkflowGalleryItem[] = [
     inputs: "Replication package folder",
     outcome: "Static check ledger and a checklist of required changes",
     config: replicationReadiness,
+  },
+  {
+    id: "paper-and-code-check",
+    name: "Paper and Code Check",
+    category: "Research",
+    description:
+      "Tie each table and figure to the script that writes it, then compare the paper's notes and text with the code: sample, standard errors and clustering, fixed effects and controls, variables, estimator, weights, and observations. Each mismatch quotes both sides.",
+    inputs: "Paper (PDF, Word, or LaTeX) and the code folder",
+    outcome:
+      "Coverage table for every table and figure, plus checked mismatches quoting the paper and the code",
+    config: paperAndCodeCheck(),
   },
 ];
 

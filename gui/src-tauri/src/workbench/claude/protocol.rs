@@ -17,7 +17,12 @@ pub(super) struct Prompt {
     pub user_text: String,
 }
 
-pub(super) fn prompt(store: &Store, session: &str, text: &str) -> WorkbenchResult<Prompt> {
+pub(super) fn prompt(
+    store: &Store,
+    session: &str,
+    text: &str,
+    second: Option<&super::super::runtime::SecondTurn>,
+) -> WorkbenchResult<Prompt> {
     if text.trim().is_empty() || text.len() > 1_000_000 || text.contains('\0') {
         return Err(WorkbenchError::invalid(
             "Claude messages must contain text and fit within 1 MB",
@@ -26,7 +31,7 @@ pub(super) fn prompt(store: &Store, session: &str, text: &str) -> WorkbenchResul
     let user_text = text.to_owned();
     let text = format!(
         "{}\n\nCurrent user message:\n{text}",
-        super::super::history::recent_context(store, session)?
+        super::super::history::turn_context(store, session, second)?
     );
     Ok(Prompt { text, user_text })
 }

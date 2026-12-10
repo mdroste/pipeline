@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -24,7 +24,13 @@ const MAX_TREE_FILES: usize = 1_000;
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 /// Columns whose value must be a stored file. Failing to export one leaves
 /// the whole record out of the pass; other text is left as it is.
-const REFERENCE_COLUMNS: [&str; 2] = ["storage_reference", "text_reference"];
+pub const REFERENCE_COLUMNS: [&str; 2] = ["storage_reference", "text_reference"];
+/// Bytes of files not yet remembered that one pass reads to export them.
+/// More wait for the next pass, so a large library's first upload takes
+/// several short passes instead of one that holds the database throughout.
+const MAX_EXPORT_BYTES: u64 = 256 * 1024 * 1024;
+/// The error code of a record whose stored files wait for a later pass.
+pub const WAITING: &str = "sync_waiting_for_files";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +47,36 @@ struct ManifestFile {
 
 fn hex(hasher: Sha256) -> String {
     format!("{:x}", hasher.finalize())
+}
+
+fn modified_ns(metadata: &fs::Metadata) -> i64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_nanos() as i64)
+}
+
+/// Remembers that the file at `path`, as `metadata` describes it, holds the
+/// content named by `hash`, so exporting it again reads nothing.
+fn remember(
+    connection: &Connection,
+    path: &Path,
+    metadata: &fs::Metadata,
+    hash: &str,
+) -> WorkbenchResult<()> {
+    connection
+        .execute(
+            "INSERT INTO sync_blob_exports(local_path,size_bytes,modified_ns,sha256) VALUES(?1,?2,?3,?4) ON CONFLICT(local_path) DO UPDATE SET size_bytes=excluded.size_bytes,modified_ns=excluded.modified_ns,sha256=excluded.sha256",
+            params![
+                path.to_string_lossy(),
+                metadata.len() as i64,
+                modified_ns(metadata),
+                hash
+            ],
+        )
+        .map_err(err)?;
+    Ok(())
 }
 
 /// Streams `source` into `sink` (when given) and returns its SHA-256.
@@ -134,16 +170,22 @@ fn copy_verified(
 }
 
 /// Exports one pass's stored files, remembering what it has already copied.
-pub struct Exporter<'a> {
-    connection: &'a Connection,
+/// It takes the connection per call, so one exporter serves both the copying
+/// before the pass's transaction and the capture inside it.
+pub struct Exporter {
     local: PathBuf,
     canonical_local: PathBuf,
     remote: PathBuf,
     present: HashSet<String>,
+    /// Each stored path worked out this pass: its portable reference, or why
+    /// it can't sync. Capture reuses what the copying before it found.
+    resolved: HashMap<String, Result<String, String>>,
+    /// Bytes read this pass to export files that were not yet remembered.
+    spent: u64,
 }
 
-impl<'a> Exporter<'a> {
-    pub fn new(store: &Store, connection: &'a Connection, root: &Path) -> WorkbenchResult<Self> {
+impl Exporter {
+    pub fn new(store: &Store, root: &Path) -> WorkbenchResult<Self> {
         let local = store.root_path().join("blobs");
         fs::create_dir_all(&local).map_err(err)?;
         let canonical_local = local.canonicalize().map_err(err)?;
@@ -156,16 +198,23 @@ impl<'a> Exporter<'a> {
             .filter(|name| hash_id(name))
             .collect();
         Ok(Self {
-            connection,
             local,
             canonical_local,
             remote,
             present,
+            resolved: HashMap::new(),
+            spent: 0,
         })
     }
 
+    /// Exports the stored file or folder at `text` ahead of capture. Capture
+    /// reports a failure, for the record that refers to it.
+    pub fn prefetch(&mut self, connection: &Connection, text: &str) {
+        let _ = self.reference(connection, text);
+    }
+
     /// Replaces stored-file paths in one record with portable references.
-    pub fn export(&mut self, value: &mut Value) -> WorkbenchResult<()> {
+    pub fn export(&mut self, connection: &Connection, value: &mut Value) -> WorkbenchResult<()> {
         let Some(map) = value.as_object_mut() else {
             return Ok(());
         };
@@ -173,24 +222,47 @@ impl<'a> Exporter<'a> {
             if REFERENCE_COLUMNS.contains(&key.as_str()) {
                 if let Some(next) = field
                     .as_str()
-                    .map(|text| self.reference(text))
+                    .map(|text| self.reference(connection, text))
                     .transpose()?
                     .flatten()
                 {
                     *field = json!(next);
                 }
             } else {
-                transform(field, &mut |text| Ok(self.reference(text).ok().flatten()))?;
+                // A file waiting for a later pass holds the record back even
+                // here, so its local path is never published.
+                transform(field, &mut |text| match self.reference(connection, text) {
+                    Err(error) if error.code == WAITING => Err(error),
+                    result => Ok(result.ok().flatten()),
+                })?;
             }
         }
         Ok(())
     }
 
-    fn reference(&mut self, text: &str) -> WorkbenchResult<Option<String>> {
+    fn reference(
+        &mut self,
+        connection: &Connection,
+        text: &str,
+    ) -> WorkbenchResult<Option<String>> {
         let path = Path::new(text);
         if is_left_out_reference(text) || !path.is_absolute() || !path.starts_with(&self.local) {
             return Ok(None);
         }
+        if let Some(resolved) = self.resolved.get(text) {
+            return resolved.clone().map(Some).map_err(WorkbenchError::invalid);
+        }
+        let result = self.resolve(connection, path);
+        if !matches!(&result, Err(error) if error.code == WAITING) {
+            self.resolved.insert(
+                text.to_string(),
+                result.clone().map_err(|error| error.message),
+            );
+        }
+        result.map(Some)
+    }
+
+    fn resolve(&mut self, connection: &Connection, path: &Path) -> WorkbenchResult<String> {
         let metadata = fs::symlink_metadata(path).map_err(|_| {
             WorkbenchError::invalid("its saved file is missing from Pipeline's data folder")
         })?;
@@ -201,15 +273,20 @@ impl<'a> Exporter<'a> {
             ));
         }
         if metadata.is_dir() {
-            return Ok(Some(format!("{TREE_PREFIX}{}", self.tree(path)?)));
+            return Ok(format!("{TREE_PREFIX}{}", self.tree(connection, path)?));
         }
-        Ok(Some(format!(
+        Ok(format!(
             "{BLOB_PREFIX}{}",
-            self.file(path, &metadata)?
-        )))
+            self.file(connection, path, &metadata)?
+        ))
     }
 
-    fn file(&mut self, path: &Path, metadata: &fs::Metadata) -> WorkbenchResult<String> {
+    fn file(
+        &mut self,
+        connection: &Connection,
+        path: &Path,
+        metadata: &fs::Metadata,
+    ) -> WorkbenchResult<String> {
         if !metadata.is_file() {
             return Err(WorkbenchError::invalid(
                 "its saved file is not a regular file",
@@ -222,23 +299,31 @@ impl<'a> Exporter<'a> {
                 MAX_BLOB_BYTES / (1024 * 1024)
             )));
         }
-        let modified = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |time| time.as_nanos() as i64);
-        let key = path.to_string_lossy();
-        let cached: Option<String> = self
-            .connection
+        let cached: Option<String> = connection
             .query_row(
                 "SELECT sha256 FROM sync_blob_exports WHERE local_path=?1 AND size_bytes=?2 AND modified_ns=?3",
-                params![key, size as i64, modified],
+                params![path.to_string_lossy(), size as i64, modified_ns(metadata)],
                 |row| row.get(0),
             )
             .optional()
             .map_err(err)?;
-        let hash = match &cached {
-            Some(hash) => hash.clone(),
+        // A remembered file already in Dropbox needs no reads at all.
+        if let Some(hash) = cached.as_ref().filter(|hash| self.present.contains(*hash)) {
+            return Ok(hash.clone());
+        }
+        if self.spent > 0 && self.spent + size > MAX_EXPORT_BYTES {
+            return Err(WorkbenchError {
+                code: WAITING.into(),
+                message: "its saved files will be copied to Dropbox in the next sync".into(),
+                retryable: true,
+                recovery: None,
+                transient: true,
+            });
+        }
+        self.spent += size;
+        let remembered = cached.is_some();
+        let hash = match cached {
+            Some(hash) => hash,
             None => {
                 copy_hashing(path, MAX_BLOB_BYTES, None)
                     .map_err(|e| {
@@ -250,30 +335,23 @@ impl<'a> Exporter<'a> {
                     .0
             }
         };
-        // A remembered file already in Dropbox needs no reads at all. An
-        // unremembered one is compared with the Dropbox copy once.
-        if cached.is_none() || !self.present.contains(&hash) {
-            copy_verified(path, &self.remote.join(&hash), &hash, size, false).map_err(|e| {
-                WorkbenchError::invalid(format!(
-                    "its saved file couldn't be copied to Dropbox: {}",
-                    e.message
-                ))
-            })?;
-            self.present.insert(hash.clone());
-        }
-        if cached.is_none() {
-            self.connection
-                .execute(
-                    "INSERT INTO sync_blob_exports(local_path,size_bytes,modified_ns,sha256) VALUES(?1,?2,?3,?4) ON CONFLICT(local_path) DO UPDATE SET size_bytes=excluded.size_bytes,modified_ns=excluded.modified_ns,sha256=excluded.sha256",
-                    params![key, size as i64, modified, hash],
-                )
-                .map_err(err)?;
+        // An unremembered file is compared with the Dropbox copy once; a
+        // remembered one missing from Dropbox is copied back.
+        copy_verified(path, &self.remote.join(&hash), &hash, size, false).map_err(|e| {
+            WorkbenchError::invalid(format!(
+                "its saved file couldn't be copied to Dropbox: {}",
+                e.message
+            ))
+        })?;
+        self.present.insert(hash.clone());
+        if !remembered {
+            remember(connection, path, metadata, &hash)?;
         }
         Ok(hash)
     }
 
     /// Exports a captured source folder file by file, then its manifest.
-    fn tree(&mut self, root: &Path) -> WorkbenchResult<String> {
+    fn tree(&mut self, connection: &Connection, root: &Path) -> WorkbenchResult<String> {
         let mut files = Vec::new();
         let mut pending = vec![root.to_path_buf()];
         let mut total = 0u64;
@@ -307,7 +385,7 @@ impl<'a> Exporter<'a> {
                         "its saved folder exceeds 1,000 files or 256 MiB",
                     ));
                 }
-                let sha256 = self.file(&path, &metadata)?;
+                let sha256 = self.file(connection, &path, &metadata)?;
                 files.push(ManifestFile {
                     path: relative,
                     sha256,
@@ -349,8 +427,15 @@ fn extension(kind: &str, column: &str, value: &Value) -> Option<String> {
     }
 }
 
-/// Replaces portable references in an incoming record with verified local copies.
-pub fn import(store: &Store, root: &Path, kind: &str, value: &mut Value) -> WorkbenchResult<()> {
+/// Replaces portable references in an incoming record with verified local
+/// copies, and remembers each so exporting the record later reads nothing.
+pub fn import(
+    store: &Store,
+    connection: &Connection,
+    root: &Path,
+    kind: &str,
+    value: &mut Value,
+) -> WorkbenchResult<()> {
     let destination = store.root_path().join("blobs").join("synced");
     let hints = REFERENCE_COLUMNS
         .iter()
@@ -367,11 +452,11 @@ pub fn import(store: &Store, root: &Path, kind: &str, value: &mut Value) -> Work
         transform(field, &mut |text| {
             if let Some(hash) = text.strip_prefix(BLOB_PREFIX) {
                 safe_directory(&destination)?;
-                return import_file(root, &destination, hash, hint).map(Some);
+                return import_file(connection, root, &destination, hash, hint).map(Some);
             }
             if let Some(hash) = text.strip_prefix(TREE_PREFIX) {
                 safe_directory(&destination)?;
-                return import_tree(root, &destination, hash).map(Some);
+                return import_tree(connection, root, &destination, hash).map(Some);
             }
             Ok(None)
         })?;
@@ -380,6 +465,7 @@ pub fn import(store: &Store, root: &Path, kind: &str, value: &mut Value) -> Work
 }
 
 fn import_file(
+    connection: &Connection,
     root: &Path,
     destination: &Path,
     hash: &str,
@@ -403,6 +489,8 @@ fn import_file(
             e.message
         ))
     })?;
+    let metadata = fs::symlink_metadata(&local).map_err(err)?;
+    remember(connection, &local, &metadata, hash)?;
     Ok(local.to_string_lossy().into_owned())
 }
 
@@ -416,7 +504,12 @@ fn plain_segments(path: &str) -> Option<Vec<&str>> {
         .then_some(parts)
 }
 
-fn import_tree(root: &Path, destination: &Path, hash: &str) -> WorkbenchResult<String> {
+fn import_tree(
+    connection: &Connection,
+    root: &Path,
+    destination: &Path,
+    hash: &str,
+) -> WorkbenchResult<String> {
     if !hash_id(hash) {
         return Err(WorkbenchError::invalid("Invalid sync folder reference."));
     }
@@ -478,15 +571,27 @@ fn import_tree(root: &Path, destination: &Path, hash: &str) -> WorkbenchResult<S
         }
         fs::create_dir_all(&staged).map_err(err)?;
         match fs::rename(&staged, &local) {
-            Ok(()) => Ok(()),
-            Err(_) if local.is_dir() => Ok(()),
+            Ok(()) => Ok(true),
+            Err(_) if local.is_dir() => Ok(false),
             Err(error) => Err(err(error)),
         }
     })();
     if staged.exists() {
         let _ = fs::remove_dir_all(&staged);
     }
-    result.map(|()| local.to_string_lossy().into_owned())
+    // Only files this import verified are remembered, not a folder another
+    // import put in place first.
+    if result? {
+        for file in &manifest.files {
+            let mut target = local.clone();
+            for part in plain_segments(&file.path).unwrap_or_default() {
+                target.push(part);
+            }
+            let metadata = fs::symlink_metadata(&target).map_err(err)?;
+            remember(connection, &target, &metadata, &file.sha256)?;
+        }
+    }
+    Ok(local.to_string_lossy().into_owned())
 }
 
 fn transform(
@@ -513,3 +618,7 @@ fn transform(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "export_tests.rs"]
+mod tests;

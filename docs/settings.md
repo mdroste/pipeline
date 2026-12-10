@@ -12,13 +12,18 @@ your previous sidebar preference.
 | General | Theme, text size, spacing, editor font and wrapping, startup page, and guided setup |
 | About you | Your background, which assistants receive in every project, your past writing, and style notes |
 | Models | Your default model, review-stage models, backup provider, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
-| Conversations | Send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
+| Conversations | Answer bubbles, send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
 | Reviews | Parallel calls, simultaneous reviews, review limits, timeouts, retries, and PDF extraction |
 | Data & Storage | Dropbox sync, research data folder, disk use, retention, cleanup, backups, and Trash |
 | Notifications | Completion, failure, and attention notices, desktop notifications, and sound |
 | Advanced & About | Logging, research tools, command-line tools, diagnostics, app version, and updates |
 
 ## Save changes
+
+Assistant answers appear in softly shaded bubbles by default. Turn off
+**Settings → Conversations → Show answer bubbles** for an open layout. This
+preference saves on your device and applies immediately to saved and streaming
+answers, including second opinions.
 
 Most settings save as soon as you change them. API keys need **Save**,
 **Cancel** discards an unsaved key, and **Remove** deletes a saved one. Your
@@ -313,11 +318,20 @@ pending. Retry after Dropbox finishes downloading. Do not edit or prune the
 files inside `Pipeline Sync`. Saved documents and LaTeX source folders sync
 file by file, up to 256 MiB per file; each revision is limited to 8 MiB. A
 record that can't be copied, or a damaged file in the sync folder, is listed
-under pending records while everything else keeps syncing. History is retained
-up to 250,000 revisions. Each pass reads up to 256 MiB of new revisions, so
-joining a large library takes several passes. Sync files contain readable
-research and conversation text, so share the Dropbox folder only with people
-who should have access.
+under pending records while everything else keeps syncing. Each pass copies up
+to 256 MiB of new files into the sync folder and reads up to 256 MiB of new
+revisions. A large first upload, or joining a large library, takes several
+passes. The sync folder keeps every revision. Past 100,000 revisions, a
+computer forgets the older versions of records it has fully synced; they stay
+in the folder for your other computers. Sync files contain readable
+research and conversation text.
+
+Sync is for your own computers. It knows computers, not people, and it carries
+your whole library, so don't share its folder with a coauthor: their
+projects and conversations would merge with yours on both computers. To work
+with a coauthor, share the project folder through Git, or send a
+[project package](projects.md#project-package). When you choose a folder that
+already holds a library, Pipeline asks before joining it.
 
 Use the same version of Pipeline on every computer that shares a sync folder.
 An older version stops with a message asking you to update Pipeline on both

@@ -7,6 +7,7 @@ import useModalDialog from "../hooks/useModalDialog";
 import useSearchSources from "../hooks/useSearchSources";
 import useResearchSearch from "../hooks/useResearchSearch";
 import useFullTextSearch from "../hooks/useFullTextSearch";
+import useMessageSearch from "../hooks/useMessageSearch";
 import { searchExcerpt } from "../lib/researchSearch";
 import { router, type AppRoute } from "../lib/router";
 import {
@@ -30,6 +31,8 @@ interface SearchEntry {
   /** Show an excerpt of `text` around the query, computed for shown rows. */
   excerpt?: boolean;
   matchedQuery?: string;
+  /** Keeps results in the order their search returned them. */
+  order?: number;
   projectId?: string | null;
   run: () => void;
 }
@@ -77,7 +80,7 @@ const PAGES: SearchEntry[] = (
   run: goTo(route),
 }));
 
-/** Find any project, conversation, review, automation, or project view. */
+/** Find any project, conversation, message, review, automation, or project view. */
 export default function AppSearch({
   initialKind = "All types",
   onClose,
@@ -86,7 +89,8 @@ export default function AppSearch({
 }: {
   initialKind?: string;
   onClose: () => void;
-  onOpenConversation: (sessionId: string) => void;
+  /** Opens a conversation, at one of its messages when a search found it. */
+  onOpenConversation: (sessionId: string, messageId?: string) => void;
   onOpenRun: (runId: string) => void;
 }) {
   const root = useModalDialog<HTMLDivElement>(onClose, true, true);
@@ -118,7 +122,15 @@ export default function AppSearch({
     kind,
     research.contentLoading,
   );
-  const notices = [...research.notices, ...fullText.notices, ...taskNotices];
+  const messages = useMessageSearch(query, kind, scopeId);
+  const notices = [
+    ...research.notices,
+    ...fullText.notices,
+    ...taskNotices,
+    ...(messages.failed
+      ? ["Conversation messages could not be searched. Retry to search them."]
+      : []),
+  ];
   const contentCount = `${fullText.documents} ${fullText.documents === 1 ? "document" : "documents"} and ${fullText.files} ${fullText.files === 1 ? "file" : "files"}`;
   const viewProject = workspace?.projectId ?? projects[0]?.id ?? null;
   const projectName =
@@ -180,6 +192,11 @@ export default function AppSearch({
         label: session.title,
         hint: projectName ? `Conversation · ${projectName}` : "Conversation",
         run: () => onOpenConversation(session.id),
+      })),
+      ...messages.entries.map((entry) => ({
+        ...entry,
+        excerpt: true,
+        run: () => onOpenConversation(entry.sessionId, entry.messageId),
       })),
       ...PAGES,
       ...views,
@@ -260,6 +277,7 @@ export default function AppSearch({
     research.entries,
     research.runProjects,
     fullText.entries,
+    messages.entries,
     hasQuery,
   ]);
   const ranked = useMemo(() => {
@@ -284,9 +302,12 @@ export default function AppSearch({
         return {
           entry,
           rank: rank < 0 ? 9 : rank,
-          score:
-            (label === needle ? 100 : label.startsWith(needle) ? 40 : 0) +
-            (entry.current ? 10 : 0),
+          // A message matched by its text, so its conversation's title does
+          // not move it ahead of a newer message.
+          score: entry.order
+            ? 0
+            : (label === needle ? 100 : label.startsWith(needle) ? 40 : 0) +
+              (entry.current ? 10 : 0),
         };
       })
       .sort(
@@ -294,6 +315,7 @@ export default function AppSearch({
           (!needle ? a.rank - b.rank : 0) ||
           (!needle ? (b.entry.updated || 0) - (a.entry.updated || 0) : 0) ||
           b.score - a.score ||
+          (a.entry.order ?? 0) - (b.entry.order ?? 0) ||
           collator.compare(a.entry.label, b.entry.label) ||
           collator.compare(a.entry.hint, b.entry.hint) ||
           collator.compare(a.entry.id, b.entry.id),
@@ -319,6 +341,7 @@ export default function AppSearch({
   const loading =
     chats.loading ||
     fullText.loading ||
+    messages.loading ||
     research.loading ||
     Object.values(states).includes("loading");
   const failures = [
@@ -438,6 +461,7 @@ export default function AppSearch({
                 "Notes",
                 "Files",
                 "Conversations",
+                "Messages",
                 "Reviews",
                 "Automations",
                 "Project tools",
@@ -457,11 +481,12 @@ export default function AppSearch({
           <details className="search-scope-details">
             <summary>Search coverage</summary>
             <p>
-              Names, saved notes and findings, current captured document
-              versions, and text files in project folders. Contents match the
-              phrase you type. Archived records, older document versions,
-              conversation messages, binary files, and ignored folders are
-              excluded. File names also use the saved file list.
+              Names, saved notes and findings, conversation messages, current
+              captured document versions, and text files in project folders.
+              Contents match the phrase you type. Messages are searched in the
+              newest conversations first. Archived records, older document
+              versions, binary files, and ignored folders are excluded. File
+              names also use the saved file list.
               {scopeId && " Actions navigate across the app."}
             </p>
           </details>
@@ -473,6 +498,13 @@ export default function AppSearch({
               : fullText.loading
                 ? `Searching contents… ${contentCount} searched.`
                 : `Contents searched: ${contentCount}.`}
+          </p>
+        )}
+        {messages.enabled && messages.valid && !messages.failed && (
+          <p role="status" className="px-4 pb-2 text-ui-meta text-ink-muted">
+            {messages.loading
+              ? "Searching messages…"
+              : `Messages searched: ${messages.more ? "newest " : ""}${messages.conversations} ${messages.conversations === 1 ? "conversation" : "conversations"}.`}
           </p>
         )}
         {loading && (
@@ -511,6 +543,7 @@ export default function AppSearch({
               onClick={() => {
                 research.retry();
                 fullText.retry();
+                messages.retry();
                 retry();
               }}
             >
@@ -565,6 +598,7 @@ export default function AppSearch({
               notices.length ||
               moreTasks ||
               research.more ||
+              messages.more ||
               chats.more
                 ? "No matches in the results loaded so far. Some sources could not be searched."
                 : `Nothing matches “${query}” in this scope.`}
@@ -605,6 +639,15 @@ export default function AppSearch({
               onClick={chats.loadMore}
             >
               Load more conversations
+            </button>
+          )}
+          {messages.more && (
+            <button
+              className="ui-button ui-button--quiet ui-button--sm"
+              disabled={messages.loading}
+              onClick={messages.loadMore}
+            >
+              Search older messages
             </button>
           )}
           {groups

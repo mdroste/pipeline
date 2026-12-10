@@ -137,19 +137,28 @@ fn record_as_sent(kind: &str, body: &mut Value) {
     }
 }
 
+/// Every layer comes off: earlier releases marked a record again each time it
+/// was taken back, and such a value still compares as its package stated it.
 fn restore(value: &mut Value, marked: &str, status: &str, held: &str) {
-    let Some((sender_status, original)) = value
+    while let Some((sender_status, original)) = value
         .get(marked)
         .and_then(Value::as_str)
         .and_then(split_imported_mark)
         .map(|(status, original)| (status.to_string(), original.to_string()))
-    else {
-        return;
-    };
-    value[marked] = json!(original);
-    if value.get(status).and_then(Value::as_str) == Some(held) {
-        value[status] = json!(sender_status);
+    {
+        value[marked] = json!(original);
+        if value.get(status).and_then(Value::as_str) == Some(held) {
+            value[status] = json!(sender_status);
+        }
     }
+}
+
+/// `marked` without any imported mark.
+fn unmarked(mut marked: &str) -> &str {
+    while let Some((_, original)) = split_imported_mark(marked) {
+        marked = original;
+    }
+    marked
 }
 
 /// The record as its package stated it, so holding a status back never reads
@@ -165,8 +174,7 @@ pub(super) fn as_sent(kind: &str, value: &mut Value) {
                 let original = version
                     .get("origin")
                     .and_then(Value::as_str)
-                    .and_then(split_imported_mark)
-                    .map(|(_, original)| original.to_string());
+                    .map(|origin| unmarked(origin).to_string());
                 if let Some(original) = original {
                     version["origin"] = json!(original);
                 }

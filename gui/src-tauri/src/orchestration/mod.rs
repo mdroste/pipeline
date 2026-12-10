@@ -5,8 +5,8 @@
 //! and advances only after an action's response is journaled. An interrupted
 //! action is marked uncertain and never replayed. Conversations and Reviews are
 //! reached only through `adapters`, which pin profiles at preparation and resolve
-//! Review credentials at dispatch. Leaf actions stay within the app-wide limits
-//! of one Workspace turn and one Review run.
+//! Review credentials at dispatch. At most four leaf actions run at once, with
+//! one Review run and one step in each conversation.
 pub(crate) mod adapters;
 mod allowance;
 pub(crate) mod background;
@@ -19,6 +19,7 @@ pub mod discovery;
 mod durable;
 pub mod input_files;
 pub mod missions;
+pub mod project_events;
 #[path = "coordinator/recovery.rs"]
 mod recovery;
 #[path = "coordinator/retention.rs"]
@@ -136,6 +137,7 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
         Store::hold_idle_connection(idle);
     }
     let _ = INSTANCE.set(manager.clone());
+    project_events::listen(manager.clone());
     let runner = manager.clone();
     tokio::spawn(async move {
         runner.run().await;

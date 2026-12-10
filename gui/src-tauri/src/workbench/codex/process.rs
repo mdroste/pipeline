@@ -101,6 +101,14 @@ pub(crate) fn write_runtime_config(codex_home: &Path, launcher: &Path) -> Result
     for (profile, access) in [("discovery-inspect", "read"), ("discovery-edit", "write")] {
         config.push_str(&format!("\n[permissions.{profile}]\ndescription = \"Bounded research automation\"\n[permissions.{profile}.filesystem]\n\":minimal\" = \"read\"\n{launcher_permissions}[permissions.{profile}.filesystem.\":workspace_roots\"]\n\".\" = \"{access}\"\n[permissions.{profile}.network]\nenabled = false\n"));
     }
+    // Each conversation starts its own App Server on this home, so launches can
+    // overlap. They take turns here, and a config that already says this is
+    // left alone: replacing a file another App Server has open can fail.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(|error| error.into_inner());
+    if std::fs::read_to_string(&path).is_ok_and(|current| current == config) {
+        return Ok(());
+    }
     std::fs::write(&pending, config)
         .map_err(|error| format!("Failed to create Workbench Codex config: {error}"))?;
     #[cfg(unix)]

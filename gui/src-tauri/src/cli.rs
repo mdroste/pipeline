@@ -3,6 +3,9 @@
 //! The CLI captures the same settings/profile snapshot and runs the same
 //! dependency preflight and execution engine as the desktop app. Progress is
 //! printed to stderr; a single report goes to stdout or `--out`.
+//!
+//! `project` concerns no review. It reads a project folder's map and prints
+//! it, and writes nothing.
 
 // Helpers stay outside src/bin: the Tauri bundler treats src/bin/<dir>
 // as another binary, even when it only contains private source modules.
@@ -18,6 +21,8 @@ mod interrupt;
 mod io;
 #[path = "cli/profiles.rs"]
 mod profiles;
+#[path = "cli/project.rs"]
+mod project;
 #[path = "cli/run.rs"]
 mod run;
 #[path = "cli/workflow.rs"]
@@ -27,6 +32,7 @@ use args::{parse_cli, Command, ParseAction};
 use engines::cmd_engines;
 use io::{emit_stdout, output_exit_code};
 use profiles::cmd_profiles;
+use project::cmd_project;
 use run::{cmd_batch, cmd_check, cmd_run};
 use workflow::cmd_workflow;
 
@@ -79,6 +85,7 @@ async fn dispatch(command: Command) -> i32 {
         Command::Workflow(args) => cmd_workflow(args),
         Command::Profiles(args) => cmd_profiles(args),
         Command::Engines(args) => cmd_engines(args).await,
+        Command::Project(args) => cmd_project(args),
     }
 }
 

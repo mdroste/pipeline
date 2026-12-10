@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Instant, UNIX_EPOCH};
 
 /// Earlier readings kept for each generated table, besides the newest.
 const EARLIER_TABLES: usize = 5;
@@ -27,6 +27,13 @@ const MAX_COMMITS: &str = "3000";
 const MAX_LOG_BYTES: usize = 16 * 1024 * 1024;
 /// A PDF this much older than a source is behind it.
 const SLACK_MS: u64 = 2_000;
+/// Said when the folder's listing stopped at its limits.
+const LISTING_CUT: &str =
+    "The folder holds more files than one reading lists, so part of it was not read: tables, figures and scripts there may not appear here. Leave large data folders out in Project settings.";
+/// The largest Word paper read, with its pictures, and the most Word files
+/// whose times are looked up to choose among them.
+const MAX_WORD_BYTES: usize = 128 * 1024 * 1024;
+const MAX_WORD_TIMES: usize = 200;
 
 /// The map, with what only the project knows.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -38,20 +45,26 @@ pub struct ProjectMapView {
     pub read_at: String,
 }
 
-/// The paper's PDF, as LaTeX last left it.
+/// The paper as last built: the PDF LaTeX left, what Quarto or R Markdown
+/// rendered, or for a Word paper the document as last saved.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Built {
+    /// The PDF, the rendered file, or the Word document itself.
     pub pdf: String,
     pub pages: Option<u32>,
+    /// When it was built, rendered, or saved.
     pub built_ms: Option<u64>,
     /// A file of the paper that changed after the PDF was written.
     pub behind: Option<String>,
     pub behind_ms: Option<u64>,
+    /// Who saved a Word paper last, as its properties say.
+    #[serde(default)]
+    pub by: Option<String>,
 }
 
 /// What is kept between readings. Everything else is read again each time.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Kept {
     /// Readings of each generated table, newest first.
@@ -163,41 +176,55 @@ fn commits(log: &[u8]) -> HashMap<String, u64> {
     found
 }
 
-/// When each committed and unchanged file was last committed. Empty when the
-/// folder is not in a repository, has no commit, or Git cannot be read.
-fn commit_times(root: &Path) -> HashMap<String, u64> {
-    let Some(git) = Git::open(root) else {
-        return HashMap::new();
-    };
-    // Paths come back as the project names them, whatever folder of the
-    // repository the project is.
-    let Ok(changed) = git.read_listing(&[
-        "diff",
-        "--name-only",
-        "--no-renames",
-        "--relative",
-        "-z",
-        "HEAD",
-    ]) else {
-        return HashMap::new();
-    };
-    let Ok(log) = git.read_listing(&[
-        "log",
-        "--name-only",
-        "--no-renames",
-        "--relative",
-        "-z",
-        "--format=%x01%ct",
-        "-n",
-        MAX_COMMITS,
-    ]) else {
-        return HashMap::new();
-    };
+/// What Git says of when the folder's files last changed.
+struct History {
+    /// When each committed and unchanged file was last committed.
+    times: HashMap<String, u64>,
+    /// The clone holds only its newest commits, so older times are not there.
+    shallow: bool,
+}
+
+/// `None` when the folder is not in a repository, has no commit, or Git
+/// cannot be read. Git is only ever asked to read. Whether the clone is
+/// shallow costs one more process, so it is asked only when `ask_shallow`.
+fn history(root: &Path, ask_shallow: bool) -> Option<History> {
+    let git = Git::open(root)?;
+    // Paths come back as the folder names them, whatever part of the
+    // repository the folder is. The two reads are independent, so each Git
+    // process runs while the other does.
+    let (changed, log) = std::thread::scope(|scope| {
+        let changed = scope.spawn(|| {
+            git.read_listing(&[
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "--relative",
+                "-z",
+                "HEAD",
+            ])
+        });
+        let log = git.read_listing(&[
+            "log",
+            "--name-only",
+            "--no-renames",
+            "--relative",
+            "-z",
+            "--format=%x01%ct",
+            "-n",
+            MAX_COMMITS,
+        ]);
+        (changed.join().ok().and_then(Result::ok), log.ok())
+    });
+    let (changed, log) = (changed?, log?);
     let mut times = commits(&log);
     for path in changed.split(|byte| *byte == 0) {
         times.remove(String::from_utf8_lossy(path).as_ref());
     }
-    times
+    let shallow = ask_shallow
+        && git
+            .read_text(&["rev-parse", "--is-shallow-repository"])
+            .is_ok_and(|answer| answer.trim() == "true");
+    Some(History { times, shallow })
 }
 
 fn pages(log: &str) -> Option<u32> {
@@ -223,8 +250,8 @@ fn pages(log: &str) -> Option<u32> {
         .ok()
 }
 
-/// The paper's PDF, among the files listed.
-fn pdf(map: &ProjectMap, expected: Option<&str>, listed: &HashSet<&str>) -> Option<String> {
+/// The paper's PDF, among the files that are there.
+fn pdf(map: &ProjectMap, expected: Option<&str>, there: impl Fn(&str) -> bool) -> Option<String> {
     let paper = map.paper.as_ref()?;
     let folder = paths::folder(&paper.root);
     let stem = paths::file_name(&paper.root).strip_suffix(".tex")?;
@@ -234,19 +261,251 @@ fn pdf(map: &ProjectMap, expected: Option<&str>, listed: &HashSet<&str>) -> Opti
     for usual in ["build", "out", "output", "_build", ".build"] {
         candidates.extend(paths::join(folder, &format!("{usual}/{name}")));
     }
-    candidates
-        .into_iter()
-        .find(|path| listed.contains(path.as_str()))
+    candidates.into_iter().find(|path| there(path.as_str()))
 }
 
-struct Reading {
-    view: ProjectMapView,
+/// A time as Word writes it, such as `2026-12-03T16:45:00Z`, in milliseconds.
+fn iso_ms(at: &str) -> Option<u64> {
+    let time = chrono::DateTime::parse_from_rfc3339(at.trim()).ok()?;
+    u64::try_from(time.timestamp_millis()).ok()
+}
+
+/// What a reading of a folder takes from outside the folder.
+#[derive(Debug, Default)]
+pub(crate) struct Inputs {
+    /// The paper's main file, and where its PDF is written, as the build
+    /// settings name them.
+    pub main: Option<String>,
+    pub expected_pdf: Option<String>,
+    /// Earlier readings of each generated table, and dismissed number notes.
+    pub tables: BTreeMap<String, Vec<Grid>>,
+    pub dismissed: Vec<String>,
+    /// Paths left out of the listing on purpose. A cut listing does not look
+    /// for them on disk.
+    pub ignored: Vec<String>,
+    /// Ask Git whether the clone is shallow, so the reader can say why
+    /// older changes have no commit time.
+    pub ask_shallow: bool,
+}
+
+/// What Git said, when a state needed its commit times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GitTimes {
+    /// No state needed them.
+    NotAsked,
+    /// The folder is not in a repository, or Git could not be read, so file
+    /// times were compared.
+    Unread,
+    Read {
+        shallow: bool,
+    },
+}
+
+/// A folder read as the Overview reads it.
+#[derive(Debug)]
+pub(crate) struct FolderRead {
+    pub view: ProjectMapView,
+    /// Each table the paper shows, as it reads now.
+    pub grids: HashMap<String, Grid>,
+    pub git: GitTimes,
+}
+
+/// What a reading needs from the store, read in one short step, so that the
+/// folder and Git are read outside the database workers and the storage gate.
+#[derive(Clone, PartialEq)]
+pub struct Prepared {
+    workspace_id: String,
+    root: PathBuf,
+    ignored: Vec<String>,
+    /// The main TeX file and the PDF a saved build names.
+    main: Option<String>,
+    expected_pdf: Option<String>,
     kept: Kept,
 }
 
-fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
+/// What a reading found, with the tables it read. Keeping those for the next
+/// reading is the one step after the folder that needs the store.
+pub struct Found<T> {
+    workspace_id: String,
+    value: T,
+    grids: HashMap<String, Grid>,
+}
+
+impl<T> Found<T> {
+    /// Keep the tables this reading saw, and hand back what it found.
+    pub fn remember(self, store: &Store) -> T {
+        keep_tables(store, &self.workspace_id, self.grids);
+        self.value
+    }
+}
+
+#[derive(Clone)]
+struct Reading {
+    view: ProjectMapView,
+    /// Each generated table as read now.
+    grids: HashMap<String, Grid>,
+}
+
+/// Read what a reading of the project's folder needs from the store.
+pub fn prepare(store: &Store, workspace_id: &str) -> WorkbenchResult<Prepared> {
     let root = root(store, workspace_id)?;
-    let listing = inventory::listing_at(&root, &ignored_paths(store, workspace_id), true)?;
+    let (main, expected_pdf) = build(store, workspace_id);
+    Ok(Prepared {
+        workspace_id: workspace_id.to_owned(),
+        root,
+        ignored: ignored_paths(store, workspace_id),
+        main,
+        expected_pdf,
+        kept: kept(store, workspace_id),
+    })
+}
+
+/// One reading of a folder. A request for the same project, with the same
+/// settings, made before the reading began can take its result.
+struct Flight {
+    prepared: Prepared,
+    began: Instant,
+    result: OnceLock<WorkbenchResult<Reading>>,
+}
+
+/// The readings under way, one for each project at most.
+fn under_way() -> &'static Mutex<HashMap<String, Arc<Flight>>> {
+    static FLIGHTS: OnceLock<Mutex<HashMap<String, Arc<Flight>>>> = OnceLock::new();
+    FLIGHTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The reading under way for this project, when it began after `asked` and
+/// from the same settings; otherwise a new one, which later requests can join.
+fn board(prepared: Prepared, asked: Instant) -> Arc<Flight> {
+    let mut flights = under_way().lock().unwrap_or_else(PoisonError::into_inner);
+    let key = prepared.workspace_id.clone();
+    // A reading that began before the request may miss the change it was made for.
+    if let Some(flight) = flights
+        .get(&key)
+        .filter(|flight| flight.began >= asked && flight.prepared == prepared)
+    {
+        return Arc::clone(flight);
+    }
+    let flight = Arc::new(Flight {
+        prepared,
+        began: Instant::now(),
+        result: OnceLock::new(),
+    });
+    flights.insert(key, Arc::clone(&flight));
+    flight
+}
+
+impl Prepared {
+    /// Read the folder, or take the result of a reading of it that began after
+    /// `asked`: the Overview and the Checks page ask for the map and the checks
+    /// at once, and one reading serves both.
+    fn shared(self, asked: Instant) -> WorkbenchResult<Reading> {
+        let flight = board(self, asked);
+        let result = flight
+            .result
+            .get_or_init(|| read_folder(&flight.prepared))
+            .clone();
+        // A request made from now on reads the folder again.
+        let mut flights = under_way().lock().unwrap_or_else(PoisonError::into_inner);
+        let key = &flight.prepared.workspace_id;
+        let ours = flights
+            .get(key)
+            .is_some_and(|held| Arc::ptr_eq(held, &flight));
+        if ours {
+            flights.remove(key);
+        }
+        result
+    }
+
+    /// The map, read from the folder as it is now. `asked` is when it was
+    /// asked for.
+    pub fn read_map(self, asked: Instant) -> WorkbenchResult<Found<ProjectMapView>> {
+        let workspace_id = self.workspace_id.clone();
+        let Reading { view, grids } = self.shared(asked)?;
+        Ok(Found {
+            workspace_id,
+            value: view,
+            grids,
+        })
+    }
+
+    /// The map's checks and the replication package's, from the same reading
+    /// as the map. Nothing is run.
+    pub fn read_checks(self, asked: Instant) -> WorkbenchResult<Found<ProjectChecksView>> {
+        let (workspace_id, folder) = (self.workspace_id.clone(), self.root.clone());
+        let Reading { view, grids } = self.shared(asked)?;
+        let mut found = checks::from_map(&view.map);
+        if !view.map.scripts.is_empty() {
+            let options = serde_json::json!({});
+            match crate::pipeline::analyzers::replication::run(&folder, &options) {
+                Ok(report) => found.extend(checks::from_replication(&report)),
+                Err(message) => found.push(checks::unread("replication", message)),
+            }
+        }
+        Ok(Found {
+            workspace_id,
+            value: ProjectChecksView {
+                checks: found,
+                meaning: "Read from the files as they are now; nothing was run. A check that passes does not show that a result is right."
+                    .into(),
+                checked_at: now(),
+            },
+            grids,
+        })
+    }
+}
+
+/// A listing cut short at its limits: say so, and look on disk for the files
+/// the paper and its slides show that the listing left out.
+fn past_the_cut(map: &mut ProjectMap, on_disk: &dyn Fn(&str) -> bool) {
+    for exhibit in &mut map.exhibits {
+        for file in &mut exhibit.files {
+            file.exists = file.exists || on_disk(&file.path);
+        }
+    }
+    for deck in &mut map.decks {
+        for file in &mut deck.files {
+            file.exists = file.exists || on_disk(&file.path);
+        }
+    }
+    map.coverage.complete = false;
+    map.coverage.notes.push(LISTING_CUT.into());
+}
+
+fn read_folder(prepared: &Prepared) -> WorkbenchResult<Reading> {
+    let root = prepared.root.as_path();
+    let listing = inventory::listing_at(root, &prepared.ignored, true)?;
+    let inputs = Inputs {
+        main: prepared.main.clone(),
+        expected_pdf: prepared.expected_pdf.clone(),
+        tables: prepared.kept.tables.clone(),
+        dismissed: prepared.kept.dismissed.clone(),
+        ignored: prepared.ignored.clone(),
+        ask_shallow: false,
+    };
+    let FolderRead { view, grids, .. } = read_listing(root, &listing, inputs)?;
+    Ok(Reading { view, grids })
+}
+
+/// Read the map of the folder at `root`, whose files are `listing`. The app
+/// reads a project this way, and `pipeline-cli project` a bare folder, so
+/// the two always agree. Nothing is written.
+pub(crate) fn read_listing(
+    root: &Path,
+    listing: &inventory::Inventory,
+    inputs: Inputs,
+) -> WorkbenchResult<FolderRead> {
+    let Inputs {
+        main,
+        expected_pdf,
+        tables,
+        dismissed,
+        ignored,
+        ask_shallow,
+    } = inputs;
+    // The listing stops at its limits, and a large data folder can use them up
+    // before the listing reaches the code or the outputs.
+    let cut = inventory::scan_limited(listing);
     let source: Vec<SourceFile> = listing
         .files
         .iter()
@@ -259,7 +518,15 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
         .iter()
         .map(|file| (file.path.as_str(), file.size))
         .collect();
-    let safe = files::SafeRoot::open(&root)?;
+    let safe = files::SafeRoot::open(root)?;
+    // A file a cut listing left out is not missing until the disk says so.
+    let on_disk = |path: &str| {
+        if !cut || inventory::ignored(path, &ignored) {
+            return false;
+        }
+        let stat = safe.stat(path).ok().flatten();
+        stat.is_some_and(|stat| stat.kind != files::EntryKind::Folder)
+    };
     let bytes = |path: &str, most: usize| -> Option<Vec<u8>> {
         if sizes.get(path).is_some_and(|size| *size > most as u64) {
             return None;
@@ -282,9 +549,23 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
         files: &source,
         read: &read,
     };
+    // A Word paper, and the pictures it may hold copies of, are read whole.
+    let raw = |path: &str| bytes(path, MAX_WORD_BYTES);
 
-    let mut kept = kept(store, workspace_id);
-    let (main, expected_pdf) = build(store, workspace_id);
+    // The Word document changed last is likelier the paper than an old one.
+    let word_times: HashMap<String, Changed> = source
+        .iter()
+        .filter(|file| paths::extension(&file.path) == "docx")
+        .take(MAX_WORD_TIMES)
+        .filter_map(|file| {
+            let file_ms = modified_ms(root, &file.path)?;
+            let changed = Changed {
+                file_ms,
+                commit_ms: None,
+            };
+            Some((file.path.clone(), changed))
+        })
+        .collect();
     let mut context = Context {
         root: main,
         aux_folders: expected_pdf
@@ -292,25 +573,47 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
             .map(|pdf| paths::folder(pdf).to_owned())
             .into_iter()
             .collect(),
-        changed: HashMap::new(),
-        earlier_tables: kept
-            .tables
-            .iter()
-            .map(|(path, grids)| (path.clone(), grids.clone()))
-            .collect(),
-        dismissed: kept.dismissed.clone(),
+        changed: word_times,
+        earlier_tables: tables.into_iter().collect(),
+        dismissed,
     };
-    let (mut map, grids) = super::read(&folder, &context);
+    // Git is read while the folder is parsed: nearly every paper's exhibits or
+    // scripts need its commit times, and the two take about as long. It is
+    // joined below even when no state needs it, so no Git process outlives
+    // the reading.
+    let git_root = root.to_path_buf();
+    let reading_git = std::thread::spawn(move || history(&git_root, ask_shallow));
+    let (mut map, grids) = super::read_with_bytes(&folder, Some(&raw), &context);
+    let history = reading_git.join().ok().flatten();
+    if cut {
+        past_the_cut(&mut map, &on_disk);
+    }
 
     // Only the files that decide a state are looked up, and Git is asked once.
     let listed: HashSet<&str> = sizes.keys().copied().collect();
-    let pdf = pdf(&map, expected_pdf.as_deref(), &listed);
+    let paper = map.paper.as_ref();
+    let format = paper.map_or("", |paper| paper.format.as_str());
+    let pdf = match format {
+        "word" => paper.map(|paper| paper.root.clone()),
+        "quarto" | "rmarkdown" => paper.and_then(|paper| paper.rendered.clone()),
+        _ => pdf(&map, expected_pdf.as_deref(), |path| {
+            listed.contains(path) || on_disk(path)
+        }),
+    };
+    let saved = paper.and_then(|paper| paper.saved.clone());
     let timed = super::timed_paths(&map);
+    let mut git = GitTimes::NotAsked;
     if !timed.is_empty() {
-        let committed = commit_times(&root);
+        git = history
+            .as_ref()
+            .map_or(GitTimes::Unread, |history| GitTimes::Read {
+                shallow: history.shallow,
+            });
         for path in timed {
-            if let Some(file_ms) = modified_ms(&root, &path) {
-                let commit_ms = committed.get(&path).copied();
+            if let Some(file_ms) = modified_ms(root, &path) {
+                let commit_ms = history
+                    .as_ref()
+                    .and_then(|history| history.times.get(&path).copied());
                 context.changed.insert(path, Changed { file_ms, commit_ms });
             }
         }
@@ -318,7 +621,21 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
     }
 
     let built = pdf.map(|pdf| {
-        let built_ms = modified_ms(&root, &pdf);
+        // A Word paper says when it was saved, and is its own source.
+        if let Some(saved) = saved {
+            return Built {
+                built_ms: saved
+                    .at
+                    .as_deref()
+                    .and_then(iso_ms)
+                    .or_else(|| modified_ms(root, &pdf)),
+                pdf,
+                pages: saved.pages,
+                by: saved.by,
+                ..Built::default()
+            };
+        }
+        let built_ms = modified_ms(root, &pdf);
         let log = pdf.strip_suffix(".pdf").map(|stem| format!("{stem}.log"));
         let pages = log
             .and_then(|log| bytes(&log, MAX_LOG_BYTES))
@@ -333,7 +650,7 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
         );
         let newest = built_ms.and_then(|built| {
             sources
-                .filter_map(|path| Some((modified_ms(&root, path)?, path)))
+                .filter_map(|path| Some((modified_ms(root, path)?, path)))
                 .filter(|(changed, _)| *changed > built.saturating_add(SLACK_MS))
                 .max()
         });
@@ -343,10 +660,26 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
             built_ms,
             behind: newest.map(|(_, path)| path.clone()),
             behind_ms: newest.map(|(changed, _)| changed),
+            by: None,
         }
     });
+    Ok(FolderRead {
+        view: ProjectMapView {
+            map,
+            built,
+            read_at: now(),
+        },
+        grids,
+        git,
+    })
+}
 
-    // Remember each table as it is now, so the next change to it can be seen.
+/// Remember each table as a reading saw it, so the next change to it can be
+/// seen. What is kept is read again here: a dismissal may have been kept while
+/// the folder was read.
+fn keep_tables(store: &Store, workspace_id: &str, grids: HashMap<String, Grid>) {
+    let mut kept = kept(store, workspace_id);
+    let before = kept.tables.clone();
     for (path, grid) in grids {
         let readings = kept.tables.entry(path).or_default();
         if readings.first() != Some(&grid) {
@@ -354,22 +687,11 @@ fn reading(store: &Store, workspace_id: &str) -> WorkbenchResult<Reading> {
             readings.truncate(EARLIER_TABLES + 1);
         }
     }
-    Ok(Reading {
-        view: ProjectMapView {
-            map,
-            built,
-            read_at: now(),
-        },
-        kept,
-    })
-}
-
-fn remember(store: &Store, workspace_id: &str, before: &Kept, mut kept: Kept) {
     // A table the paper no longer shows is forgotten with the oldest first.
     while kept.tables.len() > MAX_TABLES {
         kept.tables.pop_first();
     }
-    if before.tables != kept.tables {
+    if before != kept.tables {
         // Nothing is lost if this fails but the memory of one reading.
         let _ = keep(store, workspace_id, &kept);
     }
@@ -383,12 +705,11 @@ pub fn earlier_tables(store: &Store, workspace_id: &str, path: &str) -> Vec<Grid
         .unwrap_or_default()
 }
 
-/// Read the project's map as its folder is now.
+/// Read the project's map as its folder is now, in one step with the store
+/// held. The command takes the three steps apart.
 pub fn inspect(store: &Store, workspace_id: &str) -> WorkbenchResult<ProjectMapView> {
-    let before = kept(store, workspace_id);
-    let Reading { view, kept } = reading(store, workspace_id)?;
-    remember(store, workspace_id, &before, kept);
-    Ok(view)
+    let found = prepare(store, workspace_id)?.read_map(Instant::now())?;
+    Ok(found.remember(store))
 }
 
 /// Dismiss one number note, or bring it back.
@@ -423,26 +744,11 @@ pub struct ProjectChecksView {
     pub checked_at: String,
 }
 
-/// The map's checks and the replication package's. Nothing is run.
+/// The map's checks and the replication package's, in one step with the store
+/// held. Nothing is run.
 pub fn inspect_checks(store: &Store, workspace_id: &str) -> WorkbenchResult<ProjectChecksView> {
-    let folder = root(store, workspace_id)?;
-    let before = kept(store, workspace_id);
-    let Reading { view, kept } = reading(store, workspace_id)?;
-    remember(store, workspace_id, &before, kept);
-    let mut found = checks::from_map(&view.map);
-    if !view.map.scripts.is_empty() {
-        let options = serde_json::json!({});
-        match crate::pipeline::analyzers::replication::run(&folder, &options) {
-            Ok(report) => found.extend(checks::from_replication(&report)),
-            Err(message) => found.push(checks::unread("replication", message)),
-        }
-    }
-    Ok(ProjectChecksView {
-        checks: found,
-        meaning: "Read from the files as they are now; nothing was run. A check that passes does not show that a result is right."
-            .into(),
-        checked_at: now(),
-    })
+    let found = prepare(store, workspace_id)?.read_checks(Instant::now())?;
+    Ok(found.remember(store))
 }
 
 #[cfg(test)]
@@ -584,11 +890,185 @@ The effect is 0.250, as Table~\ref{tab:main} shows.
     }
 
     #[test]
+    fn a_quarto_paper_was_built_when_it_was_rendered() {
+        let f = super::super::super::test_support::fixture();
+        write(
+            &f.root,
+            "paper.qmd",
+            "---\ntitle: A\n---\n\n# Results\n\nText.\n",
+        );
+        write(&f.root, "paper.pdf", "%PDF");
+        let view = inspect(&f.store, &f.ws).unwrap();
+        assert_eq!(view.map.paper.as_ref().unwrap().format, "quarto");
+        let built = view.built.unwrap();
+        assert_eq!(built.pdf, "paper.pdf");
+        assert!(built.built_ms.is_some());
+        assert_eq!(built.by, None);
+    }
+
+    #[test]
+    fn a_word_paper_was_built_when_it_was_saved() {
+        use std::io::Write as _;
+        let f = super::super::super::test_support::fixture();
+        let parts = [
+            (
+                "word/document.xml",
+                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Results</w:t></w:r></w:p></w:body></w:document>"#,
+            ),
+            (
+                "docProps/core.xml",
+                r#"<cp:coreProperties xmlns:cp="c" xmlns:dcterms="t"><cp:lastModifiedBy>J. Okafor</cp:lastModifiedBy><dcterms:modified>2026-12-03T16:45:00Z</dcterms:modified></cp:coreProperties>"#,
+            ),
+            (
+                "docProps/app.xml",
+                "<Properties><Pages>14</Pages></Properties>",
+            ),
+        ];
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, text) in parts {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        let docx = zip.finish().unwrap().into_inner();
+        fs::write(f.root.join("draft.docx"), docx).unwrap();
+        write(&f.root, "~$draft.docx", "locked");
+
+        let view = inspect(&f.store, &f.ws).unwrap();
+        let paper = view.map.paper.as_ref().unwrap();
+        assert_eq!(
+            (paper.root.as_str(), paper.format.as_str()),
+            ("draft.docx", "word")
+        );
+        assert_eq!(view.map.sections[0].title, "Results");
+        let built = view.built.unwrap();
+        assert_eq!(built.pdf, "draft.docx");
+        assert_eq!(built.pages, Some(14));
+        assert_eq!(built.by.as_deref(), Some("J. Okafor"));
+        assert_eq!(built.built_ms, iso_ms("2026-12-03T16:45:00Z"));
+        assert_eq!(built.built_ms, Some(1_796_316_300_000));
+    }
+
+    #[test]
     fn an_empty_project_has_an_empty_map() {
         let f = super::super::super::test_support::fixture();
         let view = inspect(&f.store, &f.ws).unwrap();
         assert_eq!(view.map.state, "empty");
         assert!(view.built.is_none());
         assert!(inspect_checks(&f.store, &f.ws).unwrap().checks.is_empty());
+    }
+
+    #[test]
+    fn one_reading_serves_the_requests_made_before_it_began() {
+        let f = super::super::super::test_support::fixture();
+        write(&f.root, "paper/main.tex", PAPER);
+        write(&f.root, "output/t1.tex", &table("0.250"));
+        let asked = Instant::now();
+        let prepared = prepare(&f.store, &f.ws).unwrap();
+        // The map and the checks, asked for together, take one reading.
+        let first = board(prepared.clone(), asked);
+        let second = board(prepare(&f.store, &f.ws).unwrap(), asked);
+        assert!(Arc::ptr_eq(&first, &second));
+        let one = first.result.get_or_init(|| read_folder(&first.prepared));
+        let two = second
+            .result
+            .get_or_init(|| panic!("the folder was read twice"));
+        assert_eq!(
+            one.as_ref().unwrap().view.read_at,
+            two.as_ref().unwrap().view.read_at
+        );
+
+        // A request made after the reading began reads again: the reading may
+        // have missed the change the request was made for.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let late = board(prepared.clone(), Instant::now());
+        assert!(!Arc::ptr_eq(&first, &late));
+        // So does a request with other settings.
+        let mut other = prepared.clone();
+        other.kept.dismissed.push("0123456789abcdef".into());
+        assert!(!Arc::ptr_eq(&late, &board(other, asked)));
+
+        // A reading that has ended is no longer under way.
+        let ended = prepared.shared(Instant::now()).unwrap();
+        assert_eq!(ended.view.map.state, "ready");
+        let flights = under_way().lock().unwrap();
+        assert!(!flights.contains_key(&f.ws));
+    }
+
+    #[test]
+    fn keeping_tables_keeps_a_dismissal_made_while_the_folder_was_read() {
+        let f = super::super::super::test_support::fixture();
+        write(&f.root, "paper/main.tex", PAPER);
+        write(&f.root, "output/t1.tex", &table("0.250"));
+        let found = prepare(&f.store, &f.ws)
+            .unwrap()
+            .read_map(Instant::now())
+            .unwrap();
+        dismiss(&f.store, &f.ws, "0123456789abcdef", true).unwrap();
+        let view = found.remember(&f.store);
+        assert_eq!(view.map.state, "ready");
+        let kept = kept(&f.store, &f.ws);
+        assert_eq!(kept.dismissed, ["0123456789abcdef"]);
+        assert_eq!(kept.tables["output/t1.tex"].len(), 1);
+    }
+
+    #[test]
+    fn a_file_past_the_listing_limit_is_not_called_missing() {
+        let f = super::super::super::test_support::fixture();
+        let paper = r"\documentclass{article}
+\begin{document}
+\section{Results}
+Tables~\ref{tab:main} and~\ref{tab:more}.
+\begin{table}\caption{Main result}\label{tab:main}
+\input{../analysis/t1}
+\end{table}
+\begin{table}\caption{More}\label{tab:more}
+\input{../analysis/t2}
+\end{table}
+\end{document}
+";
+        write(&f.root, "paper/main.tex", paper);
+        write(&f.root, "analysis/t1.tex", &table("0.250"));
+        // Folders are listed from the end of the alphabet, so a data folder
+        // this large fills the listing before `analysis` is reached.
+        fs::create_dir(f.root.join("data")).unwrap();
+        for at in 0..super::super::super::MAX_FILES {
+            fs::write(f.root.join(format!("data/{at}.csv")), "").unwrap();
+        }
+
+        let view = inspect(&f.store, &f.ws).unwrap();
+        assert!(!view.map.coverage.complete);
+        assert!(view
+            .map
+            .coverage
+            .notes
+            .iter()
+            .any(|note| note == LISTING_CUT));
+        let shown: Vec<(&str, bool)> = view
+            .map
+            .exhibits
+            .iter()
+            .flat_map(|exhibit| exhibit.files.iter())
+            .map(|file| (file.path.as_str(), file.exists))
+            .collect();
+        // The first is on disk past the cut; the second is not on disk at all.
+        assert_eq!(
+            shown,
+            [("analysis/t1.tex", true), ("analysis/t2.tex", false)]
+        );
+        let states: Vec<&str> = view
+            .map
+            .exhibits
+            .iter()
+            .map(|exhibit| exhibit.state.state.as_str())
+            .collect();
+        assert_eq!(states, ["not_in_code", "missing"]);
+        let found = checks::from_map(&view.map);
+        let missing = found
+            .iter()
+            .find(|check| check.id == "exhibit_files")
+            .unwrap();
+        assert_eq!(missing.evidence.len(), 1);
+        assert_eq!(missing.evidence[0].exhibit.as_deref(), Some("e2"));
     }
 }

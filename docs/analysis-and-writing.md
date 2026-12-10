@@ -95,12 +95,20 @@ Select a passage to **Ask**, **Add note**, **Create action item**, or
 ### Tables and figures
 
 **Tables & figures** lists every table and figure in the main paper: where it
-sits in the paper, the script line that writes its file, and its state.
-Pipeline reads this from the paper and the code in the folder, as described
-under [What Pipeline reads from the folder](projects.md#what-pipeline-reads-from-the-folder).
+sits in the paper, the script line that writes its file, and its state. The
+paper may be written in LaTeX, Quarto, R Markdown, or Word. Pipeline reads
+this from the paper and the code in the folder, as described under
+[What Pipeline reads from the folder](projects.md#what-pipeline-reads-from-the-folder).
 
-- **Behind** and **Not in code** narrow the list. **By script** groups it by
-  the script that writes each file.
+- **Behind** and **Not in code** narrow the list. In a Word paper, **Older
+  than file** lists the pictures that are earlier copies of their files.
+  **By script** groups the list by the script that writes each file.
+- A table or figure a Quarto or R Markdown chunk makes has that chunk as its
+  script. It is behind when the paper or its data changed after the last
+  render.
+- A picture in a Word paper is matched to the file in the folder with the same
+  bytes, so its script is that file's script. When Word holds an earlier copy
+  of the file, the row says so: insert the file again in Word to update it.
 - Choose a row to see where it comes from: the data the script reads, the
   script line, the output file, and its place in the paper. Each step opens
   its file. **Open in the paper** and **Open script** go straight there, and
@@ -217,8 +225,9 @@ For a smaller selection of files, create a copy yourself:
 
 Wait for the assistant to finish before you check for or accept changes. A
 file can be accepted only if your original hasn't changed since the copy was
-made or since you last accepted part of it. Afterward, rebuild the manuscript
-or rerun your checks.
+made or since you last accepted part of it. If it has, such as after a pull,
+choose **Bring this edit up to date** to merge those changes into the edit and
+review it again. Afterward, rebuild the manuscript or rerun your checks.
 
 **Accepted edits** lists what you've accepted. **Undo** reverses an
 acceptance while the files still match it. If accepting was interrupted,

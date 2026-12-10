@@ -47,6 +47,36 @@ pub(super) struct Flat {
 }
 
 impl Flat {
+    /// An empty text for a reader of another format to fill with `append`.
+    /// `root` is the paper's main file.
+    pub(super) fn assembled(root: &str) -> Flat {
+        Flat {
+            root_folder: paths::folder(root).to_owned(),
+            ..Flat::default()
+        }
+    }
+
+    /// Add `text`, which is `path` from its line `line` on. The file is noted
+    /// even when the text is empty.
+    pub(super) fn append(&mut self, path: &str, line: usize, text: &str) {
+        let file = match self.files.iter().position(|known| known == path) {
+            Some(file) => file,
+            None => {
+                self.files.push(path.to_owned());
+                self.files.len() - 1
+            }
+        };
+        if text.is_empty() {
+            return;
+        }
+        self.segments.push(Segment {
+            start: self.text.len(),
+            file,
+            line,
+        });
+        self.text.push_str(text);
+    }
+
     /// The file and line that produced the flat text at `at`.
     pub(super) fn locate(&self, at: usize) -> (&str, usize) {
         let index = self

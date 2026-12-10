@@ -196,7 +196,10 @@ async fn run_check(
             paper_text_path: &check.paper,
             source_path: "",
             crossref_api: &check.api,
+            extra_input_sources: &Default::default(),
+            steps: &[],
         },
+        &[],
     )
     .await
 }

@@ -2,15 +2,20 @@ import { listenConversationEvents } from "../../lib/workbench/events";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { AppPage } from "../../components/NavRail";
-import type { WorkbenchEvent } from "../../lib/workbench/runtimeTypes";
+import type {
+  ActiveTurn,
+  WorkbenchEvent,
+} from "../../lib/workbench/runtimeTypes";
 import { pendingRequestSessions } from "../../lib/workspaceAttention";
 import { useActiveTurn } from "../workspace/useActiveTurn";
 
 // Lazy like the pending-request read below: plain pages never load the client.
 const readActiveTurn = () =>
   import("../../lib/workbench/runtimeClient").then(({ runtimeClient }) =>
-    runtimeClient.activeTurn(),
+    runtimeClient.activeTurns(),
   );
+
+const NO_TURNS: ActiveTurn[] = [];
 
 export function useAppAttention(page: AppPage) {
   const [tasksAttention, setTasksAttention] = useState(false);
@@ -30,7 +35,7 @@ export function useAppAttention(page: AppPage) {
         void off.then((f) => f()).catch(() => undefined);
     };
   }, []);
-  const { activeTurn, refreshActiveTurn, observeActiveTurn } =
+  const { activeTurns, refreshActiveTurn, observeActiveTurn } =
     useActiveTurn(readActiveTurn);
   const [waiting, setWaiting] = useState<ReadonlyMap<string, string | null>>(
     new Map(),
@@ -100,13 +105,15 @@ export function useAppAttention(page: AppPage) {
   return {
     tasksAttention,
     setTasksAttention,
-    workspaceActive: Boolean(activeTurn),
+    workspaceActive: Boolean(activeTurns?.length),
     workspaceAttention: waiting.size > 0,
-    /** The running turn, which names the conversation doing the work. */
-    workspaceTurn: activeTurn ?? null,
+    /** Every running turn, each naming the conversation doing the work. */
+    workspaceTurns: activeTurns ?? NO_TURNS,
     /** The conversation an unresolved approval is waiting in. */
     waitingSession:
-      [...waiting.values()].find(Boolean) ?? activeTurn?.sessionId ?? null,
+      [...waiting.values()].find(Boolean) ??
+      activeTurns?.[0]?.sessionId ??
+      null,
     researchNotice,
   };
 }

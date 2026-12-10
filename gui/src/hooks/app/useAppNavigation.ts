@@ -252,7 +252,7 @@ export function useAppNavigation() {
     });
   };
 
-  const openWorkspaceSession = async (id: string) => {
+  const openWorkspaceSession = async (id: string, messageId?: string) => {
     const sequence = ++navigationSequence.current;
     const { conversationClient } =
       await import("../../lib/workbench/conversationClient");
@@ -263,6 +263,7 @@ export function useAppNavigation() {
       sessionId: id,
       projectId: snapshot.session.workspaceId ?? undefined,
       surface: "chat",
+      ...(messageId ? { messageId } : {}),
     });
     if (!allowed) return false;
     return true;
