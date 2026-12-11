@@ -107,6 +107,7 @@ pub fn capture(store: &Store, ws: &str, request: SubmissionRequest) -> Workbench
                 let extension = match revision.input_kind.as_str() {
                     "pdf" => "pdf",
                     "docx" => "docx",
+                    "pptx" => "pptx",
                     "latex" | "tex" => "tex",
                     "markdown" => "md",
                     _ => "txt",

@@ -12,6 +12,8 @@ import {
 import type { WorkspaceDestination } from "../lib/workspaceNavigation";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { displayPath } from "../lib/displayPath";
+import { workspaceClient } from "../lib/workbench/workspaceClient";
+import { confirmDialog } from "./DialogService";
 import PageHeader from "../ui/PageHeader";
 import { Icon } from "../ui/icons";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
@@ -39,18 +41,18 @@ export default function ProjectIndexPage({
   creatingConversation?: boolean;
 }) {
   const { projects, loading, error, refresh } = useProjectIndex();
-  const { choose } = useProjectEnvironment();
+  const { choose, embeddedDialogs } = useProjectEnvironment();
   const [initialFolder, setInitialFolder] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showChats, setShowChats] = useState(false);
   const [chatSearch, setChatSearch] = useState("");
   const [chatFilter, setChatFilter] = useState<ChatFilter>("all");
-  const chats = useConversationIndex(
-    showChats,
-    chatFilter === "archived",
-    chatSearch,
-    chatFilter === "unfiled",
-  );
+  const chats = useConversationIndex({
+    enabled: showChats,
+    archived: chatFilter === "archived",
+    query: chatSearch,
+    unfiled: chatFilter === "unfiled",
+  });
   const [pins, setPins] = useState(loadProjectPins);
   const projectMenu = useContextMenu<ProjectIndexItem>();
   const [creating, setCreating] = useState(false);
@@ -66,6 +68,44 @@ export default function ProjectIndexPage({
     try {
       if (destination) await onOpenProject(id, destination);
       else await onOpenProject(id);
+    } catch (cause) {
+      setActionError(workbenchErrorMessage(cause));
+    } finally {
+      setPending(false);
+    }
+  };
+  const openFolder = async () => {
+    if (pending) return;
+    setPending(true);
+    setActionError(null);
+    try {
+      const folder = await choose({ directory: true, multiple: false });
+      if (typeof folder !== "string") return;
+      const existing = embeddedDialogs
+        ? null
+        : await workspaceClient.forFolder(folder);
+      if (existing) {
+        if (existing.archivedAt) {
+          if (
+            !(await confirmDialog(
+              `Restore “${existing.name}” to open its folder?`,
+              { title: "Archived project", confirmLabel: "Restore and open" },
+            ))
+          )
+            return;
+          await workspaceClient.updateWorkspace({
+            workspaceId: existing.id,
+            expectedRevision: existing.revision,
+            archived: false,
+            operationId: crypto.randomUUID(),
+          });
+          await refresh();
+        }
+        await onOpenProject(existing.id, "files");
+      } else {
+        setInitialFolder(folder);
+        setCreating(true);
+      }
     } catch (cause) {
       setActionError(workbenchErrorMessage(cause));
     } finally {
@@ -102,18 +142,8 @@ export default function ProjectIndexPage({
               <button
                 type="button"
                 className="ui-button"
-                onClick={() => {
-                  void choose({ directory: true, multiple: false })
-                    .then((folder) => {
-                      if (typeof folder === "string") {
-                        setInitialFolder(folder);
-                        setCreating(true);
-                      }
-                    })
-                    .catch((cause) =>
-                      setActionError(workbenchErrorMessage(cause)),
-                    );
-                }}
+                disabled={pending}
+                onClick={() => void openFolder()}
                 title="Open a research folder or local Git repository"
               >
                 Open folder

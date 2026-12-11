@@ -23,16 +23,33 @@ pub(in crate::commands) fn assemble_report(
         &products,
         &mut result.failed_steps,
     );
-    // A cited file is looked for in the primary source, then in each folder
-    // given as a named input, by key.
-    let mut named: Vec<(&String, &String)> = named_sources.iter().collect();
-    named.sort();
-    let roots: Vec<&std::path::Path> = std::iter::once(scoped_source_path)
-        .chain(named.into_iter().map(|(_, path)| path.as_str()))
-        .map(std::path::Path::new)
-        .collect();
+    let mut roots = vec![("", std::path::Path::new(scoped_source_path))];
+    roots.extend(
+        named_sources
+            .iter()
+            .map(|(key, path)| (key.as_str(), std::path::Path::new(path))),
+    );
+    // The Paper and Code Check contract assigns source evidence to its code
+    // input, including findings from saved workflows predating source_input.
+    let code_input = execution_config
+        .steps
+        .iter()
+        .filter_map(|step| step.analyzer.as_ref())
+        .find(|spec| spec.id == crate::pipeline::analyzers::paper_code::MAP)
+        .map(|spec| crate::pipeline::analyzers::paper_code::code_input(&spec.options))
+        .filter(|key| named_sources.contains_key(*key));
+    if let (Some(key), Some(set)) = (code_input, products.findings.as_mut()) {
+        for evidence in set.findings.iter_mut().flat_map(|f| &mut f.evidence) {
+            if evidence.evidence_type == "source"
+                && !evidence.source_path.is_empty()
+                && evidence.source_input.is_empty()
+            {
+                evidence.source_input = key.to_owned();
+            }
+        }
+    }
     if let Some(writer) = run_writer.as_mut() {
-        for warning in writer.capture_source_evidence_in(&mut products, &roots) {
+        for warning in writer.capture_qualified_evidence(&mut products, &roots) {
             let _ = app.emit_event(
                 "pipeline:log",
                 serde_json::json!({ "line": format!("WARNING: {warning}") }),

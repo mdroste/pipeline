@@ -80,10 +80,10 @@ fn walk(
 }
 /// Copies one file into staging, or removes the partial copy and returns None
 /// when it can't be read or has grown past `limit` since the walk measured it.
-pub(super) fn copy_within(source: &Path, target: &Path, limit: u64) -> Option<u64> {
-    let copied = (|| -> WorkbenchResult<u64> {
+pub(super) fn copy_within(source: &Path, target: &Path, limit: u64) -> Option<(u64, String)> {
+    let copied = (|| -> WorkbenchResult<(u64, String)> {
         fs::create_dir_all(target.parent().unwrap()).map_err(io)?;
-        std::io::copy(
+        super::copy_and_hash(
             &mut crate::safety::open_regular_file(source)
                 .map_err(WorkbenchError::invalid)?
                 .take(limit.saturating_add(1)),
@@ -92,7 +92,7 @@ pub(super) fn copy_within(source: &Path, target: &Path, limit: u64) -> Option<u6
         .map_err(io)
     })();
     match copied {
-        Ok(count) if count <= limit => Some(count),
+        Ok((count, hash)) if count <= limit => Some((count, hash)),
         _ => {
             let _ = fs::remove_file(target);
             None
@@ -178,7 +178,7 @@ pub(super) fn stage(
             names.insert(&archive_path)?;
             let target = staging.join(&archive_path);
             let limit = MAX_ENTRY_BYTES.min(budget.bytes - total);
-            let Some(count) = copy_within(&source, &target, limit) else {
+            let Some((count, sha256)) = copy_within(&source, &target, limit) else {
                 omitted += 1;
                 continue;
             };
@@ -186,7 +186,7 @@ pub(super) fn stage(
                 archive_path,
                 original_reference: relative,
                 size_bytes: count,
-                sha256: hash_reader(File::open(&target).map_err(io)?)?,
+                sha256,
             };
             let cost = manifest_cost(&entry);
             if manifest_bytes.saturating_add(cost) > budget.manifest_bytes {
@@ -296,7 +296,10 @@ mod tests {
         let target = temp.path().join("staged/growing.log");
         assert_eq!(copy_within(&source, &target, 4), None);
         assert!(!target.exists());
-        assert_eq!(copy_within(&source, &target, 12), Some(12));
+        assert_eq!(
+            copy_within(&source, &target, 12),
+            Some((12, hash_reader(&b"twelve bytes"[..]).unwrap()))
+        );
         assert_eq!(fs::read(&target).unwrap(), b"twelve bytes");
     }
 }

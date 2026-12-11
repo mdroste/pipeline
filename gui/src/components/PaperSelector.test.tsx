@@ -281,7 +281,9 @@ describe("PaperSelector", () => {
       interpretation: "batch",
       selectionKind: "file",
     });
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Skipped 1 unsupported file: /papers/notes.txt",
+    );
   });
 
   it("accepts one dropped folder for a folder workflow", async () => {

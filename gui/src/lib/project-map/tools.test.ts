@@ -106,6 +106,26 @@ describe("rerun plan", () => {
     expect(plan.basis).toContain("00_master.do");
   });
 
+  it("includes the exact upstream script serialized by the backend", () => {
+    const upstream = { "code/01_build_panel.do": "data/derived/panel.dta" };
+    const built = {
+      ...timed,
+      exhibits: timed.exhibits.map((e) =>
+        e.id === "e8"
+          ? {
+              ...e,
+              state: {
+                ...e.state,
+                because: "code/01_build_panel.do",
+                upstream,
+              },
+            }
+          : e,
+      ),
+    };
+    expect(rerunPlan(built)?.steps[0].script).toBe("code/01_build_panel.do");
+  });
+
   it("falls back on the files' links, and says when they loop", () => {
     const unordered = {
       ...timed,
@@ -280,6 +300,30 @@ describe("assistants' map", () => {
     expect(replaced).toContain("Use tabs.");
     expect(replaced).toContain("More of ours.");
     expect(replaced).not.toContain("## Project map");
+  });
+
+  it("refuses incomplete, repeated and reversed markers and preserves CRLF outside the block", () => {
+    for (const markers of [
+      [BLOCK_START],
+      [BLOCK_END],
+      [BLOCK_END, BLOCK_START],
+      [BLOCK_START, BLOCK_START, BLOCK_END],
+      [BLOCK_START, BLOCK_END, BLOCK_START, BLOCK_END],
+    ]) {
+      const file = markers.join("\nHandwritten instruction\n");
+      expect(() => mergeAgents(file, "new")).toThrow(/markers/);
+    }
+    const original = "Keep these spaces.  \r\n\r\n";
+    const added = mergeAgents(original, "one\ntwo") + "Keep the suffix.  \r\n";
+    const updated = mergeAgents(added, "three");
+    expect(updated).toBe(
+      original +
+        BLOCK_START +
+        "\r\nthree\r\n" +
+        BLOCK_END +
+        "\r\nKeep the suffix.  \r\n",
+    );
+    expect(mergeAgents(updated, "three")).toBe(updated);
   });
 
   it("writes the same block from the same files on any day", () => {

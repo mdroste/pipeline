@@ -17,7 +17,6 @@ use crate::workbench::data::file_table::FileTable;
 use crate::workbench::data::profile::{cell_text, MissingCell};
 use crate::workbench::data::{ValueLabel, ValueLabelSet};
 use crate::workbench::store::WorkbenchResult;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
@@ -164,7 +163,6 @@ impl<R: Read + Seek> Live<R> {
             inner: BufReader::new(&mut reader),
             pos: 0,
             len,
-            hasher: Sha256::new(),
             big: false,
         };
         let meta = header(&mut input, MAX_VARIABLES)?;

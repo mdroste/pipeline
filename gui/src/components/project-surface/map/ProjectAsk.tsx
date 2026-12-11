@@ -60,6 +60,10 @@ export default function ProjectAsk({
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       if (
+        !event.defaultPrevented &&
+        !document.querySelector(
+          '[aria-modal="true"]:not(.project-ask), dialog[open]:not(.project-ask)',
+        ) &&
         (event.ctrlKey || event.metaKey) &&
         !event.altKey &&
         !event.shiftKey &&

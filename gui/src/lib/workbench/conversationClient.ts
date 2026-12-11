@@ -55,6 +55,7 @@ export const conversationClient = {
     palette: boolean,
     cursor: IndexCursor | null,
     workspaceId?: string | null,
+    limit?: number,
   ) {
     return invoke<{
       items: ConversationIndexRow[];
@@ -66,6 +67,7 @@ export const conversationClient = {
       palette,
       cursor,
       workspaceId,
+      limit,
     });
   },
   createSession(request: CreateSessionRequest) {

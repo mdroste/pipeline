@@ -5,7 +5,7 @@
 //! never contents, so this says what to look at, not that a result is wrong.
 
 use super::{Changed, Context, Freshness, ProjectMap, Script};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// File systems and Git round times differently. Two changes this close
 /// together are treated as one.
@@ -74,6 +74,7 @@ impl Times<'_> {
             state: state.into(),
             because: Some(because.to_owned()),
             because_ms: Some(because_ms),
+            upstream: BTreeMap::new(),
             written_ms: Some(result.content_ms()),
             basis: Some(basis(cause, result).into()),
         })
@@ -147,6 +148,7 @@ impl Times<'_> {
                             state: "behind_data".into(),
                             because: Some(writer.path.clone()),
                             because_ms: Some(when),
+                            upstream: BTreeMap::new(),
                             written_ms: Some(written.content_ms()),
                             basis: Some(basis(changed, time).into()),
                         };
@@ -161,6 +163,52 @@ impl Times<'_> {
             ..Freshness::default()
         }
     }
+}
+
+/// Intermediate outputs needing a rebuild, including consumers of stale inputs.
+fn stale_intermediates<'a>(times: &Times<'a>) -> HashMap<&'a str, Vec<&'a Script>> {
+    let mut stale = HashMap::<&str, Vec<&Script>>::new();
+    let mut downstream = HashMap::<&str, Vec<(&str, &Script)>>::new();
+    let mut queue = VecDeque::new();
+    let inputs: HashSet<&str> = times
+        .scripts
+        .values()
+        .flat_map(|s| s.reads.iter().map(|l| l.path.as_str()))
+        .collect();
+    for (&output, writers) in &times.writers {
+        if !inputs.contains(output) {
+            continue;
+        }
+        for &writer in writers {
+            if writer.reads.iter().any(|r| r.path == output) {
+                continue;
+            }
+            for input in &writer.reads {
+                downstream
+                    .entry(&input.path)
+                    .or_default()
+                    .push((output, writer));
+            }
+            if matches!(
+                times.file(output, &[&writer.path]).state.as_str(),
+                "behind_script" | "behind_data"
+            ) {
+                queue.push_back((output, writer));
+            }
+        }
+    }
+    while let Some((output, writer)) = queue.pop_front() {
+        let builders = stale.entry(output).or_default();
+        if builders.iter().any(|s| s.path == writer.path) {
+            continue;
+        }
+        let first = builders.is_empty();
+        builders.push(writer);
+        if first {
+            queue.extend(downstream.get(output).into_iter().flatten().copied());
+        }
+    }
+    stale
 }
 
 /// Set every exhibit's state, and the change time of each file shown.
@@ -201,6 +249,7 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
             .copied()
             .filter(|path| times.scripts.contains_key(path))
             .collect();
+        let stale = stale_intermediates(&times);
         for exhibit in &map.exhibits {
             // A table typed into the paper has no file to compare.
             let mut worst = Freshness {
@@ -275,6 +324,36 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                     || (worst.written_ms.is_none() && state.state == worst.state)
                 {
                     worst = state;
+                }
+            }
+            let mut pending: Vec<&Script> = exhibit
+                .files
+                .iter()
+                .flat_map(|file| &file.producers)
+                .filter_map(|p| times.scripts.get(p.script.as_str()).copied())
+                .collect();
+            let mut visited = HashSet::new();
+            while let Some(script) = pending.pop() {
+                if !visited.insert(&script.path) {
+                    continue;
+                }
+                for input in &script.reads {
+                    for &builder in stale.get(input.path.as_str()).into_iter().flatten() {
+                        if builder.path == script.path {
+                            continue;
+                        }
+                        worst
+                            .upstream
+                            .insert(builder.path.clone(), input.path.clone());
+                        pending.push(builder);
+                    }
+                }
+            }
+            if matches!(worst.state.as_str(), "current" | "unknown") {
+                if let Some((script, _)) = worst.upstream.first_key_value() {
+                    worst.state = "behind_data".into();
+                    worst.because = Some(script.clone());
+                    worst.because_ms = times.at(script).map(|time| time.content_ms());
                 }
             }
             states.push(worst);

@@ -785,12 +785,12 @@ fn acquisition_allowed(store: &Store, ws: &str, consent: bool) -> WorkbenchResul
 #[tauri::command]
 pub async fn workbench_research_activity() -> WorkbenchResult<Value> {
     let pending = host::codex::requests::codex_pending_requests();
-    let mut activity=host::run_store(|s|{let c=s.connection()?;
+    let mut activity=host::run_store(|s|{let c=s.pooled_connection()?;
         let mut q=c.prepare("SELECT s.id,s.workspace_id,s.title,b.provider_thread_id,t.provider_turn_id,t.state FROM turns t JOIN session_bindings b ON b.id=t.binding_id JOIN sessions s ON s.id=b.session_id WHERE b.retired_at IS NULL AND t.terminal_at IS NULL ORDER BY t.created_at DESC LIMIT 100").map_err(err)?;
         let turns=q.query_map([],|r|Ok(json!({"sessionId":r.get::<_,String>(0)?,"workspaceId":r.get::<_,Option<String>>(1)?,"title":r.get::<_,String>(2)?,"threadId":r.get::<_,String>(3)?,"turnId":r.get::<_,Option<String>>(4)?,"state":r.get::<_,String>(5)?}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
         let mut q=c.prepare("SELECT e.id,e.workspace_id,w.name,e.adapter,e.outcome,j.owner FROM research_executions e JOIN workspaces w ON w.id=e.workspace_id LEFT JOIN execution_jobs j ON j.execution_id=e.id WHERE e.outcome IN ('queued','running','outcome_unknown') ORDER BY e.created_at DESC LIMIT 100").map_err(err)?;
         let jobs=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"workspaceId":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"adapter":r.get::<_,String>(3)?,"state":r.get::<_,String>(4)?,"owner":r.get::<_,Option<String>>(5)?}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
-        let count = monitors::open_attention(&s)?;
+        let count = monitors::open_attention(&c)?;
         Ok(json!({"turns":turns,"jobs":jobs,"researchAttention":count}))
     }).await?;
     activity["pendingRequests"] = json!(pending);

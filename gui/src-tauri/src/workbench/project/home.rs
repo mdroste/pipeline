@@ -363,7 +363,7 @@ impl HomeSnapshot {
 }
 
 pub(crate) fn prepare_home(store: &Store, workspace_id: &str) -> WorkbenchResult<HomeSnapshot> {
-    let mut connection = store.connection()?;
+    let mut connection = store.pooled_connection()?;
     let tx = connection.transaction().map_err(err)?;
     let workspace = scoped_workspace(&tx, workspace_id)?;
     let settings_record = home_record_on(&tx, workspace_id)?;

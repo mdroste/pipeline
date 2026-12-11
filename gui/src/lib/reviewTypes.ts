@@ -112,6 +112,7 @@ export interface FindingEvidence {
   asset_id?: string;
   artifact_path?: string;
   source_path?: string;
+  source_input?: string;
   source_hash?: string;
   url?: string;
   doi?: string;

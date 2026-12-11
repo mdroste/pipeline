@@ -26,7 +26,9 @@ export default function ImportDocumentDialog({
   const [title, setTitle] = useState(() =>
     folder ? folderName(path) : folderName(path).replace(/\.[^.]+$/, ""),
   );
-  const [type, setType] = useState<DocumentType>("paper");
+  const [type, setType] = useState<DocumentType>(
+    !folder && /\.pptx$/i.test(path) ? "slides" : "paper",
+  );
   const imported = useRef<PaperWithRevision | null>(null);
   const operationId = useRef(op());
   const [busy, setBusy] = useState(false);

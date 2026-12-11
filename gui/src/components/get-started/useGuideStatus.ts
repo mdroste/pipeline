@@ -1,3 +1,4 @@
+import { type ApiCheck, savedApiProviders } from "./guide";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   chatgptAccountClient,
@@ -20,6 +21,8 @@ export interface ToolchainCheck {
 }
 
 export interface GuideStatus {
+  apiCheck: ApiCheck | undefined;
+  verifyApiKeys: () => void;
   /** undefined while loading; null when no status was returned. */
   account: AccountStatus | null | undefined;
   accountError: string | null;
@@ -57,6 +60,7 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     error: null,
   });
   const [parserInstalled, setParserInstalled] = useState<boolean>();
+  const [apiCheck, setApiCheck] = useState<ApiCheck>();
   const generation = useRef(0);
   const mounted = useRef(true);
 
@@ -70,6 +74,9 @@ export default function useGuideStatus(open: boolean): GuideStatus {
   const reload = useCallback(() => {
     const request = ++generation.current;
     setAccountError(null);
+    setApiCheck(undefined);
+    setSettings(undefined);
+    setAccount(undefined);
     chatgptAccountClient
       .status()
       .then((next) => {
@@ -105,6 +112,48 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     };
   }, [open, reload]);
 
+  const verifyApiKeys = useCallback(async () => {
+    if (!settings) return;
+    const request = generation.current;
+    setApiCheck({ checking: true, verified: [], failed: [] });
+    const results = await Promise.all(
+      savedApiProviders(settings).map(async ({ label, provider }) => {
+        try {
+          const catalog = await settingsClient.modelCatalog({
+            provider,
+            refresh: true,
+            settings: {
+              ...settings,
+              claude_access_mode: "api",
+              codex_access_mode: "api",
+            },
+          });
+          return {
+            label,
+            ok:
+              catalog.source === "provider_api" &&
+              catalog.transport === "api" &&
+              !catalog.warning &&
+              !catalog.stale &&
+              catalog.models.length > 0,
+          };
+        } catch {
+          return { label, ok: false };
+        }
+      }),
+    );
+    if (generation.current === request)
+      setApiCheck({
+        checking: false,
+        verified: results
+          .filter((result) => result.ok)
+          .map((result) => result.label),
+        failed: results
+          .filter((result) => !result.ok)
+          .map((result) => result.label),
+      });
+  }, [settings]);
+
   const detectTools = useCallback(() => {
     setTools((current) => ({ ...current, detecting: true, error: null }));
     executionClient
@@ -132,6 +181,8 @@ export default function useGuideStatus(open: boolean): GuideStatus {
   }, []);
 
   return {
+    apiCheck,
+    verifyApiKeys,
     account,
     accountError,
     settings,

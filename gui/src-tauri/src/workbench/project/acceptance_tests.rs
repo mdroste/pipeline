@@ -653,3 +653,101 @@ fn a_pull_that_changed_the_same_lines_shows_the_overlap_and_changes_nothing() {
         "INTRO\n\nmethods\n\nresults\n"
     );
 }
+
+#[test]
+fn interrupted_private_copy_update_resumes_after_the_files_land() {
+    let f = fixture();
+    let (c, task) = edit_then_pull(&f, "intro\n\nmethods\n\nRESULTS\n");
+    f.store.connection().unwrap().execute_batch("CREATE TRIGGER interrupt_update BEFORE DELETE ON project_copy_updates BEGIN SELECT RAISE(ABORT,'interrupted checkpoint write'); END;").unwrap();
+    assert!(tasks::bring_up_to_date(&f.store, &f.ws, &c.id, c.revision).is_err());
+    assert_eq!(
+        fs::read_to_string(task.join("paper.tex")).unwrap(),
+        "INTRO\n\nmethods\n\nRESULTS\n"
+    );
+    assert_eq!(
+        record(&f.store, &f.ws, &c.id, "checkpoint")
+            .unwrap()
+            .revision,
+        c.revision
+    );
+    f.store
+        .connection()
+        .unwrap()
+        .execute_batch("DROP TRIGGER interrupt_update")
+        .unwrap();
+    let update = tasks::bring_up_to_date(&f.store, &f.ws, &c.id, c.revision).unwrap();
+    assert_eq!(update.record.revision, c.revision + 1);
+    assert_eq!(
+        f.store
+            .connection()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM project_copy_updates", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn a_second_file_failure_can_resume_after_reopening_the_private_copy() {
+    let f = fixture();
+    for path in ["a.do", "b.do"] {
+        fs::write(f.root.join(path), format!("{path}\n\ninput\n\nresult\n")).unwrap();
+    }
+    let c = copy(&f, &["a.do", "b.do"]);
+    let task = PathBuf::from(decode::<Checkpoint>(&c).unwrap().task_root);
+    for path in ["a.do", "b.do"] {
+        fs::write(task.join(path), format!("{path}\n\nINPUT\n\nresult\n")).unwrap();
+        fs::write(f.root.join(path), format!("{path}\n\ninput\n\nRESULT\n")).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(task.join("a.do"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let c = capture(&f, &c);
+    // Make the second merged blob temporarily unavailable, after both are staged.
+    let second = b"b.do\n\nINPUT\n\nRESULT\n";
+    let digest = hash(second);
+    f.store.connection().unwrap().execute_batch(&format!("CREATE TRIGGER unavailable_second AFTER INSERT ON project_copy_updates BEGIN DELETE FROM artifacts WHERE content_hash='{digest}'; END;")).unwrap();
+    assert!(tasks::bring_up_to_date(&f.store, &f.ws, &c.id, c.revision).is_err());
+    assert_eq!(
+        fs::read(task.join("a.do")).unwrap(),
+        b"a.do\n\nINPUT\n\nRESULT\n"
+    );
+    assert_eq!(
+        fs::read(task.join("b.do")).unwrap(),
+        b"b.do\n\nINPUT\n\nresult\n"
+    );
+    let reopened = Store::open_at(f.store.root_path()).unwrap();
+    blob(&reopened, &f.ws, second, &c.id).unwrap();
+    fs::write(task.join("b.do"), "hand edit").unwrap();
+    let err = tasks::bring_up_to_date(&reopened, &f.ws, &c.id, c.revision).unwrap_err();
+    assert!(err.message.contains("separate edit"));
+    assert_eq!(fs::read(task.join("b.do")).unwrap(), b"hand edit");
+    fs::write(task.join("b.do"), "b.do\n\nINPUT\n\nresult\n").unwrap();
+    let update = tasks::bring_up_to_date(&reopened, &f.ws, &c.id, c.revision).unwrap();
+    let checkpoint: Checkpoint = decode(&update.record).unwrap();
+    for path in ["a.do", "b.do"] {
+        let saved = fs::read(task.join(path)).unwrap();
+        assert_eq!(saved, format!("{path}\n\nINPUT\n\nRESULT\n").as_bytes());
+        assert_eq!(checkpoint.proposed[path].hash, Some(hash(&saved)));
+        assert_eq!(
+            checkpoint.base[path].hash,
+            Some(hash(&fs::read(f.root.join(path)).unwrap()))
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert!(checkpoint.proposed["a.do"].executable);
+        assert_ne!(
+            fs::metadata(task.join("a.do"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o111,
+            0
+        );
+    }
+}

@@ -83,6 +83,8 @@ export function Menu({
 }
 
 export function MenuItem({
+  onFocus,
+  onPointerEnter,
   onSelect,
   icon,
   description,
@@ -93,6 +95,8 @@ export function MenuItem({
   shortcut,
   children,
 }: {
+  onFocus?: () => void;
+  onPointerEnter?: () => void;
   onSelect?: () => void;
   icon?: ReactNode;
   description?: ReactNode;
@@ -110,6 +114,8 @@ export function MenuItem({
   return (
     <button
       type="button"
+      onFocus={onFocus}
+      onPointerEnter={onPointerEnter}
       role={checked === undefined ? "menuitem" : "menuitemradio"}
       aria-checked={checked}
       disabled={disabled}

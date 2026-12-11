@@ -336,6 +336,37 @@ describe("App launch", () => {
     ).toHaveLength(1);
   });
 
+  it("returns from preview to the entered workflow options", async () => {
+    const standard = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (name, args) =>
+      name === "get_run_setup"
+        ? {
+            ...runSetup(),
+            variables: [
+              { key: "code", label: "Code", kind: "text", default: "baseline" },
+            ],
+          }
+        : standard(name, args),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Choose test paper" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    const field = await screen.findByRole("textbox", { name: "Code" });
+    await user.clear(field);
+    await user.type(field, "custom");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const preview = await screen.findByRole("dialog", {
+      name: "Ready to start",
+    });
+    await user.click(within(preview).getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("textbox", { name: "Code" })).toHaveValue(
+      "custom",
+    );
+  });
+
   it("launches several selected documents as a batch from New review", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -345,6 +376,14 @@ describe("App launch", () => {
     );
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText(/2 documents · document/)).toBeVisible();
+    expect(
+      invoke.mock.calls
+        .filter(
+          ([command, args]) =>
+            command === "get_execution_plan" && args?.paperPath,
+        )
+        .map(([, args]) => args.paperPath),
+    ).toEqual(["/tmp/a.pdf", "/tmp/b.pdf"]);
     await user.click(screen.getByRole("button", { name: "Queue 2 reviews" }));
 
     await waitFor(() =>

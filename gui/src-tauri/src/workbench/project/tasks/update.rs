@@ -12,14 +12,15 @@
 use super::application::{changed, ensure_no_application, original};
 use super::{copies::task_root_path, Checkpoint};
 use crate::workbench::project::{
-    blob, blob_read, decode, err, files, hash, id, put, record, root, version_control::Git,
-    FileEntry, ProjectRecord,
+    blob, blob_read, decode, err, files, hash, id, record, root, version_control::Git, FileEntry,
+    ProjectRecord,
 };
 use crate::workbench::{
     research,
     store::{Store, WorkbenchError, WorkbenchResult},
 };
-use serde::Serialize;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 /// An edit after an attempt to bring it up to date. With no conflicts the
 /// record is the updated edit; otherwise it is the edit as it was.
@@ -64,6 +65,77 @@ struct Stale {
     current_executable: bool,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Replacement {
+    path: String,
+    base: FileEntry,
+    proposal: FileEntry,
+    claim: String,
+}
+
+pub(in crate::workbench::project) fn resume_update(
+    store: &Store,
+    ws: &str,
+    checkpoint_id: &str,
+) -> WorkbenchResult<Option<ProjectRecord>> {
+    let pending: Option<(i64,String)> = store.connection()?.query_row(
+        "SELECT revision,files_json FROM project_copy_updates WHERE checkpoint_id=?1 AND workspace_id=?2",
+        params![checkpoint_id, ws], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(err)?;
+    let Some((expected, json)) = pending else {
+        return Ok(None);
+    };
+    let files: Vec<Replacement> = serde_json::from_str(&json).map_err(err)?;
+    let r = record(store, ws, checkpoint_id, "checkpoint")?;
+    if r.revision != expected {
+        return Err(WorkbenchError::conflict(
+            "The checkpoint changed during recovery of its private copy",
+        ));
+    }
+    let mut c: Checkpoint = decode(&r)?;
+    let path = super::copies::validated_task_root(store, ws, checkpoint_id, &c)?;
+    research::jobs::ensure_copy_free(ws, &path)?;
+    let copy = files::SafeRoot::open(&path)?;
+    for change in files {
+        let path = &change.path;
+        let before = c
+            .proposed
+            .get(path)
+            .ok_or_else(|| WorkbenchError::invalid("Missing original edit proposal"))?;
+        copy.recover_claim(path, &change.claim)?;
+        let current = copy.optional_read(path)?.as_deref().map(hash);
+        let mode = copy.executable(path)?;
+        if current != change.proposal.hash || mode != change.proposal.executable {
+            if current != before.hash || mode != before.executable {
+                return Err(WorkbenchError::conflict(format!("A separate edit to {path} prevents resuming the private copy update. Restore its reviewed contents before retrying.")));
+            }
+            let hash = change
+                .proposal
+                .hash
+                .as_deref()
+                .ok_or_else(|| WorkbenchError::invalid("Missing merged file"))?;
+            let bytes = blob_read(store, ws, hash)?;
+            copy.replace(
+                path,
+                before.hash.as_deref(),
+                before.executable,
+                Some(&bytes),
+                change.proposal.executable,
+                &change.claim,
+            )?;
+        }
+        copy.clear_claim(path, &change.claim)?;
+        c.base.insert(path.clone(), change.base);
+        c.proposed.insert(path.clone(), change.proposal);
+    }
+    if !c.limitations.iter().any(|known| known == LIMITATION) {
+        c.limitations.push(LIMITATION.into());
+    }
+    super::super::records::put_checked(store, ws, checkpoint_id, "checkpoint", expected, &c, |tx| {
+        tx.execute("DELETE FROM project_copy_updates WHERE checkpoint_id=?1 AND workspace_id=?2 AND revision=?3", params![checkpoint_id,ws,expected]).map_err(err)?;
+        Ok(())
+    }).map(Some)
+}
+
 pub(in crate::workbench::project) fn bring_up_to_date(
     store: &Store,
     ws: &str,
@@ -80,7 +152,13 @@ pub(in crate::workbench::project) fn bring_up_to_date(
             "Change set changed; refresh before bringing it up to date",
         ));
     }
-    let mut c: Checkpoint = decode(&r)?;
+    if let Some(record) = resume_update(store, ws, checkpoint_id)? {
+        return Ok(EditUpdate {
+            record,
+            conflicts: Vec::new(),
+        });
+    }
+    let c: Checkpoint = decode(&r)?;
     if c.state != "review" {
         return Err(WorkbenchError::invalid(
             "Capture task changes before bringing them up to date",
@@ -102,7 +180,9 @@ pub(in crate::workbench::project) fn bring_up_to_date(
     research::jobs::ensure_copy_free(ws, &task_root)?;
     let copy = files::SafeRoot::open(&task_root)?;
     for file in &stale {
-        if copy.optional_read(&file.path)?.as_deref().map(hash) != Some(hash(&file.proposed)) {
+        if copy.optional_read(&file.path)?.as_deref().map(hash) != Some(hash(&file.proposed))
+            || copy.executable(&file.path)? != c.proposed[&file.path].executable
+        {
             return Err(WorkbenchError::conflict(format!(
                 "This edit's copy of {} changed since its changes were last checked. Choose Check for changes, then try again.",
                 file.path
@@ -126,6 +206,7 @@ pub(in crate::workbench::project) fn bring_up_to_date(
             conflicts,
         });
     }
+    let mut replacements = Vec::new();
     for (file, bytes) in stale.iter().zip(&merged) {
         let before = c.base[&file.path].clone();
         let after = c.proposed[&file.path].clone();
@@ -137,42 +218,31 @@ pub(in crate::workbench::project) fn bring_up_to_date(
         };
         let base = blob(store, ws, &file.current, checkpoint_id)?;
         let proposal = blob(store, ws, bytes, checkpoint_id)?;
-        if after.hash.as_deref() != Some(proposal.as_str()) || after.executable != executable {
-            let claim = id("update")?;
-            copy.replace(
-                &file.path,
-                after.hash.as_deref(),
-                after.executable,
-                Some(bytes),
-                executable,
-                &claim,
-            )?;
-            copy.clear_claim(&file.path, &claim)?;
-        }
-        c.base.insert(
-            file.path.clone(),
-            FileEntry {
+        replacements.push(Replacement {
+            path: file.path.clone(),
+            claim: id("update")?,
+            base: FileEntry {
                 hash: Some(base),
                 size: file.current.len() as u64,
                 executable: file.current_executable,
                 ..before
             },
-        );
-        c.proposed.insert(
-            file.path.clone(),
-            FileEntry {
+            proposal: FileEntry {
                 hash: Some(proposal),
                 size: bytes.len() as u64,
                 executable,
                 ..after
             },
-        );
+        });
     }
-    if !c.limitations.iter().any(|known| known == LIMITATION) {
-        c.limitations.push(LIMITATION.into());
-    }
+    store.connection()?.execute(
+        "INSERT INTO project_copy_updates(checkpoint_id,workspace_id,revision,files_json) VALUES(?1,?2,?3,?4)",
+        params![checkpoint_id,ws,r.revision,serde_json::to_string(&replacements).map_err(err)?],
+    ).map_err(err)?;
+    let record = resume_update(store, ws, checkpoint_id)?
+        .ok_or_else(|| WorkbenchError::conflict("Missing private copy update"))?;
     Ok(EditUpdate {
-        record: put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?,
+        record,
         conflicts: Vec::new(),
     })
 }

@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import useRecentProjects from "../hooks/useRecentProjects";
+import { workspaceClient } from "../lib/workbench/workspaceClient";
 import HomePage from "./HomePage";
 import type { PickUpEntry } from "../lib/homePickUp";
 
@@ -145,4 +147,49 @@ it("offers setup and examples on one quiet line", async () => {
   expect(onSetUp).toHaveBeenCalledOnce();
   expect(onExampleReview).toHaveBeenCalledOnce();
   expect(onExampleProject).toHaveBeenCalledOnce();
+});
+
+it("loads an existing project on retry without first showing empty onboarding", async () => {
+  const project = {
+    id: "trade",
+    name: "Trade estimates",
+    updatedAt: "2026-12-10",
+    archivedAt: null,
+    createdAt: "2026-12-01",
+    revision: 1,
+    settingsRevision: 0,
+    missingRootAt: null,
+    root: null,
+    rootIdentity: null,
+  };
+  const list = vi
+    .spyOn(workspaceClient, "listWorkspaces")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ sequence: 1, workspaces: [project] });
+  function Home() {
+    const { recentProjects, ...status } = useRecentProjects("home");
+    return (
+      <HomePage
+        projects={recentProjects}
+        {...status}
+        onNewProject={vi.fn()}
+        onOpenProject={vi.fn()}
+        onNewReview={vi.fn()}
+        onNavigate={vi.fn()}
+      />
+    );
+  }
+  try {
+    render(<Home />);
+    expect(
+      await screen.findByText(/Couldn’t load recent projects/),
+    ).toBeVisible();
+    expect(screen.queryByText(/No projects yet/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Trade estimates")).toBeVisible();
+    expect(screen.queryByText(/Couldn’t load recent projects/)).toBeNull();
+    expect(list).toHaveBeenCalledTimes(2);
+  } finally {
+    list.mockRestore();
+  }
 });

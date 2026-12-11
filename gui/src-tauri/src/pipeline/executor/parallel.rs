@@ -1,6 +1,6 @@
 //! Concurrent wave dispatch with per-unit selector isolation.
 use super::artifact_context::normalized_path;
-use super::checkpoints::{checkpoint_outputs, OutputBudget};
+use super::checkpoints::{checkpoint_output, OutputBudget};
 use super::outputs::step_output;
 use super::parallel_prepare::WaveInputs;
 use super::step_call::{
@@ -500,18 +500,16 @@ pub(super) async fn run_parallel_wave(
                 // finished. The completion-order ordinal is provisional: the
                 // caller clears this wave's ordinal range and rewrites it in
                 // final order once the wave (and any merge) settles.
-                if let Err(error) = checkpoint_outputs(
-                    app,
-                    write_dir,
-                    prior_outputs.len() + results.len(),
-                    std::slice::from_ref(&report.1),
-                )
-                .await
+                let (unit, output) = report;
+                match checkpoint_output(write_dir, prior_outputs.len() + results.len(), output)
+                    .await
                 {
-                    abandon(app, &mut tasks, &announced).await;
-                    return Err(error);
+                    Ok(output) => results.push((unit, output)),
+                    Err(error) => {
+                        abandon(app, &mut tasks, &announced).await;
+                        return Err(error);
+                    }
                 }
-                results.push(report);
             }
             Ok(Err(unit)) => {
                 failed_calls.extend(unit.spent);

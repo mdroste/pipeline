@@ -8,12 +8,12 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct ProjectRecord {
+pub struct ProjectRecord<B = Value> {
     pub id: String,
     pub workspace_id: String,
     pub kind: String,
     pub revision: i64,
-    pub body: Value,
+    pub body: B,
     pub updated_at: String,
 }
 pub(super) fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> {
@@ -130,6 +130,31 @@ pub(super) fn put_checked(
     body: &impl Serialize,
     check: impl FnOnce(&rusqlite::Connection) -> WorkbenchResult<()>,
 ) -> WorkbenchResult<ProjectRecord> {
+    write_checked(store, workspace_id, object_id, kind, expected, body, check)?.into_record()
+}
+
+impl ProjectRecord<String> {
+    pub(super) fn into_record(self) -> WorkbenchResult<ProjectRecord> {
+        Ok(ProjectRecord {
+            id: self.id,
+            workspace_id: self.workspace_id,
+            kind: self.kind,
+            revision: self.revision,
+            body: serde_json::from_str(&self.body).map_err(err)?,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+pub(super) fn write_checked(
+    store: &Store,
+    workspace_id: &str,
+    object_id: &str,
+    kind: &str,
+    expected: i64,
+    body: &impl Serialize,
+    check: impl FnOnce(&rusqlite::Connection) -> WorkbenchResult<()>,
+) -> WorkbenchResult<ProjectRecord<String>> {
     let encoded = serde_json::to_string(body).map_err(err)?;
     if encoded.len() > 8 * 1024 * 1024 {
         return Err(WorkbenchError::invalid("Project record exceeds 8 MiB"));
@@ -180,7 +205,7 @@ pub(super) fn put_checked(
         workspace_id: workspace_id.into(),
         kind: kind.into(),
         revision: expected + 1,
-        body: serde_json::from_str(&encoded).map_err(err)?,
+        body: encoded,
         updated_at: timestamp,
     })
 }

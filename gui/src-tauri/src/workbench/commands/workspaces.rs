@@ -28,6 +28,11 @@ pub async fn workbench_clear_workspace_root(
 }
 
 #[tauri::command]
+pub async fn workbench_workspace_for_folder(folder: String) -> WorkbenchResult<Option<Workspace>> {
+    run_store(move |store| store.workspace_for_folder(&folder)).await
+}
+
+#[tauri::command]
 pub async fn workbench_get_workspace(workspace_id: String) -> WorkbenchResult<Workspace> {
     run_store(move |store| store.workspace(&workspace_id)).await
 }

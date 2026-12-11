@@ -17,7 +17,8 @@
 //! readable. A run is skipped while a review holds it, until it has a
 //! structured report, and while it keeps checkpoints that recovery could use.
 use super::stored::{self, CompactionRecord, RebuildablePages, GZIP_SUFFIX};
-use super::{read_utf8_at_most, short_sha256, ArtifactEntry, RunManifest, MAX_MANIFEST_BYTES};
+use super::{read_utf8_at_most, ArtifactEntry, RunManifest, MAX_MANIFEST_BYTES};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -433,24 +434,19 @@ fn compress(
     if listed.contains(format!("{rel}{GZIP_SUFFIX}").as_str()) {
         return Ok(None);
     }
-    let Some(bytes) = read_plain(&dir.join(rel)) else {
+    let Ok(source) = crate::safety::open_regular_file(&dir.join(rel)) else {
         return Ok(None);
     };
-    // Compress only the exact bytes the run captured.
-    if bytes.len() as u64 != entry.bytes || short_sha256(&bytes) != entry.sha256 {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+    if !verify_stream(source, entry, |bytes| encoder.write_all(bytes))
+        .map_err(|error| format!("Cannot compress {rel}: {error}"))?
+    {
         return Ok(None);
     }
-    let mut encoder = flate2::write::GzEncoder::new(
-        Vec::with_capacity(bytes.len() / 4),
-        flate2::Compression::new(6),
-    );
-    encoder
-        .write_all(&bytes)
-        .map_err(|error| format!("Cannot compress {rel}: {error}"))?;
     let packed = encoder
         .finish()
         .map_err(|error| format!("Cannot compress {rel}: {error}"))?;
-    if packed.len() as f64 > bytes.len() as f64 * MAX_COMPRESSED_SHARE {
+    if packed.len() as f64 > entry.bytes as f64 * MAX_COMPRESSED_SHARE {
         return Ok(None);
     }
     // The compressed copy keeps the original's modified time, so a copy
@@ -502,12 +498,37 @@ fn publish(
 
 /// Whether a compressed copy expands to exactly the bytes `entry` records.
 fn holds_original(compressed: &Path, entry: &ArtifactEntry) -> bool {
-    let Ok((bytes, more)) =
-        stored::StoredFile::Gzip(compressed.to_path_buf()).read_at_most(entry.bytes as usize)
-    else {
+    let Ok(file) = crate::safety::open_regular_file(compressed) else {
         return false;
     };
-    !more && bytes.len() as u64 == entry.bytes && short_sha256(&bytes) == entry.sha256
+    verify_stream(flate2::read::GzDecoder::new(file), entry, |_| Ok(())).unwrap_or(false)
+}
+
+// A short, unreadable, oversized, or mismatched source can never authorize removal.
+fn verify_stream(
+    reader: impl std::io::Read,
+    entry: &ArtifactEntry,
+    mut consume: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<bool> {
+    let mut reader = reader.take(entry.bytes.saturating_add(1));
+    let mut digest = Sha256::new();
+    let mut count = 0;
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let read = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Ok(false),
+        };
+        count += read as u64;
+        if count > entry.bytes {
+            return Ok(false);
+        }
+        digest.update(&buffer[..read]);
+        consume(&buffer[..read])?;
+    }
+    Ok(count == entry.bytes && format!("{:x}", digest.finalize())[..16] == entry.sha256)
 }
 
 /// The first stored copy of each distinct file seen so far.

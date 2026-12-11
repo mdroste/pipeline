@@ -96,6 +96,10 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "source_input": {
+                      "description": "Named workflow input that owns the cited source path.",
+                      "type": "string"
+                    },
                     "source_path": {
                       "minLength": 1,
                       "type": "string"
@@ -1152,6 +1156,10 @@
                       "type": "string"
                     },
                     "source_hash": {
+                      "type": "string"
+                    },
+                    "source_input": {
+                      "description": "Named workflow input that owns the cited source path.",
                       "type": "string"
                     },
                     "source_path": {

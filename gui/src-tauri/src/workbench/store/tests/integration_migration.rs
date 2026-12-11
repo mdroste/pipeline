@@ -159,3 +159,43 @@ fn integration_kinds_upgrade_without_losing_history_references_or_search() {
         )
         .is_err());
 }
+
+#[test]
+fn powerpoint_upgrade_preserves_existing_review_handoffs_and_revision_indexing() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = historical_test_database(temp.path(), 35);
+    old.execute_batch(
+        "INSERT INTO workspaces(id,name,created_at,updated_at) VALUES('ws','Legacy','t','t');
+         INSERT INTO papers(id, workspace_id, title, role, current_revision_id, created_at, updated_at)
+           VALUES('paper','ws','Seminar','other','v1','t','t');
+         INSERT INTO paper_revisions(id,paper_id,input_kind,entrypoint,dependency_manifest_json,content_hash,extraction_json,capture_complete,captured_at)
+           VALUES('v1','paper','pdf','talk.pdf','{}','hash','{}',1,'t');
+         INSERT INTO review_handoffs(id,operation_id,version,workspace_id,paper_id,revision_id,content_hash,media_kind,staged_path,input_interpretation,metadata_json,created_at)
+           VALUES('review','prepare',1,'ws','paper','v1','hash','pdf','talk.pdf','document','{}','t');",
+    ).unwrap();
+    drop(old);
+    let store = Store::open_at(temp.path()).unwrap();
+    let db = store.connection().unwrap();
+    let source: String = db.query_row(
+        "SELECT r.entrypoint FROM review_handoffs h JOIN paper_revisions r ON h.revision_id=r.id WHERE h.id='review'",
+        [], |row| row.get(0),
+    ).unwrap();
+    assert_eq!(source, "talk.pdf");
+    let violations: u32 = db
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    let generation = || {
+        db.query_row(
+            "SELECT generation FROM research_index_state WHERE workspace_id='ws'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    let before = generation();
+    db.execute("INSERT INTO paper_revisions(id,paper_id,input_kind,entrypoint,dependency_manifest_json,content_hash,extraction_json,capture_complete,captured_at) VALUES('v2','paper','pptx','talk.pptx','{}','newhash','{}',1,'u')", []).unwrap();
+    assert!(generation() > before);
+}

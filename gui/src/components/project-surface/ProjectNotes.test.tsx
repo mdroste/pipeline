@@ -63,6 +63,9 @@ it("retains an edited note when search temporarily hides the row", () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Open note" }));
   fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+  expect(
+    screen.queryByRole("button", { name: "Edit note" }),
+  ).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("textbox", { name: "Edit note" }), {
     target: { value: "Unsaved edit" },
   });

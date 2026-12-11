@@ -254,9 +254,10 @@ pub(super) fn extension_kind(path: &Path) -> WorkbenchResult<&'static str> {
         "pdf" => Ok("pdf"),
         "tex" => Ok("tex"),
         "docx" => Ok("docx"),
+        "pptx" => Ok("pptx"),
         "txt" | "md" | "bib" | "py" | "r" | "jl" | "do" | "json" | "csv" | "tsv" => Ok("text"),
         _ => Err(WorkbenchError::invalid(
-            "Supported documents are PDF, TeX, DOCX, Markdown, text, BibTeX, research code, JSON, CSV, and TSV",
+            "Supported documents are PDF, TeX, DOCX, PowerPoint, Markdown, text, BibTeX, research code, JSON, CSV, and TSV",
         )),
     }
 }
@@ -283,6 +284,7 @@ pub(super) fn extract_import_text(
     let result = match kind {
         "pdf" => crate::pipeline::extract::extract_pdftotext(path),
         "docx" => crate::document_bundle::extract_docx_text(path),
+        "pptx" => crate::document_bundle::extract_pptx_text(path),
         _ => fs::read(path)
             .map_err(|error| error.to_string())
             .and_then(|bytes| {
@@ -293,10 +295,21 @@ pub(super) fn extract_import_text(
             }),
     };
     match result {
-        Ok(text) if text.len() <= MAX_TEXT_BYTES => Ok((
-            Some(text),
-            json!({"status":"complete","method":if kind == "pdf" {"pdftotext"} else if kind == "docx" {"docx-local"} else if latin1 {"latin1"} else {"utf8"},"qualityNotes":if kind == "pdf" {json!(["Text extracted deterministically with pdftotext; equation layout may be lossy."])} else if latin1 {json!(["Read as Latin-1 because the file is not UTF-8."])} else {json!([])}}),
-        )),
+        Ok(text) if text.len() <= MAX_TEXT_BYTES => {
+            let method = match kind {
+                "pdf" => "pdftotext",
+                "docx" => "docx-local",
+                "pptx" => "pptx-local",
+                _ if latin1 => "latin1",
+                _ => "utf8",
+            };
+            let notes: &[&str] = match method {
+                "pdftotext" => &["Text extracted deterministically with pdftotext; equation layout may be lossy."],
+                "latin1" => &["Read as Latin-1 because the file is not UTF-8."],
+                _ => &[],
+            };
+            Ok((Some(text), json!({"status":"complete", "method":method, "qualityNotes":notes})))
+        }
         Ok(_) => Ok((
             None,
             json!({"status":"failed","error":"Extracted text exceeded the 16 MiB Workspace limit","fallbackUsed":false}),

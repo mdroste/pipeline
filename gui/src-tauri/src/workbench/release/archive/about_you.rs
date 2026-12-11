@@ -100,7 +100,7 @@ fn stage_unit(
         let archive_path = format!("{PREFIX}/{}", file.relative);
         let target = staging.join(&archive_path);
         let room = limit.min(MAX_ENTRY_BYTES).min(budget.bytes - bytes);
-        let Some(count) = copy_within(&file.path, &target, room) else {
+        let Some((count, sha256)) = copy_within(&file.path, &target, room) else {
             fits = false;
             break;
         };
@@ -108,7 +108,7 @@ fn stage_unit(
             archive_path,
             original_reference: file.relative.clone(),
             size_bytes: count,
-            sha256: hash_reader(File::open(&target).map_err(io)?)?,
+            sha256,
         };
         bytes += count;
         manifest_bytes = manifest_bytes.saturating_add(manifest_cost(&entry));

@@ -1,20 +1,25 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { inputClass } from "./controls";
-import { useSettingsOperation } from "./SaveState";
+import { ReviewSaveState, useSettingsOperation } from "./SaveState";
 
 /** `value` only says whether a key is saved. A saved key reaches the renderer as
  *  an opaque marker, which must never become part of what is typed here. */
 export default function CredentialField({
   label,
   value,
+  settingKey,
   onSave,
   optional = false,
 }: {
   label: string;
   value: string;
+  settingKey?: string;
   onSave: (value: string) => void;
   optional?: boolean;
 }) {
+  const persistence = useContext(ReviewSaveState);
+  const pending =
+    settingKey && persistence.pendingCredentials?.includes(settingKey);
   const [editing, setEditing] = useState(!value);
   const [draft, setDraft] = useState("");
   useSettingsOperation({ dirty: draft !== "" });
@@ -82,12 +87,25 @@ export default function CredentialField({
       ) : (
         <div className="settings-credential-summary">
           <span>
-            {value
-              ? "API key saved · encrypted"
-              : optional
-                ? "No API key · optional"
-                : "No API key saved"}
+            {pending
+              ? persistence.error
+                ? "API key change could not be saved"
+                : "Saving API key change…"
+              : value
+                ? "API key saved · encrypted"
+                : optional
+                  ? "No API key · optional"
+                  : "No API key saved"}
           </span>
+          {pending && persistence.error && (
+            <button
+              type="button"
+              className="settings-button"
+              onClick={persistence.retry}
+            >
+              Retry key change
+            </button>
+          )}
           <button
             type="button"
             className="settings-button"

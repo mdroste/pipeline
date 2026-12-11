@@ -258,6 +258,7 @@ fn parse_evidence(value: &Value) -> Option<FindingEvidence> {
         asset_id,
         artifact_path,
         source_path,
+        source_input: bounded_value(object.get("source_input"), MAX_REFERENCE_BYTES),
         source_hash,
         url,
         doi,

@@ -42,15 +42,15 @@ export default function FinishStep({
   onNewProject: () => void;
   headingId: string;
 }) {
-  const ready = readyConnections(
-    connectionRows({
-      dependencies,
-      dependenciesLoading,
-      account: status.account,
-      accountError: status.accountError,
-      settings: status.settings,
-    }),
-  );
+  const connections = connectionRows({
+    dependencies,
+    dependenciesLoading,
+    account: status.account,
+    accountError: status.accountError,
+    apiCheck: status.apiCheck,
+    settings: status.settings,
+  });
+  const ready = readyConnections(connections);
   const pdf = pdfMethodStatus({
     settings: status.settings,
     parserInstalled:
@@ -72,7 +72,15 @@ export default function FinishStep({
         }
       : {
           label: "Models",
-          status: "None connected yet",
+          status: status.apiCheck?.failed.length
+            ? "API connection check failed"
+            : connections.some(
+                  (row) => row.id === "api" && row.tone === "attention",
+                )
+              ? "API key saved · connection unverified"
+              : connections.some((row) => row.status === "Checking…")
+                ? "Checking…"
+                : "None connected yet",
           tone: "attention",
           step: 0,
           action: "Set up",

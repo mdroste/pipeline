@@ -112,7 +112,11 @@ export default function AppSearch({
   const [scope, setScope] = useState(workspace?.projectId ? "project" : "all");
   const [kind, setKind] = useState(initialKind);
   const scopeId = scope === "project" ? (workspace?.projectId ?? null) : null;
-  const chats = useConversationIndex(true, false, query, false, true, scopeId);
+  const chats = useConversationIndex({
+    query,
+    palette: true,
+    workspaceId: scopeId,
+  });
   const { conversations } = chats;
   const research = useResearchSearch(projects, runs, scopeId);
   const fullText = useFullTextSearch(
@@ -132,39 +136,47 @@ export default function AppSearch({
       : []),
   ];
   const contentCount = `${fullText.documents} ${fullText.documents === 1 ? "document" : "documents"} and ${fullText.files} ${fullText.files === 1 ? "file" : "files"}`;
-  const viewProject = workspace?.projectId ?? projects[0]?.id ?? null;
-  const projectName =
-    workspace?.projectName ?? projects.find((p) => p.id === viewProject)?.name;
   const hasQuery = Boolean(query.trim());
   // Rebuilt when the sources change, not on every key.
   const entries = useMemo<IndexedEntry[]>(() => {
     const contentTargets = new Set(
       fullText.entries.map((entry) => contentTarget(entry.route)),
     );
-    const views =
-      viewProject && projectName && (workspace?.projectId || hasQuery)
-        ? openDestinations.map((id) => ({
-            id: `view:${id}`,
-            label: `${workspaceDestinations[id].label} · ${projectName}`,
-            group: "Project tools",
-            projectId: viewProject,
-            current: !!workspace?.projectId,
-            hint: `Project view · ${
-              workspaceSections.find(
-                (section) => section.id === workspaceDestinations[id].section,
-              )!.label
-            }`,
-            run:
-              workspace?.projectId === viewProject
-                ? () => workspace.openView(id)
-                : goTo({
-                    page: "workspace",
-                    projectId: viewProject,
-                    surface: "project",
-                    destination: id,
-                  }),
-          }))
-        : [];
+    const current =
+      workspace?.projectId && workspace.projectName
+        ? { id: workspace.projectId, name: workspace.projectName }
+        : null;
+    const targets =
+      scopeId || !hasQuery
+        ? current
+          ? [current]
+          : []
+        : current && !projects.some((project) => project.id === current.id)
+          ? [current, ...projects]
+          : projects;
+    const views = targets.flatMap(({ id: viewProject, name: projectName }) =>
+      openDestinations.map((id) => ({
+        id: `view:${viewProject}:${id}`,
+        label: `${workspaceDestinations[id].label} · ${projectName}`,
+        group: "Project tools",
+        projectId: viewProject,
+        current: workspace?.projectId === viewProject,
+        hint: `Project view · ${
+          workspaceSections.find(
+            (section) => section.id === workspaceDestinations[id].section,
+          )!.label
+        }`,
+        run:
+          workspace?.projectId === viewProject
+            ? () => workspace.openView(id)
+            : goTo({
+                page: "workspace",
+                projectId: viewProject,
+                surface: "project",
+                destination: id,
+              }),
+      })),
+    );
     const all: SearchEntry[] = [
       ...projects.map((project) => ({
         id: `project:${project.id}`,
@@ -271,8 +283,7 @@ export default function AppSearch({
     projects,
     runs,
     tasks,
-    viewProject,
-    projectName,
+    scopeId,
     workspace,
     research.entries,
     research.runProjects,

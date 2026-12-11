@@ -9,6 +9,9 @@ pub struct ExecutionProfile {
     pub id: String,
     pub workspace_id: String,
     pub name: String,
+    /// Project-relative script the adapter actually invokes, when identifiable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrypoint: Option<String>,
     pub adapter: String,
     pub argv: Vec<String>,
     pub cwd: String,

@@ -1,3 +1,4 @@
+import { preloadReviewSetup } from "./reviewPreload";
 import type { AppPage, RecentProject } from "./NavRail";
 import { Badge, Button } from "../ui";
 import PageHeader from "../ui/PageHeader";
@@ -49,6 +50,8 @@ function Today() {
 export default function HomePage({
   projects,
   projectsLoading,
+  projectsError,
+  retryProjects,
   pickUp = [],
   onPickUp,
   onNewProject,
@@ -61,6 +64,8 @@ export default function HomePage({
 }: {
   projects: RecentProject[];
   projectsLoading: boolean;
+  projectsError?: boolean;
+  retryProjects?: () => void;
   /** Live and unread reviews, recent conversations, and each project's last
    * opened item, live first and then newest first. */
   pickUp?: PickUpEntry[];
@@ -91,6 +96,7 @@ export default function HomePage({
       tone: "bg-violet-50 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
       tour: "new-review",
       onClick: onNewReview,
+      preload: preloadReviewSetup,
     },
     {
       title: "Automate",
@@ -120,6 +126,8 @@ export default function HomePage({
                 key={action.title}
                 type="button"
                 onClick={action.onClick}
+                onPointerEnter={action.preload}
+                onFocus={action.preload}
                 data-review-tour={action.tour}
                 className="home-action"
               >
@@ -207,6 +215,18 @@ export default function HomePage({
                 New project
               </Button>
             </div>
+            {projectsError && (
+              <p role="alert">
+                Couldn’t load recent projects.{" "}
+                <button
+                  className="ui-button"
+                  disabled={projectsLoading}
+                  onClick={retryProjects}
+                >
+                  Retry
+                </button>
+              </p>
+            )}
             {projects.length > 0 ? (
               <ul className="home-panel">
                 {projects.slice(0, RECENT_PROJECTS).map((project) => (
@@ -244,7 +264,7 @@ export default function HomePage({
                   </li>
                 ))}
               </ul>
-            ) : (
+            ) : projectsError ? null : (
               <p className="home-empty">
                 {projectsLoading
                   ? "Loading projects…"

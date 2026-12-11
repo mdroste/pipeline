@@ -63,7 +63,7 @@ export interface PreparedLaunch {
   plan: ExecutionPlanEnvelope;
   config: PipelineConfig;
   parallelOverrides: RunParallelOverrides | null;
-  batchPaths?: string[];
+  batchDocuments?: import("./batchReview").BatchDocument[];
 }
 
 export function configForRunPreview(

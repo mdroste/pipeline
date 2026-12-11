@@ -317,6 +317,15 @@ pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value>
         None
     };
     let ws = &request.workspace_id;
+    match &request.action {
+        ProjectAction::CaptureChanges { checkpoint_id }
+        | ProjectAction::Apply { checkpoint_id, .. }
+        | ProjectAction::AcceptChanges { checkpoint_id, .. }
+        | ProjectAction::Reject { checkpoint_id } => {
+            tasks::resume_update(store, ws, checkpoint_id)?;
+        }
+        _ => (),
+    }
     let record = match request.action {
         ProjectAction::SaveHome {
             expected_revision,

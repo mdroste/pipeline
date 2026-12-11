@@ -418,6 +418,7 @@ fn launch_profile(
     };
     Ok((
         ExecutionProfile {
+            entrypoint: None,
             id: id.into(),
             workspace_id: workspace_id.into(),
             name: relative.into(),

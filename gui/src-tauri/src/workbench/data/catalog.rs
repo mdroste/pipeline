@@ -34,12 +34,21 @@ pub struct PreparedDataset {
     external_reference: Option<String>,
     profile: Profile,
 }
-fn profile_bytes(bytes: &[u8], ext: &str, sheet: Option<&str>) -> WorkbenchResult<Profile> {
-    match ext {
-        "dta" => Ok(dta::scan(bytes, bytes.len() as u64, None)?.profile),
-        "xlsx" => Ok(xlsx::read(bytes, sheet, None)?.0),
-        _ => csv::profile(bytes, ext),
+fn profile_and_hash(
+    bytes: &[u8],
+    ext: &str,
+    sheet: Option<&str>,
+) -> WorkbenchResult<(Profile, String)> {
+    if ext == "dta" {
+        let scan = dta::scan(bytes, bytes.len() as u64, None)?;
+        return Ok((scan.profile, scan.hash));
     }
+    let profile = if ext == "xlsx" {
+        xlsx::read(bytes, sheet, None)?.0
+    } else {
+        csv::profile(bytes, ext)?
+    };
+    Ok((profile, desk::hash(bytes)))
 }
 /// Read and profile a local file without touching the store.
 pub fn prepare_local(r: ImportDataset) -> WorkbenchResult<PreparedDataset> {
@@ -99,8 +108,7 @@ pub fn prepare_local(r: ImportDataset) -> WorkbenchResult<PreparedDataset> {
             "Dataset exceeds the 32 MiB local import limit",
         ));
     }
-    prepared.profile = profile_bytes(&bytes, &ext, r.sheet.as_deref())?;
-    prepared.content_hash = desk::hash(&bytes);
+    (prepared.profile, prepared.content_hash) = profile_and_hash(&bytes, &ext, r.sheet.as_deref())?;
     prepared.bytes = Some(bytes);
     Ok(prepared)
 }
@@ -199,6 +207,7 @@ pub(crate) fn import_bytes(
     if bytes.len() as u64 > MAX_BYTES {
         return Err(WorkbenchError::invalid("Dataset exceeds 32 MiB"));
     }
+    let (profile, content_hash) = profile_and_hash(bytes, ext, None)?;
     commit(
         store,
         PreparedDataset {
@@ -208,8 +217,8 @@ pub(crate) fn import_bytes(
             acquisition,
             supersedes: supersedes.map(str::to_string),
             operation_id: operation.into(),
-            content_hash: desk::hash(bytes),
-            profile: profile_bytes(bytes, ext, None)?,
+            content_hash,
+            profile,
             bytes: Some(bytes.to_vec()),
             external_reference: None,
         },
@@ -338,9 +347,7 @@ pub fn preview_rows(
     }
     let unavailable = || WorkbenchError::invalid("Dataset preview is unavailable");
     let window = match v.delimiter.as_str() {
-        "dta" => dta::scan(&bytes[..], bytes.len() as u64, Some(start))?
-            .window
-            .ok_or_else(unavailable)?,
+        "dta" => dta::verified_window(&bytes, start)?.ok_or_else(unavailable)?,
         "xlsx" => {
             let sheet = v.source_format.as_ref().and_then(|f| f.sheet.as_deref());
             xlsx::read(&bytes, sheet, Some(start))?

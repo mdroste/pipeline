@@ -242,10 +242,11 @@ describe("following the Settings default model", () => {
     const onValue = (next: RunModelOverrides | null) => (value = next);
     mockWorkflow({ steps: [step("review")] });
     const view = render(<SeededHarness refreshKey={0} onValue={onValue} />);
-    await user.selectOptions(
-      await screen.findByLabelText("Review models ChatGPT model"),
-      "pinned:gpt-5.6-sol",
-    );
+    const picker = await screen.findByLabelText("Review models ChatGPT model");
+    const model = await within(picker).findByRole("option", {
+      name: "GPT-5.6 Sol",
+    });
+    await user.selectOptions(picker, model);
     await waitFor(() => expect(value?.review?.model).toBe("gpt-5.6-sol"));
 
     mockWorkflow({ steps: [step("review")] }, roster, claudeDefault);

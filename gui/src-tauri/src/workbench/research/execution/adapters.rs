@@ -663,6 +663,7 @@ fn parse_stata_launcher(argv: &[String]) -> Result<AdapterShape, String> {
     let name = file_name(script, false);
     let stem = &name[..name.len() - 3];
     Ok(AdapterShape {
+        script: Some(script.clone()),
         stata_log: Some(format!("{stem}.log")),
         ..AdapterShape::default()
     })

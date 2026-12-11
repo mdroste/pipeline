@@ -856,7 +856,7 @@ fn inline_prose(line: &str, at: usize, prose: &mut Vec<(usize, usize)>) {
     close(start, line.len(), prose);
 }
 
-fn quarto_reference() -> &'static Regex {
+pub(super) fn quarto_reference() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     regex(
         &PATTERN,

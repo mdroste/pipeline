@@ -498,6 +498,10 @@ fn data_behind_its_own_script_puts_exhibits_behind() {
     let table = exhibit(&map, "tab:size");
     assert_eq!(table.state.state, "behind_data");
     assert_eq!(
+        table.state.upstream["code/01_build_panel.do"],
+        "data/derived/panel.dta"
+    );
+    assert_eq!(
         table.state.because.as_deref(),
         Some("code/01_build_panel.do")
     );

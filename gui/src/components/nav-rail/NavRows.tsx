@@ -121,6 +121,8 @@ export function NavChild({
   ...rest
 }: {
   label: string;
+  onFocus?: () => void;
+  onPointerEnter?: () => void;
   current?: boolean;
   strong?: boolean;
   quiet?: boolean;

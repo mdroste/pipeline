@@ -1,3 +1,4 @@
+import { preloadReviewSetup } from "../reviewPreload";
 import { useRef, useState } from "react";
 import { Icon } from "../../ui/icons";
 import { Menu, MenuItem } from "../../ui/Menu";
@@ -65,7 +66,12 @@ export default function NewMenu({
         >
           New conversation
         </MenuItem>
-        <MenuItem icon={<Icon name="review" />} onSelect={onNewReview}>
+        <MenuItem
+          icon={<Icon name="review" />}
+          onFocus={preloadReviewSetup}
+          onPointerEnter={preloadReviewSetup}
+          onSelect={onNewReview}
+        >
           New review
         </MenuItem>
         <MenuItem icon={<Icon name="project" />} onSelect={onNewProject}>

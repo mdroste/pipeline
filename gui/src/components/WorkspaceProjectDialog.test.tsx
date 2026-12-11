@@ -322,27 +322,33 @@ it("keeps the busy dialog open and focusable when all controls are disabled", as
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "false"),
   );
 });
-it("creates a project with slides and the selected document type", async () => {
-  const onCreated = vi.fn().mockResolvedValue(undefined);
-  mocks.open.mockResolvedValue("/research/seminar.pdf");
-  render(
-    <WorkspaceProjectDialog
-      initialFolder="/papers/trade"
-      onClose={vi.fn()}
-      onCreated={onCreated}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
-  await screen.findByText("seminar.pdf");
-  fireEvent.change(screen.getByLabelText("Document type"), {
-    target: { value: "slides" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-  await waitFor(() => expect(onCreated).toHaveBeenCalled());
-  expect(mocks.importPaper).toHaveBeenCalledWith(
-    expect.objectContaining({ documentType: "slides", role: "other" }),
-  );
-});
+it.each(["pdf", "pptx"])(
+  "imports a %s slide deck with its document type",
+  async (extension) => {
+    const onCreated = vi.fn().mockResolvedValue(undefined);
+    mocks.open.mockResolvedValue(`/research/seminar.${extension}`);
+    render(
+      <WorkspaceProjectDialog
+        initialFolder="/papers/trade"
+        onClose={vi.fn()}
+        onCreated={onCreated}
+      />,
+    );
+    expect(
+      screen.getByText(/Choose a PDF, Word document, PowerPoint deck/),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
+    await screen.findByText(`seminar.${extension}`);
+    const type = screen.getByLabelText("Document type");
+    if (extension === "pptx") expect(type).toHaveValue("slides");
+    else fireEvent.change(type, { target: { value: "slides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(mocks.importPaper).toHaveBeenCalledWith(
+      expect.objectContaining({ documentType: "slides", role: "other" }),
+    );
+  },
+);
 
 it("requires a folder even with a name and document, including direct form submission", async () => {
   const onCreated = vi.fn();
@@ -375,4 +381,26 @@ it("leaves creation available after the native service rejects a folder", async 
   expect(screen.queryByText("Open project anyway")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Choose folder…" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+it("shows Done after creating a project with multiple starting documents", async () => {
+  const onCreated = vi.fn(),
+    onClose = vi.fn();
+  mocks.findProjectRoots.mockResolvedValue(["main.tex", "slides.tex"]);
+  render(
+    <WorkspaceProjectDialog
+      initialFolder="/papers/trade"
+      onClose={onClose}
+      onCreated={onCreated}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  await screen.findByRole("combobox", { name: "Starting document" });
+  expect(
+    screen.getByRole("heading", { name: "Project created" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(mocks.createWorkspace).toHaveBeenCalledOnce();
 });

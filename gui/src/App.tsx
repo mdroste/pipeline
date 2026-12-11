@@ -4,6 +4,7 @@ import { useAppController } from "./hooks/useAppController";
 import ProviderLimitBanner from "./components/ProviderLimitBanner";
 import {
   Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,18 +12,13 @@ import {
   useRef,
   useState,
 } from "react";
-import DepsCheck from "./components/DepsCheck";
-import Console from "./components/Console";
 import ConsoleWorkspace from "./components/console/ConsoleWorkspace";
-import VariablePrompt from "./components/VariablePrompt";
-import RunPreview from "./components/RunPreview";
 import UpdateBanner from "./components/UpdateBanner";
 import WorkspaceBackgroundTurnNotice from "./components/WorkspaceBackgroundTurnNotice";
 import DropboxSyncNotice from "./components/sync/DropboxSyncNotice";
 import NavRail from "./components/NavRail";
 import WindowTitleBar from "./components/WindowTitleBar";
 import { NavRailSlotProvider } from "./components/nav-rail/navRailSlot";
-import RunSetupPanel from "./components/RunSetupPanel";
 import ErrorBoundary from "./components/ErrorBoundary";
 import GetStartedHost from "./components/get-started/GetStartedHost";
 import {
@@ -66,6 +62,15 @@ import {
   ReviewSetupReads,
   createReviewSetupReads,
 } from "./components/reviewSetupReads";
+
+import { reviewSetup, reviewConsole } from "./components/reviewPreload";
+
+const RunPreview = lazy(() => import("./components/RunPreview"));
+const VariablePrompt = lazy(() => import("./components/VariablePrompt"));
+const DepsCheck = lazy(() => import("./components/DepsCheck"));
+
+const RunSetupPanel = reviewSetup.Component;
+const Console = reviewConsole.Component;
 
 function AppShell() {
   const exampleReviewSurface = useExampleReviewSurface();
@@ -162,7 +167,7 @@ function AppShell() {
   const {
     launch,
     runPreview,
-    setRunPreview,
+    backFromPreview,
     launchError,
     launchRetry,
     clearLaunchError,
@@ -218,6 +223,9 @@ function AppShell() {
     usage,
   } = reviewView;
   useAppNotifications(runQueue.runs);
+  useEffect(() => {
+    if (isRunning) reviewConsole.preload();
+  }, [isRunning]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchKind, setSearchKind] = useState("All types");
   useEffect(
@@ -382,25 +390,27 @@ function AppShell() {
         </Suspense>
       )}
       {showDeps && (
-        <DepsCheck
-          report={depsReport}
-          scope={depsScope}
-          checking={depsLoading}
-          error={depsError}
-          onRetry={() => void checkDependencies()}
-          onDismiss={() => setShowDeps(false)}
-          onOpenPdfSettings={() =>
-            void router
-              .navigate({
-                page: "settings",
-                section: "extraction",
-                targetId: "paddleocr-local-engine",
-              })
-              .then((allowed) => {
-                if (allowed) setShowDeps(false);
-              })
-          }
-        />
+        <Suspense fallback={null}>
+          <DepsCheck
+            report={depsReport}
+            scope={depsScope}
+            checking={depsLoading}
+            error={depsError}
+            onRetry={() => void checkDependencies()}
+            onDismiss={() => setShowDeps(false)}
+            onOpenPdfSettings={() =>
+              void router
+                .navigate({
+                  page: "settings",
+                  section: "extraction",
+                  targetId: "paddleocr-local-engine",
+                })
+                .then((allowed) => {
+                  if (allowed) setShowDeps(false);
+                })
+            }
+          />
+        </Suspense>
       )}
 
       <GetStartedHost
@@ -412,37 +422,42 @@ function AppShell() {
       />
 
       {pendingRun && (
-        <VariablePrompt
-          variables={pendingRun.variables}
-          inputSlots={pendingRun.inputSlots}
-          initialValues={launchRetry?.values}
-          initialInputs={launchRetry?.inputs}
-          error={launchRetry?.message}
-          onCancel={() => setPendingRun(null)}
-          onSubmit={(values, inputs) => {
-            const snapshot = pendingRun;
-            setPendingRun(null);
-            void launch(snapshot, values, inputs);
-          }}
-        />
+        <Suspense fallback={null}>
+          <VariablePrompt
+            variables={pendingRun.variables}
+            inputSlots={pendingRun.inputSlots}
+            initialValues={launchRetry?.values}
+            initialInputs={launchRetry?.inputs}
+            error={launchRetry?.message}
+            onCancel={() => setPendingRun(null)}
+            onSubmit={(values, inputs) => {
+              const snapshot = pendingRun;
+              setPendingRun(null);
+              void launch(snapshot, values, inputs);
+            }}
+          />
+        </Suspense>
       )}
 
       {runPreview && (
-        <RunPreview
-          authorNote={runPreview.snapshot.authorNote}
-          matchWriting={
-            runPreview.snapshot.matchWriting === true &&
-            runPreview.plan.matchWritingAvailable === true
-          }
-          onEditAuthorNote={editPreviewAuthorNote}
-          plan={runPreview.plan}
-          config={runPreview.config}
-          inputPath={runPreview.snapshot.paperPath}
-          batchCount={runPreview.batchPaths?.length ?? 1}
-          queued={runSlotsFull}
-          onCancel={() => setRunPreview(null)}
-          onRun={() => void startPreparedLaunch()}
-        />
+        <Suspense fallback={null}>
+          <RunPreview
+            authorNote={runPreview.snapshot.authorNote}
+            matchWriting={
+              runPreview.snapshot.matchWriting === true &&
+              runPreview.plan.matchWritingAvailable === true
+            }
+            onEditAuthorNote={editPreviewAuthorNote}
+            plan={runPreview.plan}
+            config={runPreview.config}
+            inputPath={runPreview.snapshot.paperPath}
+            batchCount={runPreview.batchDocuments?.length ?? 1}
+            batchDocuments={runPreview.batchDocuments}
+            queued={runSlotsFull}
+            onCancel={backFromPreview}
+            onRun={() => void startPreparedLaunch()}
+          />
+        </Suspense>
       )}
 
       {/* Invisible window-wide drag strip along the very top edge (macOS).
@@ -607,14 +622,16 @@ function AppShell() {
                 showsRunWorkspace(selectedRun, state, stageHistory)
               ) &&
               (logs.length > 0 || selectedRun?.runId) ? (
-                <Console
-                  key={selectedRun?.key ?? "review"}
-                  logs={logs}
-                  usage={usage}
-                  active={selectedRun?.status === "running"}
-                  runId={selectedRun?.runId}
-                  initialView="output"
-                />
+                <Suspense fallback={null}>
+                  <Console
+                    key={selectedRun?.key ?? "review"}
+                    logs={logs}
+                    usage={usage}
+                    active={selectedRun?.status === "running"}
+                    runId={selectedRun?.runId}
+                    initialView="output"
+                  />
+                </Suspense>
               ) : null
             }
           >
@@ -637,6 +654,8 @@ function AppShell() {
                     batchActive={batchActive}
                     projects={recentProjects}
                     projectsLoading={projectsLoading}
+                    projectsError={projects.projectsError}
+                    retryProjects={projects.retryProjects}
                     onOpenRun={(key) => void openRun(key)}
                     onOpenConversation={openConversation}
                     onNewProject={() => void createWorkspaceProject()}

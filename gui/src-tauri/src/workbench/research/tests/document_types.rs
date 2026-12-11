@@ -140,3 +140,63 @@ fn invalid_types_are_rejected_before_importing() {
     assert!(result.is_err());
     assert!(list_papers(&f.store, &f.workspace_id).unwrap().is_empty());
 }
+
+#[test]
+fn powerpoint_revisions_reopen_and_use_the_selected_deck_for_review() {
+    use crate::workbench::release::{prepare_review_handoff, PrepareReviewHandoffRequest};
+    let f = fixture();
+    let path = f.root.join("conference.pptx");
+    let first = include_bytes!("../../../../tests/fixtures/slides/render.pptx");
+    let mut second = first.to_vec();
+    // A ZIP archive comment changes the captured revision, preserving all slide contents.
+    assert!(second.ends_with(&[0, 0]));
+    let end = second.len() - 2;
+    second[end..].copy_from_slice(&1u16.to_le_bytes());
+    second.push(b'B');
+    let capture = |paper_id, bytes: &[u8], operation: &str| {
+        fs::write(&path, bytes).unwrap();
+        import_paper(
+            &f.store,
+            ImportPaperRequest {
+                workspace_id: f.workspace_id.clone(),
+                paper_id,
+                title: "Conference slides".into(),
+                role: "other".into(),
+                document_type: Some("slides".into()),
+                path: path.to_string_lossy().into_owned(),
+                operation_id: operation.into(),
+            },
+        )
+        .unwrap()
+    };
+    let deck = capture(None, first, "first-deck");
+    let paper_id = deck.paper.id.clone();
+    let latest = capture(Some(paper_id.clone()), &second, "revised-deck");
+    let revision = latest.revision.unwrap();
+    assert_eq!(revision.extraction["method"], "pptx-local");
+    assert!(revision.text_reference.is_some());
+    assert_eq!(
+        document_versions(&f.store, &f.workspace_id, &paper_id)
+            .unwrap()
+            .len(),
+        2
+    );
+    let mut select_first = edit(&f, &latest.paper);
+    select_first.current_revision_id = Some(deck.revision.unwrap().id);
+    update_document(&f.store, select_first).unwrap();
+    let reopened = Store::open_at(&f._temporary.path().join("store")).unwrap();
+    let handoff = prepare_review_handoff(
+        &reopened,
+        PrepareReviewHandoffRequest {
+            workspace_id: f.workspace_id,
+            session_id: Some(f.session_id),
+            paper_id,
+            metadata: serde_json::json!({}),
+            operation_id: "review-deck".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(handoff.input_interpretation, "document");
+    assert!(handoff.staged_path.ends_with(".pptx"));
+    assert_eq!(fs::read(handoff.staged_path).unwrap(), first);
+}

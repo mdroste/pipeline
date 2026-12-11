@@ -112,14 +112,13 @@ export default function WorkspaceChatList({
   const project =
     workspaceId === undefined ? sessions[0]?.workspaceId : workspaceId;
   const searching = Boolean(query.trim());
-  const index = useConversationIndex(
-    searching,
-    showArchived,
+  const index = useConversationIndex({
+    enabled: searching,
+    archived: showArchived,
     query,
-    !project,
-    false,
-    project,
-  );
+    unfiled: !project,
+    workspaceId: project,
+  });
   const listed = searching
     ? index.conversations.map(
         ({ session }) => sessions.find((s) => s.id === session.id) ?? session,

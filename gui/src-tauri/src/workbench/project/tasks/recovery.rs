@@ -114,7 +114,19 @@ pub(in crate::workbench::project) fn recover_copy(
     if old_link.is_some() {
         fs::remove_file(&link).map_err(err)?;
     }
-    match put(store, ws, id, "checkpoint", revision, &c) {
+    let saved = crate::workbench::project::records::put_checked(
+        store,
+        ws,
+        id,
+        "checkpoint",
+        revision,
+        &c,
+        |tx| {
+            tx.execute("UPDATE project_copy_updates SET revision=revision+1 WHERE workspace_id=?1 AND checkpoint_id=?2 AND revision=?3", rusqlite::params![ws,id,revision]).map_err(err)?;
+            Ok(())
+        },
+    );
+    match saved {
         Ok(saved) => Ok(saved),
         Err(error) => {
             if let Some(text) = old_link {

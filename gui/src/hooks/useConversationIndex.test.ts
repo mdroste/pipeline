@@ -106,3 +106,17 @@ it("ignores other events and stops listening when closed", async () => {
   act(() => appEvents.emit("conversations-changed", {}));
   expect(reads()).toBe(before);
 });
+
+it("keeps a limited Home request separate from the full conversation list", async () => {
+  const { result } = renderHook(() => ({
+    home: useConversationIndex({ limit: 3 }),
+    list: useConversationIndex(),
+  }));
+  await waitFor(() =>
+    expect(result.current.home.loading || result.current.list.loading).toBe(
+      false,
+    ),
+  );
+  expect(mocks.index).toHaveBeenCalledTimes(2);
+  expect(mocks.index.mock.calls.map((call) => call[6])).toEqual([3, undefined]);
+});

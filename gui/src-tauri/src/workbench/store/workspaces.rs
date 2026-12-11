@@ -42,6 +42,19 @@ impl PendingWorkspace {
 }
 
 impl Store {
+    pub fn workspace_for_folder(&self, folder: &str) -> WorkbenchResult<Option<Workspace>> {
+        let (root, identity) = resolve_optional_root(Some(folder), &self.root)?;
+        let connection = self.pooled_connection()?;
+        let id: Option<String> = connection.query_row(
+            "SELECT id FROM workspaces WHERE root = ?1 OR root_identity = ?2 ORDER BY (root = ?1) DESC LIMIT 1",
+            params![root, identity], |row| row.get(0),
+        ).optional().map_err(|error| WorkbenchError::storage("Failed to find the project for this folder", error))?;
+        let Some(id) = id else { return Ok(None) };
+        let workspace = load_workspace(&connection, &id)?;
+        self.registered_root(&workspace)?;
+        Ok(Some(workspace))
+    }
+
     pub fn create_workspace(
         &self,
         request: CreateWorkspaceRequest,
@@ -309,6 +322,20 @@ mod folder_tests {
             })
             .unwrap()
             .record;
+        assert_eq!(
+            store
+                .workspace_for_folder(root.join(".").to_str().unwrap())
+                .unwrap()
+                .unwrap()
+                .id,
+            project.id
+        );
+        let unused = temporary.path().join("unused");
+        std::fs::create_dir(&unused).unwrap();
+        assert!(store
+            .workspace_for_folder(unused.to_str().unwrap())
+            .unwrap()
+            .is_none());
         assert_eq!(project.revision, 1);
         assert!(project.root_identity.is_some());
         assert_eq!(

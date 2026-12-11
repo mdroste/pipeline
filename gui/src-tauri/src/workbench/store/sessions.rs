@@ -29,9 +29,10 @@ impl Store {
         palette: bool,
         cursor: Option<&IndexCursor>,
     ) -> WorkbenchResult<Value> {
-        self.scoped_conversation_index(archived, unfiled, query, palette, cursor, None)
+        self.scoped_conversation_index(archived, unfiled, query, palette, cursor, None, None)
     }
 
+    #[allow(clippy::too_many_arguments)] // The desktop index command exposes these filters and page bounds.
     pub fn scoped_conversation_index(
         &self,
         archived: bool,
@@ -40,6 +41,7 @@ impl Store {
         palette: bool,
         cursor: Option<&IndexCursor>,
         workspace_id: Option<&str>,
+        requested_limit: Option<usize>,
     ) -> WorkbenchResult<Value> {
         if let Some(id) = workspace_id {
             validate_id("workspace id", id)?;
@@ -51,10 +53,14 @@ impl Store {
             FROM sessions s LEFT JOIN workspaces w ON w.id=s.workspace_id
             WHERE w.archived_at IS NULL AND (s.archived_at IS NOT NULL)=?1
             AND (?2=0 OR s.workspace_id IS NULL)
-            AND (?3 IS NULL OR s.workspace_id=?3)
             AND NOT EXISTS(SELECT 1 FROM discovery_roles d WHERE d.session_id=s.id)
             AND {STARTED}",
         );
+        sql.push_str(if workspace_id.is_some() {
+            " AND s.workspace_id=?3"
+        } else {
+            " AND ?3 IS NULL"
+        });
         if cursor.is_some() {
             sql.push_str(
                 " AND (s.updated_at < ?4 OR (s.updated_at=?4 AND
@@ -62,6 +68,11 @@ impl Store {
             );
         }
         sql.push_str(" ORDER BY s.updated_at DESC,project_time DESC,project_key,s.id");
+        let max_limit = if palette { 40 } else { 200 };
+        let limit = requested_limit.unwrap_or(max_limit).clamp(1, max_limit);
+        if query.trim().is_empty() {
+            sql.push_str(&format!(" LIMIT {}", limit + 1));
+        }
         let mut stmt = c.prepare(&sql).map_err(index_error)?;
         let mut rows = if let Some(after) = cursor {
             stmt.query(params![
@@ -80,7 +91,6 @@ impl Store {
         let query = query.trim().to_lowercase();
         let mut items = Vec::new();
         let mut last = None;
-        let limit = if palette { 40 } else { 200 };
         while let Some(row) = rows.next().map_err(index_error)? {
             let title: String = row.get(2).map_err(index_error)?;
             let project: Option<String> = row.get(5).map_err(index_error)?;
@@ -600,7 +610,7 @@ mod tests {
         }
         c.execute("INSERT INTO sessions(id,title,overrides_json,draft,revision,created_at,updated_at) VALUES('outside','Needle outside','{}','Draft',1,'new','new')",[]).unwrap();
         let found = store
-            .scoped_conversation_index(false, false, "needle", false, None, Some(&ws))
+            .scoped_conversation_index(false, false, "needle", false, None, Some(&ws), None)
             .unwrap();
         assert_eq!(found["items"].as_array().unwrap().len(), 1);
         assert_eq!(found["items"][0]["session"]["id"], "scope-0000");
@@ -610,14 +620,14 @@ mod tests {
         )
         .unwrap();
         assert!(store
-            .scoped_conversation_index(false, false, "needle", false, None, Some(&ws))
+            .scoped_conversation_index(false, false, "needle", false, None, Some(&ws), None)
             .unwrap()["items"]
             .as_array()
             .unwrap()
             .is_empty());
         assert_eq!(
             store
-                .scoped_conversation_index(true, false, "needle", false, None, Some(&ws))
+                .scoped_conversation_index(true, false, "needle", false, None, Some(&ws), None)
                 .unwrap()["items"]
                 .as_array()
                 .unwrap()
@@ -679,7 +689,7 @@ mod tests {
             .unwrap();
 
         let index = store
-            .scoped_conversation_index(false, false, "", false, None, Some(&ws))
+            .scoped_conversation_index(false, false, "", false, None, Some(&ws), None)
             .unwrap();
         let mut indexed: Vec<_> = index["items"]
             .as_array()
@@ -689,6 +699,17 @@ mod tests {
             .collect();
         indexed.sort();
         assert_eq!(indexed, ["drafted", "sent"]);
+
+        let first = store
+            .scoped_conversation_index(false, false, "", false, None, Some(&ws), Some(1))
+            .unwrap();
+        let cursor: IndexCursor = serde_json::from_value(first["nextCursor"].clone()).unwrap();
+        let second = store
+            .scoped_conversation_index(false, false, "", false, Some(&cursor), Some(&ws), Some(1))
+            .unwrap();
+        assert_eq!(first["items"], serde_json::json!([index["items"][0]]));
+        assert_eq!(second["items"], serde_json::json!([index["items"][1]]));
+        assert!(second["nextCursor"].is_null());
 
         // The project's list keeps every conversation and marks the unused ones.
         let listed = store.list_sessions(Some(&ws), false).unwrap().sessions;

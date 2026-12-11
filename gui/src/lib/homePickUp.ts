@@ -41,7 +41,7 @@ export interface PickUpSources {
 
 /** Rows shown when nothing is live; live reviews are never cut. */
 export const PICK_UP_LIMIT = 5;
-const CONVERSATIONS = 3;
+export const HOME_CONVERSATIONS = 3;
 const PROJECTS = 6;
 
 const time = (at: string | null) => {
@@ -104,7 +104,7 @@ export function pickUpEntries(
   }
   for (const { session, projectName } of sources.conversations.slice(
     0,
-    CONVERSATIONS,
+    HOME_CONVERSATIONS,
   ))
     past.push({
       id: `conversation:${session.id}`,

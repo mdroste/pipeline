@@ -283,6 +283,7 @@ pub fn run() {
             workbench::commands::workbench_register_workspace_root,
             workbench::commands::workbench_clear_workspace_root,
             workbench::commands::workbench_get_workspace,
+            workbench::commands::workbench_workspace_for_folder,
             workbench::commands::workbench_list_workspaces,
             workbench::commands::workbench_update_workspace,
             workbench::commands::workbench_create_session,

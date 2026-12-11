@@ -18,7 +18,11 @@ export const SettingsOperations = createContext<
   (id: string, state: SaveState | null) => void
 >(() => {});
 export const ReviewSaveState = createContext<
-  SaveState & { retry?: () => void; scope?: string }
+  SaveState & {
+    retry?: () => void;
+    scope?: string;
+    pendingCredentials?: readonly string[];
+  }
 >({});
 
 /** Aggregate pending operations for navigation, without sharing writable stores. */

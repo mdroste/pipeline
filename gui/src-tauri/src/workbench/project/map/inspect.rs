@@ -12,6 +12,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Instant, UNIX_EPOCH};
@@ -32,7 +33,7 @@ const LISTING_CUT: &str =
     "The folder holds more files than one reading lists, so part of it was not read: tables, figures and scripts there may not appear here. Leave large data folders out in Project settings.";
 /// The largest Word paper read, with its pictures, and the most Word files
 /// whose times are looked up to choose among them.
-const MAX_WORD_BYTES: usize = 128 * 1024 * 1024;
+pub(super) const MAX_WORD_BYTES: usize = 128 * 1024 * 1024;
 const MAX_WORD_TIMES: usize = 200;
 
 /// The map, with what only the project knows.
@@ -531,8 +532,17 @@ pub(crate) fn read_listing(
         if sizes.get(path).is_some_and(|size| *size > most as u64) {
             return None;
         }
-        let bytes = safe.optional_read(path).ok()??;
-        (bytes.len() <= most).then_some(bytes)
+        let (file, stat) = safe.open_read(path).ok()??;
+        if stat.kind != files::EntryKind::File
+            || stat.size > most as u64
+            || files::ensure_available(&file).is_err()
+        {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(most as u64 + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 == stat.size && safe.stat(path).ok().flatten()?.stamp() == stat.stamp())
+            .then_some(bytes)
     };
     let read = |path: &str| -> Option<String> {
         let bytes = bytes(path, super::MAX_SOURCE_BYTES as usize)?;

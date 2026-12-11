@@ -1,6 +1,6 @@
 //! Self-contained report HTML, math restoration and embedded font rendering.
 use crate::output;
-use crate::output::formats::{protect_math, ProtectedMath};
+use crate::output::formats::{protect_math, restore_tokens, ProtectedMath};
 
 pub(in crate::commands) fn offline_katex_css() -> Result<String, String> {
     use base64::Engine as _;
@@ -129,11 +129,11 @@ pub(in crate::commands) fn escape_html_text(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-pub(in crate::commands) fn restore_print_math(
-    mut html: String,
-    protected: &[ProtectedMath],
-) -> String {
-    for item in protected {
+pub(in crate::commands) fn restore_print_math(html: String, protected: &[ProtectedMath]) -> String {
+    if protected.is_empty() {
+        return html;
+    }
+    restore_tokens(&html, protected, true, |item, paragraph| {
         // Restore with backslash delimiters: the client-side renderMathInElement
         // pass deliberately does not scan for `$`, so unprotected currency
         // amounts in prose ("tariffs rose from $5 to $8") stay literal text
@@ -143,19 +143,12 @@ pub(in crate::commands) fn restore_print_math(
         } else {
             format!("\\({}\\)", escape_html_text(&item.latex))
         };
-        if item.display {
-            let paragraph = format!("<p>{}</p>", item.token);
-            if html.contains(&paragraph) {
-                html = html.replace(
-                    &paragraph,
-                    &format!("<div class=\"pipeline-display-equation\">{expression}</div>"),
-                );
-                continue;
-            }
+        if paragraph {
+            format!("<div class=\"pipeline-display-equation\">{expression}</div>")
+        } else {
+            expression
         }
-        html = html.replace(&item.token, &expression);
-    }
-    html
+    })
 }
 
 /// Match the numbered issue treatment used by ReportViewer. Pulldown-cmark

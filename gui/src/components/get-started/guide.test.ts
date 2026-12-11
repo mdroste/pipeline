@@ -50,17 +50,13 @@ describe("connection rows", () => {
     expect(rows.map((row) => [row.name, row.status, row.tone])).toEqual([
       ["ChatGPT", "Signed in", "ok"],
       ["Claude Code", "Installed, not signed in", "attention"],
-      ["API keys", "Saved: OpenAI", "ok"],
+      ["API keys", "Saved: OpenAI", "attention"],
       ["Local model server", "Running", "ok"],
     ]);
     expect(rows[0].use).toBe("Your ChatGPT subscription");
     expect(rows[2].use).toBe("The provider bills each use");
     expect(connectionSummary(rows)).toMatch(/A model is connected/);
-    expect(readyConnections(rows)).toEqual([
-      "ChatGPT",
-      "API keys",
-      "Local model server",
-    ]);
+    expect(readyConnections(rows)).toEqual(["ChatGPT", "Local model server"]);
   });
 
   it("reports missing connections without claiming readiness", () => {
@@ -91,7 +87,8 @@ describe("connection rows", () => {
     });
     expect(apiOnly[0].status).toBe("Checking…");
     expect(apiOnly[1].status).toBe("Checking…");
-    expect(connectionSummary(apiOnly)).toMatch(/A model is connected/);
+    expect(connectionSummary(apiOnly)).toMatch(/API key saved/);
+    expect(readyConnections(apiOnly)).toEqual([]);
     // A finished request that returned nothing is not shown as loading.
     const unavailable = connectionRows({
       dependencies: null,

@@ -1,5 +1,5 @@
 import { settingsClient } from "../../lib/settingsClient";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 
 import type { Settings } from "../../lib/settingsTypes";
 
@@ -42,6 +42,21 @@ export function useSettingsDraft(
     settings !== null &&
     savedSettingsSnapshot !== null &&
     JSON.stringify(settings) !== savedSettingsSnapshot;
+  const savedValues = useMemo(
+    (): Settings | null =>
+      savedSettingsSnapshot ? JSON.parse(savedSettingsSnapshot) : null,
+    [savedSettingsSnapshot],
+  );
+  const pendingCredentials = (
+    [
+      "local_api_key",
+      "openai_api_key",
+      "anthropic_api_key",
+      "google_api_key",
+    ] as const
+  ).filter(
+    (key) => settings && savedValues && settings[key] !== savedValues[key],
+  );
   const saveError =
     saveFailure && (!saveFailure.draft || dirty) ? saveFailure.message : null;
   const providerCatalogs = useProviderCatalogs(settings);
@@ -198,6 +213,7 @@ export function useSettingsDraft(
     warnings,
     undecryptableKeys,
     discardStoredKey,
+    pendingCredentials,
     retrySave,
     retryLoad: load,
     providerCatalogs,

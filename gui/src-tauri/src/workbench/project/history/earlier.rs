@@ -5,13 +5,16 @@
 
 use super::super::files::relative;
 use super::super::version_control::Git;
+use super::super::{err, files};
 use super::super::{root, valid_id};
 use super::{head, text};
 use crate::workbench::project::map::{self, Grid};
 use crate::workbench::store::{Store, WorkbenchResult};
 use base64::Engine as _;
 use serde::Serialize;
+#[cfg(test)]
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 /// Copies longer than this are not read: Git's output is capped near it too.
@@ -100,11 +103,25 @@ pub fn earlier_at(root: &Path, path: &str) -> WorkbenchResult<EarlierCopy> {
         ..EarlierCopy::default()
     };
     let mut bytes_now = None;
-    if let Ok(meta) = fs::metadata(root.join(&path)) {
-        if meta.len() > MAX_BYTES {
+    let safe = files::SafeRoot::open(root)?;
+    if let Some((file, stat)) = safe.open_read(&path)? {
+        if stat.kind != files::EntryKind::File {
+            return Err(crate::workbench::store::WorkbenchError::invalid(
+                "Only regular files can be compared",
+            ));
+        }
+        if stat.size > MAX_BYTES {
             copy.too_large = true;
-        } else if let Ok(bytes) = fs::read(root.join(&path)) {
-            bytes_now = Some(bytes);
+        } else {
+            files::ensure_available(&file)?;
+            let mut bytes = Vec::new();
+            file.take(MAX_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(err)?;
+            copy.too_large = bytes.len() as u64 > MAX_BYTES;
+            if !copy.too_large {
+                bytes_now = Some(bytes);
+            }
         }
     }
     let bytes_earlier = earlier_bytes(root, &path, &mut copy);
@@ -247,6 +264,17 @@ mod tests {
         assert!(copy.now.is_some());
 
         assert!(earlier_at(dir, "../outside.tex").is_err());
+    }
+
+    #[test]
+    fn earlier_copy_reports_large_files_without_loading_them() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::File::create(folder.path().join("data.txt"))
+            .unwrap()
+            .set_len(MAX_BYTES + 1)
+            .unwrap();
+        let copy = earlier_at(folder.path(), "data.txt").unwrap();
+        assert!(copy.too_large && copy.now.is_none());
     }
 
     #[test]

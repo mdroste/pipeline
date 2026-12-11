@@ -32,6 +32,7 @@ pub fn legacy_evidence_schema() -> Value {
                 "asset_id": {"type": "string", "description": "DocumentBundle asset id of a cited figure, table, or page render."},
                 "artifact_path": {"type": "string", "description": "Path relative to the saved run's artifacts."},
                 "source_path": {"type": "string", "description": "Path relative to the selected source root."},
+                "source_input": {"type": "string", "description": "Named workflow input that owns the cited source path."},
                 "source_hash": {"type": "string", "description": "Content fingerprint of the cited source file, when known."},
                 "description": {"type": "string", "description": "Human-readable location, such as 'Section 4.2, Theorem 3'."},
                 "quote": {"type": "string", "description": "Short verbatim quote from the cited location."}
@@ -106,6 +107,7 @@ pub fn evidence_schema() -> Value {
                 "asset_id": {"type": "string", "minLength": 1},
                 "artifact_path": {"type": "string", "minLength": 1},
                 "source_path": {"type": "string", "minLength": 1},
+                "source_input": {"type": "string", "description": "Named workflow input that owns the cited source path."},
                 "source_hash": {"type": "string", "minLength": 1},
                 "url": {"type": "string", "minLength": 1},
                 "doi": {"type": "string", "minLength": 1},

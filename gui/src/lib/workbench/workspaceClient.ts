@@ -27,6 +27,11 @@ export const workspaceClient = {
       request,
     });
   },
+  forFolder(folder: string) {
+    return invoke<Workspace | null>("workbench_workspace_for_folder", {
+      folder,
+    });
+  },
   getWorkspace(workspaceId: string) {
     return invoke<Workspace>("workbench_get_workspace", { workspaceId });
   },

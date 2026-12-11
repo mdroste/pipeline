@@ -465,6 +465,7 @@ fn stata_output_validation_requires_every_declared_log_to_be_clean() {
     fs::write(fixture.root.join("first.log"), "completed\n").unwrap();
     fs::write(fixture.root.join("second.log"), "failed\nr(198);\n").unwrap();
     let profile = ExecutionProfile {
+        entrypoint: None,
         id: "stata-profile".into(),
         workspace_id: fixture.workspace_id,
         name: "Stata validation".into(),
@@ -726,6 +727,7 @@ fn launch_manifest_hashes_symlinked_zsh_startup_files() {
     let cwd = temporary.path().join("work");
     fs::create_dir(&cwd).unwrap();
     let profile = ExecutionProfile {
+        entrypoint: None,
         id: "profile".into(),
         workspace_id: "workspace".into(),
         name: "zsh".into(),

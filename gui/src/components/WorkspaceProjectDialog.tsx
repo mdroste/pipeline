@@ -7,6 +7,7 @@ import AssistantAccessChoice, {
 } from "./AssistantAccessChoice";
 import {
   documentTypes,
+  documentExtensions,
   documentRole,
   type DocumentType,
 } from "../lib/documentTypes";
@@ -18,9 +19,9 @@ import {
   primaryButton,
 } from "../ui/classes";
 import ReportIssueLink from "./ReportIssueLink";
+import { appEvents } from "../lib/appEvents";
 import { findProjectRoots } from "../lib/projectRoots";
 
-const PAPER_EXTENSIONS = ["pdf", "tex", "docx", "md", "txt"];
 const basename = (path: string) =>
   path
     .replace(/[\\/]+$/, "")
@@ -100,10 +101,11 @@ export default function WorkspaceProjectDialog({
   const choosePaper = async () => {
     const selected = await open({
       multiple: false,
-      filters: [{ name: "Document", extensions: PAPER_EXTENSIONS }],
+      filters: [{ name: "Document", extensions: documentExtensions }],
     });
     if (typeof selected === "string") {
       setPaper(selected);
+      if (/\.pptx$/i.test(selected)) setDocumentType("slides");
       if (!name.trim()) setName(basename(selected).replace(/\.[^.]+$/, ""));
     }
   };
@@ -123,6 +125,7 @@ export default function WorkspaceProjectDialog({
           })
         ).record;
         created.current = workspace;
+        if (!embeddedDialogs) appEvents.emit("projects-changed", {});
       }
       if (!accessSaved.current) {
         const config = await harnessClient.getWorkspaceConfig(workspace.id);
@@ -221,7 +224,7 @@ export default function WorkspaceProjectDialog({
       >
         <div>
           <h2 id={titleId} className="text-base font-semibold">
-            New project
+            {created.current ? "Project created" : "New project"}
           </h2>
         </div>
         <label className="block text-ui-label">
@@ -238,7 +241,7 @@ export default function WorkspaceProjectDialog({
         </label>
         <div className="text-xs">
           <span className="block">
-            Folder <span className="text-gray-500">(required)</span>
+            Folder <span className="text-ink-muted">(required)</span>
           </span>
           <div className="mt-1 flex items-center gap-2">
             <button
@@ -262,7 +265,7 @@ export default function WorkspaceProjectDialog({
             {folder && !created.current?.root && (
               <button
                 type="button"
-                className="text-gray-500 underline"
+                className="text-ink-muted underline"
                 disabled={busy}
                 onClick={() => setFolder(null)}
               >
@@ -282,7 +285,7 @@ export default function WorkspaceProjectDialog({
         />
         <div className="text-xs">
           <span className="block">
-            Document <span className="text-gray-500">(optional)</span>
+            Document <span className="text-ink-muted">(optional)</span>
           </span>
           <div className="mt-1 flex items-center gap-2">
             <button
@@ -303,12 +306,12 @@ export default function WorkspaceProjectDialog({
             >
               {paper
                 ? basename(paper)
-                : "A PDF, Word, LaTeX, or text file. You can add more later."}
+                : "Choose a PDF, Word document, PowerPoint deck, LaTeX source, or text file. You can add more later."}
             </span>
             {paper && !paperImported.current && (
               <button
                 type="button"
-                className="text-gray-500 underline"
+                className="text-ink-muted underline"
                 disabled={busy}
                 onClick={() => setPaper(null)}
               >
@@ -381,7 +384,7 @@ export default function WorkspaceProjectDialog({
             disabled={busy}
             onClick={onClose}
           >
-            Cancel
+            {created.current ? "Done" : "Cancel"}
           </button>
           <button
             className={primaryButton}

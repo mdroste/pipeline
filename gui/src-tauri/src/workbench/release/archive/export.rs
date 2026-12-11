@@ -9,14 +9,14 @@ use super::omissions::{
 };
 use super::transcripts::stage_transcripts;
 use super::{
-    about_you, conversation_files, hash_reader, now, project_copies, validate_absolute_file,
+    about_you, conversation_files, copy_and_hash, now, project_copies, validate_absolute_file,
 };
 use crate::workbench::research::without_page_images;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
 use rusqlite::{backup::Backup, params, Connection};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
@@ -187,6 +187,7 @@ pub fn export_archive_without(
     let snapshot_path = temporary.path().join("research.sqlite3");
     let source = store.connection()?;
     snapshot_database(&source, &snapshot_path)?;
+    drop(source);
     let snapshot = Connection::open(&snapshot_path)
         .map_err(|error| WorkbenchError::storage("Failed to open archive snapshot", error))?;
     // Sync identity, folder paths, and outbox bookkeeping belong to this
@@ -261,6 +262,11 @@ pub fn export_archive_without(
         let archive_path = format!("blobs/{}", relative.to_string_lossy().replace('\\', "/"));
         let metadata = fs::metadata(path)
             .map_err(|error| WorkbenchError::storage("Failed to inspect archive blob", error))?;
+        if metadata.len() > MAX_ENTRY_BYTES {
+            return Err(WorkbenchError::invalid(
+                "Immutable blob exceeds the archive entry limit",
+            ));
+        }
         blobs.push(BlobManifest {
             archive_path,
             original_reference: format!(
@@ -268,11 +274,8 @@ pub fn export_archive_without(
                 relative.to_string_lossy().replace('\\', "/")
             ),
             size_bytes: metadata.len(),
-            sha256: hash_reader(
-                File::open(path).map_err(|error| {
-                    WorkbenchError::storage("Failed to open archive blob", error)
-                })?,
-            )?,
+            // Reserve the exact manifest space before optional files are staged.
+            sha256: "0".repeat(64),
         });
     }
     let old_blob_root = blob_root.to_string_lossy().into_owned();
@@ -350,12 +353,24 @@ pub fn export_archive_without(
         .flat_map(|copy| &copy.files)
         .map(|file| file.size_bytes)
         .sum::<u64>();
-    let portable_snapshot_path = temporary.path().join("portable-research.sqlite3");
-    snapshot_database(&snapshot, &portable_snapshot_path)?;
+    // SQLite checkpoints all WAL frames before switching to DELETE. Require the
+    // actual mode returned, then close the only writer before opening the image.
+    let mode: String = snapshot
+        .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+        .map_err(|e| WorkbenchError::storage("Failed to seal archive database", e))?;
+    if !mode.eq_ignore_ascii_case("delete") {
+        return Err(WorkbenchError::invalid("Failed to seal archive database"));
+    }
+    snapshot
+        .close()
+        .map_err(|(_, e)| WorkbenchError::storage("Failed to close archive database", e))?;
+    let snapshot =
+        Connection::open_with_flags(&snapshot_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| WorkbenchError::storage("Failed to read sealed archive database", e))?;
     let note="Conversations from this backup may not continue on another computer or account. If one can't, start a new conversation from your notes and evidence. Private Git edit worktrees restore as ordinary edit copies; external repository history is not included.".to_string();
     let reserved = 2 + session_count * 2 + blobs.len() + copy_entries;
     let blob_bytes = blobs.iter().map(|blob| blob.size_bytes).sum::<u64>();
-    let database_bytes = fs::metadata(&portable_snapshot_path)
+    let database_bytes = fs::metadata(&snapshot_path)
         .map_err(|error| WorkbenchError::storage("Failed to inspect archive database", error))?
         .len();
     if database_bytes > MAX_ENTRY_BYTES {
@@ -471,23 +486,32 @@ pub fn export_archive_without(
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o600);
-    zip.start_file("manifest.json", options).map_err(|error| {
-        WorkbenchError::storage("Failed to write archive manifest entry", error)
-    })?;
+    for (blob, source_path) in manifest.blobs.iter_mut().zip(&blob_files) {
+        zip.start_file(&blob.archive_path, options)
+            .map_err(|e| WorkbenchError::storage("Failed to add immutable blob", e))?;
+        let source =
+            crate::safety::open_regular_file(source_path).map_err(WorkbenchError::invalid)?;
+        let (size, hash) = copy_and_hash(source.take(blob.size_bytes.saturating_add(1)), &mut zip)
+            .map_err(|e| WorkbenchError::storage("Failed to copy immutable blob", e))?;
+        if size != blob.size_bytes {
+            return Err(WorkbenchError::invalid(
+                "Immutable blob changed size during backup",
+            ));
+        }
+        blob.sha256 = hash;
+    }
     let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|error| {
         WorkbenchError::invalid(format!("Failed to encode archive manifest: {error}"))
     })?;
     if manifest_json.len() > 4 * 1024 * 1024 {
         return Err(WorkbenchError::invalid("Archive manifest exceeds 4 MiB"));
     }
-    zip.write_all(manifest_json.as_bytes())
-        .map_err(|error| WorkbenchError::storage("Failed to write archive manifest", error))?;
     zip.start_file("database/research.sqlite3", options)
         .map_err(|error| {
             WorkbenchError::storage("Failed to write archive database entry", error)
         })?;
     std::io::copy(
-        &mut File::open(&portable_snapshot_path)
+        &mut File::open(&snapshot_path)
             .map_err(|error| WorkbenchError::storage("Failed to read archive database", error))?,
         &mut zip,
     )
@@ -535,17 +559,6 @@ pub fn export_archive_without(
             .map_err(|error| WorkbenchError::storage("Failed to write transcript", error))?;
         }
     }
-    for (blob, source_path) in manifest.blobs.iter().zip(&blob_files) {
-        zip.start_file(&blob.archive_path, options)
-            .map_err(|error| WorkbenchError::storage("Failed to add immutable blob", error))?;
-        std::io::copy(
-            &mut File::open(source_path).map_err(|error| {
-                WorkbenchError::storage("Failed to reopen immutable blob", error)
-            })?,
-            &mut zip,
-        )
-        .map_err(|error| WorkbenchError::storage("Failed to copy immutable blob", error))?;
-    }
     for file in &manifest.conversation_files {
         zip.start_file(&file.archive_path, options)
             .map_err(|e| WorkbenchError::storage("Add conversation file", e))?;
@@ -579,6 +592,11 @@ pub fn export_archive_without(
             .map_err(|e| WorkbenchError::storage("Write private project copy file", e))?;
         }
     }
+    zip.start_file("manifest.json", options).map_err(|error| {
+        WorkbenchError::storage("Failed to write archive manifest entry", error)
+    })?;
+    zip.write_all(manifest_json.as_bytes())
+        .map_err(|error| WorkbenchError::storage("Failed to write archive manifest", error))?;
     let file = zip
         .finish()
         .map_err(|error| WorkbenchError::storage("Failed to finalize research archive", error))?;

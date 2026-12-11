@@ -1,6 +1,6 @@
 //! Run-level mutable execution state and completion ordering.
 use super::analyzer_step::{analyzer_result, AnalyzerInputs};
-use super::checkpoints::{checkpoint_failures, checkpoint_outputs, checkpoint_wave, OutputBudget};
+use super::checkpoints::{checkpoint_failures, checkpoint_output, checkpoint_wave, OutputBudget};
 use super::contracts::{ExecutionRequest, ExecutionSources};
 use super::findings::collapse_findings_fan_out;
 use super::outputs::{effective_output_schema, enforce_merge_output_schemas};
@@ -423,6 +423,8 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 }
                 // Resume: a preloaded step reuses the parent run's output.
                 if let Some(cached) = preloaded.get(&step.id) {
+                    let start = state.all_outputs.len();
+                    let mut completed = Vec::with_capacity(cached.len());
                     for output in cached {
                         if let Err(error) = output_budget.reserve(output) {
                             let _ = app.emit_event(
@@ -431,26 +433,23 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                             );
                             return Err(error);
                         }
-                        checkpoint_outputs(
-                            app,
-                            write_dir,
-                            state.all_outputs.len(),
-                            std::slice::from_ref(output),
-                        )
-                        .await?;
-                        state.all_outputs.push(output.clone());
+                        let output =
+                            checkpoint_output(write_dir, start + completed.len(), output.clone())
+                                .await?;
+                        completed.push(output);
                     }
                     let _ = app.emit_event(
                         "pipeline:pass",
                         serde_json::json!({"name": step.id, "status": "done"}),
                     );
-                    checkpoint_wave(
+                    let completed = checkpoint_wave(
                         write_dir,
-                        state.all_outputs.len(),
+                        start + completed.len(),
                         vec![step.id.clone()],
-                        cached,
+                        completed,
                     )
                     .await?;
+                    state.all_outputs.extend(completed);
                     state.done.insert(step.id.clone());
                     if !cached.is_empty() {
                         state.successful.insert(step.id.clone());
@@ -465,11 +464,11 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     ) {
                         emit_skip(app, step);
                         let skipped = skip_output(step);
-                        checkpoint_wave(
+                        let [skipped] = checkpoint_wave(
                             write_dir,
                             state.all_outputs.len(),
                             vec![step.id.clone()],
-                            std::slice::from_ref(&skipped),
+                            [skipped],
                         )
                         .await?;
                         state.all_outputs.push(skipped);
@@ -495,22 +494,16 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     match analyzer_result(app, step, &analyzer_inputs, &state.all_outputs).await? {
                         Ok(output) => {
                             output_budget.reserve(&output)?;
-                            checkpoint_outputs(
-                                app,
-                                write_dir,
-                                ordinal,
-                                std::slice::from_ref(&output),
-                            )
-                            .await?;
+                            let output = checkpoint_output(write_dir, ordinal, output).await?;
                             let _ = app.emit_event(
                                 "pipeline:pass",
                                 serde_json::json!({"name": step.id, "status": "done"}),
                             );
-                            checkpoint_wave(
+                            let [output] = checkpoint_wave(
                                 write_dir,
                                 ordinal,
                                 vec![step.id.clone()],
-                                std::slice::from_ref(&output),
+                                [output],
                             )
                             .await?;
                             ordinal += 1;
@@ -706,11 +699,11 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     &output_budget,
                 );
                 record_coverage_notes(&mut wave_outputs, wave.coverage_notes);
-                checkpoint_wave(
+                let wave_outputs = checkpoint_wave(
                     write_dir,
                     state.all_outputs.len(),
                     to_run.iter().map(|s| s.id.clone()).collect(),
-                    &wave_outputs,
+                    wave_outputs,
                 )
                 .await?;
                 ledger.record(&wave_outputs, settings);
@@ -773,6 +766,8 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
 
         // Resume: a preloaded step reuses the parent run's output.
         if let Some(cached) = preloaded.get(&step.id) {
+            let start = state.all_outputs.len();
+            let mut completed = Vec::with_capacity(cached.len());
             for output in cached {
                 if let Err(error) = output_budget.reserve(output) {
                     let _ = app.emit_event(
@@ -781,26 +776,22 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     );
                     return Err(error);
                 }
-                checkpoint_outputs(
-                    app,
-                    write_dir,
-                    state.all_outputs.len(),
-                    std::slice::from_ref(output),
-                )
-                .await?;
-                state.all_outputs.push(output.clone());
+                let output =
+                    checkpoint_output(write_dir, start + completed.len(), output.clone()).await?;
+                completed.push(output);
             }
             let _ = app.emit_event(
                 "pipeline:pass",
                 serde_json::json!({"name": step.id, "status": "done"}),
             );
-            checkpoint_wave(
+            let completed = checkpoint_wave(
                 write_dir,
-                state.all_outputs.len(),
+                start + completed.len(),
                 vec![step.id.clone()],
-                cached,
+                completed,
             )
             .await?;
+            state.all_outputs.extend(completed);
             state.done.insert(step.id.clone());
             if !cached.is_empty() {
                 state.successful.insert(step.id.clone());
@@ -816,11 +807,11 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
             ) {
                 emit_skip(app, step);
                 let skipped = skip_output(step);
-                checkpoint_wave(
+                let [skipped] = checkpoint_wave(
                     write_dir,
                     state.all_outputs.len(),
                     vec![step.id.clone()],
-                    std::slice::from_ref(&skipped),
+                    [skipped],
                 )
                 .await?;
                 state.all_outputs.push(skipped);
@@ -833,24 +824,19 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
             match analyzer_result(app, step, &analyzer_inputs, &state.all_outputs).await? {
                 Ok(output) => {
                     output_budget.reserve(&output)?;
-                    checkpoint_outputs(
-                        app,
-                        write_dir,
-                        state.all_outputs.len(),
-                        std::slice::from_ref(&output),
-                    )
-                    .await?;
+                    let output =
+                        checkpoint_output(write_dir, state.all_outputs.len(), output).await?;
                     let _ = app.emit_event(
                         "pipeline:pass",
                         serde_json::json!({"name": step.id, "status": "done"}),
                     );
                     state.done.insert(step.id.clone());
                     state.successful.insert(step.id.clone());
-                    checkpoint_wave(
+                    let [output] = checkpoint_wave(
                         write_dir,
                         state.all_outputs.len(),
                         vec![step.id.clone()],
-                        std::slice::from_ref(&output),
+                        [output],
                     )
                     .await?;
                     state.all_outputs.push(output);
@@ -920,24 +906,18 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         match outcome {
             Ok(output) => {
                 output_budget.reserve(&output)?;
-                checkpoint_outputs(
-                    app,
-                    write_dir,
-                    state.all_outputs.len(),
-                    std::slice::from_ref(&output),
-                )
-                .await?;
+                let output = checkpoint_output(write_dir, state.all_outputs.len(), output).await?;
                 let _ = app.emit_event(
                     "pipeline:pass",
                     serde_json::json!({"name": step.id, "status": "done"}),
                 );
                 state.done.insert(step.id.clone());
                 state.successful.insert(step.id.clone());
-                checkpoint_wave(
+                let [output] = checkpoint_wave(
                     write_dir,
                     state.all_outputs.len(),
                     vec![step.id.clone()],
-                    std::slice::from_ref(&output),
+                    [output],
                 )
                 .await?;
                 ledger.record(std::slice::from_ref(&output), settings);

@@ -458,6 +458,7 @@ pub(super) fn read(
     coverage: &mut Coverage,
 ) -> Option<Document> {
     let mut skip = |reason: &str| {
+        coverage.complete = false;
         if coverage.skipped.len() < 50 {
             coverage.skipped.push(Skipped {
                 path: root.to_owned(),
@@ -466,7 +467,14 @@ pub(super) fn read(
         }
     };
     let Some(raw) = bytes(root) else {
-        skip("Could not be read");
+        if index
+            .size(root)
+            .is_some_and(|size| size > super::inspect::MAX_WORD_BYTES as u64)
+        {
+            skip("Word document exceeds the 128 MiB limit");
+        } else {
+            skip("Could not be read");
+        }
         return None;
     };
     let Some(mut archive) = Archive::open(&raw) else {

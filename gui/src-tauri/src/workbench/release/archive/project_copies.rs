@@ -210,7 +210,7 @@ pub(super) fn stage(
             );
             let target = staging.join(name);
             fs::create_dir_all(target.parent().unwrap()).map_err(err)?;
-            let size_bytes = std::io::copy(
+            let (size_bytes, sha256) = super::copy_and_hash(
                 &mut source.take(MAX_ENTRY_BYTES + 1),
                 &mut File::create(&target).map_err(err)?,
             )
@@ -222,7 +222,7 @@ pub(super) fn stage(
             copy.files.push(CopyFile {
                 path: path.clone(),
                 size_bytes,
-                sha256: hash_reader(File::open(target).map_err(err)?)?,
+                sha256,
                 executable: executable(&meta),
             });
         }
@@ -380,6 +380,12 @@ pub(super) fn install(
         // A location change is a new record revision, too. Reusing the old
         // revision would collide with the history trigger on the next edit.
         db.execute("UPDATE project_records SET revision=revision+1,body_json=json_set(body_json,'$.backend','copy','$.git',NULL,'$.taskRoot',?3,'$.taskRootIdentity',?4,'$.rootIdentity',COALESCE((SELECT root_identity FROM workspaces WHERE id=?1),json_extract(body_json,'$.rootIdentity'))) WHERE workspace_id=?1 AND id=?2 AND kind='checkpoint'", params![copy.workspace_id, copy.checkpoint_id, root.to_string_lossy(), identity]).map_err(err)?;
+        // A private-copy update journals file contents against this checkpoint.
+        // Relocation changes its revision while preserving those contents.
+        db.execute(
+            "UPDATE project_copy_updates SET revision=revision+1 WHERE workspace_id=?1 AND checkpoint_id=?2 AND revision=(SELECT revision-1 FROM project_records WHERE id=?2 AND workspace_id=?1)",
+            params![copy.workspace_id, copy.checkpoint_id],
+        ).map_err(err)?;
     }
     Ok(installed)
 }

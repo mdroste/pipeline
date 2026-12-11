@@ -1,5 +1,5 @@
 use super::*;
-use crate::runs::{RunFinishMeta, RunWriter};
+use crate::runs::{short_sha256, RunFinishMeta, RunWriter};
 
 /// Numbers in the shape of real data: they compress to about half, so the
 /// compressed copies are still large enough to be linked.

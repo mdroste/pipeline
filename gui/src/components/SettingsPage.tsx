@@ -287,6 +287,7 @@ export default function SettingsPage({
         value={{
           dirty,
           pending: saving,
+          pendingCredentials: draft.pendingCredentials,
           error: saveError ? `Could not save settings: ${saveError}` : null,
           saved,
           retry: retrySave,

@@ -1,6 +1,6 @@
 import type { DepsReport } from "../../lib/settingsTypes";
 import { Button } from "../../ui";
-import { connectionRows, connectionSummary } from "./guide";
+import { connectionRows, connectionSummary, savedApiProviders } from "./guide";
 import type { GuideStatus } from "./useGuideStatus";
 
 /** Read-only connection overview; every change happens in Settings. */
@@ -9,7 +9,14 @@ export default function ConnectionsStep({
   dependenciesLoading,
   onCheckDependencies,
   onOpenConnections,
-  status: { account, accountError, settings, reload: load },
+  status: {
+    account,
+    accountError,
+    settings,
+    apiCheck,
+    verifyApiKeys,
+    reload: load,
+  },
   headingId,
 }: {
   dependencies: DepsReport | null;
@@ -24,6 +31,7 @@ export default function ConnectionsStep({
     dependenciesLoading,
     account,
     accountError,
+    apiCheck,
     settings,
   });
 
@@ -64,6 +72,15 @@ export default function ConnectionsStep({
                 )}
               </p>
             </div>
+            {row.id === "api" &&
+              settings &&
+              savedApiProviders(settings).length > 0 && (
+                <Button disabled={apiCheck?.checking} onClick={verifyApiKeys}>
+                  {apiCheck?.checking
+                    ? "Checking API keys…"
+                    : "Verify API keys"}
+                </Button>
+              )}
             <Button
               aria-label={
                 row.tone === "error"

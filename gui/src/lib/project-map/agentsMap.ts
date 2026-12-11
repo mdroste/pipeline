@@ -116,11 +116,34 @@ export function agentsBlock(map: ProjectMap): string {
  * they are there, otherwise added at the end. Text outside is unchanged.
  */
 export function mergeAgents(existing: string | null, block: string): string {
-  const marked = `${BLOCK_START}\n${block}\n${BLOCK_END}`;
-  if (!existing?.trim()) return `${marked}\n`;
-  const start = existing.indexOf(BLOCK_START);
-  const end = existing.indexOf(BLOCK_END);
-  if (start >= 0 && end > start)
-    return `${existing.slice(0, start)}${marked}${existing.slice(end + BLOCK_END.length)}`;
-  return `${existing.replace(/\s*$/, "")}\n\n${marked}\n`;
+  const text = existing ?? "";
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const marked = [BLOCK_START, ...block.split(/\r?\n/), BLOCK_END].join(
+    newline,
+  );
+  const markers = [...text.matchAll(/^.*$/gm)].filter(
+    ([line]) => line === BLOCK_START || line === BLOCK_END,
+  );
+  if (!markers.length) {
+    const gap =
+      !text || text.endsWith(newline + newline)
+        ? ""
+        : text.endsWith(newline)
+          ? newline
+          : newline + newline;
+    return text + gap + marked + newline;
+  }
+  if (
+    markers.length !== 2 ||
+    markers[0][0] !== BLOCK_START ||
+    markers[1][0] !== BLOCK_END
+  )
+    throw new Error(
+      "AGENTS.md has incomplete or repeated Pipeline map markers. Repair the markers or copy the block instead.",
+    );
+  return (
+    text.slice(0, markers[0].index) +
+    marked +
+    text.slice(markers[1].index + BLOCK_END.length)
+  );
 }

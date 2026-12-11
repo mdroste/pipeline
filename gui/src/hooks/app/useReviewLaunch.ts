@@ -1,3 +1,7 @@
+import {
+  BatchReadinessError,
+  prepareBatchDocuments,
+} from "../../lib/batchReview";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -83,6 +87,9 @@ export function useReviewLaunch(
   // usable, so it neither blocks Start review nor discards entered values.
   const [launchError, setLaunchError] = useState<LaunchFailure | null>(null);
   const launchActive = useRef(false);
+  const optionDraft = useRef<NonNullable<LaunchFailure["submitted"]> | null>(
+    null,
+  );
   const noteEditPreview = useRef<PreparedLaunch | null>(null);
   const openRun = useCallback(async (runKey: string) => {
     await router.navigate({ page: "main", runKey });
@@ -161,6 +168,12 @@ export function useReviewLaunch(
   ) => {
     if (launchActive.current) return;
     launchActive.current = true;
+    if (variables || extraInputs)
+      optionDraft.current = {
+        snapshot,
+        values: variables ?? {},
+        inputs: extraInputs ?? {},
+      };
     setLaunchError(null);
     setPreparingRun(true);
     try {
@@ -187,24 +200,21 @@ export function useReviewLaunch(
             "No PDF, LaTeX, Word, or PowerPoint documents were found in the selected folder.",
           );
         }
-        const representativePath = paths[0];
-        const plan = await appClient.executionPlan({
-          authorNote: snapshot.authorNote ?? null,
-          matchWriting: snapshot.matchWriting === true,
-          variables: variables ?? null,
-          extraInputs: extraInputs ?? null,
-          expectedProfileConfigSnapshotId: snapshot.profileConfigSnapshotId,
-          diff: false,
-          paperPath: representativePath,
-          inputInterpretation: "document",
-          ...(modelOverrides ? { runParallelOverrides: modelOverrides } : {}),
-        });
+        const batchDocuments = await prepareBatchDocuments(paths, (paperPath) =>
+          appClient.executionPlan({
+            authorNote: snapshot.authorNote ?? null,
+            matchWriting: snapshot.matchWriting === true,
+            variables: variables ?? null,
+            extraInputs: extraInputs ?? null,
+            expectedProfileConfigSnapshotId: snapshot.profileConfigSnapshotId,
+            diff: false,
+            paperPath,
+            inputInterpretation: "document",
+            ...(modelOverrides ? { runParallelOverrides: modelOverrides } : {}),
+          }),
+        );
+        const plan = batchDocuments[0].plan;
         setDepsReport(plan.readiness);
-        if (!plan.readiness.ready) {
-          setDepsScope("review");
-          setShowDeps(true);
-          return;
-        }
         setRunPreview({
           snapshot,
           variables,
@@ -218,7 +228,7 @@ export function useReviewLaunch(
             plan.sequentialAgent,
           ),
           parallelOverrides: modelOverrides,
-          batchPaths: paths,
+          batchDocuments,
         });
         return;
       }
@@ -254,6 +264,13 @@ export function useReviewLaunch(
         parallelOverrides: modelOverrides,
       });
     } catch (error) {
+      if (error instanceof BatchReadinessError) {
+        setDepsReport(error.readiness);
+        setShowDeps(true);
+        setDepsScope("review");
+        setLaunchError({ message: error.message });
+        return;
+      }
       await rejectLaunch(
         `The review plan could not be prepared: ${workbenchErrorMessage(
           error,
@@ -280,11 +297,11 @@ export function useReviewLaunch(
         : {};
       // Every document becomes its own queued review; they start as slots
       // free up and each stays reachable from the sidebar.
-      const queued = prepared.batchPaths
+      const queued = prepared.batchDocuments
         ? await enqueueBatch({
             authorNote: prepared.snapshot.authorNote ?? null,
             matchWriting: prepared.snapshot.matchWriting === true,
-            paths: prepared.batchPaths,
+            paths: prepared.batchDocuments.map((doc) => doc.path),
             expectedProfileSnapshotId: prepared.plan.profileSnapshotId,
             variables: prepared.variables ?? null,
             extraInputs: prepared.extraInputs ?? null,
@@ -310,9 +327,14 @@ export function useReviewLaunch(
             }),
           ];
       noteEditPreview.current = null;
+      optionDraft.current = null;
       setRunPlans((plans) => {
         const next = { ...plans };
-        for (const run of queued) next[run.key] = prepared.plan.stages;
+        queued.forEach((run, index) => {
+          next[run.key] = (
+            prepared.batchDocuments?.[index]?.plan ?? prepared.plan
+          ).stages;
+        });
         return next;
       });
       // Open the new review unless the user moved on while it was queued.
@@ -407,6 +429,7 @@ export function useReviewLaunch(
         handoff.inputInterpretation === "document" ? "file" : "folder",
     };
     noteEditPreview.current = null;
+    optionDraft.current = null;
     setAuthorNote("");
     setAuthorNoteFocusKey(0);
     setSelectionKey((key) => key + 1);
@@ -445,6 +468,7 @@ export function useReviewLaunch(
   const handleNewRun = async () => {
     if (!(await router.navigate({ page: "main" }))) return;
     noteEditPreview.current = null;
+    optionDraft.current = null;
     setAuthorNote("");
     setAuthorNoteFocusKey(0);
     setPaperPath(null);
@@ -471,15 +495,36 @@ export function useReviewLaunch(
 
   // The refused values and message for the run options now open, when they
   // reopened after that launch failed.
+  const draft = optionDraft.current;
+  const matchingDraft =
+    pendingRun &&
+    draft &&
+    pendingRun.profileConfigSnapshotId ===
+      draft.snapshot.profileConfigSnapshotId &&
+    pendingRun.paperPath === draft.snapshot.paperPath &&
+    JSON.stringify(pendingRun.inputSelection) ===
+      JSON.stringify(draft.snapshot.inputSelection)
+      ? draft
+      : null;
   const launchRetry =
     launchError?.submitted && launchError.submitted.snapshot === pendingRun
       ? { ...launchError.submitted, message: launchError.message }
-      : null;
+      : matchingDraft
+        ? { ...matchingDraft, message: undefined }
+        : null;
 
   return {
     preparingRun,
     runPreview,
-    setRunPreview,
+    backFromPreview: () => {
+      if (
+        runPreview &&
+        (runPreview.snapshot.variables.length ||
+          runPreview.snapshot.inputSlots.length)
+      )
+        setPendingRun(runPreview.snapshot);
+      setRunPreview(null);
+    },
     launchError: launchError?.message ?? null,
     launchRetry,
     clearLaunchError: () => setLaunchError(null),

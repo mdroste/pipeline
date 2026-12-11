@@ -20,11 +20,13 @@ export function Timing({
   value,
   onChange,
   workspaceId,
+  recurringOnly = false,
 }: {
   value: Trigger;
   onChange: (trigger: Trigger) => void;
   /** The project of the chosen conversation, which event timing watches. */
   workspaceId?: string | null;
+  recurringOnly?: boolean;
 }) {
   const [times, setTimes] = useState<number[]>([]);
   const [error, setError] = useState("");
@@ -139,8 +141,12 @@ export function Timing({
             );
           }}
         >
-          <option value="now">Now</option>
-          <option value="once">Later</option>
+          {!recurringOnly && (
+            <>
+              <option value="now">Now</option>
+              <option value="once">Later</option>
+            </>
+          )}
           <option value="interval">At an interval</option>
           <option value="calendar">On a schedule</option>
           <option value="event">When something happens</option>

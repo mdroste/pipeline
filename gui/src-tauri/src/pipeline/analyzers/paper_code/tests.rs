@@ -130,7 +130,7 @@ fn item<'a>(map: &'a Value, id: &str) -> &'a Value {
 #[test]
 fn the_map_ties_a_table_to_the_script_that_writes_it_and_quotes_both() {
     let fixture = fixture();
-    let map = run_map(&fixture.paper, Some(&fixture.code)).unwrap();
+    let map = run_map(&fixture.code, Some(&fixture.code)).unwrap();
     assert_eq!(map["analyzer"], MAP);
     assert_eq!(map["paper"]["source"], "paper");
     assert_eq!(map["paper"]["found"], "in_code_folder");
@@ -589,4 +589,39 @@ fn the_design_validates_and_its_steps_fit_together() {
     assert!(step("combine").prompt.contains("{step:compare}"));
     assert!(step("check").prompt.contains("{step:combine}"));
     assert!(config.parallel_context_template.contains("{step_prompt}"));
+}
+
+#[test]
+fn an_identical_main_file_does_not_substitute_the_replication_manuscript() {
+    let selected = tempfile::tempdir().unwrap();
+    let code = tempfile::tempdir().unwrap();
+    let main =
+        r"\documentclass{article}\begin{document}\section{Results}\input{results}\end{document}";
+    for (folder, caption) in [
+        (selected.path(), "Selected version"),
+        (code.path(), "Old version"),
+    ] {
+        write(
+            folder,
+            &[
+                ("main.tex", main),
+                (
+                    "results.tex",
+                    &format!(
+                        r"\begin{{table}}\caption{{{caption}}}\label{{tab:main}}\begin{{tabular}}{{lc}}A & 0.1 \\\end{{tabular}}\end{{table}}"
+                    ),
+                ),
+            ],
+        );
+    }
+    let map = run_map(selected.path(), Some(code.path())).unwrap();
+    assert_eq!(map["items"][0]["caption"], "Selected version");
+    assert_eq!(map["paper"]["source"], "paper");
+    assert_eq!(map["paper"]["root"], "paper-source/main.tex");
+    assert_eq!(map["items"][0]["paper"]["path"], "paper-source/results.tex");
+    assert_eq!(
+        map["orientation"]["not_tied"][0]["caption"],
+        "Selected version"
+    );
+    assert_eq!(map["orientation_needed"], true);
 }

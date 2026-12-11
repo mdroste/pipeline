@@ -28,6 +28,7 @@ mod numbers;
 mod outline;
 mod paper;
 mod papers;
+pub(crate) use papers::supported_paper_root;
 mod paths;
 mod pictures;
 mod quarto;
@@ -122,6 +123,8 @@ pub struct ProjectMap {
     pub exhibits: Vec<Exhibit>,
     pub scripts: Vec<Script>,
     pub references: Vec<BrokenReference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_coverage: Option<String>,
     pub markers: Vec<Marker>,
     pub numbers: Vec<NumberNote>,
     pub unused_outputs: Vec<String>,
@@ -315,6 +318,9 @@ pub struct Freshness {
     /// The file that changed after the exhibit was written.
     pub because: Option<String>,
     pub because_ms: Option<u64>,
+    /// Stale intermediate outputs keyed by the script that must rebuild them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub upstream: std::collections::BTreeMap<String, String>,
     pub written_ms: Option<u64>,
     /// `git` when a commit time was compared, else `file_times`.
     pub basis: Option<String>,
@@ -534,6 +540,18 @@ pub fn read_with_bytes(
             map.sections = document.sections.clone();
             map.extents = document.extents();
             map.references = document.references.clone();
+            if document.format == paper::Format::Tex {
+                map.reference_coverage = if document.flat.unresolved > 0 {
+                    Some("missing_source".into())
+                } else if document.flat.text.contains("\\externaldocument") {
+                    Some("external_labels".into())
+                } else {
+                    None
+                };
+                if map.reference_coverage.is_some() {
+                    map.coverage.complete = false;
+                }
+            }
             map.markers = document.markers.clone();
             map.exhibits = join::exhibits(&document, &scan);
             grids = tables::read_all(folder, &map.exhibits);

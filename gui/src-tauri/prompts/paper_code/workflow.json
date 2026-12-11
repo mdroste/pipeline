@@ -233,6 +233,7 @@
                       },
                       "page": { "type": "integer" },
                       "node_id": { "type": "string", "minLength": 1 },
+                      "source_input": { "type": "string", "enum": ["code"] },
                       "source_path": { "type": "string", "minLength": 1 },
                       "line_start": { "type": "integer" },
                       "line_end": { "type": "integer" },

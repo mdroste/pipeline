@@ -8,6 +8,7 @@ use std::path::Path;
 mod blobs;
 mod engine;
 mod history;
+mod identity;
 mod protocol;
 mod records;
 #[cfg(test)]
@@ -111,7 +112,10 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
             "Enter a device name up to 120 bytes.",
         ));
     }
-    let connection = store.connection()?;
+    let mut database = store.connection()?;
+    let connection = database
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(err)?;
     let previous = config(&connection)?;
     let choosing = request.folder.is_some();
     let folder = if let Some(folder) = request.folder {
@@ -128,42 +132,21 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
         .as_ref()
         .map(|c| c.device_id.clone())
         .unwrap_or(crate::workbench::store::operation_suffix()?);
-    if previous.as_ref().is_some_and(|c| c.folder != folder) {
-        // Reconnecting a moved or renamed Dropbox folder is allowed when it
-        // holds this library's revisions; switching to another library is not.
-        let mut statement = connection
-            .prepare("SELECT id FROM sync_versions WHERE published=1")
-            .map_err(err)?;
-        let published = statement
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(err)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(err)?;
-        let history: i64 = connection
-            .query_row("SELECT COUNT(*) FROM sync_versions", [], |r| r.get(0))
-            .map_err(err)?;
-        if history > 0 && !transport::same_library(Path::new(&folder), &published) {
-            return Err(WorkbenchError::invalid("This folder doesn't hold this computer's sync library. Choose the Dropbox folder you synced with before, or the folder it was moved to; changing sync libraries is not supported."));
-        }
-    }
-    // Sync knows computers, not people: joining a library merges this whole
-    // library into it, every project and conversation. A coauthor's shared
-    // folder would do the same, so joining one is a choice, never a default.
-    if choosing && !request.join_existing && transport::holds_revisions(Path::new(&folder)) {
-        let history: i64 = connection
-            .query_row("SELECT COUNT(*) FROM sync_versions", [], |r| r.get(0))
-            .map_err(err)?;
-        if history == 0 {
-            return Err(WorkbenchError {
-                code: EXISTING_LIBRARY.into(),
-                message: "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer's projects and conversations will merge with everything in it. To share a project with a coauthor, use Git or Share project instead.".into(),
-                retryable: false,
-                recovery: None,
-                transient: false,
-            });
-        }
-    }
-    connection.execute("INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled) VALUES(1,?1,?2,?3,?4) ON CONFLICT(singleton) DO UPDATE SET folder=excluded.folder,device_name=excluded.device_name,enabled=excluded.enabled",params![folder,device,name,request.enabled]).map_err(err)?;
+    let bound = identity::bound(&connection)?;
+    let library_id = if choosing {
+        let root = Path::new(&folder);
+        Some(identity::select(
+            &connection,
+            root,
+            bound.as_deref(),
+            previous.is_some(),
+            request.join_existing,
+        )?)
+    } else {
+        bound
+    };
+    connection.execute("INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled,library_id) VALUES(1,?1,?2,?3,?4,?5) ON CONFLICT(singleton) DO UPDATE SET folder=excluded.folder,device_name=excluded.device_name,enabled=excluded.enabled,library_id=excluded.library_id",params![folder,device,name,request.enabled,library_id]).map_err(err)?;
+    connection.commit().map_err(err)?;
     status(store)
 }
 /// Every stored revision with its value. Tests only: cycles use the index.
@@ -213,7 +196,7 @@ pub fn export_files(store: &Store) -> WorkbenchResult<()> {
     };
     // Checked as the pass checks it. Saving the folder's current spelling is
     // left to the pass.
-    let root = transport::available(Path::new(&config.folder))?;
+    let root = identity::verified_root(&connection, Path::new(&config.folder))?;
     let mut exporter = blobs::Exporter::new(store, &root)?;
     records::export_files(&mut exporter, &connection)
 }

@@ -26,6 +26,9 @@ pub struct FindingEvidence {
     /// cited files and add the corresponding `artifact_path` separately.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_path: String,
+    /// Named workflow input that owns this path. Empty for legacy evidence.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_input: String,
     /// Optional content fingerprint supplied by a deterministic producer.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_hash: String,

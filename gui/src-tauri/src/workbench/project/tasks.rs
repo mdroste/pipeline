@@ -6,7 +6,7 @@ mod records;
 mod recovery;
 mod update;
 pub(super) use recovery::{discard_settled_copy, recover_copy};
-pub(super) use update::bring_up_to_date;
+pub(super) use update::{bring_up_to_date, resume_update};
 
 pub(super) use application::{accept_changes, apply, recover, undo};
 #[cfg(all(test, unix))]

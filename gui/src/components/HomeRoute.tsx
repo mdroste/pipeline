@@ -2,11 +2,17 @@
 // each recent project's last opened item. Walkthroughs render HomePage
 // directly with sample handlers, and show these same lists.
 import { useEffect, useMemo } from "react";
+import { preloadSetupWhenIdle } from "./reviewPreload";
 import HomePage from "./HomePage";
 import type { AppPage, RecentProject } from "./NavRail";
 import { useExampleReviewSurface } from "./get-started/ExampleReviewSurface";
 import useConversationIndex from "../hooks/useConversationIndex";
-import { pickUpEntries, workRoute, type PickUpEntry } from "../lib/homePickUp";
+import {
+  HOME_CONVERSATIONS,
+  pickUpEntries,
+  workRoute,
+  type PickUpEntry,
+} from "../lib/homePickUp";
 import { recentWork } from "../lib/project-overview/continuation";
 import type { QueuedRun } from "../lib/reviewTypes";
 import { router } from "../lib/router";
@@ -27,6 +33,8 @@ export default function HomeRoute({
   batchActive: boolean;
   projects: RecentProject[];
   projectsLoading: boolean;
+  projectsError?: boolean;
+  retryProjects?: () => void;
   onOpenRun: (key: string) => void;
   onOpenConversation: (sessionId: string) => void;
   onNavigate: (page: AppPage) => void;
@@ -37,7 +45,10 @@ export default function HomeRoute({
   onExampleReview?: () => void;
   onExampleProject?: () => void;
 }) {
-  const { conversations, loading } = useConversationIndex();
+  useEffect(preloadSetupWhenIdle, []);
+  const { conversations, loading } = useConversationIndex({
+    limit: HOME_CONVERSATIONS,
+  });
   // Wait for conversations so the list does not reorder as they arrive.
   const pickUp = useMemo(
     () =>

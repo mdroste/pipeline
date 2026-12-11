@@ -344,3 +344,32 @@ it("pauses, retimes, and deletes an event schedule like any other", async () => 
     revision: 4,
   });
 });
+
+it("offers valid recurring rules and labels the calendar schedule's zone", async () => {
+  mocks.invoke.mockResolvedValue([]);
+  render(
+    <ScheduleCard
+      schedule={{
+        ...schedule,
+        trigger: {
+          kind: "calendar",
+          timezone: "America/New_York",
+          hour: 9,
+          minute: 0,
+          weekdays: [0],
+        },
+      }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/Next run .*America\/New_York/)).toBeVisible();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  });
+  expect(screen.queryByRole("option", { name: "Now" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "Later" })).toBeNull();
+  expect(
+    screen.getByRole("option", { name: "On a schedule" }),
+  ).toBeInTheDocument();
+});

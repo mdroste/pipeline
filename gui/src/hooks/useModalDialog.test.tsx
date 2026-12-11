@@ -21,3 +21,17 @@ it("leaves an Escape that only cancels an input-method composition", () => {
   fireEvent.keyDown(field, { key: "Escape" });
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it("gives Escape to the most recently opened dialog", () => {
+  const closeFirst = vi.fn();
+  const closeSecond = vi.fn();
+  const first = render(<Dialog onClose={closeFirst} />);
+  const second = render(<Dialog onClose={closeSecond} />);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(closeSecond).toHaveBeenCalledOnce();
+  expect(closeFirst).not.toHaveBeenCalled();
+  second.unmount();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(closeFirst).toHaveBeenCalledOnce();
+  first.unmount();
+});

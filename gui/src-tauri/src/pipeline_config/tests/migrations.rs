@@ -140,7 +140,12 @@ fn convert_legacy_preserves_order() {
 fn builtin_catalog_contains_only_current_profiles() {
     assert_eq!(
         BUILTIN_PROFILES,
-        ["auto-paper-review", "slide-review", "grant-review", "declaude"]
+        [
+            "auto-paper-review",
+            "slide-review",
+            "grant-review",
+            "declaude"
+        ]
     );
     // Slide Review is born in the current format; the version-marked
     // upgrades must never replay against it.
@@ -198,7 +203,7 @@ fn retirement_archives_legacy_builtin_before_any_validation() {
     let original = serde_json::to_vec_pretty(&profile).unwrap();
     fs::write(&path, &original).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert!(!path.exists());
     assert_eq!(
@@ -223,7 +228,7 @@ fn retirement_archives_full_and_quick_profiles_and_frees_their_ids() {
     let quick = serde_json::to_vec_pretty(&full_review_profile(true)).unwrap();
     fs::write(dir.path().join("quick-review.json"), &quick).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert!(!dir.path().join("deep-review.json").exists());
     assert!(!dir.path().join("quick-review.json").exists());
@@ -237,7 +242,7 @@ fn retirement_archives_full_and_quick_profiles_and_frees_their_ids() {
     // happens to reuse a retired ID is left alone by subsequent startups.
     let reused = serde_json::to_vec_pretty(&full_review_profile(true)).unwrap();
     fs::write(dir.path().join("deep-review.json"), &reused).unwrap();
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
     assert_eq!(
         fs::read(dir.path().join("deep-review.json")).unwrap(),
         reused
@@ -484,7 +489,7 @@ fn a_builtin_that_fails_current_validation_does_not_block_the_catalog() {
     let original = serde_json::to_vec_pretty(&profile).unwrap();
     fs::write(&path, &original).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert!(dir.path().join(".builtin-catalog-v6").exists());
     assert_eq!(fs::read(&path).unwrap(), original);
@@ -513,7 +518,7 @@ fn the_shipped_free_form_grant_suite_is_replaced_by_the_typed_suite() {
     let original = serde_json::to_vec_pretty(&legacy).unwrap();
     fs::write(&path, &original).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     let replaced: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let validate = replaced
@@ -627,7 +632,7 @@ fn catalog_migrations_never_rewrite_the_stock_slide_review() {
 
     // No markers: every version-marked upgrade runs, including the v6
     // artifact-context refresh that is destructive on a current profile.
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert_eq!(fs::read(&path).unwrap(), stock);
 }
@@ -773,7 +778,7 @@ fn a_suite_replaced_during_an_old_store_upgrade_keeps_its_current_artifact_flow(
     let path = dir.path().join(format!("{GRANT_REVIEW_ID}.json"));
     fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     let replaced: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(
@@ -811,7 +816,7 @@ fn a_damaged_builtin_never_blocks_the_one_time_migrations() {
         fs::write(dir.path().join(file), damaged).unwrap();
     }
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     for file in &files {
         assert_eq!(fs::read(dir.path().join(file)).unwrap(), damaged, "{file}");
@@ -847,7 +852,7 @@ Custom instruction.",
     let fast = serde_json::to_vec_pretty(&quick_auto_review_profile()).unwrap();
     fs::write(dir.path().join("auto-paper-review-fast.json"), &fast).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert!(marker.exists());
     // The built-in file is left for the refresh; the edits live in a copy.
@@ -879,7 +884,7 @@ Custom instruction.",
 
     // One time only: later edits to a built-in file are not copied again.
     fs::remove_file(dir.path().join("paper-review-customized.json")).unwrap();
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
     assert!(!dir.path().join("paper-review-customized.json").exists());
 }
 
@@ -897,7 +902,7 @@ Custom instruction.",
     let path = dir.path().join("auto-paper-review-fast.json");
     fs::write(&path, &bytes).unwrap();
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert!(!dir.path().join(".retired-builtins").exists());
@@ -933,7 +938,7 @@ fn read_only_migration_keeps_an_untouched_declaude_from_v1_7_1_on_the_built_in()
         .unwrap();
     }
 
-    migrate_builtin_catalog(dir.path()).unwrap();
+    migrate_builtin_catalog(dir.path(), &|_, _| Ok(false)).unwrap();
 
     assert!(dir.path().join(".read-only-builtins-v1").exists());
     // No customized copy, so no switch: the migration only moves the active
@@ -961,4 +966,37 @@ fn read_only_migration_keeps_an_untouched_declaude_from_v1_7_1_on_the_built_in()
         serde_json::to_value(&refreshed).unwrap(),
         serde_json::to_value(&stock).unwrap()
     );
+}
+
+#[test]
+fn interrupted_active_profile_migration_reuses_the_saved_copy_and_retries_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    record_fresh_install_markers(dir.path()).unwrap();
+    let marker = dir.path().join(".read-only-builtins-v1");
+    fs::remove_file(&marker).unwrap();
+    let mut design = auto_review_profile();
+    design.steps[0]
+        .prompt
+        .push_str(" An author-specific instruction.");
+    fs::write(
+        dir.path().join("auto-paper-review.json"),
+        serde_json::to_vec(&design).unwrap(),
+    )
+    .unwrap();
+    let active = std::cell::RefCell::new("auto-paper-review".to_owned());
+    assert!(
+        migrate_builtin_catalog(dir.path(), &|_, _| Err("settings write interrupted".into()))
+            .is_err()
+    );
+    assert!(!marker.exists());
+    migrate_builtin_catalog(dir.path(), &|old, new| {
+        if *active.borrow() == old {
+            active.replace(new.to_owned());
+            return Ok(true);
+        }
+        Ok(false)
+    })
+    .unwrap();
+    assert_eq!(*active.borrow(), "paper-review-customized");
+    assert!(!dir.path().join("paper-review-customized-1.json").exists());
 }

@@ -23,6 +23,33 @@ import CompactMarkdown, {
 } from "./report-viewer/CompactMarkdown";
 import ReportIssueLink from "./ReportIssueLink";
 
+// A report can unmount while its final write is pending. Keep the latest
+// unacknowledged snapshot and serialize writes across successive table mounts.
+const pendingDecisions = new Map<string, string>();
+const decisionWrites = new Map<string, Promise<void>>();
+function enqueueSave(runId: string, value: Annotations) {
+  const content = JSON.stringify(value);
+  pendingDecisions.set(runId, content);
+  const previous = decisionWrites.get(runId) ?? Promise.resolve();
+  const request = previous
+    .catch(() => undefined)
+    .then(() => reviewHistoryClient.saveAnnotations({ runId, content }));
+  decisionWrites.set(runId, request);
+  void request.then(
+    () => {
+      if (decisionWrites.get(runId) === request) {
+        decisionWrites.delete(runId);
+        if (pendingDecisions.get(runId) === content)
+          pendingDecisions.delete(runId);
+      }
+    },
+    () => {
+      if (decisionWrites.get(runId) === request) decisionWrites.delete(runId);
+    },
+  );
+  return request;
+}
+
 interface Props {
   issues: Issue[];
   runId: string | null;
@@ -420,7 +447,6 @@ export default function IssuesTable({
   const loadVersionRef = useRef(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [saved, setSaved] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [persistenceError, setPersistenceError] = useState<{
@@ -431,17 +457,6 @@ export default function IssuesTable({
   useEffect(() => {
     annotationsRef.current = annotations;
   }, [annotations]);
-
-  const enqueueSave = (targetRun: string, value: Annotations) => {
-    const content = JSON.stringify(value);
-    const request = saveChainRef.current
-      .catch(() => undefined)
-      .then(() =>
-        reviewHistoryClient.saveAnnotations({ runId: targetRun, content }),
-      );
-    saveChainRef.current = request.catch(() => undefined);
-    return { request, content };
-  };
 
   // Load saved annotations for this run.
   useEffect(() => {
@@ -460,12 +475,22 @@ export default function IssuesTable({
       setAnnotationsLoaded(true);
       return;
     }
-    reviewHistoryClient
-      .annotations({ runId })
-      .then((s) => {
+    const read = async () => {
+      const writing = decisionWrites.get(runId);
+      if (writing) await writing.catch(() => undefined);
+      const draft = pendingDecisions.get(runId);
+      return draft === undefined
+        ? {
+            text: await reviewHistoryClient.annotations({ runId }),
+            recovered: false,
+          }
+        : { text: draft, recovered: true };
+    };
+    read()
+      .then(({ text, recovered }) => {
         if (loadVersionRef.current !== version) return;
         try {
-          const loaded = JSON.parse(s) as Annotations;
+          const loaded = JSON.parse(text) as Annotations;
           if (!loaded || typeof loaded !== "object" || Array.isArray(loaded)) {
             throw new Error("annotations file is not a JSON object");
           }
@@ -473,7 +498,15 @@ export default function IssuesTable({
           setAnnotations(loaded);
           loadedRunRef.current = runId;
           setAnnotationsLoaded(true);
-          setPersistenceError(null);
+          setPersistenceError(
+            recovered
+              ? {
+                  operation: "save",
+                  message:
+                    "Your decisions are retained in this window. Retry to save them.",
+                }
+              : null,
+          );
         } catch (error) {
           setPersistenceError({
             operation: "load",
@@ -490,6 +523,7 @@ export default function IssuesTable({
       });
     return () => {
       if (loadVersionRef.current === version) loadVersionRef.current++;
+      loadedRunRef.current = null;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       if (dirtyRunRef.current === runId) {
         enqueueSave(runId, annotationsRef.current);
@@ -509,7 +543,7 @@ export default function IssuesTable({
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     const snapshot = JSON.stringify(annotations);
     saveTimerRef.current = setTimeout(() => {
-      const { request } = enqueueSave(runId, annotations);
+      const request = enqueueSave(runId, annotations);
       request
         .then(() => {
           if (runId !== loadedRunRef.current) return;
@@ -693,7 +727,7 @@ export default function IssuesTable({
     }
     if (persistenceError.operation === "save") {
       const snapshot = JSON.stringify(annotationsRef.current);
-      const { request } = enqueueSave(runId, annotationsRef.current);
+      const request = enqueueSave(runId, annotationsRef.current);
       request
         .then(() => {
           if (runId !== loadedRunRef.current) return;

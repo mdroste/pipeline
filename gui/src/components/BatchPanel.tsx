@@ -1,5 +1,6 @@
 import RunPreview from "./RunPreview";
 import WorkflowPanel from "./WorkflowPanel";
+import { prepareBatchDocuments, type BatchDocument } from "../lib/batchReview";
 import PreparedModelTable from "./PreparedModelTable";
 import { workflowProfileClient } from "../lib/workflowProfileClient";
 import { configForRunPreview } from "../lib/appRunPreparation";
@@ -71,9 +72,8 @@ export default function BatchPanel({
   preloadedSetup = null,
 }: Props) {
   const [preview, setPreview] = useState<{
-    plans: ExecutionPlanEnvelope[];
+    documents: BatchDocument[];
     config: PipelineConfig;
-    paths: string[];
     variables: Record<string, string>;
     extraInputs: Record<string, string>;
   } | null>(null);
@@ -243,27 +243,7 @@ export default function BatchPanel({
           "This review design no longer accepts files or folders. Refresh the setup.",
         );
       }
-      if (!setup.readiness.ready) {
-        const missing = setup.readiness.deps
-          .filter(
-            (dependency) =>
-              dependency.required &&
-              (!dependency.found ||
-                dependency.authenticated === false ||
-                (dependency.cli_auth_status === "unknown" &&
-                  dependency.authenticated !== true)),
-          )
-          .map(
-            (dependency) =>
-              `${dependency.name}${dependency.hint ? `: ${dependency.hint}` : ""}`,
-          )
-          .join("; ");
-        throw new Error(
-          missing
-            ? `The active review design is not ready. Missing: ${missing}.`
-            : "The active review design is not ready. Refresh dependencies and try again.",
-        );
-      }
+
       return setup;
     },
     [extraInputs, profileConfigSnapshotId, variableValues],
@@ -403,12 +383,13 @@ export default function BatchPanel({
       }
       setInvalidSlot(null);
       const config = await workflowProfileClient.config();
-      const plans: ExecutionPlanEnvelope[] = [];
-      for (const path of staged) plans.push(await prepareCurrentSetup(path));
+      const documents = await prepareBatchDocuments(
+        staged,
+        prepareCurrentSetup,
+      );
       setPreview({
-        plans,
+        documents,
         config,
-        paths: [...staged],
         variables: { ...variableValues },
         extraInputs: { ...extraInputs },
       });
@@ -428,12 +409,12 @@ export default function BatchPanel({
     setError(null);
     try {
       await appClient.startBatch({
-        paths: preview.paths,
+        paths: preview.documents.map((doc) => doc.path),
         variables: preview.variables,
         extraInputs: preview.extraInputs,
         expectedProfileConfigSnapshotId:
-          preview.plans[0].profileConfigSnapshotId,
-        expectedProfileSnapshotId: preview.plans[0].profileSnapshotId,
+          preview.documents[0].plan.profileConfigSnapshotId,
+        expectedProfileSnapshotId: preview.documents[0].plan.profileSnapshotId,
       });
       setPreview(null);
       setStaged([]);
@@ -455,6 +436,7 @@ export default function BatchPanel({
   }, []);
 
   const done = jobs.filter((j) => j.status === "done").length;
+  const cancelled = jobs.filter((j) => j.status === "cancelled").length;
   const failed = jobs.filter((j) => j.status === "failed").length;
   const batchSnapshot = jobs.find(
     (job) => job.profile_id || job.profile_snapshot_id,
@@ -759,7 +741,9 @@ export default function BatchPanel({
             )}
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                Jobs {done + failed}/{jobs.length} done
+                Jobs {done + failed + cancelled}/{jobs.length} finished · {done}{" "}
+                completed
+                {cancelled > 0 && ` · ${cancelled} cancelled`}
                 {failed > 0 && (
                   <span className="text-danger"> · {failed} failed</span>
                 )}
@@ -858,60 +842,49 @@ export default function BatchPanel({
       {preview && (
         <RunPreview
           batch
-          designName={designNames[preview.plans[0].profileId]}
-          batchCount={preview.paths.length}
+          designName={designNames[preview.documents[0].plan.profileId]}
+          batchCount={preview.documents.length}
           busy={queuing}
           error={error}
-          plan={{ ...preview.plans[0], usageEstimate: undefined }}
+          plan={preview.documents[0].plan}
+          batchDocuments={preview.documents}
           config={configForRunPreview(
             preview.config,
-            preview.plans[0].parallelAgents ?? [],
+            preview.documents[0].plan.parallelAgents ?? [],
             null,
-            preview.plans[0].mergeAgent,
-            preview.plans[0].sequentialAgent,
+            preview.documents[0].plan.mergeAgent,
+            preview.documents[0].plan.sequentialAgent,
           )}
-          inputPath={preview.paths[0]}
+          inputPath={preview.documents[0].path}
           onCancel={() => {
             setPreview(null);
             setError(null);
           }}
           onRun={() => void queue()}
           details={
-            <details className="mt-4">
-              <summary className="cursor-pointer text-ui-label">
-                Documents and shared options
-              </summary>
-              <p className="my-2 text-ui-meta text-ink-muted">
-                Call counts scale with the document count. Token use and
-                extraction work vary by document; retries can add work.
-              </p>
-              <dl className="text-ui-label">
-                {Object.entries({
-                  ...preview.variables,
-                  ...preview.extraInputs,
-                }).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>
-                      {variables.find((v) => v.key === key)?.label ||
-                        inputSlots.find((v) => v.key === key)?.label ||
-                        key}
-                    </dt>
-                    <dd className="break-all">{value || "Not set"}</dd>
-                  </div>
-                ))}
-              </dl>
-              {preview.paths.map((path, index) => (
-                <section key={path} className="mt-3 border-t border-line pt-2">
-                  <p className="break-all text-ui-label">{path}</p>
-                  <p className="text-ui-meta text-ink-muted">
-                    {preview.plans[index].inputInterpretation}
-                  </p>
-                  <PreparedModelTable
-                    entries={preview.plans[index].modelRoster}
-                  />
-                </section>
-              ))}
-            </details>
+            (Object.keys(preview.variables).length > 0 ||
+              Object.keys(preview.extraInputs).length > 0) && (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-ui-label">
+                  Shared review options
+                </summary>
+                <dl className="text-ui-label">
+                  {Object.entries({
+                    ...preview.variables,
+                    ...preview.extraInputs,
+                  }).map(([key, value]) => (
+                    <div key={key}>
+                      <dt>
+                        {variables.find((v) => v.key === key)?.label ||
+                          inputSlots.find((v) => v.key === key)?.label ||
+                          key}
+                      </dt>
+                      <dd className="break-all">{value || "Not set"}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            )
           }
         />
       )}

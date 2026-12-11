@@ -607,8 +607,9 @@ fn launch_scripts_are_known_for_structured_adapters_only() {
             "stata",
             &argv(&["/bin/zsh", "-lic", "stata -b do a.do"]),
             false
-        ),
-        None
+        )
+        .as_deref(),
+        Some("a.do")
     );
     assert_eq!(
         launch_script("command", &argv(&["python3", "a.py"]), false),
@@ -649,6 +650,7 @@ fn stata_output_validation_records_log_errors_for_direct_profiles() {
     let temp = tempfile::tempdir().unwrap();
     std::fs::write(temp.path().join("main.log"), "no observations\nr(2000);\n").unwrap();
     let profile = ExecutionProfile {
+        entrypoint: None,
         id: "stata".into(),
         workspace_id: "workspace".into(),
         name: "Stata".into(),
@@ -931,6 +933,8 @@ fn migration_16_keeps_profiles_and_accepts_structured_adapters() {
     )
     .unwrap();
     assert_eq!(python.adapter, "python");
+    assert_eq!(python.entrypoint.as_deref(), Some("analysis.py"));
+    assert_eq!(legacy.entrypoint.as_deref(), Some("main.do"));
     let connection = rusqlite::Connection::open(store_root.join("research.sqlite3")).unwrap();
     let index: i64 = connection
         .query_row(

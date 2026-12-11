@@ -31,6 +31,7 @@ const profile = (overrides: Partial<ExecutionProfile> = {}) =>
   ({
     id: "profile",
     name: "code/03_panel.do",
+    entrypoint: "code/03_panel.do",
     inputs: ["code/03_panel.do"],
     testStatus: "passed",
     timeoutSeconds: 300,
@@ -181,9 +182,23 @@ it("offers nothing for files that are not scripts, and waits for a save", () => 
 it("prefers a tested profile named for the script", () => {
   const named = profile({ id: "named", testStatus: null });
   const tested = profile({ id: "tested", name: "Panel build" });
-  const other = profile({ id: "other", name: "x", inputs: ["y.do"] });
+  const other = profile({
+    id: "other",
+    name: "x",
+    entrypoint: "y.do",
+    inputs: ["y.do", "code/03_panel.do"],
+  });
   expect(profileFor([named, tested, other], "code/03_panel.do")?.id).toBe(
     "tested",
   );
   expect(profileFor([other], "code/03_panel.do")).toBeNull();
+  expect(
+    profileFor(
+      [tested, profile({ id: "different-model" })],
+      "code/03_panel.do",
+    ),
+  ).toBeNull();
+  expect(
+    profileFor([profile({ entrypoint: null })], "code/03_panel.do"),
+  ).toBeNull();
 });

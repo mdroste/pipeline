@@ -36,17 +36,16 @@ pub(super) struct Number {
     pub value: f64,
 }
 
-/// The number a cell or a word holds, if it holds exactly one.
+/// The signed number a cell or a word holds, if it holds exactly one.
 pub(super) fn number(text: &str) -> Option<Number> {
-    let cleaned: String = text
+    let decorated: String = text
         .chars()
-        .filter(|c| {
-            !matches!(
-                c,
-                '*' | '$' | ',' | ' ' | '(' | ')' | '[' | ']' | '%' | '\u{2212}' | '-' | '+'
-            )
-        })
+        .filter(|c| !matches!(c, '*' | '$' | ',' | ' ' | '(' | ')' | '[' | ']' | '%'))
         .collect();
+    let negative = decorated.starts_with(['-', '−']);
+    let cleaned = decorated
+        .strip_prefix(['-', '−', '+'])
+        .unwrap_or(&decorated);
     if cleaned.is_empty()
         || !cleaned.bytes().all(|b| b.is_ascii_digit() || b == b'.')
         || cleaned.matches('.').count() > 1
@@ -59,9 +58,9 @@ pub(super) fn number(text: &str) -> Option<Number> {
         .map_or(0, |(_, fraction)| fraction.len());
     let value: f64 = cleaned.parse().ok()?;
     Some(Number {
-        digits: cleaned,
+        digits: cleaned.to_owned(),
         decimals,
-        value,
+        value: if negative { -value } else { value },
     })
 }
 

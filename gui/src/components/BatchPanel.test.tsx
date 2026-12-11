@@ -345,6 +345,8 @@ describe("BatchPanel profile semantics", () => {
             profile_id: "review",
             profile_snapshot_id: "batch-snapshot-exact",
           },
+          { path: "/papers/b.pdf", name: "b.pdf", status: "cancelled" },
+          { path: "/papers/c.pdf", name: "c.pdf", status: "cancelled" },
         ]);
       }
       if (command === "get_execution_plan") return Promise.resolve(setup());
@@ -353,6 +355,11 @@ describe("BatchPanel profile semantics", () => {
     render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
 
     expect(await screen.findByText("batch-snapshot-exact")).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: "Jobs 3/3 finished · 1 completed · 2 cancelled",
+      }),
+    ).toBeVisible();
     expect(screen.getByText(/variables: Tone/)).toBeVisible();
   });
 

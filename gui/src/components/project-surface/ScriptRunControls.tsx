@@ -35,15 +35,10 @@ const POLL_MS = 1000;
 
 /** The saved profile that runs `path`, preferring one whose test passed. */
 export function profileFor(profiles: ExecutionProfile[], path: string) {
-  const score = (profile: ExecutionProfile) =>
-    (profile.testStatus === "passed" ? 4 : 0) +
-    (profile.name === path ? 2 : 0) +
-    (profile.inputs[0] === path ? 1 : 0);
-  return (
-    profiles
-      .filter((p) => p.name === path || p.inputs.includes(path))
-      .sort((a, b) => score(b) - score(a))[0] ?? null
-  );
+  const matching = profiles.filter((profile) => profile.entrypoint === path);
+  const tested = matching.filter((profile) => profile.testStatus === "passed");
+  const candidates = tested.length ? tested : matching;
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 /** The newest run of a profile. */

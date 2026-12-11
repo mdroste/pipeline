@@ -189,18 +189,85 @@ pub(super) fn restore_source_math(
     protected: &[ProtectedMath],
     escape: impl Fn(&str) -> String,
 ) -> String {
-    let mut restored = text.to_string();
-    for item in protected {
+    restore_tokens(text, protected, false, |item, _| {
         let delimiter = if item.display { "$$" } else { "$" };
-        let source = format!("{delimiter}{}{delimiter}", item.latex);
-        restored = restored.replace(&item.token, &escape(&source));
+        escape(&format!("{delimiter}{}{delimiter}", item.latex))
+    })
+}
+
+/// Restore numbered tokens in a Markdown output fragment. The chosen prefix
+/// cannot occur in the source, including inside equations and code blocks.
+pub(crate) fn restore_tokens(
+    text: &str,
+    protected: &[ProtectedMath],
+    display_paragraphs: bool,
+    render: impl Fn(&ProtectedMath, bool) -> String,
+) -> String {
+    let Some(prefix) = protected
+        .first()
+        .and_then(|item| item.token.strip_suffix("0END"))
+    else {
+        return text.to_owned();
+    };
+    let mut rest = text;
+    let mut out = String::with_capacity(text.len());
+    while let Some(start) = rest.find(prefix) {
+        let tail = &rest[start + prefix.len()..];
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        let item = tail[..digits]
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| protected.get(n));
+        let Some((item, after)) = item
+            .zip(tail[digits..].strip_prefix("END"))
+            .filter(|(item, _)| item.token.len() == prefix.len() + digits + 3)
+        else {
+            out.push_str(&rest[..start + prefix.len()]);
+            rest = tail;
+            continue;
+        };
+        let before = &rest[..start];
+        if display_paragraphs
+            && item.display
+            && before.ends_with("<p>")
+            && after.starts_with("</p>")
+        {
+            out.push_str(&before[..before.len() - 3]);
+            out.push_str(&render(item, true));
+            rest = &after[4..];
+        } else {
+            out.push_str(before);
+            out.push_str(&render(item, false));
+            rest = after;
+        }
     }
-    restored
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_handles_double_digit_indices_and_partial_tokens_in_fragments() {
+        let source = (0..20)
+            .map(|i| format!("$x_{{{i}}}$"))
+            .collect::<Vec<_>>()
+            .join(" α ");
+        let (text, protected) = protect_math(&source);
+        assert_eq!(
+            restore_source_math(&text, &protected, str::to_owned),
+            source
+        );
+        let token = &protected[10].token;
+        let partial = &token[..token.len() - 2];
+        let fragment = format!("{partial} {token} {partial}");
+        assert_eq!(
+            restore_source_math(&fragment, &protected, str::to_owned),
+            format!("{partial} $x_{{10}}$ {partial}")
+        );
+    }
 
     #[test]
     fn currency_vintage_is_not_math_but_numeric_equations_are() {

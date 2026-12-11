@@ -12,14 +12,25 @@ export type IndexedConversation = ConversationIndexRow;
 const inflight = new Map<string, ReturnType<typeof conversationClient.index>>();
 const CHANGES_THE_LIST = new Set(["sessionTitleUpdated", "turnCompleted"]);
 
-export default function useConversationIndex(
+interface ConversationIndexOptions {
+  enabled?: boolean;
+  archived?: boolean;
+  query?: string;
+  unfiled?: boolean;
+  palette?: boolean;
+  workspaceId?: string | null;
+  limit?: number;
+}
+
+export default function useConversationIndex({
   enabled = true,
   archived = false,
   query = "",
   unfiled = false,
   palette = false,
-  workspaceId?: string | null,
-) {
+  workspaceId,
+  limit,
+}: ConversationIndexOptions = {}) {
   const [conversations, setConversations] = useState<IndexedConversation[]>([]);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +49,7 @@ export default function useConversationIndex(
     settledQuery,
     palette,
     workspaceId,
+    limit,
   ]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [request, setRequest] = useState(0);
@@ -56,6 +68,7 @@ export default function useConversationIndex(
           settledQuery,
           palette,
           workspaceId,
+          limit,
           cursor,
         ]);
         let pending = inflight.get(key);
@@ -67,6 +80,7 @@ export default function useConversationIndex(
             palette,
             cursor,
             workspaceId,
+            ...(limit === undefined ? [] : [limit]),
           );
           pending = load.finally(() => {
             if (inflight.get(key) === pending) inflight.delete(key);
@@ -95,7 +109,7 @@ export default function useConversationIndex(
         }
       }
     },
-    [archived, unfiled, settledQuery, palette, workspaceId, requestKey],
+    [archived, unfiled, settledQuery, palette, workspaceId, limit, requestKey],
   );
   useEffect(() => {
     if (!enabled || query !== settledQuery) return;

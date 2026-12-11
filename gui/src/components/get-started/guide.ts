@@ -72,7 +72,39 @@ export interface ConnectionRow {
   target: string;
 }
 
+export interface ApiCheck {
+  verified: string[];
+  failed: string[];
+  checking: boolean;
+}
+
+const apiProviders = [
+  {
+    label: "Anthropic",
+    provider: "claude",
+    field: "anthropic_api_key",
+    target: "anthropic-provider",
+  },
+  {
+    label: "OpenAI",
+    provider: "codex",
+    field: "openai_api_key",
+    target: "openai-provider",
+  },
+  {
+    label: "Google",
+    provider: "antigravity",
+    field: "google_api_key",
+    target: "google-provider",
+  },
+] as const;
+
+export function savedApiProviders(settings: Settings) {
+  return apiProviders.filter(({ field }) => settings[field]?.trim());
+}
+
 export interface ConnectionInputs {
+  apiCheck?: ApiCheck;
   dependencies: DepsReport | null;
   dependenciesLoading: boolean;
   /** undefined while loading; null when no status was returned. */
@@ -165,7 +197,7 @@ function claudeRow({
   };
 }
 
-function apiRow({ settings }: ConnectionInputs): ConnectionRow {
+function apiRow({ settings, apiCheck }: ConnectionInputs): ConnectionRow {
   const row = {
     id: "api" as const,
     name: "API keys",
@@ -181,16 +213,38 @@ function apiRow({ settings }: ConnectionInputs): ConnectionRow {
       tone: "idle",
       detail: "Open Settings to see saved keys.",
     };
-  const saved = [
-    ["Anthropic", settings.anthropic_api_key],
-    ["OpenAI", settings.openai_api_key],
-    ["Google", settings.google_api_key],
-  ]
-    .filter(([, key]) => key?.trim())
-    .map(([label]) => label);
-  return saved.length
-    ? { ...row, status: `Saved: ${saved.join(", ")}`, tone: "ok" }
-    : { ...row, status: "None saved", tone: "idle" };
+  const saved = savedApiProviders(settings);
+  if (!saved.length) return { ...row, status: "None saved", tone: "idle" };
+  row.target = saved[0].target;
+  if (apiCheck?.checking)
+    return {
+      ...row,
+      status: "Checking…",
+      tone: "idle",
+      detail: "Contacting the saved providers.",
+    };
+  if (apiCheck?.verified.length)
+    return {
+      ...row,
+      status: `Verified: ${apiCheck.verified.join(", ")}`,
+      tone: "ok",
+      detail: apiCheck.failed.length
+        ? `Could not verify: ${apiCheck.failed.join(", ")}.`
+        : undefined,
+    };
+  if (apiCheck?.failed.length)
+    return {
+      ...row,
+      status: "Connection check failed",
+      tone: "attention",
+      detail: `Could not verify ${apiCheck.failed.join(", ")}. Check your key and network connection, then retry.`,
+    };
+  return {
+    ...row,
+    status: `Saved: ${saved.map((provider) => provider.label).join(", ")}`,
+    tone: "attention",
+    detail: "Connection unverified.",
+  };
 }
 
 function localRow({
@@ -231,6 +285,8 @@ export function connectionSummary(rows: ConnectionRow[]) {
     ready("chatgpt") || ready("claude") || ready("api") || ready("local");
   if (conversations)
     return "A model is connected, so reviews and conversations can run.";
+  if (rows.some((row) => row.id === "api" && row.tone === "attention"))
+    return "API key saved. Verify the connection before starting a review.";
   return "Connect at least one model before your first review. The examples at the end of this guide need no connection.";
 }
 

@@ -6,6 +6,7 @@ export interface ExecutionProfile {
   id: string;
   workspaceId: string;
   name: string;
+  entrypoint?: string | null;
   adapter: ExecutionAdapter;
   argv: string[];
   cwd: string;

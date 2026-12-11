@@ -104,6 +104,11 @@ export function rerunPlan(
   // it, needs that code first.
   const upstream = new Map<string, string>();
   for (const exhibit of behind) {
+    for (const [builder, output] of Object.entries(
+      exhibit.state.upstream ?? {},
+    ))
+      if (scripts.has(builder) && !reasons.has(builder))
+        upstream.set(builder, output);
     const data = exhibit.state.because;
     if (exhibit.state.state !== "behind_data" || !data) continue;
     for (const script of map.scripts)
@@ -126,19 +131,17 @@ export function rerunPlan(
       ordered: false,
       basis: "No script in the folder writes these files.",
     };
-  let ordered: MapScript[] | null;
-  let basis: string;
-  if (chosen.every((script) => script.order !== null)) {
-    ordered = [...chosen].sort((a, b) => a.order! - b.order!);
-    basis = `In the order ${fileName(map.roles.mainScript ?? "the main script")} runs them.`;
-  } else {
-    ordered = byLinks(chosen);
-    basis = ordered
-      ? chosen.length === 1
+  const mainOrder = chosen.every((s) => s.order !== null)
+    ? [...chosen].sort((a, b) => a.order! - b.order!)
+    : null;
+  const ordered = byLinks(mainOrder ?? chosen);
+  const basis = !ordered
+    ? "The scripts read each other's files in a loop, so no order can be read from the folder."
+    : mainOrder && ordered.every((script, index) => script === mainOrder[index])
+      ? `In the order ${fileName(map.roles.mainScript ?? "the main script")} runs them.`
+      : chosen.length === 1
         ? "One script."
-        : "Each script after any script that writes a file it reads."
-      : "The scripts read each other's files in a loop, so no order can be read from the folder.";
-  }
+        : "Each script after any script that writes a file it reads.";
   return {
     exhibits: behind,
     steps: (ordered ?? chosen).map((script) => ({

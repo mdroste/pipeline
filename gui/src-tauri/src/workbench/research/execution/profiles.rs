@@ -151,13 +151,30 @@ fn profile_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExecutionProfil
             argv.insert(1, "-norc".into());
         }
     }
+    let cwd: String = row.get(5)?;
+    let workspace: Option<String> = row.get(13)?;
+    let entrypoint =
+        super::adapters::launch_script(&adapter, &argv, cfg!(windows)).and_then(|script| {
+            let path = Path::new(&cwd).join(script);
+            let root = Path::new(workspace.as_deref()?);
+            let relative = path.strip_prefix(root).ok()?;
+            relative
+                .components()
+                .map(|part| match part {
+                    std::path::Component::Normal(name) => name.to_str(),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .map(|parts| parts.join("/"))
+        });
     Ok(ExecutionProfile {
+        entrypoint,
         id: row.get(0)?,
         workspace_id: row.get(1)?,
         name: row.get(2)?,
         adapter,
         argv,
-        cwd: row.get(5)?,
+        cwd,
         environment: serde_json::from_str(&environment).unwrap_or(Value::Null),
         inputs: serde_json::from_str(&inputs).unwrap_or_default(),
         timeout_seconds: row.get::<_, i64>(8)? as u64,
@@ -243,7 +260,7 @@ pub(crate) fn get_execution_profile(
     store: &Store,
     profile_id: &str,
 ) -> WorkbenchResult<ExecutionProfile> {
-    let mut profile = open_connection(store)?.query_row("SELECT id, workspace_id, name, adapter, argv_json, cwd, environment_json, inputs_json, timeout_seconds, outputs_json, tested_at, test_status, revision FROM execution_profiles WHERE id = ?1", [profile_id], profile_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read execution profile", error))?.ok_or_else(|| WorkbenchError::invalid("Execution profile was not found"))?;
+    let mut profile = open_connection(store)?.query_row("SELECT id, workspace_id, name, adapter, argv_json, cwd, environment_json, inputs_json, timeout_seconds, outputs_json, tested_at, test_status, revision, (SELECT root FROM workspaces WHERE id=execution_profiles.workspace_id) FROM execution_profiles WHERE id = ?1", [profile_id], profile_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read execution profile", error))?.ok_or_else(|| WorkbenchError::invalid("Execution profile was not found"))?;
     crate::workbench::project::refresh_manuscript_inputs(store, &mut profile)?;
     Ok(profile)
 }
@@ -254,7 +271,7 @@ pub fn list_execution_profiles(
 ) -> WorkbenchResult<Vec<ExecutionProfile>> {
     validate_id("workspace id", workspace_id)?;
     let connection = open_connection(store)?;
-    let mut statement = connection.prepare("SELECT id, workspace_id, name, adapter, argv_json, cwd, environment_json, inputs_json, timeout_seconds, outputs_json, tested_at, test_status, revision FROM execution_profiles WHERE workspace_id = ?1 ORDER BY name, id LIMIT 200").map_err(|error| WorkbenchError::storage("Failed to prepare execution profile list", error))?;
+    let mut statement = connection.prepare("SELECT id, workspace_id, name, adapter, argv_json, cwd, environment_json, inputs_json, timeout_seconds, outputs_json, tested_at, test_status, revision, (SELECT root FROM workspaces WHERE id=execution_profiles.workspace_id) FROM execution_profiles WHERE workspace_id = ?1 ORDER BY name, id LIMIT 200").map_err(|error| WorkbenchError::storage("Failed to prepare execution profile list", error))?;
     let profiles = statement
         .query_map([workspace_id], profile_from_row)
         .map_err(|error| WorkbenchError::storage("Failed to list execution profiles", error))?

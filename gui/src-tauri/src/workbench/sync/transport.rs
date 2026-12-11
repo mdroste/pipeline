@@ -147,13 +147,17 @@ pub fn same_library(candidate: &Path, published: &[String]) -> bool {
     found > 0 && found * 2 >= published.len()
 }
 
-/// Whether `root` already holds any library's revisions.
-pub fn holds_revisions(root: &Path) -> bool {
-    fs::read_dir(root.join("revisions")).is_ok_and(|entries| {
-        entries
-            .flatten()
-            .any(|entry| entry.file_name().to_string_lossy().ends_with(".json"))
-    })
+/// Whether there is already material in the folder on first connection.
+pub(super) fn holds_material(root: &Path) -> WorkbenchResult<bool> {
+    for area in ["revisions", "blobs"] {
+        for entry in fs::read_dir(root.join(area)).map_err(err)? {
+            let entry = entry.map_err(err)?;
+            if !entry.file_name().to_string_lossy().starts_with('.') {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 pub(super) fn read_bounded(path: &Path, limit: u64) -> WorkbenchResult<Vec<u8>> {

@@ -1,7 +1,7 @@
 //! Bounded project inventories and explicit task snapshot capture.
 
 use super::home::{home_record, ProjectHomeSettings};
-use super::records::{decode, put_checked, records, ProjectRecord};
+use super::records::{decode, records, write_checked, ProjectRecord};
 use super::{err, files, hash, id, now, MAX_CAPTURE, MAX_FILE, MAX_FILES};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
@@ -628,6 +628,14 @@ impl InventoryScan {
 
 impl ScannedInventory {
     pub(crate) fn commit(self, store: &Store) -> WorkbenchResult<ProjectRecord> {
+        self.commit_encoded(store)?.into_record()
+    }
+
+    pub(crate) fn commit_revision(self, store: &Store) -> WorkbenchResult<i64> {
+        Ok(self.commit_encoded(store)?.revision)
+    }
+
+    fn commit_encoded(self, store: &Store) -> WorkbenchResult<ProjectRecord<String>> {
         let scan = &self.scan;
         // A different command/process may move the workspace root without this
         // feature's project lock. Revalidate after I/O, before publishing hashes.
@@ -638,7 +646,7 @@ impl ScannedInventory {
                 "Project folder or preferences changed during the scan; refresh again",
             ));
         }
-        let saved = put_checked(
+        let saved = write_checked(
             store,
             &scan.workspace_id,
             &format!("inventory_{}", scan.workspace_id),

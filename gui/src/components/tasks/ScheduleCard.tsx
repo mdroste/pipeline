@@ -7,7 +7,7 @@ import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { type Schedule, type Trigger } from "../../lib/taskTypes";
 import { confirmDialog } from "../DialogService";
 import { Timing } from "./Timing";
-import { eventDescription } from "./schedulePresentation";
+import { eventDescription, scheduledTime } from "./schedulePresentation";
 
 /** The one action list for a schedule: its ⋯ menu and its right-click menu
  * show these items, in this order. */
@@ -136,6 +136,10 @@ export default function ScheduleCard({
       window.removeEventListener("focus", refresh);
     };
   }, [schedule.enabled, schedule.nextDueAt, schedule.blockingRun]);
+  const nextTime =
+    schedule.trigger.kind === "calendar" && schedule.nextDueAt != null
+      ? `${scheduledTime(schedule.nextDueAt, schedule.trigger.timezone)} · ${schedule.trigger.timezone}`
+      : taskTime(schedule.nextDueAt);
   const watching = schedule.trigger.kind === "event" ? schedule.trigger : null;
   // An event schedule with nothing waiting has no next run to hold.
   const held =
@@ -196,8 +200,8 @@ export default function ScheduleCard({
                   : !schedule.enabled
                     ? "Paused"
                     : watching && schedule.pendingEvent
-                      ? `Next run ${taskTime(schedule.nextDueAt)} · ${schedule.pendingEvent.summary}`
-                      : `Next run ${taskTime(schedule.nextDueAt)}`}
+                      ? `Next run ${nextTime} · ${schedule.pendingEvent.summary}`
+                      : `Next run ${nextTime}`}
               </p>
             )}
           </div>
@@ -224,6 +228,7 @@ export default function ScheduleCard({
         {editing && (
           <>
             <Timing
+              recurringOnly
               value={trigger}
               onChange={setTrigger}
               workspaceId={schedule.scope.workspaceId}

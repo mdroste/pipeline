@@ -312,3 +312,129 @@ fn compares_commit_times_and_says_when_a_clone_is_shallow() {
     let shallow = read(&temp.path().join("shallow"), None, None).unwrap();
     assert!(said_shallow(&shallow));
 }
+
+#[test]
+fn checks_distinguish_missing_includes_external_labels_and_an_invalid_root() {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), "notes.txt", "A note");
+    for (extra, expected) in [
+        (r"\input{missing}", "attention"),
+        (r"\externaldocument{appendix}", "unknown"),
+    ] {
+        write(
+            folder.path(),
+            "paper.tex",
+            &format!(
+                r"\documentclass{{article}}\begin{{document}}\section{{Results}}See \ref{{tab:typo}}. {extra}\end{{document}}"
+            ),
+        );
+        let reading = read(folder.path(), None, None).unwrap();
+        let found = checks(folder.path(), &reading);
+        assert!(!reading.view.map.coverage.complete);
+        assert_eq!(
+            found
+                .checks
+                .iter()
+                .find(|c| c.id == "references")
+                .unwrap()
+                .status,
+            expected
+        );
+    }
+    assert!(
+        read(folder.path(), Some("notes.txt"), None)
+            .unwrap_err()
+            .invalid
+    );
+}
+#[test]
+fn an_unrelated_table_cannot_hide_a_change_in_the_cited_table() {
+    let f = fixture();
+    project(&f.root);
+    let paper = PAPER.replace(r"\end{document}", r"\begin{table}\caption{Placebo}\label{tab:other}\input{../output/placebo}\end{table}\end{document}");
+    write(&f.root, "paper/main.tex", &paper);
+    write(&f.root, "output/placebo.tex", &table("0.250"));
+    assert!(
+        !read(&f.root, None, Some(f.store.root_path()))
+            .unwrap()
+            .remembered
+    );
+    map::inspect(&f.store, &f.ws).unwrap();
+    write(&f.root, "output/t1.tex", &table("0.319"));
+    let reading = read(&f.root, None, Some(f.store.root_path())).unwrap();
+    assert!(reading
+        .view
+        .map
+        .numbers
+        .iter()
+        .any(|note| note.table == "output/t1.tex"
+            && note.status == "changed"
+            && note.now.as_deref() == Some("0.319")));
+    assert!(!reading
+        .view
+        .map
+        .numbers
+        .iter()
+        .any(|note| note.table == "output/placebo.tex" && note.status == "matches"));
+}
+#[test]
+fn explicit_coefficient_signs_survive_parsing_and_comparison() {
+    let folder = tempfile::tempdir().unwrap();
+    project(folder.path());
+    for sign in ["-", "−", "+"] {
+        write(
+            folder.path(),
+            "paper/main.tex",
+            &PAPER.replace("0.250", &format!("{sign}0.237")),
+        );
+        for cell in ["-0.237", "0.237"] {
+            write(folder.path(), "output/t1.tex", &table(cell));
+            let reading = read(folder.path(), None, None).unwrap();
+            let tied = reading
+                .view
+                .map
+                .numbers
+                .iter()
+                .any(|n| n.status == "matches" && n.value == format!("{sign}0.237"));
+            assert_eq!(tied, cell.starts_with('-') == (sign != "+"));
+        }
+    }
+}
+
+#[test]
+fn word_uses_the_document_limit_independently_of_the_edit_capture_limit() {
+    use std::io::Write;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("paper.docx");
+    let mut archive = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    archive.start_file("word/document.xml", stored).unwrap();
+    archive.write_all(br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Current manuscript</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+    archive
+        .start_file("word/media/illustration.bin", stored)
+        .unwrap();
+    std::io::copy(
+        &mut std::io::Read::take(std::io::repeat(0), 33 * 1024 * 1024),
+        &mut archive,
+    )
+    .unwrap();
+    archive.finish().unwrap();
+    let reading = read(folder.path(), Some("paper.docx"), None).unwrap();
+    assert_eq!(reading.view.map.paper.unwrap().root, "paper.docx");
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(129 * 1024 * 1024)
+        .unwrap();
+    let reading = read(folder.path(), None, None).unwrap();
+    assert!(!reading.view.map.coverage.complete);
+    assert!(reading
+        .view
+        .map
+        .coverage
+        .skipped
+        .iter()
+        .any(|s| s.path == "paper.docx" && s.reason.contains("128 MiB")));
+}

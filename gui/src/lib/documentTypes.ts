@@ -31,6 +31,7 @@ export const documentExtensions = [
   "md",
   "txt",
   "docx",
+  "pptx",
   "bib",
   "py",
   "r",

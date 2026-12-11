@@ -54,6 +54,7 @@ beforeEach(() => {
         return scripts.map((script) => ({
           id: `p:${script.path}`,
           name: script.path,
+          entrypoint: script.path,
           inputs: [script.path],
           testStatus: "passed",
           timeoutSeconds: 600,

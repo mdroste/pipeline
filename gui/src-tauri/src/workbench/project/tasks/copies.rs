@@ -169,6 +169,21 @@ pub(super) fn task_root_path(
     checkpoint_id: &str,
     checkpoint: &Checkpoint,
 ) -> WorkbenchResult<PathBuf> {
+    let pending: bool = store.connection()?.query_row("SELECT EXISTS(SELECT 1 FROM project_copy_updates WHERE workspace_id=?1 AND checkpoint_id=?2)", params![ws,checkpoint_id], |r| r.get(0)).map_err(err)?;
+    if pending {
+        return Err(WorkbenchError::conflict(
+            "This private copy has an interrupted update. Bring the edit up to date to resume it.",
+        ));
+    }
+    validated_task_root(store, ws, checkpoint_id, checkpoint)
+}
+
+pub(super) fn validated_task_root(
+    store: &Store,
+    ws: &str,
+    checkpoint_id: &str,
+    checkpoint: &Checkpoint,
+) -> WorkbenchResult<PathBuf> {
     let current = root(store, ws)?;
     if store::root_identity(&current)? != checkpoint.root_identity {
         return Err(WorkbenchError::conflict(

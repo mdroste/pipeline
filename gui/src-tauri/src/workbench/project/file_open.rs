@@ -12,7 +12,6 @@ use super::files::SafeRoot;
 use super::*;
 use crate::file_stream::{self, FileSource, OpenedSource, Presentation};
 use crate::workbench::store::RuntimeFileOwner;
-use std::io::{Seek, SeekFrom};
 use std::sync::Arc;
 
 pub(super) const TEXT_LIMIT: usize = 2 * 1024 * 1024;
@@ -376,43 +375,52 @@ fn open_scoped_file_at(
         .take(HEAD)
         .read_to_end(&mut head)
         .map_err(err)?;
-    file.seek(SeekFrom::Start(0)).map_err(err)?;
     let found = classify(&path, &head);
     let textual = textual_format(found, !allow_edit);
-    let whole = ((textual || found.kind == "pdf") && stat.size <= MAX_FILE)
-        .then(|| {
-            let mut bytes = Vec::with_capacity(stat.size as usize);
-            Read::by_ref(&mut file)
-                .take(MAX_FILE)
-                .read_to_end(&mut bytes)
-                .map_err(err)?;
-            Ok::<_, WorkbenchError>(bytes)
-        })
-        .transpose()?;
+    let hash_contents = (textual || found.kind == "pdf") && stat.size <= MAX_FILE;
+    let mut digest = Sha256::new();
+    let mut count = head.len() as u64;
+    if hash_contents {
+        digest.update(&head);
+    }
+    let mut sample = if textual { head } else { Vec::new() };
+    let read_limit = if hash_contents {
+        MAX_FILE + 1
+    } else if textual {
+        TEXT_LIMIT as u64
+    } else {
+        count
+    };
+    let mut remaining = file.take(read_limit.saturating_sub(count));
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let n = remaining.read(&mut buffer).map_err(err)?;
+        if n == 0 {
+            break;
+        }
+        count += n as u64;
+        if hash_contents {
+            digest.update(&buffer[..n]);
+        }
+        if textual && sample.len() < TEXT_LIMIT {
+            sample.extend_from_slice(&buffer[..n.min(TEXT_LIMIT - sample.len())]);
+        }
+    }
     if safe.stat(&path)?.as_ref().map(|entry| entry.stamp()) != Some(stat.stamp())
-        || whole
-            .as_ref()
-            .is_some_and(|bytes| bytes.len() as u64 != stat.size)
+        || (hash_contents && count != stat.size)
     {
         return Err(WorkbenchError::conflict(
             "File changed while opening; retry when synchronization finishes",
         ));
     }
-    let hash = whole.as_deref().map_or_else(|| stat.stamp(), hash);
+    let hash = if hash_contents {
+        format!("{:x}", digest.finalize())
+    } else {
+        stat.stamp()
+    };
     let (text, truncated, lossy, text_bytes) = if !textual {
         (None, false, false, None)
     } else {
-        let mut sample = Vec::new();
-        match &whole {
-            Some(bytes) => sample.extend_from_slice(&bytes[..bytes.len().min(TEXT_LIMIT)]),
-            None => {
-                file.seek(SeekFrom::Start(0)).map_err(err)?;
-                Read::by_ref(&mut file)
-                    .take(TEXT_LIMIT as u64)
-                    .read_to_end(&mut sample)
-                    .map_err(err)?;
-            }
-        }
         let truncated = stat.size > TEXT_LIMIT as u64;
         let covered = if truncated {
             utf8_prefix(&sample)
@@ -560,6 +568,21 @@ mod tests {
         assert_eq!(actual.hash, hash(source.as_bytes()));
         assert!(!actual.truncated);
         assert!(!actual.approximate_text);
+    }
+
+    #[test]
+    fn truncated_text_hashes_the_unshown_tail_and_preserves_the_utf8_boundary() {
+        let f = super::super::test_support::fixture();
+        let source = format!("{}étail", "a".repeat(TEXT_LIMIT - 1));
+        fs::write(f.root.join("paper.txt"), &source).unwrap();
+        let preview = open_scoped_file(f.root.clone(), "paper.txt".into(), true).unwrap();
+        assert_eq!(preview.hash, hash(source.as_bytes()));
+        assert_eq!(preview.text_bytes, Some(TEXT_LIMIT - 1));
+        assert_eq!(preview.text.as_deref(), Some(&source[..TEXT_LIMIT - 1]));
+        assert!(preview.truncated);
+        assert!(!preview.approximate_text);
+        assert!(!preview.editable);
+        file_stream::revoke(preview.stream_token.as_deref().unwrap());
     }
 
     #[test]

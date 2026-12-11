@@ -64,10 +64,10 @@ fn fresh_catalog_markers_preserve_complete_directory_bytes_and_are_idempotent() 
     // These isolated helpers only receive the temporary directory. Recording
     // every marker first also skips the legacy settings-retargeting branches.
     crate::pipeline_config::migrations::record_fresh_install_markers(root).unwrap();
-    migrate_builtin_catalog(root).unwrap();
+    migrate_builtin_catalog(root, &|_, _| Ok(false)).unwrap();
     assert_eq!(migration_directory_bytes(root), expected);
     crate::pipeline_config::migrations::record_fresh_install_markers(root).unwrap();
-    migrate_builtin_catalog(root).unwrap();
+    migrate_builtin_catalog(root, &|_, _| Ok(false)).unwrap();
     assert_eq!(migration_directory_bytes(root), expected);
 }
 
@@ -108,8 +108,8 @@ fn partial_catalog_migration_preserves_complete_custom_tree_and_is_idempotent() 
         b"runtime-expanded-auto-review-catalog\n".to_vec(),
     );
 
-    migrate_builtin_catalog(root).unwrap();
+    migrate_builtin_catalog(root, &|_, _| Ok(false)).unwrap();
     assert_eq!(migration_directory_bytes(root), expected);
-    migrate_builtin_catalog(root).unwrap();
+    migrate_builtin_catalog(root, &|_, _| Ok(false)).unwrap();
     assert_eq!(migration_directory_bytes(root), expected);
 }

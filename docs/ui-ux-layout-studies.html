@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pipeline · Interface studies</title>
+<style>
+  :root {
+    color-scheme: light;
+    --back: #efefed; --paper: #fff; --rail: #f7f7f6; --quiet: #f5f5f3;
+    --ink: #20211e; --sub: #565954; --line: #dddfd9; --control: #80847b;
+    --inverse: #252621; --on-inverse: #fff; --focus: #2655ae;
+    --selected: #eef1ec; --good: #216343; --warning: #83581a;
+    --shadow: 0 14px 42px -28px #373a34;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-synthesis: none;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --back: #111210; --paper: #1b1c1a; --rail: #222320; --quiet: #262724;
+    --ink: #edece9; --sub: #afafa8; --line: #3a3c36; --control: #82857c;
+    --inverse: #eeefea; --on-inverse: #191a18; --focus: #a6c1ff;
+    --selected: #2c302b; --good: #98d4ae; --warning: #e3bd82;
+    --shadow: 0 14px 42px -24px #000;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--back); color: var(--ink); font-size: 14px; line-height: 1.5; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible, [tabindex="0"]:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+  h1, h2, h3, p, figure { margin: 0; }
+  .sheet { max-width: 1496px; margin: 0 auto; padding: clamp(18px, 3.4vw, 52px); }
+  .study-heading { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: clamp(24px, 3.5vw, 39px); line-height: 1.12; letter-spacing: -.055em; font-weight: 650; }
+  .study-heading p, .intro, .muted { color: var(--sub); }
+  .intro { font-size: 14px; }
+  .controls { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; align-items: center; margin: 24px 0 14px; }
+  .tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); max-width: 100%; flex-wrap: wrap; }
+  .tabs button, .switches button { color: var(--sub); border: 0; background: transparent; padding: 7px 12px; border-radius: 6px; line-height: 1.35; }
+  .tabs [aria-selected="true"] { background: var(--inverse); color: var(--on-inverse); }
+  .switches { display: flex; gap: 8px; flex-wrap: wrap; }
+  .switches button { display: inline-flex; gap: 7px; align-items: center; border: 1px solid var(--control); color: var(--ink); }
+  .switches [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .symbol { display: inline-block; width: 17px; height: 17px; flex: none; vertical-align: -.19em; }
+  .stage { width: 100%; container: artboard / inline-size; margin: 0 auto; }
+  .stage.narrow { max-width: 540px; }
+  .window { display: grid; grid-template-columns: 168px minmax(0,1fr); min-height: 590px; border: 1px solid var(--line); border-radius: 13px; overflow: clip; background: var(--paper); box-shadow: var(--shadow); }
+  .rail { display: flex; flex-direction: column; gap: 4px; padding: 20px 12px 15px; background: var(--rail); border-right: 1px solid var(--line); }
+  .brand { margin: 0 8px 20px; font-size: 16px; font-weight: 700; letter-spacing: -.045em; }
+  .nav-label { display: flex; align-items: center; gap: 10px; padding: 7px 9px; font-size: 13px; color: var(--sub); border-radius: 5px; }
+  .nav-label.current { background: var(--selected); color: var(--ink); font-weight: 620; }
+  .rail-bottom { margin-top: auto; padding-top: 52px; }
+  .study { min-width: 0; padding: 30px clamp(20px,3.3vw,54px) 30px; }
+  .scope, .meta, .small, .state, .crumb { font-size: 12px; }
+  .scope, .crumb { color: var(--sub); margin-bottom: 9px; }
+  .crumb span { padding-inline: 5px; }
+  .study h2 { font-size: 24px; font-weight: 620; letter-spacing: -.05em; line-height: 1.12; margin: 0 0 25px; }
+  .study h3 { font-size: 15px; letter-spacing: -.018em; font-weight: 640; line-height: 1.4; }
+  .topline, .group-head, .line-item, .focus-top, .preview-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .topline { align-items: start; }
+  .topline .meta { color: var(--sub); white-space: nowrap; margin-top: 8px; }
+  .shelf { border-block: 1px solid var(--line); padding: 18px 0; }
+  .hero { margin: 0 0 24px; padding: 22px 24px; border: 1px solid var(--line); border-left: 3px solid var(--ink); border-radius: 4px 9px 9px 4px; background: var(--quiet); }
+  .hero h3 { font-size: 20px; margin: 4px 0 3px; font-weight: 620; letter-spacing: -.04em; }
+  .meta { color: var(--sub); }
+  .hero-detail { color: var(--sub); margin: 11px 0 15px; line-height: 1.55; }
+  .action, .outline, .tag { display: inline-flex; align-items: center; gap: 7px; border-radius: 5px; }
+  .action, .outline { min-height: 32px; padding: 6px 12px; font-size: 13px; font-weight: 560; }
+  .action { color: var(--on-inverse); background: var(--inverse); border: 1px solid var(--inverse); }
+  .outline { border: 1px solid var(--control); background: transparent; color: var(--ink); }
+  .text-action { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
+  .group-head { margin-bottom: 7px; }
+  .line-item { padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .line-item:last-child { border: 0; }
+  .line-item .leading { display: flex; align-items: center; gap: 12px; }
+  .leading .symbol { color: var(--sub); }
+  .line-item strong { font-size: 14px; font-weight: 570; }
+  .start-links { display: flex; flex-wrap: wrap; gap: 9px 18px; margin-top: 17px; align-items: center; }
+  .start-links .text-action { display: inline-flex; align-items: center; gap: 5px; }
+  .review-grid { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(200px,.85fr); gap: 26px; }
+  .group { border-top: 1px solid var(--line); padding: 13px 0; }
+  .file { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; display: flex; gap: 10px; align-items: center; background: var(--quiet); margin-top: 8px; }
+  .file strong, .design-name { display: block; font-size: 14px; font-weight: 590; }
+  .design-name { margin: 8px 0 1px; }
+  .field { border: 1px solid var(--control); border-radius: 6px; padding: 10px 12px; margin-top: 7px; min-height: 62px; }
+  .side-note { align-self: start; background: var(--quiet); padding: 16px; border-radius: 6px; }
+  .side-note h3 { margin-bottom: 8px; }
+  .side-note .text-action { display: inline-block; margin-top: 12px; }
+  .state { display: inline-flex; align-items: center; gap: 6px; }
+  .state.good { color: var(--good); }
+  .preview-footer { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 9px; }
+  .report-jumps { display: flex; align-items: center; gap: 22px; white-space: nowrap; font-size: 13px; color: var(--sub); border-bottom: 1px solid var(--line); margin: -11px 0 17px; }
+  .report-jumps span { padding: 7px 0; }
+  .report-jumps .active { border-bottom: 2px solid var(--ink); color: var(--ink); font-weight: 620; }
+  .triage { display: grid; grid-template-columns: minmax(170px,.93fr) minmax(0,1.3fr); gap: 22px; }
+  .list-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+  .finding-btn { display: block; width: 100%; text-align: left; padding: 10px 9px; border: 0; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; background: transparent; color: var(--ink); }
+  .finding-btn[aria-pressed="true"] { background: var(--selected); border-left-color: var(--ink); }
+  .finding-btn:hover, .tabs button:not([aria-selected="true"]):hover { background: var(--quiet); }
+  .finding-btn strong { display: block; font-size: 13px; font-weight: 580; }
+  .finding-btn .meta { display: block; margin-top: 2px; }
+  .finding-detail { min-width: 0; }
+  .finding-detail h3 { font-size: 21px; letter-spacing: -.035em; margin: 3px 0 6px; }
+  #detail-text { margin-bottom: 14px; }
+  .evidence { border-left: 2px solid var(--control); background: var(--quiet); padding: 10px 13px; margin: 13px 0; }
+  .evidence blockquote { margin: 6px 0 3px; line-height: 1.5; }
+  .decisions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 10px; }
+  .decisions button { min-height: 30px; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: 5px; padding: 4px 11px; font-size: 13px; }
+  .decisions button[aria-pressed="true"] { background: var(--inverse); color: var(--on-inverse); }
+  #back { display: none; }
+  #back:focus-visible { outline-offset: 1px; }
+  .caption { margin: 14px 3px 0; color: var(--sub); max-width: 87ch; }
+  .note { font-size: 12px; color: var(--sub); margin: 16px 3px 0; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  @container artboard (max-width: 900px) {
+    .window { grid-template-columns: 52px minmax(0,1fr); }
+    .rail { align-items: center; padding-inline: 5px; }
+    .brand { font-size: 0; margin-inline: 0; }
+    .brand::first-letter { font-size: 20px; }
+    .nav-label { padding: 8px; }
+    .nav-label span { display: none; }
+    .review-grid { gap: 15px; grid-template-columns: minmax(0,1.5fr) minmax(168px,.85fr); }
+  }
+  @container artboard (max-width: 660px) {
+    .window { display: block; min-height: 0; }
+    .rail { display: none; }
+    .study { padding: 20px 18px 24px; }
+    .hero { padding: 15px; }
+    .study h2 { font-size: 24px; margin-bottom: 17px; }
+    .topline, .preview-footer { flex-wrap: wrap; }
+    .topline .meta { margin: -8px 0 12px; }
+    .review-grid { grid-template-columns: 1fr; gap: 4px; }
+    .preview-footer { margin-top: 14px; }
+    .triage { grid-template-columns: 1fr; }
+    .finding-detail { display: none; }
+    .triage[data-pane="detail"] .finding-list { display: none; }
+    .triage[data-pane="detail"] .finding-detail { display: block; }
+    .report-jumps { gap: 14px; overflow: auto; margin-top: 0; }
+    #back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 11px; color: var(--ink); background: transparent; border: 0; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
+  }
+  @media (max-width: 520px) {
+    .sheet { padding: 15px 10px; }
+    .controls { gap: 10px; margin-top: 16px; }
+    .tabs button { padding: 7px 9px; }
+    .intro, .caption { font-size: 13px; }
+  }
+  @media (forced-colors: active) {
+    .finding-btn[aria-pressed="true"], .decisions button[aria-pressed="true"], .tabs [aria-selected="true"], .switches [aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
+  @media print {
+    html, html[data-theme="dark"] { color-scheme: light; --back: white; --paper: white; --quiet: #f4f4f4; --ink: #171717; --sub: #444; --line: #bbb; --control: #777; --selected: #eaeaea; --inverse: #222; --on-inverse: white; --good: #255637; --shadow: none; }
+    body { background: white; font-size: 10pt; }
+    .sheet { max-width: none; padding: 0; }
+    .stage, .stage.narrow { max-width: none; container-type: normal; }
+    .window { display: block; min-height: 0; overflow: visible; border: 0; border-radius: 0; }
+    .study-heading, .intro, .controls, .rail, .caption, .note, #back { display: none; }
+    .study, .study[hidden] { display: block !important; padding: 0; break-inside: avoid; }
+    .study + .study { break-before: page; }
+    .triage { display: grid; grid-template-columns: 35% 1fr; }
+    .triage .finding-list, .triage .finding-detail { display: block !important; }
+  }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="home-icon" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9H3zM9 20v-7h6v7"/></symbol>
+    <symbol id="folder-icon" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></symbol>
+    <symbol id="file-icon" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h6"/></symbol>
+    <symbol id="clock-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="sliders-icon" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m4 0h2"/><circle cx="12.5" cy="7" r="2.5"/><circle cx="17" cy="17" r="2"/></symbol>
+    <symbol id="pane-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></symbol>
+    <symbol id="moon-icon" viewBox="0 0 24 24"><path d="M18.8 14.8A9 9 0 0 1 9.2 5.2 8.2 8.2 0 1 0 18.8 14.8Z"/></symbol>
+    <symbol id="right-icon" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="check-icon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  </defs>
+</svg>
+<style>.symbol { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }</style>
+<main class="sheet">
+  <header>
+    <div class="study-heading"><h1>Pipeline interface studies</h1></div>
+    <p class="intro">Three proposed layouts for a fictional research project. Switch screens or change the viewing conditions.</p>
+  </header>
+  <div class="controls">
+    <div class="tabs" role="tablist" aria-label="Layout study">
+      <button role="tab" id="tab-home" aria-controls="home" aria-selected="true" tabindex="0">Home</button>
+      <button role="tab" id="tab-review" aria-controls="review" aria-selected="false" tabindex="-1">New review</button>
+      <button role="tab" id="tab-findings" aria-controls="findings" aria-selected="false" tabindex="-1">Findings</button>
+    </div>
+    <div class="switches" role="group" aria-label="Viewing conditions">
+      <button id="theme" type="button" aria-pressed="false"><svg aria-hidden="true" class="symbol"><use href="#moon-icon"/></svg>Dark mode</button>
+      <button id="width" type="button" aria-pressed="false"><svg aria-hidden="true" class="symbol"><use href="#pane-icon"/></svg>Narrow pane</button>
+    </div>
+  </div>
+  <figure>
+    <div class="stage" id="stage"><div class="window">
+      <div class="rail" aria-hidden="true">
+        <div class="brand">Pipeline</div>
+        <div class="nav-label current" data-nav="home"><svg class="symbol"><use href="#home-icon"/></svg><span>Home</span></div>
+        <div class="nav-label"><svg class="symbol"><use href="#folder-icon"/></svg><span>Projects</span></div>
+        <div class="nav-label" data-nav="reviews"><svg class="symbol"><use href="#file-icon"/></svg><span>Reviews</span></div>
+        <div class="nav-label"><svg class="symbol"><use href="#clock-icon"/></svg><span>Automations</span></div>
+        <div class="rail-bottom"><div class="nav-label"><svg class="symbol"><use href="#sliders-icon"/></svg><span>Settings</span></div></div>
+      </div>
+      <section id="home" class="study" role="tabpanel" aria-labelledby="tab-home" tabindex="0">
+        <div class="topline"><h2>Home</h2><span class="meta">Thursday, December 10</span></div>
+        <div class="hero">
+          <div class="meta">Continue working</div>
+          <h3>Local credit and firm investment</h3>
+          <div class="small">Paper review <span aria-hidden="true">·</span> Findings</div>
+          <p class="hero-detail" id="resume-summary">You reviewed 2 of 4 findings. Last opened: Standard error specification.</p>
+          <button type="button" class="action" id="resume">Resume findings <svg class="symbol" aria-hidden="true"><use href="#right-icon"/></svg></button>
+        </div>
+        <div class="group-head"><h3>Recent projects</h3><span class="text-action">All projects</span></div>
+        <div class="line-item"><div class="leading"><svg aria-hidden="true" class="symbol"><use href="#folder-icon"/></svg><strong>Local credit and firm investment</strong></div><span class="meta">Today</span></div>
+        <div class="line-item"><div class="leading"><svg aria-hidden="true" class="symbol"><use href="#folder-icon"/></svg><strong>Wage adjustment across regions</strong></div><span class="meta">Yesterday</span></div>
+        <div class="start-links"><span class="small muted">Start new</span><span class="text-action">Project</span><span class="text-action">Review</span><span class="text-action">Automation</span></div>
+      </section>
+      <section id="review" class="study" role="tabpanel" aria-labelledby="tab-review" tabindex="0" hidden>
+        <h2>New review</h2>
+        <div class="review-grid"><div>
+          <div class="group"><div class="group-head"><h3>Document</h3><span class="text-action">Change</span></div>
+            <div class="file"><svg aria-hidden="true" class="symbol"><use href="#file-icon"/></svg><div><strong>local-credit-draft.pdf</strong><div class="meta">Local credit and firm investment</div></div></div>
+          </div>
+          <div class="group"><div class="group-head"><h3>Review design</h3><span class="text-action">Choose design</span></div><span class="design-name">Full paper review</span><p class="meta">Checks methods, evidence and exposition.</p></div>
+          <div class="group"><div class="group-head"><h3>Focus</h3><span class="meta">Optional</span></div><div class="field">Check the event-study specification and the interpretation of Table 3.</div></div>
+        </div><div class="side-note"><h3>Model team</h3><span class="state good"><svg aria-hidden="true" class="symbol"><use href="#check-icon"/></svg>Ready</span><p class="small" style="margin-top:9px">OpenAI · Review connection</p><p class="meta">Review defaults</p><span class="text-action">Edit model team</span></div></div>
+        <div class="preview-footer"><span class="meta">Confirm recipients and estimated usage in the preview.</span><span class="action">Preview review <svg class="symbol" aria-hidden="true"><use href="#right-icon"/></svg></span></div>
+      </section>
+      <section id="findings" class="study" role="tabpanel" aria-labelledby="tab-findings" tabindex="0" hidden>
+        <div class="crumb">Reviews <span aria-hidden="true">/</span> Local credit and firm investment</div>
+        <h2>Review findings</h2>
+        <div class="report-jumps" aria-hidden="true"><span>Report</span><span class="active">Findings</span><span>Sources</span><span>Details</span></div>
+        <div class="triage" id="triage" data-pane="list">
+          <div class="finding-list">
+            <div class="list-heading"><h3>Findings</h3><span class="meta" id="count"></span></div>
+            <div id="finding-list" role="group" aria-label="Choose a finding"></div>
+          </div>
+          <div class="finding-detail">
+            <button id="back" type="button">← Back to findings</button>
+            <div class="meta" id="detail-meta"></div>
+            <h3 id="detail-title" tabindex="-1"></h3>
+            <p id="detail-text"></p>
+            <div class="evidence"><div class="meta" id="source-meta"></div><blockquote id="source-text"></blockquote></div>
+            <div class="small">Decision</div>
+            <div class="decisions" role="group" aria-label="Decision for the selected finding">
+              <button type="button" data-decision="Accepted" aria-pressed="false">Accept</button>
+              <button type="button" data-decision="Rejected" aria-pressed="false">Reject</button>
+              <button type="button" data-decision="Done" aria-pressed="false">Done</button>
+            </div>
+            <div class="visually-hidden" role="status" id="feedback"></div>
+          </div>
+        </div>
+      </section>
+    </div></div>
+    <figcaption class="caption" id="caption"></figcaption>
+  </figure>
+</main>
+<script>
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  const stage = document.getElementById('stage');
+  const triage = document.getElementById('triage');
+  const caption = document.getElementById('caption');
+  const captions = {
+    home: 'The returning researcher can resume the last finding in one step. Recent projects and creation commands share a quieter second tier.',
+    review: 'Document, design and focus define the review. A compact model summary keeps the setup editable and leaves usage confirmation to the preview.',
+    findings: 'Select a finding and try a decision. Its source stays beside the recommendation in a wide pane. A narrow pane opens the detail and offers a return to the same row.'
+  };
+  const findings = [
+    { title: 'Definition of the treatment window', level: 'Medium', decision: 'Accepted', body: 'Use the same post-treatment window in the methods and table notes.', source: 'Methods · p. 7', quote: 'The outcome is measured over the next four quarters.' },
+    { title: 'Missing units in Table 2', level: 'Low', decision: 'Done', body: 'State the units of investment in the column heading so coefficients can be interpreted directly.', source: 'Table 2 · p. 12', quote: 'Dependent variable: change in investment.' },
+    { title: 'Standard error specification', level: 'High', decision: '', body: 'The methods describe clustering by firm. Table 3 describes clustering by county. Identify the clustering level used for the reported intervals.', source: 'Table 3, note · p. 14', quote: 'Standard errors are clustered at the county level.' },
+    { title: 'Interpretation of the pretrend test', level: 'Medium', decision: '', body: 'Report the confidence interval for the pre-period estimate alongside the test result.', source: 'Results · p. 17', quote: 'The pre-period coefficient is statistically insignificant.' }
+  ];
+  let selectedIndex = 2;
+  const buttons = Array.from(document.querySelectorAll('[data-decision]'));
+  const findingList = document.getElementById('finding-list');
+  const back = document.getElementById('back');
+  function showStudy(tab) {
+    const id = tab.getAttribute('aria-controls');
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.setAttribute('aria-selected', String(active));
+      item.tabIndex = active ? 0 : -1;
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+    });
+    document.querySelectorAll('[data-nav]').forEach((entry) => {
+      entry.classList.toggle('current', entry.dataset.nav === (id === 'home' ? 'home' : 'reviews'));
+    });
+    caption.textContent = captions[id];
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => showStudy(tab));
+    tab.addEventListener('keydown', (event) => {
+      let next;
+      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = tabs.length - 1;
+      if (next === undefined) return;
+      event.preventDefault();
+      showStudy(tabs[next]);
+      tabs[next].focus();
+    });
+  });
+  const theme = document.getElementById('theme');
+  theme.addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme !== 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    theme.setAttribute('aria-pressed', String(dark));
+  });
+  const width = document.getElementById('width');
+  width.addEventListener('click', () => {
+    const narrow = stage.classList.toggle('narrow');
+    width.setAttribute('aria-pressed', String(narrow));
+    if (narrow) triage.dataset.pane = 'list';
+  });
+  function updateDetail() {
+    const selected = findings[selectedIndex];
+    document.getElementById('detail-title').textContent = selected.title;
+    document.getElementById('detail-meta').textContent = selected.level + ' severity';
+    document.getElementById('detail-text').textContent = selected.body;
+    document.getElementById('source-meta').textContent = 'Source · ' + selected.source;
+    document.getElementById('source-text').textContent = '“' + selected.quote + '”';
+    const reviewed = findings.filter((item) => item.decision).length;
+    document.getElementById('count').textContent = reviewed + ' of ' + findings.length + ' reviewed';
+    document.getElementById('resume-summary').textContent = 'You reviewed ' + reviewed + ' of ' + findings.length + ' findings. Last opened: ' + selected.title + '.';
+    buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.decision === selected.decision)));
+    Array.from(findingList.children).forEach((button, index) => {
+      const entry = findings[index];
+      button.setAttribute('aria-pressed', String(index === selectedIndex));
+      button.lastElementChild.textContent = entry.level + ' · ' + (entry.decision || 'Unreviewed');
+    });
+  }
+  findings.forEach((item, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'finding-btn';
+    const label = document.createElement('strong');
+    label.textContent = item.title;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    button.append(label, meta);
+    button.addEventListener('click', () => {
+      selectedIndex = index;
+      triage.dataset.pane = 'detail';
+      updateDetail();
+      if (getComputedStyle(back).display !== 'none') document.getElementById('detail-title').focus();
+    });
+    findingList.append(button);
+  });
+  buttons.forEach((button) => button.addEventListener('click', () => {
+    const item = findings[selectedIndex];
+    item.decision = item.decision === button.dataset.decision ? '' : button.dataset.decision;
+    updateDetail();
+    document.getElementById('feedback').textContent = item.title + ': ' + (item.decision || 'Unreviewed') + '.';
+  }));
+  back.addEventListener('click', () => {
+    triage.dataset.pane = 'list';
+    findingList.children[selectedIndex].focus();
+  });
+  document.getElementById('resume').addEventListener('click', () => {
+    showStudy(document.getElementById('tab-findings'));
+    triage.dataset.pane = 'detail';
+    document.getElementById('detail-title').focus();
+  });
+  updateDetail();
+  showStudy(tabs[0]);
+</script>
+</body>
+</html>

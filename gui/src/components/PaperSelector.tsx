@@ -147,9 +147,10 @@ export default function PaperSelector({
       return;
     }
     const files = paths.filter(isDocumentPath);
+    const skipped = paths.filter((path) => !isDocumentPath(path));
     if (files.length === 0) {
       setPickerError(
-        "Only PDF, LaTeX, Word, and PowerPoint files can be dropped here. To use a folder, choose it with the folder button.",
+        `Only PDF, LaTeX, Word, and PowerPoint files can be dropped here. To use a folder, choose it with the folder button. Skipped: ${skipped.join(", ")}`,
       );
       return;
     }
@@ -158,6 +159,10 @@ export default function PaperSelector({
       interpretation: files.length > 1 ? "batch" : "document",
       selectionKind: "file",
     });
+    if (skipped.length)
+      setPickerError(
+        `Skipped ${skipped.length} unsupported ${skipped.length === 1 ? "file" : "files"}: ${skipped.join(", ")}`,
+      );
   };
   const rootRef = useRef<HTMLDivElement>(null);
   const dropRef = useRef(receiveDrop);
@@ -245,6 +250,18 @@ export default function PaperSelector({
                 ? selectedPath
                 : `Batch · ${selection?.paths.length} independent reviews`}
             </p>
+            {selection && selection.paths.length > 1 && (
+              <details>
+                <summary>Selected files</summary>
+                <ul>
+                  {selection.paths.map((path) => (
+                    <li key={path} className="break-all">
+                      {path}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="flex gap-2 text-xs">
               <button
                 type="button"

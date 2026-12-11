@@ -128,7 +128,7 @@ fn apply_incoming(
 
 /// Uses the folder's current spelling, so a case-only rename keeps syncing.
 fn library_root(connection: &Connection, config: &mut Config) -> WorkbenchResult<PathBuf> {
-    let root = transport::available(Path::new(&config.folder))?;
+    let root = super::identity::verified_root(connection, Path::new(&config.folder))?;
     let spelled = root.to_string_lossy().into_owned();
     if spelled != config.folder {
         connection
@@ -481,7 +481,7 @@ fn publish_outbox(
             .filter(|id| !present.contains(id)),
     );
     if !outbox.is_empty() {
-        transport::available(root)?;
+        super::identity::verified_root(connection, root)?;
     }
     let mut published = 0;
     for id in outbox {

@@ -43,6 +43,7 @@ beforeEach(() => {
         return sample.map.scripts.map((script) => ({
           id: `p:${script.path}`,
           name: script.path,
+          entrypoint: script.path,
           inputs: [script.path],
           testStatus: "passed",
           timeoutSeconds: 600,
@@ -432,4 +433,29 @@ it("saves an edited session note only when asked", async () => {
       paperId: null,
     }),
   });
+});
+
+it("leaves another open dialog in control of project shortcuts", () => {
+  render(
+    <>
+      <div role="dialog" aria-modal="true">
+        <input aria-label="Dialog field" />
+      </div>
+      <ProjectAsk
+        workspaceId="w1"
+        root="C:/paper"
+        stamp={1}
+        applications={[]}
+        active
+        onConversation={vi.fn()}
+        onOpen={vi.fn()}
+        reportError={vi.fn()}
+      />
+    </>,
+  );
+  fireEvent.keyDown(screen.getByLabelText("Dialog field"), {
+    key: "j",
+    metaKey: true,
+  });
+  expect(screen.queryByLabelText("Question")).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { preloadReviewSetup } from "./reviewPreload";
 import {
   useEffect,
   useLayoutEffect,
@@ -267,6 +268,8 @@ export default function NavRail({
     <>
       <NavChild
         label="New review"
+        onFocus={preloadReviewSetup}
+        onPointerEnter={preloadReviewSetup}
         current={activePage === "main" && !hasCurrentRun}
         onClick={pick(onNewRun)}
         title={

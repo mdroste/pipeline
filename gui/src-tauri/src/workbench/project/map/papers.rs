@@ -30,6 +30,10 @@ fn kind(path: &str) -> Option<Kind> {
     }
 }
 
+pub(crate) fn supported_paper_root(path: &str) -> bool {
+    kind(path).is_some()
+}
+
 pub(super) fn read(
     folder: &Folder<'_>,
     bytes: Option<Bytes<'_>>,

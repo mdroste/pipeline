@@ -20,6 +20,7 @@ struct Written {
     number: Number,
     /// Followed by a percent sign or the word, so it may be a cell times 100.
     percent: bool,
+    decrease: bool,
     /// How many digits carry information: `0.03` has one, `4.1` has two.
     significant: usize,
 }
@@ -42,7 +43,7 @@ const COMMON: &[&str] = &[
 
 fn written(document: &Document) -> Vec<Written> {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
-    let pattern = regex(&PATTERN, r"\d[\d,]*(?:\.\d+)?");
+    let pattern = regex(&PATTERN, r"[+−-]?\d[\d,]*(?:\.\d+)?");
     let text = document.flat.text.as_str();
     let bytes = text.as_bytes();
     let mut found = Vec::new();
@@ -68,7 +69,7 @@ fn written(document: &Document) -> Vec<Written> {
             if whole {
                 // Small counts match cells by chance, and a year is a year.
                 let year = !word.contains(',') && (1800.0..=2100.0).contains(&number.value);
-                if number.value < 1000.0 || year {
+                if number.value.abs() < 1000.0 || year {
                     continue;
                 }
             }
@@ -82,7 +83,22 @@ fn written(document: &Document) -> Vec<Written> {
                 .bytes()
                 .filter(u8::is_ascii_digit)
                 .count();
+            // An unsigned amount following "lowers ... by" states the magnitude
+            // of a decrease. Keep that direction only within the same sentence.
+            static DECREASE: OnceLock<Regex> = OnceLock::new();
+            let cut = start.saturating_sub(180).max(from);
+            let cut = (cut..=start)
+                .find(|&at| text.is_char_boundary(at))
+                .unwrap_or(start);
+            let preceding = &text[cut..start];
+            let clause = preceding
+                .rsplit_once("\n\n")
+                .map_or(preceding, |(_, tail)| tail);
+            let clause = clause.rsplit_once(". ").map_or(clause, |(_, tail)| tail);
+            let decrease = !word.starts_with(['-', '−', '+'])
+                && regex(&DECREASE, r"(?is)\b(?:lowers?|lowered|reduces?|reduced|decreases?|decreased|falls?|fell|declines?|declined|drops?|dropped)\b[^.!?;]{0,65}\bby\s+(?:\d[\d.,]*[^.!?;]{0,60}\b(?:against|versus)\s+)?$").is_match(clause);
             found.push(Written {
+                decrease,
                 at: start,
                 text: word.to_owned(),
                 number,
@@ -110,10 +126,21 @@ fn same(written: &Written, cell: &Number) -> bool {
         let half = 0.5 * 10f64.powi(-(decimals as i32));
         (cell.value - value).abs() <= half * (1.0 + 1e-9) + 1e-12
     };
-    close(written.number.value, written.number.decimals)
+    let value = if written.decrease {
+        -written.number.value
+    } else {
+        written.number.value
+    };
+    if cell.value != 0.0
+        && value != 0.0
+        && cell.value.is_sign_negative() != value.is_sign_negative()
+    {
+        return false;
+    }
+    close(value, written.number.decimals)
         // `4.1 percent` from a cell of `0.041`.
         || (written.percent
-            && close(written.number.value / 100.0, written.number.decimals + 2))
+            && close(value / 100.0, written.number.decimals + 2))
 }
 
 fn cells<'a>(table: &'a str, grid: &'a Grid) -> Vec<Cell<'a>> {
@@ -235,35 +262,6 @@ pub(super) fn notes(
     // LaTeX writes `\ref{label}` and Quarto `@label`; a Word paragraph is one
     // line, and names the table by its number.
     let format = document.format;
-    let cited = |written: &Written, table: &str| {
-        let Some(exhibit) = owner.get(table) else {
-            return false;
-        };
-        let around = paragraph(text, written.at);
-        match format {
-            Format::Tex => exhibit
-                .label
-                .as_deref()
-                .is_some_and(|label| around.contains(&format!("{{{label}}}"))),
-            Format::Markdown => exhibit.label.as_deref().is_some_and(|label| {
-                around.contains(&format!("@{label}")) || around.contains(&format!("{{{label}}}"))
-            }),
-            Format::Word => {
-                let line = tex::line_at(text, written.at);
-                exhibit.number.as_deref().is_some_and(|number| {
-                    named(
-                        line,
-                        if exhibit.kind == "figure" {
-                            "Figure"
-                        } else {
-                            "Table"
-                        },
-                        number,
-                    )
-                })
-            }
-        }
-    };
     let beside = |written: &Written, table: &str| {
         let section = document.section_at(written.at);
         section.is_some()
@@ -299,10 +297,60 @@ pub(super) fn notes(
         })
     };
 
+    let cited_tables: Vec<HashSet<&str>> = numbers
+        .iter()
+        .map(|written| {
+            let around = if format == Format::Word {
+                tex::line_at(text, written.at)
+            } else {
+                paragraph(text, written.at)
+            };
+            let mut labels = HashSet::new();
+            if format != Format::Word {
+                for found in super::paper::reference().captures_iter(around) {
+                    let names = found.get(2).or(found.get(3)).expect("reference labels");
+                    labels.extend(names.as_str().split(',').map(str::trim));
+                }
+                if format == Format::Markdown {
+                    for found in super::markdown::quarto_reference().captures_iter(around) {
+                        let name = found.get(1).or(found.get(2)).expect("reference label");
+                        labels.insert(name.as_str().trim_end_matches(['.', ':', '-']));
+                    }
+                }
+            }
+            owner
+                .iter()
+                .filter_map(|(&table, exhibit)| {
+                    let cited = if format == Format::Word {
+                        exhibit.number.as_deref().is_some_and(|number| {
+                            named(
+                                around,
+                                if exhibit.kind == "figure" {
+                                    "Figure"
+                                } else {
+                                    "Table"
+                                },
+                                number,
+                            )
+                        })
+                    } else {
+                        exhibit
+                            .label
+                            .as_deref()
+                            .is_some_and(|label| labels.contains(label))
+                    };
+                    cited.then_some(table)
+                })
+                .collect()
+        })
+        .collect();
     for (index, written) in numbers.iter().enumerate() {
+        let scope = &cited_tables[index];
         let hits: Vec<&Cell<'_>> = all
             .iter()
-            .filter(|cell| same(written, &cell.number))
+            .filter(|cell| {
+                (scope.is_empty() || scope.contains(cell.table)) && same(written, &cell.number)
+            })
             .collect();
         if hits.is_empty() {
             continue;
@@ -321,7 +369,7 @@ pub(super) fn notes(
                         _ => None,
                     }
                 };
-                pick(&|table| cited(written, table))
+                pick(&|table| scope.contains(table))
                     .or_else(|| pick(&|table| beside(written, table)))
             }
         };
@@ -329,7 +377,7 @@ pub(super) fn notes(
             continue;
         };
         // One digit of information matches too much to say where it is from.
-        if written.significant < 2 && !cited(written, table) {
+        if written.significant < 2 && !scope.contains(table) {
             continue;
         }
         if notes.len() < 300 {
@@ -365,13 +413,14 @@ pub(super) fn notes(
                     continue;
                 }
                 for (index, written) in numbers.iter().enumerate() {
-                    if tied.contains(&index)
+                    if (!cited_tables[index].is_empty() && !cited_tables[index].contains(table))
+                        || tied.contains(&index)
                         || reported.contains(&index)
                         || !same(written, &old.number)
                     {
                         continue;
                     }
-                    let near = cited(written, table) || beside(written, table);
+                    let near = cited_tables[index].contains(table) || beside(written, table);
                     if !(near || written.significant >= 3) || changed >= 100 {
                         continue;
                     }

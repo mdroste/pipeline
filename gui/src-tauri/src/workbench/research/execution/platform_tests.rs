@@ -11,6 +11,7 @@ use std::{path::PathBuf, process::Command};
 
 fn profile(cwd: &Path, argv: Vec<String>, environment: Value) -> ExecutionProfile {
     ExecutionProfile {
+        entrypoint: None,
         id: "test-profile".into(),
         workspace_id: "test-workspace".into(),
         name: "Test".into(),

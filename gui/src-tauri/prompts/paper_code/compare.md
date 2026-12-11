@@ -20,7 +20,7 @@ Compare what the paper says about this table or figure with what the code does i
 Report a finding only when the paper states something specific and the code does something different. Quote both sides in `evidence`:
 
 - the paper, as `document` evidence: the `page` or `node_id` where the paper says it, and a `quote` copied exactly from the paper's readable text, as short as still makes the point;
-- the code, as `source` evidence: `source_path` relative to the code folder, `line_start` (and `line_end` for a block), and a `quote` copied exactly from those lines.
+- the code, as `source` evidence: `source_input` set to `code`, `source_path` relative to the code folder, `line_start` (and `line_end` for a block), and a `quote` copied exactly from those lines.
 
 In `problem`, say what the paper says and what the code does, in plain words. In `consequence`, say what a reader would get wrong. In `recommended_action`, say what to change, in the paper or in the code; do not decide which one is right. Set `category` to the area. Use severity "high" when the difference changes what an estimate means (another sample, estimator, or clustering), "medium" for a control, weight, or definition that differs, and "low" for a description that is incomplete rather than wrong. Name the table or figure in `title`.
 

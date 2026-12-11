@@ -101,19 +101,6 @@ fn readable(project: &map::ProjectMap) -> bool {
         })
 }
 
-/// Whether two files hold the same bytes, or the same text with other line
-/// endings.
-fn same_file(a: Option<Vec<u8>>, b: &Option<Vec<u8>>) -> bool {
-    let (Some(a), Some(b)) = (a, b) else {
-        return false;
-    };
-    if a == *b {
-        return true;
-    }
-    let plain = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-    plain(&a).trim() == plain(b).trim()
-}
-
 /// Where the paper's source was read from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Found {
@@ -156,20 +143,26 @@ fn place_paper(paper: &Path, code: &Path, tree: &mut Tree) -> (Found, Option<Str
         if !SOURCE_FILE_TYPES.contains(&extension(&name).as_str()) {
             return (Found::None, None, String::new());
         }
-        own.add_file(paper, &name);
         Some(name)
     };
     let Some(root) = root else {
         return (Found::None, None, String::new());
     };
-    let bytes = own.raw(&root);
-    let name = root.rsplit('/').next().unwrap_or(&root);
-    if let Some(inside) = tree
-        .named(name)
-        .into_iter()
-        .find(|candidate| same_file(tree.raw(candidate), &bytes))
-    {
-        return (Found::InCode, Some(inside), String::new());
+    if let (Ok(selected), Ok(package)) = (
+        if paper.is_dir() {
+            paper.join(&root)
+        } else {
+            paper.to_owned()
+        }
+        .canonicalize(),
+        code.canonicalize(),
+    ) {
+        if let Ok(inside) = selected.strip_prefix(package) {
+            let inside = inside.to_string_lossy().replace('\\', "/");
+            if tree.contains(&inside) {
+                return (Found::InCode, Some(inside), String::new());
+            }
+        }
     }
     let mut prefix = "paper-source/".to_owned();
     let mut copy = 2;

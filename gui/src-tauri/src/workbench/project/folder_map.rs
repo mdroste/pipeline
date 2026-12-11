@@ -152,9 +152,29 @@ pub fn read(
                 })
         })
         .transpose()?;
+    if main
+        .as_deref()
+        .is_some_and(|path| !map::supported_paper_root(path))
+    {
+        return Err(FolderError {
+            invalid: true,
+            message: "Choose a TeX, Quarto, R Markdown, or Word manuscript for --root".into(),
+        });
+    }
+    let selected = main.clone();
     let kept = store.and_then(|store| kept(store, root));
-    let remembered = kept.is_some();
+    let attached = kept.is_some();
     let kept = kept.unwrap_or_default();
+    let histories: Vec<_> = kept
+        .tables
+        .iter()
+        .filter(|(_, grids)| {
+            grids
+                .iter()
+                .any(|g| g.rows.iter().any(|r| !r.cells.is_empty()))
+        })
+        .map(|(path, _)| path.clone())
+        .collect();
     let read = map::read_listing(
         root,
         &listing,
@@ -167,7 +187,21 @@ pub fn read(
         },
     )
     .map_err(failed)?;
+    let remembered = histories.iter().any(|path| read.grids.contains_key(path));
     let mut view = read.view;
+    if let Some(selected) = selected {
+        if view
+            .map
+            .paper
+            .as_ref()
+            .is_none_or(|paper| paper.root != selected || paper.files.is_empty())
+        {
+            return Err(FolderError {
+                invalid: true,
+                message: format!("Could not read the selected manuscript {selected}"),
+            });
+        }
+    }
     let mut notes = Vec::new();
     match read.git {
         GitTimes::Unread => notes.push(
@@ -179,9 +213,9 @@ pub fn read(
         GitTimes::NotAsked | GitTimes::Read { shallow: false } => {}
     }
     if view.map.paper.is_some() && !remembered {
-        notes.push(
-            "Numbers in the text were not checked. That check compares each table with the earlier versions a project in the app keeps, and no project on this computer was found for this folder.",
-        );
+        notes.push(if attached { "Numbers in the text were not checked against earlier tables. This project has no usable saved table readings." } else {
+            "Numbers in the text were not checked. That check compares each table with the earlier versions a project in the app keeps, and no project on this computer was found for this folder."
+        });
     }
     view.map
         .coverage

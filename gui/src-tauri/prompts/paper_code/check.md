@@ -1,6 +1,6 @@
 # Check Each Finding Against the Paper and the Code
 
-Check every combined finding against the paper and the code folder before it is reported. The code folder is the named input "code"; each `source_path` is relative to it.
+Check every combined finding against the paper and the code folder before it is reported. The code folder is the named input "code"; each `source_path` is relative to it. Set `source_input` to `code` on source evidence.
 
 COMBINED FINDINGS:
 {step:combine}

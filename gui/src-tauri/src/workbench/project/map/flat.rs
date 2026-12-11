@@ -282,6 +282,8 @@ pub(super) fn flatten(
 
 impl Flattener<'_> {
     fn skip(&mut self, path: &str, reason: &str) {
+        self.flat.unresolved += 1;
+        self.coverage.complete = false;
         if self.coverage.skipped.len() < 50 {
             self.coverage.skipped.push(Skipped {
                 path: path.to_owned(),
@@ -291,10 +293,11 @@ impl Flattener<'_> {
     }
 
     fn expand(&mut self, path: &str) {
-        if self.stack.len() >= 10 || self.stack.iter().any(|open| open == path) {
+        if self.stack.iter().any(|open| open == path) {
             return;
         }
-        if self.read >= MAX_TEX_FILES {
+        if self.stack.len() >= 10 || self.read >= MAX_TEX_FILES {
+            self.flat.unresolved += 1;
             self.coverage.complete = false;
             return;
         }
@@ -357,7 +360,7 @@ impl Flattener<'_> {
                 self.flat.resolve(self.index, &target, &from, &[], &["tex"])
             };
             let Some((resolved, exists)) = resolved else {
-                self.flat.unresolved += 1;
+                self.skip(&target, "Included source could not be resolved");
                 continue;
             };
             self.flat.includes.push(Include {
@@ -372,7 +375,7 @@ impl Flattener<'_> {
                 self.expand(&resolved);
                 self.flat.text.push('\n');
             } else {
-                self.flat.unresolved += 1;
+                self.skip(&resolved, "Included source is missing");
             }
         }
         self.push(file, &raw, &text, cursor, text.len(), line);

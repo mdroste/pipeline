@@ -285,7 +285,9 @@ fn choose(
             .then(b.size.cmp(&a.size))
             .then(a.path.cmp(&b.path))
     });
-    let root = named.or_else(|| papers.first().map(|paper| paper.path.clone()))?;
+    let root = named
+        .filter(|path| matches!(paths::extension(path).as_str(), "tex" | "ltx"))
+        .or_else(|| papers.first().map(|paper| paper.path.clone()))?;
     let others = papers
         .iter()
         .map(|paper| paper.path.clone())

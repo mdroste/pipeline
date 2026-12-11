@@ -170,6 +170,22 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/032_sync_metadata_indexes.sql"),
         "Failed to index Dropbox synchronization metadata",
     ),
+    (
+        include_str!("../migrations/033_sync_library_identity.sql"),
+        "Failed to bind Dropbox sync to its library",
+    ),
+    (
+        include_str!("../migrations/034_active_activity_indexes.sql"),
+        "Failed to index active research activity",
+    ),
+    (
+        include_str!("../migrations/035_private_copy_updates.sql"),
+        "Failed to add recovery for private edit updates",
+    ),
+    (
+        include_str!("../migrations/036_powerpoint_revisions.sql"),
+        "Failed to enable PowerPoint revisions",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

@@ -269,3 +269,23 @@ it("reports local preference write failures without applying the change", async 
   expect(select).toHaveValue("100");
   write.mockRestore();
 });
+
+it("reports an unacknowledged API key change in the credential row and retries it", async () => {
+  const standard = mocks.invoke.getMockImplementation()!;
+  let fail = true;
+  mocks.invoke.mockImplementation(async (name, args) => {
+    if (name === "save_settings" && fail) throw new Error("disk full");
+    return standard(name, args);
+  });
+  const user = userEvent.setup();
+  view({ initialSection: "providers" });
+  await user.type(await screen.findByLabelText("Local API Key"), "fixture-key");
+  await user.click(screen.getByRole("button", { name: "Save Local API Key" }));
+  expect(
+    await screen.findByText("API key change could not be saved"),
+  ).toBeVisible();
+  expect(screen.queryByText("API key saved · encrypted")).toBeNull();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Retry key change" }));
+  expect(await screen.findByText("API key saved · encrypted")).toBeVisible();
+});

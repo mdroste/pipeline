@@ -69,6 +69,7 @@ export function NoteCard({
       }),
     );
   const startEdit = () => {
+    if (editing) return;
     setExpanded(true);
     setBody(note.body);
     setEditing(true);
@@ -164,6 +165,7 @@ export function NoteCard({
                 <textarea
                   className={`${input} mt-2`}
                   rows={4}
+                  disabled={saving}
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
                   autoFocus
@@ -204,13 +206,15 @@ export function NoteCard({
           )}
           {note.state === "accepted" && (
             <div className={`flex flex-wrap gap-4 ${muted}`}>
-              <button
-                type="button"
-                className="underline underline-offset-2"
-                onClick={startEdit}
-              >
-                Edit note
-              </button>
+              {!editing && (
+                <button
+                  type="button"
+                  className="underline underline-offset-2"
+                  onClick={startEdit}
+                >
+                  Edit note
+                </button>
+              )}
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"

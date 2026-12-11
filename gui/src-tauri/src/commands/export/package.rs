@@ -219,6 +219,7 @@ fn custom_artifact_selected(
         || artifact.group == "pages"
         || artifact.group == "figures"
         || path.starts_with("context/source-evidence/")
+        || path.starts_with("context/named-source-evidence/")
         || path == crate::runs::DOCUMENT_TEXT_PATH
         || is_source_derived(path)
     {

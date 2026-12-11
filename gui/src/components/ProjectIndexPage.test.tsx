@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { open } from "@tauri-apps/plugin-dialog";
 import ProjectIndexPage from "./ProjectIndexPage";
 import type { ProjectIndexItem } from "../lib/projectIndex";
 
@@ -192,4 +193,26 @@ it("offers an explicit overview", async () => {
   expect(
     invoke.mock.calls.every(([name]) => name === "workbench_project_index"),
   ).toBe(true);
+});
+
+it("opens the registered project by folder without creating a record", async () => {
+  vi.mocked(open).mockResolvedValue("/papers/networks");
+  invoke.mockImplementation(async (command) =>
+    command === "workbench_workspace_for_folder"
+      ? { ...project, archivedAt: null }
+      : [project],
+  );
+  const onOpenProject = vi.fn().mockResolvedValue(undefined);
+  render(
+    <ProjectIndexPage
+      onOpenProject={onOpenProject}
+      onNewConversation={vi.fn()}
+      onResumeConversation={vi.fn()}
+    />,
+  );
+  await userEvent
+    .setup()
+    .click(await screen.findByRole("button", { name: "Open folder" }));
+  expect(onOpenProject).toHaveBeenCalledWith(project.id, "files");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

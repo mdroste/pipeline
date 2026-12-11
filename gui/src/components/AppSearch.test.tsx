@@ -603,3 +603,18 @@ it("opens with recent work and compact coverage, without borrowing project tools
   expect(coverage).not.toHaveAttribute("open");
   expect(screen.queryByText(/Enter at least 2 characters/)).toBeNull();
 });
+
+it("finds tool destinations in older projects from global search", async () => {
+  mocks.listWorkspaces.mockResolvedValue({
+    workspaces: [
+      { id: "alpha", name: "First project", updatedAt: "2026-10-01" },
+      { id: "beta", name: "Second project", updatedAt: "2026-10-02" },
+    ],
+  });
+  render(<AppSearch {...props()} />);
+  await screen.findByRole("option", { name: /Second project/ });
+  await search("responses First");
+  expect(
+    await screen.findByRole("option", { name: /Responses · First project/ }),
+  ).toBeVisible();
+});

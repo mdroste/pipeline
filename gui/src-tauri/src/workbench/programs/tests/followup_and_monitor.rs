@@ -548,7 +548,10 @@ fn an_unreadable_check_is_turned_off_once_and_leaves_the_due_set() {
     assert_eq!(list["checks"][0]["lastOutcome"]["status"], "failed");
     assert_eq!(list["attention"].as_array().unwrap().len(), 1);
     // A paused check's changes are not counted in Activity.
-    assert_eq!(monitors::open_attention(&f.store).unwrap(), 0);
+    assert_eq!(
+        monitors::open_attention(&f.store.connection().unwrap()).unwrap(),
+        0
+    );
     let (_, again) = monitors::take_due(&f.store, at + 100_000, &running).unwrap();
     assert!(again.is_empty());
 }

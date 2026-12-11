@@ -128,7 +128,14 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         "rmarkdown" => "R Markdown prints ?? for each.",
         _ => "LaTeX prints ?? for each.",
     };
-    checks.push(if broken.is_empty() {
+    checks.push(if let Some(reason) = &map.reference_coverage {
+        let (status, detail) = if reason == "missing_source" {
+            ("attention", "A local TeX source is missing or unreadable. References could not all be verified.")
+        } else {
+            ("unknown", "This manuscript uses external labels. Their targets could not all be verified.")
+        };
+        check("manuscript", "references", "References point at labels", status, detail.into(), broken)
+    } else if broken.is_empty() {
         check(
             "manuscript",
             "references",

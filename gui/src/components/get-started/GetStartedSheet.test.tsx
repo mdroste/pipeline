@@ -133,6 +133,57 @@ const step = (name: string) =>
   within(screen.getByRole("dialog")).getByRole("heading", { name });
 
 describe("Get started sheet", () => {
+  it("only marks a saved API key ready after a successful live credential check", async () => {
+    const user = userEvent.setup();
+    let resolveCatalog: ((catalog: unknown) => void) | undefined;
+    invoke.mockImplementation((command: string) =>
+      command === "get_model_catalog"
+        ? new Promise((resolve) => {
+            resolveCatalog = resolve;
+          })
+        : respond(command),
+    );
+    renderHost({ dependencies: { deps: [], ready: false } });
+    const dialog = await sheet();
+    const verify = await within(dialog).findByRole("button", {
+      name: "Verify API keys",
+    });
+    await user.click(verify);
+    expect(
+      within(dialog).getByRole("button", { name: "Checking API keys…" }),
+    ).toBeDisabled();
+    await act(async () =>
+      resolveCatalog?.({
+        source: "provider_api",
+        transport: "api",
+        stale: true,
+        models: [{}],
+      }),
+    );
+    expect(
+      await within(dialog).findByText("Connection check failed"),
+    ).toBeVisible();
+    await user.click(verify);
+    await act(async () =>
+      resolveCatalog?.({
+        source: "provider_api",
+        transport: "api",
+        stale: false,
+        models: [{}],
+      }),
+    );
+    expect(
+      await within(dialog).findByText("Verified: Anthropic"),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/A model is connected/)).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "4. Try it out" }),
+    );
+    expect(
+      within(dialog).getByRole("list", { name: "Setup summary" }),
+    ).toHaveTextContent("Models · API keys");
+  });
+
   it("opens once on a first launch and stays closed after it is dismissed", async () => {
     const user = userEvent.setup();
     const { unmount } = renderHost();
@@ -300,7 +351,7 @@ describe("Get started sheet", () => {
     expect(step("Try it out")).toHaveFocus();
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Models · Claude Code, API keys"),
+      expect(summary).toHaveTextContent("Models · Claude Code"),
     );
     expect(summary).toHaveTextContent(
       "Reading PDFs · With your selected model",

@@ -103,7 +103,7 @@ pub async fn workbench_project_check_for_changes(
     run_store_phased(
         move |store| crate::workbench::project::InventoryScan::for_request(store, request),
         |scan| scan.scan(),
-        |store, scan| Ok(scan.commit(store)?.revision),
+        |store, scan| scan.commit_revision(store),
     )
     .await
 }

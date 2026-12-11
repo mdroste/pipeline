@@ -19,12 +19,15 @@ use super::{load_for_migration, validated_for_migration};
 use std::fs;
 use std::path::Path;
 
-pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Result<(), String> {
+pub(in crate::pipeline_config) fn migrate_builtin_catalog(
+    profiles: &Path,
+    switch: &impl Fn(&str, &str) -> Result<bool, String>,
+) -> Result<(), String> {
     let marker = profiles.join(".builtin-catalog-v3");
     if !marker.exists() {
         for (id, replacement) in RETIRED_BUILTIN_PROFILES {
             // Do not leave Settings pointing at a profile archived below.
-            let _ = crate::settings::replace_active_profile_if(id, replacement);
+            let _ = switch(id, replacement);
             archive_retired_profile(profiles, id)?;
         }
         fs::write(&marker, b"paper-and-code-profile-catalog\n").map_err(|error| {
@@ -40,7 +43,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
         for (id, replacement) in V9_RETIRED_BUILTIN_PROFILES {
             if profiles.join(format!("{id}.json")).exists() {
                 // Do not leave Settings pointing at a profile archived below.
-                let _ = crate::settings::replace_active_profile_if(id, replacement);
+                let _ = switch(id, replacement);
                 archive_retired_profile(profiles, id)?;
             }
         }
@@ -61,7 +64,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     if !retired_v15_marker.exists() {
         for (id, replacement) in V15_RETIRED_BUILTIN_PROFILES {
             // Do not leave Settings pointing at a profile archived below.
-            let _ = crate::settings::replace_active_profile_if(id, replacement);
+            let _ = switch(id, replacement);
             archive_retired_profile(profiles, id)?;
         }
         fs::write(&retired_v15_marker, b"auto-paper-review-default-catalog\n").map_err(
@@ -401,7 +404,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(profiles: &Path) -> Re
     super::declaude::migrate(profiles)?;
     // Last: every upgrade above has brought stock built-ins to the current
     // definition, so what still differs is the researcher's own edit.
-    super::read_only::migrate(profiles)?;
+    super::read_only::migrate(profiles, switch)?;
     Ok(())
 }
 

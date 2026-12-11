@@ -200,7 +200,7 @@ pub(super) fn ensure_migrated() -> Result<(), String> {
         // when replayed against a current stock Auto profile).
         record_fresh_install_markers(&profiles)?;
     }
-    migrate_builtin_catalog(&profiles)?;
+    migrate_builtin_catalog(&profiles, &crate::settings::replace_active_profile_if)?;
     refresh_builtins_once(&profiles)?;
 
     // Self-heal settings that still point at a retired or renamed built-in

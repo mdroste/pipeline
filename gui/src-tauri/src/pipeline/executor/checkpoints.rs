@@ -1,6 +1,7 @@
 //! Atomic run checkpoints and the bounded output budget.
 use super::paths::step_slug;
 use crate::models::{StepFailure, StepOutput};
+use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Default)]
@@ -39,26 +40,27 @@ impl OutputBudget {
 pub(super) async fn checkpoint_output(
     write_dir: Option<&str>,
     ordinal: usize,
-    output: &StepOutput,
-) -> Result<(), String> {
+    output: StepOutput,
+) -> Result<StepOutput, String> {
     let Some(write_dir) = write_dir else {
-        return Ok(());
+        return Ok(output);
     };
     let directory = std::path::PathBuf::from(write_dir).join("checkpoints");
     let destination = directory.join(format!("{ordinal:04}_{}.json", step_slug(&output.step_id)));
-    let output = output.clone();
+    let label = output.step_label.clone();
     crate::run_scope::spawn_blocking(move || {
-        use std::io::Write as _;
         std::fs::create_dir_all(&directory)
             .map_err(|error| format!("Failed to create checkpoint directory: {error}"))?;
-        let json = serde_json::to_vec_pretty(&output)
-            .map_err(|error| format!("Failed to serialize step checkpoint: {error}"))?;
-        let mut temp = tempfile::NamedTempFile::new_in(&directory)
+        let temp = tempfile::NamedTempFile::new_in(&directory)
             .map_err(|error| format!("Failed to create checkpoint temp file: {error}"))?;
-        temp.write_all(&json)
-            .map_err(|error| format!("Failed to write step checkpoint: {error}"))?;
-        temp.flush()
-            .map_err(|error| format!("Failed to flush step checkpoint: {error}"))?;
+        {
+            let mut writer = BufWriter::new(temp.as_file());
+            serde_json::to_writer_pretty(&mut writer, &output)
+                .map_err(|error| format!("Failed to write step checkpoint: {error}"))?;
+            writer
+                .flush()
+                .map_err(|error| format!("Failed to flush step checkpoint: {error}"))?;
+        }
         crate::safety::sync_file(temp.as_file())
             .map_err(|error| format!("Failed to sync step checkpoint: {error}"))?;
         crate::safety::persist_file(temp, &destination)
@@ -67,68 +69,80 @@ pub(super) async fn checkpoint_output(
         std::fs::File::open(&directory)
             .and_then(|directory| crate::safety::sync_file(&directory))
             .map_err(|error| format!("Failed to sync checkpoint directory: {error}"))?;
-        Ok(())
+        Ok(output)
     })
     .await
     .map_err(|error| format!("Step checkpoint task failed: {error}"))?
+    .map_err(|e: String| format!("Could not durably checkpoint completed step '{label}': {e}"))
 }
 
-pub(super) async fn checkpoint_outputs(
-    _app: &crate::emit::EventBus,
-    write_dir: Option<&str>,
-    start: usize,
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Wave<'a> {
+    checkpoint_version: u32,
+    #[serde(serialize_with = "serialize_wave_outputs")]
+    outputs: &'a [StepOutput],
+    steps: &'a [String],
+}
+
+// Older wave files serialize JSON object keys in sorted order. Materialize
+// one step at a time to keep that representation without duplicating the wave.
+fn serialize_wave_outputs<S: serde::Serializer>(
     outputs: &[StepOutput],
-) -> Result<(), String> {
-    for (offset, output) in outputs.iter().enumerate() {
-        checkpoint_output(write_dir, start + offset, output)
-            .await
-            .map_err(|error| {
-                format!(
-                    "Could not durably checkpoint completed step '{}': {error}",
-                    output.step_label
-                )
-            })?;
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::{Error, SerializeSeq};
+    let mut seq = serializer.serialize_seq(Some(outputs.len()))?;
+    for output in outputs {
+        let sorted = serde_json::to_value(output).map_err(S::Error::custom)?;
+        seq.serialize_element(&sorted)?;
     }
-    Ok(())
+    seq.end()
 }
 
 /// Publish a whole logical wave in one durable operation. Provisional unit
 /// files remain available if publication fails; recovery overlays only a
 /// successfully published wave. `steps` is a completion receipt, not inferred
 /// from the number of outputs (merges and fan-out change that number).
-pub(super) async fn checkpoint_wave(
+pub(super) async fn checkpoint_wave<T: AsRef<[StepOutput]> + Send + 'static>(
     write_dir: Option<&str>,
     start: usize,
     steps: Vec<String>,
-    outputs: &[StepOutput],
-) -> Result<(), String> {
+    outputs: T,
+) -> Result<T, String> {
     let Some(root) = write_dir else {
-        return Ok(());
+        return Ok(outputs);
     };
     let root = std::path::PathBuf::from(root);
     let directory = root.join("checkpoints");
-    let outputs = outputs.to_vec();
     crate::run_scope::spawn_blocking(move || {
-        use std::io::Write as _;
         std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        crate::runs::receipts::record(&root, &steps, &outputs)?;
+        crate::runs::receipts::record(&root, &steps, outputs.as_ref())?;
         let destination = directory.join(format!(
             "wave_{start:04}_{}.json",
             step_slug(&steps.join("_"))
         ));
-        let bytes = serde_json::to_vec(
-            &serde_json::json!({"checkpointVersion":1,"steps":steps,"outputs":outputs}),
-        )
-        .map_err(|e| e.to_string())?;
-        let mut temp = tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
-        temp.write_all(&bytes).map_err(|e| e.to_string())?;
+        let temp = tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
+        {
+            let mut writer = BufWriter::new(temp.as_file());
+            serde_json::to_writer(
+                &mut writer,
+                &Wave {
+                    checkpoint_version: 1,
+                    outputs: outputs.as_ref(),
+                    steps: &steps,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            writer.flush().map_err(|e| e.to_string())?;
+        }
         crate::safety::sync_file(temp.as_file()).map_err(|e| e.to_string())?;
         crate::safety::persist_file(temp, destination).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         std::fs::File::open(&directory)
             .and_then(|directory| crate::safety::sync_file(&directory))
             .map_err(|e| e.to_string())?;
-        Ok(())
+        Ok(outputs)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -145,17 +159,18 @@ pub(super) async fn checkpoint_failure(
     let destination = directory.join(format!("failure_{}.json", step_slug(&failure.step_id)));
     let failure = failure.clone();
     crate::run_scope::spawn_blocking(move || {
-        use std::io::Write as _;
         std::fs::create_dir_all(&directory)
             .map_err(|error| format!("Failed to create checkpoint directory: {error}"))?;
-        let json = serde_json::to_vec_pretty(&serde_json::json!({ "failure": failure }))
-            .map_err(|error| format!("Failed to serialize failure checkpoint: {error}"))?;
-        let mut temp = tempfile::NamedTempFile::new_in(&directory)
+        let temp = tempfile::NamedTempFile::new_in(&directory)
             .map_err(|error| format!("Failed to create checkpoint temp file: {error}"))?;
-        temp.write_all(&json)
-            .map_err(|error| format!("Failed to write failure checkpoint: {error}"))?;
-        temp.flush()
-            .map_err(|error| format!("Failed to flush failure checkpoint: {error}"))?;
+        {
+            let mut writer = BufWriter::new(temp.as_file());
+            serde_json::to_writer_pretty(&mut writer, &serde_json::json!({ "failure": failure }))
+                .map_err(|error| format!("Failed to write failure checkpoint: {error}"))?;
+            writer
+                .flush()
+                .map_err(|error| format!("Failed to flush failure checkpoint: {error}"))?;
+        }
         crate::safety::sync_file(temp.as_file())
             .map_err(|error| format!("Failed to sync failure checkpoint: {error}"))?;
         crate::safety::persist_file(temp, &destination)
@@ -186,4 +201,30 @@ pub(super) async fn checkpoint_failures(
             })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod serialization_tests {
+    use super::*;
+    #[test]
+    fn streamed_wave_preserves_the_published_bytes() {
+        let steps = vec!["first".into(), "second".into()];
+        let outputs = vec![
+            StepOutput {
+                raw_text: "A\nδ".into(),
+                ..Default::default()
+            },
+            StepOutput::default(),
+        ];
+        let previous = serde_json::json!({"checkpointVersion":1,"steps":steps,"outputs":outputs});
+        let wave = Wave {
+            checkpoint_version: 1,
+            steps: &steps,
+            outputs: &outputs,
+        };
+        assert_eq!(
+            serde_json::to_vec(&wave).unwrap(),
+            serde_json::to_vec(&previous).unwrap()
+        );
+    }
 }

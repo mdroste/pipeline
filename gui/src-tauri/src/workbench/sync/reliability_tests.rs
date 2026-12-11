@@ -538,3 +538,49 @@ fn a_deleted_conversation_is_one_review_item_and_keeping_it_restores_its_message
     assert_eq!(b.run().conflict_count, 0);
     assert_eq!(a.run().conflict_count, 0);
 }
+
+#[test]
+fn every_sync_entry_point_checks_the_bound_library_identity() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "Laptop");
+    let base = root(&a);
+    let path = base.join("library-id");
+    let original = fs::read(&path).unwrap();
+    seed(&a);
+    for replacement in [Some("op_00000000000000000000000000000000"), None] {
+        match replacement {
+            Some(id) => fs::write(&path, id).unwrap(),
+            None => fs::remove_file(&path).unwrap(),
+        };
+        assert!(export_files(&a.store).is_err());
+        assert!(cycle(&a.store, json!({}), None).is_err());
+        assert_eq!(fs::read_dir(base.join("revisions")).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(base.join("blobs")).unwrap().count(), 0);
+        fs::write(&path, &original).unwrap();
+    }
+    assert!(a.run().published > 0);
+}
+
+#[test]
+fn a_legacy_library_acquires_one_stable_identity_from_its_published_history() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new(folder.path(), "Laptop");
+    seed(&device);
+    assert!(device.run().published > 0);
+    let marker = root(&device).join("library-id");
+    fs::remove_file(&marker).unwrap();
+    device
+        .store
+        .connection()
+        .unwrap()
+        .execute("UPDATE sync_config SET library_id=NULL", [])
+        .unwrap();
+    device.run();
+    let migrated = fs::read_to_string(&marker).unwrap();
+    assert_eq!(
+        text(&device, "SELECT library_id FROM sync_config"),
+        migrated
+    );
+    device.run();
+    assert_eq!(fs::read_to_string(marker).unwrap(), migrated);
+}

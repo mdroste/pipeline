@@ -172,18 +172,6 @@ impl Tree {
             Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
         })
     }
-
-    /// Paths ending in `name`, for finding the paper inside the code folder.
-    pub fn named(&self, name: &str) -> Vec<String> {
-        let mut found: Vec<String> = self
-            .files
-            .keys()
-            .filter(|path| path.rsplit('/').next() == Some(name))
-            .cloned()
-            .collect();
-        found.sort();
-        found
-    }
 }
 
 fn relative(root: &Path, path: &Path) -> Option<String> {

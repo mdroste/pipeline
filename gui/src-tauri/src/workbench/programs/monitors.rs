@@ -271,8 +271,8 @@ pub fn record_outcome(
 /// Unacknowledged changes Activity counts: only from checks still running in
 /// open projects, since a paused check or an archived project's can't be
 /// acted on from there.
-pub fn open_attention(store: &Store) -> WorkbenchResult<i64> {
-    store.connection()?.query_row("SELECT COUNT(*) FROM research_attention a JOIN scheduled_checks s ON s.id=a.check_id AND s.enabled=1 JOIN workspaces w ON w.id=a.workspace_id AND w.archived_at IS NULL WHERE a.acknowledged_at IS NULL",[],|r|r.get(0)).map_err(err)
+pub fn open_attention(connection: &rusqlite::Connection) -> WorkbenchResult<i64> {
+    connection.query_row("SELECT COUNT(*) FROM research_attention a JOIN scheduled_checks s ON s.id=a.check_id AND s.enabled=1 JOIN workspaces w ON w.id=a.workspace_id AND w.archived_at IS NULL WHERE a.acknowledged_at IS NULL",[],|r|r.get(0)).map_err(err)
 }
 pub fn list(store: &Store, ws: &str) -> WorkbenchResult<Value> {
     store.workspace(ws)?;

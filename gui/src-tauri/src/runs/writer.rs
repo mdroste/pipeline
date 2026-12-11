@@ -180,12 +180,20 @@ impl RunWriter {
     }
 
     /// As `capture_source_evidence`, resolving each cited path against the
-    /// first of `source_roots` that holds it: the primary source, then the
-    /// folders given as named inputs.
+    /// unique source root that holds it.
     pub fn capture_source_evidence_in(
         &mut self,
         products: &mut RunProducts,
         source_roots: &[&Path],
+    ) -> Vec<String> {
+        let roots: Vec<_> = source_roots.iter().map(|root| ("", *root)).collect();
+        self.capture_qualified_evidence(products, &roots)
+    }
+
+    pub(crate) fn capture_qualified_evidence(
+        &mut self,
+        products: &mut RunProducts,
+        source_roots: &[(&str, &Path)],
     ) -> Vec<String> {
         let Some(findings) = products.findings.as_mut() else {
             return Vec::new();
@@ -198,27 +206,21 @@ impl RunWriter {
         if !has_uncaptured_source {
             return Vec::new();
         }
-        let given: Vec<&Path> = source_roots
+        let roots: Vec<_> = source_roots
             .iter()
-            .copied()
-            .filter(|root| !root.as_os_str().is_empty())
-            .collect();
-        let Some(first) = given.first() else {
-            return vec!["Source evidence was cited but no source root was available".to_string()];
-        };
-        let roots: Vec<PathBuf> = given
-            .iter()
-            .filter_map(|root| root.canonicalize().ok())
-            .filter(|root| root.is_dir())
+            .filter(|(_, p)| !p.as_os_str().is_empty())
+            .filter_map(|(key, p)| {
+                p.canonicalize()
+                    .ok()
+                    .filter(|p| p.is_dir())
+                    .map(|p| (*key, p))
+            })
             .collect();
         if roots.is_empty() {
-            return match first.canonicalize() {
-                Ok(_) => vec!["Source evidence root is not a directory".to_string()],
-                Err(error) => vec![format!("Could not resolve source evidence root: {error}")],
-            };
+            return vec!["Source evidence was cited but no source directory was available".into()];
         }
         let mut warnings: Vec<String> = Vec::new();
-        let mut captured: std::collections::HashMap<String, Option<String>> =
+        let mut captured: std::collections::HashMap<(String, String), Option<String>> =
             std::collections::HashMap::new();
         let mut captured_bytes = 0usize;
 
@@ -228,7 +230,9 @@ impl RunWriter {
                     continue;
                 }
                 let source_path = evidence.source_path.clone();
-                if let Some(existing) = captured.get(&source_path) {
+                let input = &evidence.source_input;
+                let key = (input.clone(), source_path.clone());
+                if let Some(existing) = captured.get(&key) {
                     if let Some(artifact_path) = existing {
                         evidence.artifact_path = artifact_path.clone();
                     }
@@ -243,7 +247,7 @@ impl RunWriter {
                             "Source evidence reached the {MAX_SOURCE_EVIDENCE_FILES}-file-count limit"
                         ));
                     }
-                    captured.insert(source_path, None);
+                    captured.insert(key, None);
                     continue;
                 }
                 let relative = Path::new(&source_path);
@@ -257,47 +261,57 @@ impl RunWriter {
                     warnings.push(format!(
                         "Rejected unsafe source evidence path '{source_path}'"
                     ));
-                    captured.insert(source_path, None);
+                    captured.insert(key, None);
                     continue;
                 }
-                // The first root that holds the file. A path that escapes its
-                // root is rejected, even when a later root holds it.
-                let mut outcome = None;
-                for root in &roots {
+                if !input
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                {
+                    warnings.push(format!("Invalid source input for {source_path}"));
+                    captured.insert(key, None);
+                    continue;
+                }
+                let mut matches = Vec::new();
+                let mut failure = None;
+                for (_, root) in roots
+                    .iter()
+                    .filter(|(name, _)| input.is_empty() || *name == input)
+                {
                     match root.join(relative).canonicalize() {
                         Ok(path) if path.starts_with(root) => {
-                            outcome = Some(Ok(path));
-                            break;
+                            if !matches.contains(&path) {
+                                matches.push(path);
+                            }
                         }
                         Ok(_) => {
-                            outcome = Some(Err(format!(
-                                "Rejected source evidence outside the selected root: '{source_path}'"
-                            )));
+                            failure = Some(format!("Rejected source evidence outside the selected root: '{source_path}'"));
                             break;
                         }
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
                         Err(error) => {
-                            outcome.get_or_insert(Err(format!(
+                            failure = Some(format!(
                                 "Could not resolve source evidence '{source_path}': {error}"
-                            )));
+                            ));
+                            break;
                         }
                     }
                 }
-                let resolved = match outcome {
-                    Some(Ok(path)) => path,
-                    Some(Err(warning)) => {
-                        warnings.push(warning);
-                        captured.insert(source_path, None);
-                        continue;
-                    }
-                    None => continue,
-                };
-                let mut file = match crate::safety::open_regular_file(&resolved) {
+                if matches.len() != 1 || failure.is_some() {
+                    warnings.push(failure.unwrap_or_else(|| if matches.is_empty() {
+                        format!("Could not resolve source evidence '{source_path}' in its input")
+                    } else { format!("Ambiguous source evidence '{source_path}' appears in multiple inputs") }));
+                    captured.insert(key, None);
+                    continue;
+                }
+                let resolved = &matches[0];
+                let mut file = match crate::safety::open_regular_file(resolved) {
                     Ok(file) => file,
                     Err(error) => {
                         warnings.push(format!(
                             "Could not open source evidence '{source_path}': {error}"
                         ));
-                        captured.insert(source_path, None);
+                        captured.insert(key, None);
                         continue;
                     }
                 };
@@ -311,7 +325,7 @@ impl RunWriter {
                     warnings.push(format!(
                         "Could not read source evidence '{source_path}': {error}"
                     ));
-                    captured.insert(source_path, None);
+                    captured.insert(key, None);
                     continue;
                 }
                 if bytes.len() > MAX_SOURCE_EVIDENCE_FILE_BYTES {
@@ -319,7 +333,7 @@ impl RunWriter {
                         "Source evidence '{source_path}' exceeds the {} MB file limit",
                         MAX_SOURCE_EVIDENCE_FILE_BYTES / (1024 * 1024)
                     ));
-                    captured.insert(source_path, None);
+                    captured.insert(key, None);
                     continue;
                 }
                 if captured_bytes.saturating_add(bytes.len()) > MAX_SOURCE_EVIDENCE_TOTAL_BYTES {
@@ -332,21 +346,25 @@ impl RunWriter {
                             MAX_SOURCE_EVIDENCE_TOTAL_BYTES / (1024 * 1024)
                         ));
                     }
-                    captured.insert(source_path, None);
+                    captured.insert(key, None);
                     continue;
                 }
-                let artifact_path = format!("context/source-evidence/{source_path}");
+                let artifact_path = if input.is_empty() {
+                    format!("context/source-evidence/{source_path}")
+                } else {
+                    format!("context/named-source-evidence/{input}/{source_path}")
+                };
                 match self.add_bytes(&artifact_path, &source_path, "files", &bytes) {
                     Ok(()) => {
                         captured_bytes += bytes.len();
                         evidence.artifact_path = artifact_path.clone();
-                        captured.insert(source_path, Some(artifact_path));
+                        captured.insert(key, Some(artifact_path));
                     }
                     Err(error) => {
                         warnings.push(format!(
                             "Could not save source evidence '{source_path}': {error}"
                         ));
-                        captured.insert(source_path, None);
+                        captured.insert(key, None);
                     }
                 }
             }

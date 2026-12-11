@@ -604,3 +604,61 @@ fn a_failed_first_manifest_removes_the_new_run_folder() {
     assert!(created.err().unwrap().contains("Failed to sync"));
     assert!(!temp.path().join("unsaved").exists());
 }
+
+#[test]
+fn qualified_evidence_uses_its_named_input_and_unqualified_duplicates_are_ambiguous() {
+    let paper = tempfile::tempdir().unwrap();
+    let code = tempfile::tempdir().unwrap();
+    let runs = tempfile::tempdir().unwrap();
+    let selected = "regress employment policy, vce(cluster state)";
+    for (root, text) in [
+        (paper.path(), "regress employment placebo"),
+        (code.path(), selected),
+    ] {
+        fs::write(root.join("analysis.do"), text).unwrap();
+    }
+    let mut writer = RunWriter::create_in(runs.path(), "source-qualified").unwrap();
+    let mut products = crate::models::RunProducts {
+        findings: Some(crate::models::FindingSet {
+            findings: vec![crate::models::Finding {
+                evidence: ["code", ""]
+                    .into_iter()
+                    .map(|input| crate::models::FindingEvidence {
+                        evidence_type: "source".into(),
+                        quote: selected.into(),
+                        line_start: Some(1),
+                        source_input: input.into(),
+                        source_path: "analysis.do".into(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let warnings = writer
+        .capture_qualified_evidence(&mut products, &[("", paper.path()), ("code", code.path())]);
+    assert!(warnings.iter().any(|w| w.contains("Ambiguous")));
+    crate::pipeline::analyzers::quotes::verify_run(
+        &mut products,
+        None,
+        &crate::models::ExtractionResult {
+            text: String::new(),
+            method: "text".into(),
+            source_path: "paper.tex".into(),
+            paper_hash: String::new(),
+            quality_notes: vec![],
+        },
+        Some(writer.dir()),
+    );
+    let evidence = &products.findings.unwrap().findings[0].evidence;
+    assert_eq!(evidence[0].verification_status, "verified");
+    assert_eq!(evidence[1].verification_status, "not_checkable");
+    assert_eq!(
+        fs::read_to_string(writer.dir().join(&evidence[0].artifact_path)).unwrap(),
+        selected
+    );
+    assert!(evidence[1].artifact_path.is_empty());
+}

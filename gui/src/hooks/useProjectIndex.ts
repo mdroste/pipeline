@@ -31,12 +31,14 @@ export default function useProjectIndex() {
       timer = setTimeout(() => void refresh(), 250);
     };
     window.addEventListener("focus", changed);
+    const offProjects = appEvents.on("projects-changed", changed);
     const offConversations = appEvents.on("conversations-changed", changed);
     const off = listen<{ kind: string }>("workbench:event", ({ payload }) => {
       if (["turnCompleted", "connectionClosed"].includes(payload.kind))
         changed();
     });
     return () => {
+      offProjects();
       offConversations();
       sequence.current++;
       clearTimeout(timer);

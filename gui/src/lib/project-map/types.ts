@@ -62,6 +62,7 @@ export interface MapFreshness {
   state: ExhibitState;
   because: string | null;
   becauseMs: number | null;
+  upstream?: Record<string, string>;
   writtenMs: number | null;
   basis: "git" | "file_times" | null;
 }

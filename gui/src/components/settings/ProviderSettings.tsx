@@ -89,6 +89,7 @@ export function LocalProviderSection({
       <LocalServerUrl settings={settings} setSettings={setSettings} />
       <CredentialField
         label="Local API Key"
+        settingKey="local_api_key"
         value={settings.local_api_key}
         optional
         onSave={(value) => setSettings({ ...settings, local_api_key: value })}
@@ -162,6 +163,7 @@ export function ProvidersSection({
         {settings.claude_access_mode === "api" ? (
           <CredentialField
             label="Claude API Key"
+            settingKey="anthropic_api_key"
             value={settings.anthropic_api_key}
             onSave={(value) =>
               setSettings({ ...settings, anthropic_api_key: value })
@@ -263,6 +265,7 @@ export function ProvidersSection({
           ) : (
             <CredentialField
               label="OpenAI API Key"
+              settingKey="openai_api_key"
               value={settings.openai_api_key}
               onSave={(value) =>
                 setSettings({ ...settings, openai_api_key: value })
@@ -280,6 +283,7 @@ export function ProvidersSection({
         </p>
         <CredentialField
           label="Gemini API Key"
+          settingKey="google_api_key"
           value={settings.google_api_key}
           onSave={(value) =>
             setSettings({ ...settings, google_api_key: value })

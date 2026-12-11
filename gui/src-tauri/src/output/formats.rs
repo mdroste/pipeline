@@ -23,7 +23,7 @@ mod text;
 pub use docx_comments::{annotate_docx, DocxAnnotation};
 pub use docx_package::render_docx_report;
 pub use html::render_html_report;
-pub(crate) use math::{protect_math, ProtectedMath};
+pub(crate) use math::{protect_math, restore_tokens, ProtectedMath};
 pub use model::{ExportEvidence, ExportFinding, ReportExport, ReportMetadata, Verification};
 pub use pdf_annotate::{annotate_pdf, PdfAnnotation};
 pub use pdf_words::{parse_bbox_layout, pdftotext_bbox_layout, PageWords};

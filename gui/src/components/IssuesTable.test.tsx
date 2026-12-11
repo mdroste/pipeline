@@ -740,3 +740,33 @@ describe("IssuesTable bulk decisions", () => {
     );
   });
 });
+
+it("recovers rejected decisions after leaving the report and retries the original run", async () => {
+  const runId = "recovery-test";
+  let fail = true;
+  let stored = "{}";
+  invoke.mockImplementation(async (command, args) => {
+    if (command === "get_annotations") return stored;
+    if (command === "save_annotations") {
+      if (fail) throw new Error("Disk full");
+      expect(args.runId).toBe(runId);
+      stored = args.content;
+    }
+  });
+  const view = render(<IssuesTable issues={issues} runId={runId} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByTitle("accept"));
+  view.unmount();
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      "save_annotations",
+      expect.objectContaining({ runId }),
+    ),
+  );
+  render(<IssuesTable issues={issues} runId={runId} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry");
+  expect(screen.getByTitle("accept")).toHaveAttribute("aria-pressed", "true");
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(JSON.parse(stored).i1.status).toBe("accept"));
+});

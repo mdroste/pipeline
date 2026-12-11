@@ -1,5 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 
+const activeDialogs: HTMLElement[] = [];
+
 const FOCUSABLE = [
   "button:not([disabled])",
   "[href]",
@@ -30,7 +32,10 @@ export default function useModalDialog<T extends HTMLElement>(
   externalFocusRef.current = externalFocusSelector;
 
   useEffect(() => {
-    if (!active) return;
+    const element = dialogRef.current;
+    if (!active || !element) return;
+    activeDialogs.push(element);
+    const isTopmost = () => activeDialogs[activeDialogs.length - 1] === element;
     const previousFocus =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -74,7 +79,7 @@ export default function useModalDialog<T extends HTMLElement>(
     };
     const focusInitial = window.setTimeout(() => {
       const dialog = dialogRef.current;
-      if (!dialog) return;
+      if (!dialog || !isTopmost()) return;
       const target =
         focusable(dialog).find((control) =>
           control.hasAttribute("data-autofocus"),
@@ -86,7 +91,7 @@ export default function useModalDialog<T extends HTMLElement>(
 
     const onKeyDown = (event: KeyboardEvent) => {
       const dialog = dialogRef.current;
-      if (!dialog) return;
+      if (!dialog || !isTopmost()) return;
       // That Escape belongs to the input method, cancelling its composition.
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
@@ -117,12 +122,15 @@ export default function useModalDialog<T extends HTMLElement>(
 
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      const restoreFocus = isTopmost();
+      const position = activeDialogs.indexOf(element);
+      if (position >= 0) activeDialogs.splice(position, 1);
       window.clearTimeout(focusInitial);
       document.removeEventListener("keydown", onKeyDown);
       for (const { element, wasInert } of inertSiblings) {
         if (!wasInert) element.removeAttribute("inert");
       }
-      if (previousFocus?.isConnected) previousFocus.focus();
+      if (restoreFocus && previousFocus?.isConnected) previousFocus.focus();
     };
   }, [active, inertBackground]);
 

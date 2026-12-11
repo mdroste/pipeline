@@ -12,6 +12,8 @@ import {
   isAutoReview,
 } from "../lib/autoReview";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
+import BatchUsage from "./BatchUsage";
+import type { BatchDocument } from "../lib/batchReview";
 import RunUsageEstimate, { SUMMARY_NOTE, SummaryRow } from "./RunUsageEstimate";
 import type { UsageEstimate } from "../lib/usageEstimate";
 import type { HostCheck } from "../lib/analyzers";
@@ -47,6 +49,7 @@ interface Props {
   config: PipelineConfig;
   inputPath: string;
   batchCount?: number;
+  batchDocuments?: BatchDocument[];
   /** Every review slot is busy, so this one waits in the queue. */
   queued?: boolean;
   onCancel: () => void;
@@ -152,6 +155,7 @@ export default function RunPreview({
   config,
   inputPath,
   batchCount = 1,
+  batchDocuments,
   queued = false,
   onCancel,
   onRun,
@@ -319,11 +323,12 @@ export default function RunPreview({
             {batchCount > 1 ? `${batchCount} documents` : basename(inputPath)} ·{" "}
             {inputInterpretation.replaceAll("_", " ")}
           </p>
-          {plan.inputNotices?.map((notice) => (
-            <p key={notice} className="mt-2 text-xs leading-5 text-warning">
-              {notice}
-            </p>
-          ))}
+          {!batchDocuments &&
+            plan.inputNotices?.map((notice) => (
+              <p key={notice} className="mt-2 text-xs leading-5 text-warning">
+                {notice}
+              </p>
+            ))}
 
           {authorNote && (
             <div className="mt-5">
@@ -361,16 +366,28 @@ export default function RunPreview({
                   : stepsLabel(steps.length)}
             </SummaryRow>
             <SummaryRow label="Providers">
-              {providerList(plan.providers ?? [])}
+              {providerList(
+                batchDocuments
+                  ? [
+                      ...new Set(
+                        batchDocuments.flatMap(
+                          ({ plan }) => plan.providers ?? [],
+                        ),
+                      ),
+                    ]
+                  : (plan.providers ?? []),
+              )}
 
-              {plan.backupUnavailable && (
+              {!batchDocuments && plan.backupUnavailable && (
                 <p className="mt-1 text-xs leading-5 text-warning">
                   Your backup, {providerList([plan.backupUnavailable])}, isn’t
                   connected. If you reach a usage limit, this review stops.
                 </p>
               )}
             </SummaryRow>
-            {plan.usageEstimate ? (
+            {batchDocuments ? (
+              <BatchUsage documents={batchDocuments} />
+            ) : plan.usageEstimate ? (
               <RunUsageEstimate
                 estimate={plan.usageEstimate}
                 batchCount={batchCount}
@@ -382,7 +399,7 @@ export default function RunPreview({
             )}
           </dl>
 
-          <PreparedModelTable entries={plan.modelRoster} />
+          {!batchDocuments && <PreparedModelTable entries={plan.modelRoster} />}
           {details}
 
           {!authorNote && onEditAuthorNote && (
