@@ -136,7 +136,7 @@ pub(crate) fn start(store: &Store, request: ArtifactRunRequest) -> WorkbenchResu
     let capacity = jobs::reserve_artifact_slot()?;
     let folder_slot = project::job_slot(store, lock_key)?;
     let id = new_id("artifact-run")?;
-    let (profile, scratch) = launch_profile(&id, lock_key, kind, &root, &relative, &bytes)?;
+    let (profile, scratch) = launch_profile(&id, lock_key, kind, &root, &relative, &bytes, None)?;
     let launch = launch_manifest(&profile)?;
     if kind == "python" && launch["launchFiles"][0]["hash"].as_str() != Some(&expected_hash) {
         return Err(WorkbenchError::conflict(
@@ -313,10 +313,11 @@ pub(crate) fn active_in_project(ws: &str) -> Option<(PathBuf, String)> {
 }
 
 pub(crate) fn ensure_folder_free(root: &Path) -> WorkbenchResult<()> {
-    if registry()
-        .recent
-        .iter()
-        .any(|run| run.active() && Path::new(&run.target.scope_root) == root)
+    if super::console::uses(root)
+        || registry()
+            .recent
+            .iter()
+            .any(|run| run.active() && Path::new(&run.target.scope_root) == root)
     {
         return Err(WorkbenchError::conflict(
             "Stop or finish the local script before changing its working folder.",
@@ -336,7 +337,7 @@ pub(crate) fn output_tail(bytes: &[u8]) -> (String, bool) {
     )
 }
 
-fn read_batch_log(path: &Path) -> Option<(String, bool)> {
+pub(super) fn read_batch_log(path: &Path) -> Option<(String, bool)> {
     let mut file = crate::safety::open_regular_file(path).ok()?;
     let len = file.metadata().ok()?.len();
     file.seek(SeekFrom::Start(len.saturating_sub(OUTPUT_LIMIT as u64)))
@@ -348,16 +349,19 @@ fn read_batch_log(path: &Path) -> Option<(String, bool)> {
     Some((output_tail(&bytes).0, len > OUTPUT_LIMIT as u64))
 }
 
-fn launch_profile(
+pub(super) fn launch_profile(
     id: &str,
     workspace_id: &str,
     kind: &str,
     root: &Path,
     relative: &str,
     source: &[u8],
+    interpreter: Option<&Path>,
 ) -> WorkbenchResult<(ExecutionProfile, Option<tempfile::TempDir>)> {
     let fail = |error| WorkbenchError::storage("Could not prepare the local script", error);
-    let program = toolchains::artifact_program(kind);
+    let program = interpreter
+        .map(Path::to_path_buf)
+        .or_else(|| toolchains::artifact_program(kind));
     let mut environment = json!({});
     let (argv, cwd, scratch) = if kind == "python" {
         let program = program
@@ -418,6 +422,7 @@ fn launch_profile(
     };
     Ok((
         ExecutionProfile {
+            is_build: false,
             entrypoint: None,
             id: id.into(),
             workspace_id: workspace_id.into(),

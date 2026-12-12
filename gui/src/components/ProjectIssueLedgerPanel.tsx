@@ -26,8 +26,11 @@ import { keepsNativeMenu } from "../lib/nativeContextMenu";
 import { ContextMenu, useContextMenu } from "../ui";
 import FindingMenuItems, { type FindingMenuActions } from "./FindingMenuItems";
 import ReportIssueLink from "./ReportIssueLink";
+import FindingFilter from "./FindingFilter";
 
 interface Props {
+  onNotesChange?: (state: "clean" | "dirty" | "saving") => void;
+  readOnly?: boolean;
   project: Project;
   runs: RunSummary[];
   onOpenRun: (runId: string, source?: ArtifactSelectionTarget) => void;
@@ -183,6 +186,7 @@ interface IssueCardProps {
   isExpanded: boolean;
   /** The unsaved note, when there is one. */
   noteDraft: string | undefined;
+  noteReadOnly: boolean;
   mergeTarget: string | undefined;
   /** A lifecycle, note or merge request is in flight. */
   pending: boolean;
@@ -211,6 +215,7 @@ const IssueCard = memo(function IssueCard({
   issue,
   isExpanded,
   noteDraft,
+  noteReadOnly,
   mergeTarget,
   pending,
   allIssues,
@@ -288,6 +293,7 @@ const IssueCard = memo(function IssueCard({
               </label>
               <textarea
                 id={`project-issue-note-${issue.id}`}
+                readOnly={noteReadOnly}
                 value={noteDraft ?? issue.note}
                 onChange={(event) => onNoteChange(issue.id, event.target.value)}
                 rows={3}
@@ -449,6 +455,8 @@ const IssueCard = memo(function IssueCard({
 
 export default function ProjectIssueLedgerPanel({
   project,
+  onNotesChange,
+  readOnly,
   runs,
   onOpenRun,
 }: Props) {
@@ -458,6 +466,15 @@ export default function ProjectIssueLedgerPanel({
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [combining, setCombining] = useState(false);
+  const dirtyNotes = ledger?.issues.some(
+    ({ id, note }) => (noteDrafts[id] ?? note) !== note,
+  );
+  useLayoutEffect(() => {
+    onNotesChange?.(
+      pendingIssueId || combining ? "saving" : dirtyNotes ? "dirty" : "clean",
+    );
+  }, [pendingIssueId, combining, dirtyNotes, onNotesChange]);
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -675,18 +692,27 @@ export default function ProjectIssueLedgerPanel({
     if (!targetIssueId || pendingIssueId) return;
     const scope = scopeRef.current;
     const target = ledger?.issues.find((i) => i.id === targetIssueId);
-    const confirmed = await confirmDialog(
-      `“${issue.title}” will be removed and its report observations moved to “${target?.title ?? "the chosen finding"}”. This can't be undone.`,
-      {
-        title: "Combine these findings?",
-        confirmLabel: "Combine",
-        destructive: true,
-      },
-    );
-    if (!confirmed || scope !== scopeRef.current) return;
-    setPendingIssueId(issue.id);
-    setError(null);
+    if (!target) return;
+    if (
+      [issue, target].some(({ id, note }) => (noteDrafts[id] ?? note) !== note)
+    ) {
+      setError("Save the notes on both findings before combining them.");
+      return;
+    }
+    // Neither note can change between confirmation and the merged response.
+    setCombining(true);
     try {
+      const confirmed = await confirmDialog(
+        `“${issue.title}” will be removed and its report observations moved to “${target?.title ?? "the chosen finding"}”. This can't be undone.`,
+        {
+          title: "Combine these findings?",
+          confirmLabel: "Combine",
+          destructive: true,
+        },
+      );
+      if (!confirmed || scope !== scopeRef.current) return;
+      setPendingIssueId(issue.id);
+      setError(null);
       const merged = await reviewCollectionClient.mergeIssues({
         projectId: project.id,
         sourceIssueId: issue.id,
@@ -707,6 +733,7 @@ export default function ProjectIssueLedgerPanel({
       if (scope === scopeRef.current)
         setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      setCombining(false);
       setPendingIssueId(null);
     }
   };
@@ -830,9 +857,9 @@ export default function ProjectIssueLedgerPanel({
   }
 
   return (
-    <section>
+    <section className="finding-ledger">
       <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_14rem]">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             Findings across reviews
           </h2>
@@ -885,7 +912,7 @@ export default function ProjectIssueLedgerPanel({
         </details>
       )}
 
-      <div className="mt-5 grid gap-2 sm:grid-cols-4">
+      <div className="finding-counts mt-5 grid gap-2">
         {(["open", "regressed", "addressed", "dismissed"] as const).map(
           (status) => (
             <button
@@ -907,31 +934,29 @@ export default function ProjectIssueLedgerPanel({
         )}
       </div>
 
-      <div className="mt-4 grid gap-2 lg:grid-cols-[minmax(12rem,1fr)_auto_auto_auto_auto]">
+      <div className="finding-filters mt-4 grid items-end gap-2">
         <input
           aria-label="Search collection findings"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search titles, locations, notes, or report text…"
-          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
+          className="ui-input min-w-0"
         />
-        <select
-          aria-label="Finding status filter"
+        <FindingFilter
+          label="Status"
           value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
-          className="rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
+          onChange={setStatusFilter}
         >
           <option value="all">All statuses</option>
           <option value="open">Open</option>
           <option value="regressed">Regressed</option>
           <option value="addressed">Addressed</option>
           <option value="dismissed">Dismissed</option>
-        </select>
-        <select
-          aria-label="Finding severity filter"
+        </FindingFilter>
+        <FindingFilter
+          label="Severity"
           value={severityFilter}
-          onChange={(event) => setSeverityFilter(event.target.value)}
-          className="rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
+          onChange={setSeverityFilter}
         >
           <option value="all">All severities</option>
           {severities.map((severity) => (
@@ -939,12 +964,11 @@ export default function ProjectIssueLedgerPanel({
               {severity}
             </option>
           ))}
-        </select>
-        <select
-          aria-label="Finding review design filter"
+        </FindingFilter>
+        <FindingFilter
+          label="Review design"
           value={workflowFilter}
-          onChange={(event) => setWorkflowFilter(event.target.value)}
-          className="rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
+          onChange={setWorkflowFilter}
         >
           <option value="all">All review designs</option>
           {workflows.map(([id, name]) => (
@@ -952,13 +976,8 @@ export default function ProjectIssueLedgerPanel({
               {name}
             </option>
           ))}
-        </select>
-        <select
-          aria-label="Finding report filter"
-          value={runFilter}
-          onChange={(event) => setRunFilter(event.target.value)}
-          className="max-w-56 rounded-lg border border-gray-300 bg-white px-2 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
-        >
+        </FindingFilter>
+        <FindingFilter label="Report" value={runFilter} onChange={setRunFilter}>
           <option value="all">All reports</option>
           {project.run_ids.map((runId) => {
             const run = runsById.get(runId);
@@ -968,7 +987,7 @@ export default function ProjectIssueLedgerPanel({
               </option>
             );
           })}
-        </select>
+        </FindingFilter>
       </div>
 
       <div className="mt-4 space-y-3">
@@ -979,7 +998,8 @@ export default function ProjectIssueLedgerPanel({
             isExpanded={expanded.has(issue.id)}
             noteDraft={noteDrafts[issue.id]}
             mergeTarget={mergeTargets[issue.id]}
-            pending={pendingIssueId !== null}
+            noteReadOnly={combining || !!readOnly}
+            pending={pendingIssueId !== null || combining || !!readOnly}
             allIssues={ledger?.issues}
             runsById={runsById}
             onOpenRun={onOpenRun}

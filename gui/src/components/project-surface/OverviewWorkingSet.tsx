@@ -1,10 +1,15 @@
 import type { ProjectHome } from "../../lib/projectClient";
 import type { Workspace } from "../../lib/workbench/sessionTypes";
 import type { OverviewAction } from "../../lib/project-overview/types";
-import { documentSourcePath } from "../../lib/project-overview/documentSource";
 import { documentTypeLabel } from "../../lib/documentTypes";
 import { projectDate } from "../../lib/projectIndex";
-import { currentManuscript } from "../../lib/project-overview/manuscript";
+import {
+  workingDocuments,
+  workingSourceResolver,
+} from "../../lib/project-overview/documents";
+import type { ReactNode } from "react";
+import { Icon } from "../../ui/icons";
+import WorkspaceMenu from "../WorkspaceMenu";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
@@ -16,11 +21,15 @@ export default function OverviewWorkingSet({
   workspace,
   onAction,
   onError,
-  limit = 4,
-  recentRevisions = [],
+  sourceOf = workingSourceResolver(data, workspace?.root),
+  items,
+  status,
+  shelf = false,
 }: {
-  limit?: number;
-  recentRevisions?: string[];
+  items?: PaperWithRevision[];
+  status?: ReactNode;
+  shelf?: boolean;
+  sourceOf?: ReturnType<typeof workingSourceResolver>;
   data: ProjectHome;
   workspace: Workspace | null;
   onAction: (action: OverviewAction) => void;
@@ -29,13 +38,6 @@ export default function OverviewWorkingSet({
 }) {
   const { embeddedDialogs } = useProjectEnvironment();
   const menu = useContextMenu<PaperWithRevision>();
-  const sourceOf = (document: PaperWithRevision) =>
-    data.settings.body.outputSources?.[document.paper.id] ??
-    documentSourcePath(
-      document,
-      workspace?.root,
-      data.inventory?.body.files.map((file) => file.path) ?? [],
-    );
   // The buttons on each card, plus copying and the source file's folder.
   const actions = (document: PaperWithRevision) => {
     const revisionId = document.revision!.id;
@@ -77,88 +79,87 @@ export default function OverviewWorkingSet({
           : undefined,
     };
   };
-  const primaryId = currentManuscript(data).paper?.paper.id;
-  const documents = data.papers
-    .filter((item) => item.revision && !item.paper.archived)
-    .sort(
-      (a, b) =>
-        Number(b.paper.id === primaryId) - Number(a.paper.id === primaryId) ||
-        Number(Boolean(b.paper.pinned)) - Number(Boolean(a.paper.pinned)) ||
-        b.paper.updatedAt.localeCompare(a.paper.updatedAt),
-    );
+  const documents = items ?? workingDocuments(data).slice(0, 4);
   return (
     <div className="overview-working-set">
-      {documents
-        .filter((doc) => !recentRevisions.includes(doc.revision!.id))
-        .slice(0, limit)
-        .map((document) => {
-          const revision = document.revision!;
-          const source = sourceOf(document);
+      {documents.map((document) => {
+        const revision = document.revision!;
+        const commands = actions(document);
+        if (shelf)
           return (
             <article
-              className="overview-artifact"
               key={document.paper.id}
+              className="ov-tile"
               onContextMenu={menu.onContextMenu(document)}
             >
-              <div>
-                <h3 title={document.paper.title}>{document.paper.title}</h3>
+              <button
+                type="button"
+                onClick={commands.read}
+                title={document.paper.title}
+              >
+                <span className="ov-art" data-kind="paper">
+                  <Icon name="manuscript" />
+                </span>
+                <strong>{document.paper.title}</strong>
+                <small>
+                  {documentTypeLabel(document.paper)} ·{" "}
+                  {projectDate(revision.capturedAt)}
+                </small>
+              </button>
+              <WorkspaceMenu label={`Actions for ${document.paper.title}`}>
+                <DocumentMenuItems actions={commands} />
+              </WorkspaceMenu>
+            </article>
+          );
+        return (
+          <article
+            className="overview-artifact"
+            key={document.paper.id}
+            onContextMenu={menu.onContextMenu(document)}
+          >
+            <Icon name="manuscript" className="ov-file" />
+            <div className="ov-document-label">
+              <h3 title={document.paper.title}>{document.paper.title}</h3>
+              {status ?? (
                 <p className="overview-meta">
                   {documentTypeLabel(document.paper)} · Saved{" "}
                   {projectDate(revision.capturedAt)}
                 </p>
-              </div>
-              <div className="overview-actions">
-                {source && (
-                  <button
-                    type="button"
-                    className="ui-button ui-button--link ui-button--sm"
-                    aria-label={`Edit ${document.paper.title}`}
-                    onClick={() =>
-                      onAction({
-                        kind: "document",
-                        label: "Edit",
-                        revisionId: revision.id,
-                        mode: "edit",
-                      })
-                    }
-                  >
-                    Edit
-                  </button>
-                )}
+              )}
+            </div>
+            <div className="overview-actions">
+              <button
+                type="button"
+                className="ui-button ui-button--sm"
+                aria-label={`Read ${document.paper.title}`}
+                onClick={commands.read}
+              >
+                <Icon name="book" />
+                Read
+              </button>
+              {commands.edit && (
                 <button
                   type="button"
-                  className="ui-button ui-button--link ui-button--sm"
-                  aria-label={`Read ${document.paper.title}`}
-                  onClick={() =>
-                    onAction({
-                      kind: "document",
-                      label: "Read",
-                      revisionId: revision.id,
-                    })
-                  }
+                  className="ui-button ui-button--primary ui-button--sm"
+                  aria-label={`Edit ${document.paper.title}`}
+                  onClick={commands.edit}
                 >
-                  Read
+                  Edit
                 </button>
-                <button
-                  type="button"
-                  className="ui-button ui-button--link ui-button--sm"
-                  aria-label={`Compare ${document.paper.title}`}
-                  onClick={() =>
-                    onAction({
-                      kind: "document",
-                      label: "Compare",
-                      revisionId: revision.id,
-                      mode: "compare",
-                    })
-                  }
-                >
-                  Compare
-                </button>
-              </div>
-            </article>
-          );
-        })}
-      {!documents.length && limit === 4 && (
+              )}
+              <button
+                type="button"
+                className="ui-button ui-button--quiet ui-button--sm"
+                aria-label={`Compare ${document.paper.title}`}
+                onClick={commands.compare}
+              >
+                Compare
+              </button>
+            </div>
+          </article>
+        );
+      })}
+      {!documents.length && (
         <p className="overview-meta">
           Open your research folder or add a document to begin.
         </p>

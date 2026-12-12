@@ -6,7 +6,10 @@ use super::{
     RuntimeCommandError, SendTurnRequest, SendTurnResult, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
+use crate::workbench::codex::{AppServerSupervisor, StartTurnRequest};
 use crate::workbench::store::{UpdateSessionRequest, WorkbenchError};
+use std::sync::Arc;
+
 /// Whether this conversation could take an automation's turn now. No other
 /// conversation's turn counts.
 pub(crate) fn task_turn_available(session_id: &str) -> bool {
@@ -42,17 +45,31 @@ fn refused(automated: bool, busy: Busy) -> RuntimeCommandError {
 /// so a change to that project's files waits for it. A change already in
 /// progress there refuses the send the way a busy conversation does. Turns in
 /// other projects never look at this.
-async fn bind_project(session_id: &str, automated: bool) -> Result<(), RuntimeCommandError> {
-    let session = session_id.to_owned();
-    let project =
-        run_store(move |store| Ok(store.session_snapshot(&session)?.session.workspace_id))
-            .await
-            .map_err(|error| {
-                let mut error = RuntimeCommandError::from(error);
-                error.code = TURN_NOT_SENT.into();
-                error
-            })?;
-    bind_turn_project(session_id, project.as_deref()).map_err(|busy| refused(automated, busy))
+async fn bind_project(
+    request: &SendTurnRequest,
+    automated: bool,
+) -> Result<(), RuntimeCommandError> {
+    let session = request.session_id.clone();
+    let saved = run_store(move |store| Ok(store.session_snapshot(&session)?.session))
+        .await
+        .and_then(|saved| {
+            if let Some(primary) = &request.expected_primary {
+                if saved.revision != primary.revision {
+                    return Err(WorkbenchError::conflict(
+                        "This conversation changed. Check the connection and draft before sending again.",
+                    ));
+                }
+                request.check_primary(&saved.overrides)?;
+            }
+            Ok(saved)
+        })
+        .map_err(|error| {
+            let mut error = RuntimeCommandError::from(error);
+            error.code = TURN_NOT_SENT.into();
+            error
+        })?;
+    bind_turn_project(&request.session_id, saved.workspace_id.as_deref())
+        .map_err(|busy| refused(automated, busy))
 }
 
 /// `app` is required to reach a runtime. Without it the checks and preparation
@@ -70,6 +87,13 @@ pub(crate) async fn submit_turn(
     // An automation's turn belongs to the conversation's own model.
     if automated {
         request.second = None;
+        request.expected_primary = None;
+    } else if app.is_some() && request.second.is_some() == request.expected_primary.is_some() {
+        let mut error = RuntimeCommandError::from(WorkbenchError::invalid(
+            "Choose a connection before sending this message.",
+        ));
+        error.code = TURN_NOT_SENT.into();
+        return Err(error);
     }
     let keeps_draft = request.keeps_draft();
     // Like a queued follow-up, such a turn has no draft of its own, so a page
@@ -83,7 +107,7 @@ pub(crate) async fn submit_turn(
     // conversation exactly as they were. Only this conversation's own turn can
     // refuse it: every other conversation runs beside it.
     let permit = admit_turn(&request.session_id).map_err(|busy| refused(automated, busy))?;
-    bind_project(&request.session_id, automated).await?;
+    bind_project(&request, automated).await?;
     if let Some(binding) = task_binding {
         // Nothing has been written yet, so a stale binding is a definite non-send.
         run_store(move |store| crate::workbench::tasks::validate_binding(&store, &binding))
@@ -100,11 +124,10 @@ pub(crate) async fn submit_turn(
         announce_active_turn(app, None);
     }
 
-    let mut dispatched_supervisor = None;
     // Set when the message is about to be written to App Server. A failure
     // before then proves the message was not sent. API and Claude never set it:
     // each one fails only before its prompt leaves, and succeeds from there on.
-    let mut handed_off = false;
+    let mut dispatched_supervisor = None;
     let mut result: Result<SendTurnResult, RuntimeCommandError> = async {
         if !automated && !keeps_draft {
         let draft_operation = format!("send-draft-{}", request.client_submission_id);
@@ -167,6 +190,7 @@ pub(crate) async fn submit_turn(
         })
         .await?;
         control.check()?;
+        request.check_primary(&runtime)?;
         if automated {
             request.inherit_selection(&runtime);
         }
@@ -191,6 +215,14 @@ pub(crate) async fn submit_turn(
             return crate::workbench::claude::submit(desktop(app)?, request, binding, prepared, automated, approval_mode.unwrap_or(Mode::Sandbox), auth_mode, control).await;
         }
         let app = desktop(app)?;
+        let lease_session = request.session_id.clone();
+        let lease = run_store(move |store| {
+            crate::workbench::submission::session_lease(&store, &lease_session)?.ok_or_else(|| {
+                WorkbenchError::conflict("Another Pipeline instance owns this conversation's turn")
+            })
+        }).await?;
+        // The slot outlives setup and is released by this turn's own ending.
+        with_turn(&owner_session, |state| state.session_lease = Some(lease));
         let history_session = request.session_id.clone();
         let history_binding = binding.clone();
         let approval_mode = approval_mode.unwrap_or_default();
@@ -227,7 +259,7 @@ pub(crate) async fn submit_turn(
                     recovery: None,
                 })?;
         let sent_text = request.text.clone();
-        let turn_request = crate::workbench::codex::StartTurnRequest {
+        let turn_request = StartTurnRequest {
             workbench_binding_id: binding_id.clone(),
             thread_id: connection.thread_id.clone(),
             text: request.text,
@@ -235,28 +267,15 @@ pub(crate) async fn submit_turn(
             model: request.model,
             effort: request.effort,
         };
-        // Validation (including the live model catalog check) writes nothing
-        // to App Server, so its failures must not be treated as an uncertain
-        // dispatch that tears the connection down.
-        control.preflight(async { supervisor.validate_turn(&turn_request).await.map_err(Into::into) }).await?;
-        control.check()?;
-        // A thread only counts as resumable once a turn may have reached it.
-        // This stays ahead of the send: after an unconfirmed send, reconciling
-        // has to find the thread to learn whether the turn arrived.
-        let binding_for_snapshot = binding_id.clone();
-        let instruction_sources = connection.instruction_sources.clone();
-        run_store(move |store| {
-            store.set_binding_harness(&binding_for_snapshot, &fingerprint, &instruction_sources)
-        })
-        .await?;
-        crate::usage_allowance::subscription_dispatch().map_err(WorkbenchError::invalid)?;
-        handed_off = true;
-        dispatched_supervisor = Some(supervisor.clone());
-        let turn_id = supervisor
-            .dispatch_turn(turn_request, |turn_id| {
-                with_turn(&owner_session, |state| state.turn_id = Some(turn_id.to_owned()));
-            })
-            .await?;
+        let turn_id = dispatch_codex_turn(
+            &supervisor,
+            &owner_session,
+            &control,
+            turn_request,
+            fingerprint,
+            connection.instruction_sources,
+            &mut dispatched_supervisor,
+        ).await?;
         let snapshot_binding = binding_id.clone();
         let snapshot_submission = request.client_submission_id.clone();
         let config_snapshot = prepared.config_snapshot_id;
@@ -286,7 +305,7 @@ pub(crate) async fn submit_turn(
         })
     }
     .await;
-    if !handed_off {
+    if dispatched_supervisor.is_none() {
         if let Err(error) = &mut result {
             error.code = TURN_NOT_SENT.into();
         }
@@ -313,6 +332,35 @@ pub(crate) async fn submit_turn(
         announce_active_turn(app, failure.map(|error| (owner_session.as_str(), error)));
     }
     result
+}
+
+/// A failed setup is a definite non-send until the handoff to App Server.
+/// Once handed off, wait for acknowledgement even if Stop arrives.
+pub(crate) async fn dispatch_codex_turn(
+    supervisor: &Arc<AppServerSupervisor>,
+    session: &str,
+    control: &crate::workbench::submission::Control,
+    request: StartTurnRequest,
+    fingerprint: String,
+    instruction_sources: Vec<String>,
+    dispatched: &mut Option<Arc<AppServerSupervisor>>,
+) -> Result<String, RuntimeCommandError> {
+    control
+        .preflight(async { supervisor.validate_turn(&request).await.map_err(Into::into) })
+        .await?;
+    // Save the harness before sending so an uncertain delivery can be reconciled.
+    let binding = request.workbench_binding_id.clone();
+    run_store(move |store| store.set_binding_harness(&binding, &fingerprint, &instruction_sources))
+        .await?;
+    control.check()?;
+    crate::usage_allowance::subscription_dispatch().map_err(WorkbenchError::invalid)?;
+    control.check()?;
+    *dispatched = Some(supervisor.clone());
+    Ok(supervisor
+        .dispatch_turn(request, |turn| {
+            with_turn(session, |state| state.turn_id = Some(turn.to_owned()));
+        })
+        .await?)
 }
 
 /// Continues the bound thread, or starts a successor seeded with the app's own

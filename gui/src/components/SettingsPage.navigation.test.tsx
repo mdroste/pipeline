@@ -156,8 +156,8 @@ describe("SettingsPage navigation", () => {
     expect(screen.getByLabelText("Step time limit")).toHaveValue("1800");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
+        expectedLocalBaseUrl: makeSettings().local_base_url,
         settings: {
-          ...makeSettings(),
           step_timeout_secs: 1800,
           local_api_key: "test-token",
         },

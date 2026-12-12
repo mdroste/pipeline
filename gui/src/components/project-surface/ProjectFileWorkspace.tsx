@@ -5,6 +5,7 @@ import type {
   SessionSnapshot,
 } from "../../lib/workbench/sessionTypes";
 import { Sheet } from "../../ui";
+import ScriptWorkbench from "./ScriptWorkbench";
 import ProjectRunDock from "./ProjectRunDock";
 
 const ProjectFiles = lazy(() => import("../file-workspace/ProjectFiles"));
@@ -46,27 +47,37 @@ export default function ProjectFileWorkspace({
     }));
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1">
-        <Suspense fallback={<p>Loading files…</p>}>
-          <ProjectFiles
-            {...files}
-            root={workspace?.root}
-            onRunFile={(path) => setSetup({ path, request: Date.now() })}
-            onShowRun={showOutput}
+      <ScriptWorkbench
+        key={files.workspaceId}
+        workspaceId={files.workspaceId}
+        visible={active}
+        paths={files.paths}
+        root={workspace?.root}
+        onRun={() => setOutput(undefined)}
+        showProfile={!!output}
+      >
+        <div className="min-h-0 flex-1">
+          <Suspense fallback={<p>Loading files…</p>}>
+            <ProjectFiles
+              {...files}
+              root={workspace?.root}
+              onRunFile={(path) => setSetup({ path, request: Date.now() })}
+              onShowRun={showOutput}
+            />
+          </Suspense>
+        </div>
+        {output && (
+          <ProjectRunDock
+            key={files.workspaceId}
+            workspaceId={files.workspaceId}
+            path={output.path}
+            runId={output.runId}
+            request={output.request}
+            active={active}
+            onClose={() => setOutput(undefined)}
           />
-        </Suspense>
-      </div>
-      {output && (
-        <ProjectRunDock
-          key={files.workspaceId}
-          workspaceId={files.workspaceId}
-          path={output.path}
-          runId={output.runId}
-          request={output.request}
-          active={active}
-          onClose={() => setOutput(undefined)}
-        />
-      )}
+        )}
+      </ScriptWorkbench>
       <Sheet
         open={!!setup}
         onClose={() => setSetup(undefined)}

@@ -113,7 +113,7 @@ pub(super) fn run_folders_usage(
         // Each run gets its own budget, as retention's scan does, so a large
         // history cannot exhaust one shared budget.
         let mut walk = crate::safety::WalkBudget::new(label).without_time_limit();
-        bytes = bytes.saturating_add(dir_size(&entry.path(), &mut walk, counted)?);
+        bytes = bytes.saturating_add(dir_size(&entry.path(), &mut walk, Some(counted))?);
     }
     Ok((count, bytes))
 }
@@ -121,7 +121,7 @@ pub(super) fn run_folders_usage(
 fn dir_size(
     path: &Path,
     walk: &mut crate::safety::WalkBudget,
-    counted: &mut Counted,
+    mut counted: Option<&mut Counted>,
 ) -> Result<u64, String> {
     let mut total = 0u64;
     let mut stack = vec![path.to_path_buf()];
@@ -138,7 +138,10 @@ fn dir_size(
             if ft.is_dir() {
                 walk.directory()?;
                 stack.push(entry.path());
-            } else if let Ok(meta) = entry.metadata() {
+            } else if let Some(counted) = counted.as_deref_mut() {
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
                 // Compaction links only files this large, so smaller ones
                 // need no identity check.
                 if meta.len() >= super::compaction::MIN_LINK_BYTES {
@@ -168,7 +171,7 @@ fn sized_runs_for_retention() -> Result<Vec<(RunSummary, u64)>, String> {
         // app-owned run data, and one budget across the whole store trips at a
         // few hundred runs — which would silently disable retention forever.
         let mut walk = crate::safety::WalkBudget::new("Run retention scan").without_time_limit();
-        let bytes = dir_size(&root.join(&summary.run_id), &mut walk, &mut counted)?;
+        let bytes = dir_size(&root.join(&summary.run_id), &mut walk, Some(&mut counted))?;
         sized.push((summary, bytes));
     }
     Ok(sized)
@@ -335,13 +338,51 @@ pub fn read_annotations(run_id: &str) -> Result<String, String> {
     }
 }
 
-/// Write a run's annotations. `content` must be valid JSON and under 1 MB.
-pub fn write_annotations(run_id: &str, content: &str) -> Result<(), String> {
+/// Only replace findings edited in this view. Repeated delivery of the same
+/// edit is harmless. A concurrent edit to the same finding needs user review.
+pub(super) fn merge_annotations(
+    baseline: &str,
+    content: &str,
+    current: &str,
+) -> Result<String, String> {
+    let parse = |text: &str| {
+        validate_annotation_content(text)?;
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(text)
+            .map_err(|e| format!("Invalid decision data: {e}"))
+    };
+    let before = parse(baseline)?;
+    let proposed = parse(content)?;
+    let mut merged = parse(current)?;
+    for key in before.keys().chain(proposed.keys()) {
+        let old = before.get(key);
+        let new = proposed.get(key);
+        if new == old || merged.get(key) == new {
+            continue;
+        }
+        if merged.get(key) != old {
+            return Err("Another window changed this finding. Copy any unsaved notes before reloading saved decisions.".into());
+        }
+        if let Some(value) = new {
+            merged.insert(key.clone(), value.clone());
+        } else {
+            merged.remove(key);
+        }
+    }
+    let result = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
+    validate_annotation_content(&result)?;
+    Ok(result)
+}
+
+/// Keep the read, per-finding conflict check and atomic replacement under
+/// the same cross-process lock. Never create a deleted run's directory.
+pub fn write_annotations(run_id: &str, content: &str, baseline: &str) -> Result<(), String> {
     validate_run_id(run_id)?;
-    validate_annotation_content(content)?;
+    let lock = open_run_lock(&crate::storage::data_root()?.join("annotations.lock"))?;
+    lock.lock()
+        .map_err(|e| format!("Cannot lock saved decisions: {e}"))?;
+    let current = read_annotations(run_id)?;
+    let content = merge_annotations(baseline, content, &current)?;
     let dir = runs_dir()?.join(run_id);
-    // A delayed frontend save must not recreate a run that was just deleted.
-    load_manifest(run_id)?;
     let destination = dir.join("annotations.json");
     if fs::symlink_metadata(&destination)
         .map(|metadata| metadata.file_type().is_symlink())
@@ -385,8 +426,27 @@ pub fn purge_runs_with_limits(keep: usize, max_bytes: u64) -> Result<usize, Stri
     if keep == 0 && max_bytes == 0 {
         return Ok(0);
     }
-    let sized = sized_runs_for_retention()?;
+    // Only a byte limit or a manual preview uses artifact sizes. Keep
+    // manifest listing and all protection checks on the count-only path.
+    let sized = if max_bytes == 0 {
+        list_runs()?
+            .into_iter()
+            .map(|summary| (summary, 0))
+            .collect()
+    } else {
+        sized_runs_for_retention()?
+    };
     let plan = retention_plan_from_sized_runs(&sized, keep, max_bytes)?;
+    if max_bytes == 0 && !plan.candidates.is_empty() {
+        // Preserve the previous veto on oversized directory trees before
+        // deleting anything. No file sizing or hard-link lookup is needed.
+        let root = runs_dir()?;
+        for (summary, _) in &sized {
+            let mut walk =
+                crate::safety::WalkBudget::new("Run retention scan").without_time_limit();
+            dir_size(&root.join(&summary.run_id), &mut walk, None)?;
+        }
+    }
     Ok(trash_unheld(plan.candidates, super::trash::move_to_trash))
 }
 

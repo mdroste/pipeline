@@ -1,6 +1,5 @@
 //! Bounded automatic context from selected papers and curated project notes.
 
-use super::open_connection;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _};
 use std::io::Read as _;
@@ -49,15 +48,15 @@ pub(super) fn context_for_session(
     let Some(workspace_id) = workspace_id else {
         return Ok((String::new(), false));
     };
-    let connection = open_connection(store)?;
-    let mut sections = vec![crate::workbench::project::project_context(
-        store,
-        workspace_id,
-    )?];
-    let project_excluded = crate::workbench::project::excluded_notes(store, workspace_id)?;
-    let mut paper_section = None;
-    let accepted_revision = crate::workbench::project::selected_manuscript(store, workspace_id)?;
-    if paper_id.is_some() || accepted_revision.is_some() {
+    let mut db = store.pooled_connection()?;
+    let connection = db
+        .transaction()
+        .map_err(|e| WorkbenchError::storage("Failed to start context read", e))?;
+    let (mut body, settings) =
+        crate::workbench::project::project_context_on(&connection, workspace_id)?;
+    let accepted_revision =
+        crate::workbench::project::selected_revision_on(&connection, workspace_id, &settings)?;
+    let paper = if paper_id.is_some() || accepted_revision.is_some() {
         let paper: Option<SelectedPaperContext> = connection
             .query_row(
                 "SELECT p.title, pr.id, pr.content_hash, pr.text_reference FROM papers p JOIN paper_revisions pr ON pr.paper_id=p.id WHERE p.workspace_id=?2 AND ((?1 IS NOT NULL AND p.id=?1 AND pr.id=p.current_revision_id) OR (?1 IS NULL AND pr.id=?3))",
@@ -71,6 +70,63 @@ pub(super) fn context_for_session(
             )
             .optional()
             .map_err(|error| WorkbenchError::storage("Failed to read selected paper", error))?;
+        paper
+    } else {
+        None
+    };
+    {
+        use std::fmt::Write;
+        let mut statement = connection.prepare("SELECT kind, body, state, origin, id FROM research_notes WHERE workspace_id = ?1 AND state = 'accepted' ORDER BY pinned DESC, updated_at DESC LIMIT 200").map_err(|error| WorkbenchError::storage("Failed to prepare research context", error))?;
+        let mut rows = statement
+            .query([workspace_id])
+            .map_err(|error| WorkbenchError::storage("Failed to read research context", error))?;
+        let decode = |error| WorkbenchError::storage("Failed to decode research context", error);
+        let mut first = true;
+        while let Some(row) = rows.next().map_err(decode)? {
+            // Preserve the blank line for every excluded note, including the
+            // first. Validate later columns even once no more text can fit.
+            if body.len() <= budget {
+                body.push_str(if first {
+                    "\n\nCurated research notes:\n"
+                } else {
+                    "\n"
+                });
+            }
+            first = false;
+            if settings
+                .excluded_note_ids
+                .contains(&row.get::<_, String>(4).map_err(decode)?)
+            {
+                continue;
+            }
+            let value = |i| {
+                row.get_ref(i)
+                    .and_then(|v| {
+                        v.as_str().map_err(|e| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                i,
+                                rusqlite::types::Type::Text,
+                                Box::new(e),
+                            )
+                        })
+                    })
+                    .map_err(decode)
+            };
+            let fields = (value(0)?, value(2)?, value(3)?, value(1)?);
+            if body.len() <= budget {
+                let _ = write!(
+                    &mut body,
+                    "- [{}; {}; origin={}] {}",
+                    fields.0, fields.1, fields.2, fields.3
+                );
+            }
+        }
+    }
+    connection
+        .commit()
+        .map_err(|e| WorkbenchError::storage("Failed to finish context read", e))?;
+    drop(db);
+    if body.len() <= budget {
         if let Some(paper) = paper {
             let mut section = format!(
                 "Selected paper: {}\nImmutable revision: {}\nContent hash: {}",
@@ -87,33 +143,10 @@ pub(super) fn context_for_session(
                     }
                 }
             }
-            paper_section = Some(section);
+            body.push_str("\n\n");
+            body.push_str(&section);
         }
     }
-    let mut statement = connection.prepare("SELECT kind, body, state, origin, id FROM research_notes WHERE workspace_id = ?1 AND state = 'accepted' ORDER BY pinned DESC, updated_at DESC LIMIT 200").map_err(|error| WorkbenchError::storage("Failed to prepare research context", error))?;
-    let notes = statement
-        .query_map([workspace_id], |row| {
-            if project_excluded.contains(&row.get::<_, String>(4)?) {
-                return Ok(String::new());
-            }
-            Ok(format!(
-                "- [{}; {}; origin={}] {}",
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(1)?
-            ))
-        })
-        .map_err(|error| WorkbenchError::storage("Failed to read research context", error))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| WorkbenchError::storage("Failed to decode research context", error))?;
-    if !notes.is_empty() {
-        sections.push(format!("Curated research notes:\n{}", notes.join("\n")));
-    }
-    if let Some(section) = paper_section {
-        sections.push(section);
-    }
-    let mut body = sections.join("\n\n");
     let truncated = body.len() > budget;
     if truncated {
         let mut end = budget;

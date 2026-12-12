@@ -771,18 +771,51 @@ fn exports() -> &'static Regex {
     static EXPORTS: OnceLock<Regex> = OnceLock::new();
     regex(
         &EXPORTS,
-        r"(?i)(esttab\s+using|estout\s+using|outreg2?\b.*using|graph\s+export|putexcel|texsave|outsheet|export\s+(delimited|excel)|ggsave\s*\(|write\.(csv|table)|write_csv|stargazer\s*\(.*out\s*=|modelsummary\s*\(.*output\s*=|etable\s*\(.*file|savefig\s*\(|to_latex\s*\(|to_csv\s*\(|print\s*\(.*-dpng|saveas\s*\()",
+        r"(?i)(outreg2?\b.*using|graph\s+export|putexcel|texsave|outsheet|export\s+(delimited|excel)|ggsave\s*\(|write\.(csv|table)|write_csv|stargazer\s*\(.*out\s*=|modelsummary\s*\(.*output\s*=|etable\s*\(.*file|savefig\s*\(|to_latex\s*\(|to_csv\s*\(|print\s*\(.*-dpng|saveas\s*\()",
     )
 }
 
 fn output_checks(files: &[(String, String)], checks: &mut Vec<Check>) {
-    let found = scan(files, |_| true, exports());
+    use crate::stata::{estimate_export, stata_prefix, stata_statements, stata_without_comments};
+    let is_stata = |path: &str| matches!(extension(path).as_str(), "do" | "ado");
+    let mut found = scan(files, |path| !is_stata(path), exports());
+    static STATA: OnceLock<Regex> = OnceLock::new();
+    let other = regex(
+        &STATA,
+        r"(?i)^(?:outreg2?\b.*using|graph\s+export|putexcel|texsave|outsheet|export\s+(delimited|excel))\b",
+    );
+    for (path, text) in files.iter().filter(|(path, _)| is_stata(path)) {
+        if found.len() >= MAX_LOCATIONS {
+            break;
+        }
+        for (offset, statement) in stata_statements(&stata_without_comments(text)) {
+            let start = stata_prefix().find(&statement).map_or(0, |m| m.end());
+            let command = &statement[start..];
+            if estimate_export().is_match(command) || other.is_match(command) {
+                found.push(Location {
+                    path: path.clone(),
+                    line: Some(
+                        1 + text[..offset + start]
+                            .bytes()
+                            .filter(|&b| b == b'\n')
+                            .count(),
+                    ),
+                    snippet: snippet(command),
+                });
+                if found.len() >= MAX_LOCATIONS {
+                    break;
+                }
+            }
+        }
+    }
     checks.push(Check {
         id: "exported_outputs",
         label: "Tables and figures are written to files",
         status: if found.is_empty() { if files.is_empty() { "info" } else { "warn" } } else { "pass" },
         detail: if found.is_empty() {
             "No commands that write tables or figures to files were found. Every table and figure in the paper should be produced as a named file.".into()
+        } else if found.len() == 1 {
+            "One export command was found. Map the output file to its table or figure in the README.".into()
         } else {
             format!("{} export commands were found. Map each output file to its table or figure in the README.", found.len())
         },

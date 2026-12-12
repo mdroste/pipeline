@@ -517,6 +517,8 @@ it("finds conversation messages and opens the conversation at the message", asyn
     "cluster by firm",
     "trade",
     null,
+    20,
+    expect.any(AbortSignal),
   );
   await user.click(screen.getByText("Search details"));
   expect(
@@ -531,6 +533,8 @@ it("finds conversation messages and opens the conversation at the message", asyn
     "cluster by firm",
     "trade",
     older,
+    20,
+    expect.any(AbortSignal),
   );
   expect(
     screen.queryByRole("button", { name: "Search older messages" }),

@@ -12,6 +12,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 mod limits;
+mod matching;
 mod report_cache;
 
 const LEDGER_SCHEMA_VERSION: u32 = 2;
@@ -616,102 +617,6 @@ fn hex_prefix(bytes: &[u8], characters: usize) -> String {
     output
 }
 
-fn normalize_identity(value: &str) -> String {
-    let mut output = String::new();
-    let mut spacing = false;
-    for character in value.chars().flat_map(char::to_lowercase) {
-        if character.is_alphanumeric() {
-            if spacing && !output.is_empty() {
-                output.push(' ');
-            }
-            output.push(character);
-            spacing = false;
-        } else {
-            spacing = true;
-        }
-    }
-    output
-}
-
-fn semantic_key(occurrence: &ProjectIssueOccurrence) -> Option<String> {
-    let title = normalize_identity(&occurrence.title);
-    let section = normalize_identity(&occurrence.section);
-    let words = title.split_whitespace().count();
-    if title.len() < 8 || (section.is_empty() && words < 4) {
-        return None;
-    }
-    Some(format!("{title}\0{section}"))
-}
-
-fn stable_source_key(occurrence: &ProjectIssueOccurrence) -> Option<String> {
-    let explicit = normalize_identity(&occurrence.source_key);
-    let issue_id = if explicit.is_empty() {
-        normalize_identity(&occurrence.issue_id)
-    } else {
-        explicit
-    };
-    if issue_id.len() < 3
-        || issue_id.chars().all(|character| character.is_ascii_digit())
-        || generic_ordinal_id(&issue_id)
-    {
-        return None;
-    }
-    Some(format!(
-        "{}\0{}\0{}",
-        normalize_identity(&occurrence.profile_id),
-        normalize_identity(&occurrence.step_id),
-        issue_id
-    ))
-}
-
-fn generic_ordinal_id(value: &str) -> bool {
-    let mut words = value.split_whitespace();
-    let Some(prefix) = words.next() else {
-        return true;
-    };
-    matches!(
-        prefix,
-        "issue" | "finding" | "item" | "problem" | "comment" | "warning" | "defect" | "todo"
-    ) && words.all(|word| word.chars().all(|character| character.is_ascii_digit()))
-}
-
-fn matching_issue_index(
-    issues: &[ProjectIssue],
-    occurrence: &ProjectIssueOccurrence,
-) -> Option<usize> {
-    if let Some(source_key) = stable_source_key(occurrence) {
-        let matches = issues
-            .iter()
-            .enumerate()
-            .filter(|(_, issue)| {
-                issue
-                    .occurrences
-                    .iter()
-                    .filter_map(stable_source_key)
-                    .any(|candidate| candidate == source_key)
-            })
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        if matches.len() == 1 {
-            return matches.first().copied();
-        }
-    }
-    let key = semantic_key(occurrence)?;
-    let matches = issues
-        .iter()
-        .enumerate()
-        .filter(|(_, issue)| {
-            issue
-                .occurrences
-                .iter()
-                .filter_map(semantic_key)
-                .any(|candidate| candidate == key)
-        })
-        .map(|(index, _)| index)
-        .collect::<Vec<_>>();
-    (matches.len() == 1).then(|| matches[0])
-}
-
 fn derived_status(occurrences: &[ProjectIssueOccurrence]) -> String {
     let latest = occurrences.last();
     match latest.map(|occurrence| occurrence.annotation_status.as_str()) {
@@ -799,8 +704,17 @@ fn sync_ledger(
         .iter()
         .map(|issue| issue.id.clone())
         .collect::<HashSet<_>>();
+    let mut matches = matching::IssueIndex::default();
+    if !pending.is_empty() {
+        for (index, issue) in issues.iter().enumerate() {
+            for item in &issue.occurrences {
+                matches.add(item, index);
+            }
+        }
+    }
     for occurrence in pending {
-        if let Some(index) = matching_issue_index(&issues, &occurrence) {
+        let existing = matches.assign(&occurrence, issues.len());
+        if let Some(index) = existing {
             issues[index].occurrences.push(occurrence);
             // A fresh observation reactivates an archived issue.
             issues[index].archived = false;
@@ -826,6 +740,7 @@ fn sync_ledger(
         refresh_issue(&mut issue, false);
         issues.push(issue);
     }
+    drop(matches);
     limits::fit_within_limits(&mut issues, &mut warnings);
     issues.sort_by(|left, right| {
         right
@@ -895,11 +810,51 @@ fn ledger_changed(
         || !ledger_path(projects_dir, &next.project_id).is_ok_and(|path| path.exists())
 }
 
+/// The Overview totals active decisions and selects the most severe title.
+/// Keep occurrence histories, evidence, and private notes at the ledger owner.
+#[derive(Serialize)]
+pub struct OverviewIssue {
+    title: String,
+    status: String,
+    severity: String,
+}
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum LedgerRead {
+    Full(ProjectIssueLedger),
+    Overview {
+        project_id: String,
+        issues: Vec<OverviewIssue>,
+        warnings: Vec<String>,
+    },
+}
+
 #[tauri::command]
-pub async fn sync_project_issue_ledger(project_id: String) -> Result<ProjectIssueLedger, String> {
+pub async fn sync_project_issue_ledger(
+    project_id: String,
+    overview: Option<bool>,
+) -> Result<LedgerRead, String> {
     tokio::task::spawn_blocking(move || {
         let dir = super::projects_dir()?;
-        sync_project_issue_ledger_in(&dir, &project_id)
+        let ledger = sync_project_issue_ledger_in(&dir, &project_id)?;
+        if !overview.unwrap_or(false) {
+            return Ok(LedgerRead::Full(ledger));
+        }
+        let issues = ledger
+            .issues
+            .into_iter()
+            .filter(|i| !i.archived)
+            .map(|issue| OverviewIssue {
+                title: issue.title,
+                status: issue.status,
+                severity: issue.severity,
+            })
+            .collect();
+        Ok(LedgerRead::Overview {
+            project_id,
+            issues,
+            warnings: ledger.warnings,
+        })
     })
     .await
     .map_err(|error| format!("Project issue-ledger task failed: {error}"))?
@@ -1007,10 +962,13 @@ fn merge_project_issues_in(
     if target.note.is_empty() {
         target.note = source.note;
     } else if !source.note.is_empty() && target.note != source.note {
-        target.note = bounded_text(
-            &format!("{}\n\nMerged note: {}", target.note, source.note),
-            MAX_NOTE_BYTES,
-        );
+        let combined = format!("{}\n\nMerged note: {}", target.note, source.note);
+        if combined.len() > MAX_NOTE_BYTES {
+            return Err(format!(
+                "The combined note exceeds {MAX_NOTE_BYTES} bytes. Shorten the notes before combining these findings."
+            ));
+        }
+        target.note = combined;
     }
     if target.decision_updated.is_empty() && !source.decision_updated.is_empty() {
         target.status = source.status;

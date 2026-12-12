@@ -139,6 +139,46 @@ fn a_pass_copies_files_within_its_budget_and_holds_back_the_rest() {
 }
 
 #[test]
+fn a_damaged_file_cannot_monopolize_the_upload_budget() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new(folder.path(), "A");
+    seed(&device);
+    let damaged = b"one paper";
+    let healthy = b"two plots";
+    add_artifact(&device, "a", damaged);
+    add_artifact(&device, "b", healthy);
+    let remote = root(&device).join("blobs");
+    let location = |bytes: &[u8]| remote.join(super::super::protocol::digest(bytes));
+    fs::write(location(damaged), b"corrupted").unwrap();
+    // Each pass permits one verification. The next pass must start at b
+    // even if Pipeline closed and reopened between attempts.
+    let pass = |store: &Store| {
+        let connection = store.connection().unwrap();
+        let mut exporter = Exporter::new(store, &root(&device)).unwrap();
+        exporter.spent = MAX_EXPORT_BYTES - damaged.len() as u64;
+        records::export_files(&mut exporter, &connection).unwrap();
+        assert_eq!(exporter.spent, MAX_EXPORT_BYTES);
+        records::capture(&mut exporter, &connection, &BTreeMap::new()).unwrap()
+    };
+    let first = pass(&device.store);
+    assert_eq!(first.waiting, 1);
+    assert!(!location(healthy).exists());
+    let reopened = Store::open_at(device.store.root_path()).unwrap();
+    let second = pass(&reopened);
+    assert_eq!(fs::read(location(healthy)).unwrap(), healthy);
+    assert_eq!(fs::read(location(damaged)).unwrap(), b"corrupted");
+    assert!(second
+        .changed
+        .contains_key(&("artifacts".into(), "b".into())));
+    assert!(second
+        .skipped
+        .contains_key(&("artifacts".into(), "a".into())));
+    let third = pass(&reopened);
+    assert!(third.skipped[&("artifacts".into(), "a".into())].contains("different file"));
+    assert_eq!(third.waiting, 0);
+}
+
+#[test]
 fn files_copied_ahead_of_a_pass_are_not_read_by_it() {
     let folder = tempfile::tempdir().unwrap();
     let a = Device::new(folder.path(), "A");

@@ -751,3 +751,28 @@ fn a_second_file_failure_can_resume_after_reopening_the_private_copy() {
         );
     }
 }
+
+#[test]
+fn locking_after_capture_refuses_both_full_and_partial_acceptance() {
+    let f = fixture();
+    let c = edit_with_two_hunks(&f);
+    agent_locks::set(&f.store, &f.ws, "a.md", true).unwrap();
+    for result in [
+        tasks::apply(&f.store, &f.ws, &c.id, vec!["a.md".into()], c.revision),
+        tasks::accept_changes(
+            &f.store,
+            &f.ws,
+            &c.id,
+            "a.md",
+            "ONE\nmiddle\ntwo\n",
+            c.revision,
+        ),
+    ] {
+        assert!(result.unwrap_err().message.contains("locked"));
+    }
+    assert_eq!(
+        fs::read_to_string(f.root.join("a.md")).unwrap(),
+        "one\nmiddle\ntwo\n"
+    );
+    assert_eq!(reread(&f, &c).revision, c.revision);
+}

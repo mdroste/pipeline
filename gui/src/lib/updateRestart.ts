@@ -5,6 +5,7 @@ export interface RestartWork {
   reviews: boolean;
   conversations: boolean;
   automations: boolean;
+  localJobs?: boolean;
 }
 
 function joined(items: string[]): string {
@@ -18,6 +19,7 @@ export function restartWarning(work: RestartWork): string | null {
     work.reviews && "reviews",
     work.conversations && "conversations",
     work.automations && "automations",
+    work.localJobs && "local jobs",
   ].filter((item): item is string => Boolean(item));
   const effects = [
     work.unsavedChanges && "discard your unsaved changes",
@@ -28,16 +30,25 @@ export function restartWarning(work: RestartWork): string | null {
 
 /** Ask before a restart that would interrupt work. */
 export async function confirmUpdateRestart(
-  work: Omit<RestartWork, "automations">,
+  work: Omit<RestartWork, "automations" | "localJobs">,
   confirmRestart: (
     message: string,
     options: { title: string; confirmLabel: string; destructive: boolean },
   ) => Promise<boolean>,
 ): Promise<boolean> {
-  const automations = await invoke<number>("update_running_automations").catch(
-    () => 0,
-  );
-  const warning = restartWarning({ ...work, automations: automations > 0 });
+  const [automations, localJobs] = await Promise.all([
+    invoke<number>("update_running_automations").catch(() => null),
+    invoke<boolean>("update_has_local_jobs").catch(() => null),
+  ]);
+  const warning =
+    restartWarning({
+      ...work,
+      automations: (automations ?? 0) > 0,
+      localJobs: localJobs === true,
+    }) ??
+    (automations === null || localJobs === null
+      ? "Pipeline couldn’t check for running work. Restarting may stop automations or local jobs."
+      : null);
   if (!warning) return true;
   return confirmRestart(warning, {
     title: "Restart Pipeline now?",

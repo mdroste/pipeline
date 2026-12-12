@@ -3,7 +3,35 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
-## Unreleased
+## 1.8.0 — 2026-12-12
+
+- Add **Voice chat** to conversations on macOS. Speak a question, hear the
+  reply, and ask a follow-up. Your Mac transcribes each question on the
+  device. Pipeline sends the text to the selected assistant.
+- Keep the recipient with a conversation draft. Asking the primary model to
+  respond leaves the draft in place. Stopping a turn during setup prevents
+  the message from going out.
+- Preserve edits made in other windows when saving review decisions and
+  settings. Warn before leaving unsaved collection notes or restarting with
+  local jobs still running. Stop a backup restore if new work has appeared.
+- Keep manuscript sections separate from bibliographies with the same name,
+  check all listed bibliographies, and require a closer match before showing
+  a retraction. Recheck evidence after changes arrive through sync.
+- Rebuild a review plan when its inputs change. Keep partial results when
+  planning reaches the budget. Track local and paid requests separately and
+  skip tool calls from incomplete replies.
+- Let researchers save files locked against assistant edits. Keep manual
+  tasks open when sending a message and avoid attributing a table to an
+  unrelated script with a similar output name.
+
+- Follow manuscript references in **Files** and **Editor**. Preview equations,
+  citations, and included files, find uses, and return to your selection.
+  In **Overview**, trace a changed assumption through the results that cite it.
+  Proofs edited at the same time still appear for rereading.
+- Search Stata variable names, labels, and value labels or Parquet column
+  names without reading rows. Choose a name to copy it.
+- Recognize named estimates in Stata `esttab` and `estout` exports in both
+  the project map and the replication package check.
 
 - Add a second model to a conversation. **Second opinion**, under the latest
   answer, asks a model from another connection to check it: a verdict, what
@@ -93,9 +121,9 @@ public release was not tracked as a stable release series.
   your last visit**.
 - Add **Paper and Code Check** to the review gallery. It takes the paper and
   the code folder, ties each table and figure to the script that writes it,
-  and compares the paper's notes and text with the code: the sample, standard
-  errors and clustering, fixed effects and controls, variable definitions,
-  the estimator, weights, and the number of observations. The report starts
+  and compares the paper's notes and text with the code. It checks the sample,
+  standard errors and clustering, fixed effects and controls, variable
+  definitions, the estimator, weights, and the number of observations. The report starts
   with a coverage table that marks every link a model made, and each finding
   quotes both the paper and the code, with the file and line.
 - Let conversations respond at the same time. Each conversation runs one

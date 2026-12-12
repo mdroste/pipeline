@@ -153,3 +153,80 @@ it("keeps the last map and reports the error when a reading fails", async () => 
   act(() => result.current.reload());
   await waitFor(() => expect(result.current.error).toBeNull());
 });
+
+it("does not publish a late reading over a new root", async () => {
+  let finish!: (reading: unknown) => void;
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = renderHook(
+    (root: string) => useProjectMap({ ...options, root }),
+    { initialProps: "/first" },
+  );
+  await waitFor(() => expect(finish).toBeDefined());
+  view.rerender("/next");
+  await waitFor(() => expect(view.result.current.map?.readAt).toEqual("2"));
+  await act(async () => finish({ state: "ready", readAt: "old" }));
+  const { storedReading } = await import("../lib/project-map/lastReading");
+  expect(storedReading("ws", "/next").map?.readAt).toEqual("2");
+  expect(storedReading("ws", "/first").map).toBeNull();
+});
+
+it("evicts old settled readings when storage is blocked across 50 projects", async () => {
+  vi.useFakeTimers();
+  const get = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  const set = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < 50; i++) {
+        const view = renderHook(() =>
+          useProjectMap({
+            ...options,
+            workspaceId: "ws-" + i,
+            root: "/root-" + i,
+            withChecks: true,
+          }),
+        );
+        expect(view.result.current.map).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(view.result.current.map?.state).toBe("ready");
+        expect(view.result.current.loading).toBe(false);
+        view.unmount();
+      }
+    }
+    expect(get).toHaveBeenCalled();
+    expect(set).toHaveBeenCalled();
+    expect(calls("workbench_project_map")).toBe(100);
+    expect(calls("workbench_project_checks")).toBe(100);
+  } finally {
+    get.mockRestore();
+    set.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("ignores an older completion when two refreshes finish in reverse order", async () => {
+  let finish!: (value: unknown) => void;
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = renderHook(() => useProjectMap(options));
+  await waitFor(() => expect(finish).toBeDefined());
+  act(() => view.result.current.reload());
+  await waitFor(() => expect(view.result.current.map?.readAt).toEqual("2"));
+  await act(async () => finish({ state: "ready", readAt: "old" }));
+  const again = renderHook(() => useProjectMap(options));
+  expect(again.result.current.map?.readAt).toEqual("2");
+  const { storedReading } = await import("../lib/project-map/lastReading");
+  expect(storedReading("ws", options.root).map?.readAt).toEqual("2");
+});

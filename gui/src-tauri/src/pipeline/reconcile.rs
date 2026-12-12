@@ -59,8 +59,8 @@ pub async fn reconcile_with_model(
     choice: Option<ComparisonModel>,
 ) -> Result<String, String> {
     let settings = comparison_settings(crate::settings::load(), choice.as_ref())?;
-    let prior_outputs = prior.all_outputs();
-    let current_outputs = current.all_outputs();
+    let prior_outputs = prior.outputs();
+    let current_outputs = current.outputs();
 
     let prior_steps: String = prior_outputs
         .iter()

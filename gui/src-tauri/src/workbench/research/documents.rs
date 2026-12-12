@@ -22,6 +22,27 @@ pub(crate) fn validate_document_type(kind: &str) -> WorkbenchResult<()> {
     Ok(())
 }
 
+/// A local selection and a selection received by sync invalidate the same
+/// evidence. Call inside the transaction that updates the selected revision.
+/// Selecting a prior version cannot silently reinstate a stale confirmation.
+pub(crate) fn invalidate_superseded_evidence(
+    db: &Connection,
+    workspace: &str,
+    paper: &str,
+    selected: &str,
+    timestamp: &str,
+    reason: &str,
+) -> WorkbenchResult<()> {
+    db.execute(
+        "UPDATE evidence_links SET freshness='stale', stale_reason=?5, updated_at=?4
+         WHERE workspace_id=?1 AND target_type='paper_revision' AND freshness='current'
+         AND target_id IN (SELECT id FROM paper_revisions WHERE paper_id=?2 AND id<>?3)",
+        params![workspace, paper, selected, timestamp, reason],
+    )
+    .map_err(|e| WorkbenchError::storage("Failed to update document evidence", e))?;
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateDocumentRequest {
@@ -73,9 +94,14 @@ pub fn update_document(
         ));
     }
     if let Some(revision) = &request.current_revision_id {
-        tx.execute("UPDATE evidence_links SET freshness='stale',stale_reason='Another document version was selected',updated_at=?3 WHERE workspace_id=?1 AND target_type='paper_revision' AND target_id IN (SELECT id FROM paper_revisions WHERE paper_id=?2 AND id<>?4) AND freshness='current'",
-            params![request.workspace_id, request.paper_id, timestamp, revision])
-            .map_err(|e| WorkbenchError::storage("Failed to update document evidence", e))?;
+        invalidate_superseded_evidence(
+            &tx,
+            &request.workspace_id,
+            &request.paper_id,
+            revision,
+            &timestamp,
+            "Another document version was selected",
+        )?;
     }
     append_change(
         &tx,

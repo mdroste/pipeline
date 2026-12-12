@@ -397,16 +397,15 @@ pub fn title_words(title: &str) -> usize {
     token_set(title).len()
 }
 
-/// Whether one of the candidate's first three authors appears in the text.
-pub fn author_present(work: &Work, reference: &str) -> bool {
-    if work.families.is_empty() {
-        return true;
+/// Compare the parsed first authors. An unidentifiable author cannot confirm
+/// a search hit, but is also insufficient to report conflicting metadata.
+pub fn author_match(work: &Work, family: Option<&str>) -> Option<bool> {
+    let cited = token_set(family?);
+    let found = token_set(work.families.first()?);
+    if cited.is_empty() || found.is_empty() {
+        return None;
     }
-    let reference_tokens = token_set(reference);
-    work.families.iter().take(3).any(|family| {
-        let family = token_set(family);
-        !family.is_empty() && family.iter().all(|token| reference_tokens.contains(token))
-    })
+    Some(cited == found)
 }
 
 /// Working-paper or preprint wording in a reference, used to recognize a

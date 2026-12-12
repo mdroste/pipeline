@@ -2,6 +2,7 @@
    so spacing follows the pane's width, not the window's. */
 .workspace-chat-header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--ui-space-2);
   min-height: 3rem;
@@ -199,6 +200,7 @@
 }
 
 .workspace-copy-actions {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -277,14 +279,51 @@
 }
 
 .workspace-conversation-notices {
-  flex-shrink: 0;
-  max-height: 38%;
+  max-height: max(4rem, 38%);
   overflow: auto;
+}
+.workspace-conversation-notices:not(:empty) {
+  min-height: clamp(4rem, 25cqh, 6rem);
 }
 .workspace-conversation-notices:has(> div) {
   padding: var(--ui-space-2) var(--ui-space-4);
 }
 
+/* The transcript can be much shorter than its dock when a request is open. */
+.conversation-transcript-slot {
+  container: transcript / size;
+}
+@container transcript (height < 18rem) {
+  .workspace-transcript:has(.workspace-chat-empty) {
+    padding-block: 0;
+  }
+  .workspace-chat-empty {
+    padding: 0.25rem;
+  }
+  .workspace-chat-empty .ui-page-button {
+    margin-top: 0;
+  }
+}
+@container transcript (height < 11rem) {
+  .workspace-transcript {
+    padding-block: 0.25rem;
+  }
+  .workspace-chat-empty:has(button) > :not(button) {
+    display: none;
+  }
+  .workspace-chat-empty .ui-page-button {
+    min-height: 1.75rem;
+    padding-block: 0;
+  }
+}
+@container conversation (height < 15rem) {
+  .workspace-chat-header {
+    min-height: 2.5rem;
+  }
+  .workspace-conversation-tabs-empty {
+    display: none;
+  }
+}
 @container (max-width: 540px) {
   .workspace-transcript {
     padding: 1.25rem 1rem;

@@ -677,4 +677,25 @@ fn narrowed_transcript_queries_return_the_same_rows() {
     let turns = rows(super::transcripts::turns());
     assert_eq!(turns, rows(old_turns()));
     assert_eq!(turns.len(), 2, "{turns:?}");
+    let tx = connection.unchecked_transaction().unwrap();
+    let verify = |direct: bool| {
+        let (turns, messages) = super::transcripts::queries(&tx).unwrap();
+        assert_eq!(!turns.contains("OVER history"), direct);
+        assert_eq!(rows(turns), rows(old_turns()));
+        assert_eq!(rows(messages), rows(old_messages()));
+    };
+    verify(false);
+    tx.execute(
+        "UPDATE session_bindings SET provider_thread_id='other' WHERE id='first'",
+        [],
+    )
+    .unwrap();
+    verify(true);
+    // A real provider ID can also equal the local ID of a turn with no provider ID.
+    tx.execute(
+        "UPDATE turns SET provider_turn_id='own-turn' WHERE id='replay-turn'",
+        [],
+    )
+    .unwrap();
+    verify(false);
 }

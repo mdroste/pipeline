@@ -82,6 +82,9 @@ pub struct ProjectNotice {
     /// When each changed file that is still there was last modified, in
     /// milliseconds since 1970.
     pub modified_ms: BTreeMap<String, u64>,
+    /// Start of the observation interval for a folder diff. A deletion
+    /// has no mtime and may have happened anywhere in this interval.
+    pub scan_from_ms: Option<u64>,
     /// The run, or the commits, concerned.
     pub ids: Vec<String>,
     /// Whether a build or run succeeded. None for other events.
@@ -191,12 +194,19 @@ impl EventMatch {
 impl ProjectNotice {
     /// This notice without the files last modified from `from_ms` to `to_ms`,
     /// the time one of a schedule's own runs was in progress. A file that is
-    /// gone has no time, so it stays.
+    /// gone may have been removed any time since the preceding scan.
     pub fn outside(&self, from_ms: u64, to_ms: u64) -> Self {
         let during = |path: &String| {
-            self.modified_ms
-                .get(path)
-                .is_some_and(|at| (from_ms..=to_ms).contains(at))
+            self.modified_ms.get(path).map_or_else(
+                || {
+                    let end = (self.at.max(0) as u64)
+                        .saturating_mul(1000)
+                        .saturating_add(999);
+                    let start = self.scan_from_ms.unwrap_or(end);
+                    start <= to_ms && end >= from_ms
+                },
+                |at| (from_ms..=to_ms).contains(at),
+            )
         };
         Self {
             paths: self.paths.iter().filter(|p| !during(p)).cloned().collect(),
@@ -415,6 +425,7 @@ mod tests {
             summary: "Something happened".into(),
             paths: Vec::new(),
             modified_ms: BTreeMap::new(),
+            scan_from_ms: None,
             ids: vec!["one".into()],
             succeeded: None,
             profile_id: None,

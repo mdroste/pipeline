@@ -16,6 +16,10 @@ import type {
 
 /** A send that differs from the composer's own. */
 export interface SendOptions {
+  /** Reserved when the caller needs to follow this exact answer. */
+  clientSubmissionId?: string;
+  /** A final transcription is an ordinary message with normal draft recovery. */
+  spokenText?: string;
   /** Sent in place of the composer's text, which stays where it is. */
   text?: string;
   /** The second model takes the turn. */
@@ -41,6 +45,7 @@ type SubmissionRuntime = Pick<
   | "setPendingUser"
   | "setDraft"
   | "draftEditRevision"
+  | "runtime"
   | "model"
   | "effort"
   | "completedTurnsRef"
@@ -51,7 +56,6 @@ type SubmissionRuntime = Pick<
   | "hydrate"
   | "refreshActiveTurn"
   | "missedProblemsRef"
-  | "draftRef"
 >;
 
 type Persistence = Pick<
@@ -78,6 +82,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     setPendingUser,
     setDraft,
     draftEditRevision,
+    runtime,
     model,
     effort,
     completedTurnsRef,
@@ -87,12 +92,19 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     refreshRequests,
     hydrate,
     refreshActiveTurn,
-    draftRef,
   } = conversation;
   return {
     begin(contextBusy: boolean, options: SendOptions = {}) {
+      if (
+        options.spokenText !== undefined &&
+        (draft ||
+          sessionRef.current !== sessionId ||
+          options.second ||
+          options.text !== undefined)
+      )
+        return;
       const keepDraft = options.text !== undefined;
-      const text = (options.text ?? draft).trim();
+      const text = (options.text ?? options.spokenText ?? draft).trim();
       if (!sessionId || snapshotRef.current?.session.id !== sessionId || !text)
         return;
       if (active || submissionIn(sessionId) || contextBusy) return;
@@ -139,9 +151,12 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
         text,
         submission,
         editRevisionAtSend,
+        runtime,
+        revision: snapshotRef.current.session.revision,
         model,
         effort,
         keepDraft,
+        clientSubmissionId: options.clientSubmissionId,
         second: options.second ?? null,
       };
     },
@@ -163,16 +178,10 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       });
       const newest = submissionRef.current === submission;
       if (newest) setSubmissionOwner({ sessionId, threadId: result.threadId });
-      // The host saves an ordinary turn's text as the draft until the turn is
-      // accepted. For a suggested reply that replaced what the researcher has
-      // typed, so their text is saved again.
-      if (ticket.keepDraft) {
-        if (!ticket.second && sessionRef.current === sessionId)
-          void persistDraft(sessionId, draftRef.current).catch(() => undefined);
-      }
       // With nothing typed since, what the host left saved is the sent message,
       // which would return on reopen and could be sent twice.
-      else if (
+      if (
+        !ticket.keepDraft &&
         result.draftCleared === false &&
         draftEditRevision.current === editRevisionAtSend
       )
@@ -224,11 +233,15 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       const notSent = code === "turn_not_sent";
       const busy = code === "turn_busy";
       if (!dispatched || notSent || busy) {
+        const restore =
+          !keepDraft &&
+          (sessionRef.current !== sessionId ||
+            draftEditRevision.current === editRevisionAtSend);
         if (sessionRef.current === sessionId) {
           setPendingUser(null);
-          if (!keepDraft) setDraft(text);
+          if (restore) setDraft(text);
         }
-        if (!keepDraft)
+        if (restore)
           try {
             localStorage.setItem(`pipeline.pendingDraft.${sessionId}`, text);
           } catch {
@@ -245,6 +258,8 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
             ? `${what} not sent: ${workbenchErrorMessage(cause)}`
             : `${what} not sent because its settings or draft could not be saved: ${workbenchErrorMessage(cause)}`;
         reportProblem(conversation, sessionId, message);
+        if (notSent && (cause as { retryable?: boolean }).retryable)
+          await hydrate(sessionId);
         return;
       }
       if (keepDraft) {
@@ -280,10 +295,13 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
   };
 }
 export interface SubmissionTicket {
+  clientSubmissionId?: string;
   sessionId: string;
   text: string;
   submission: PendingSubmission;
   editRevisionAtSend: number;
+  runtime: string;
+  revision: number;
   model: string;
   effort: string;
   keepDraft: boolean;

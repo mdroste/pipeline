@@ -84,8 +84,14 @@ export const appClient = {
   cancelBatch: () => invoke<void>("cancel_batch"),
   batchStatus: () => invoke<BatchJob[]>("get_batch_status"),
   runSetup: () => invoke<RunProfileSnapshot>("get_run_setup"),
-  executionPlan: (request: ExecutionPlanRequest) =>
-    invoke<ExecutionPlanEnvelope>("get_execution_plan", { ...request }),
+  executionPlan: <T extends ExecutionPlanRequest & { readinessOnly?: true }>(
+    request: T,
+  ) =>
+    invoke<
+      T extends { readinessOnly: true }
+        ? Pick<ExecutionPlanEnvelope, "readiness">
+        : ExecutionPlanEnvelope
+    >("get_execution_plan", { ...request } as Record<string, unknown>),
   inputFiles: (dir: string) => invoke<string[]>("list_input_files", { dir }),
   startBatch: (request: StartBatchRequest) =>
     invoke<void>("start_batch", { ...request }),

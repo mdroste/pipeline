@@ -420,6 +420,9 @@ describe("ReportViewer", () => {
 
     const table = screen.getByRole("table");
     expect(table.parentElement).toHaveClass("max-w-full", "overflow-x-auto");
+    const region = screen.getByRole("region", { name: "Report table" });
+    expect(region).toContainElement(table);
+    expect(region).toHaveAttribute("tabindex", "0");
   });
 
   it("renders math via KaTeX without showing the fallback notice", () => {

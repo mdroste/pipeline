@@ -100,6 +100,12 @@ pub fn update_running_automations() -> usize {
     crate::orchestration::running_count()
 }
 
+/// Includes queued executions and detached jobs that shutdown would cancel.
+#[tauri::command]
+pub fn update_has_local_jobs() -> bool {
+    crate::workbench::research::jobs::has_active()
+}
+
 // --- Managed local engines ---
 
 /// Status of every installable engine. The disk-usage walk can touch

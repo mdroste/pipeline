@@ -925,3 +925,44 @@ fn shared_studio_contract_fixture_matches_native_actions_and_unchanged_save() {
     .unwrap();
     assert_eq!(result, fixture["unchanged"]);
 }
+
+#[test]
+fn manuscript_profile_ownership_is_visible_when_listing_and_launching() {
+    let f = fixture();
+    fs::create_dir(f.root.join("paper")).unwrap();
+    for (engine, ext) in [("quarto", "qmd"), ("quarto", "Rmd"), ("typst", "typ")] {
+        let name = format!("main.{ext}");
+        fs::write(f.root.join("paper").join(&name), "Paper").unwrap();
+        let saved = save_build(
+            &f.store,
+            &f.ws,
+            None,
+            0,
+            BuildConfig {
+                document_id: None,
+                name: format!("Paper {ext}"),
+                checkpoint_id: None,
+                directory: "paper".into(),
+                root_document: name.clone(),
+                expected_pdf: "main.pdf".into(),
+                engine: engine.into(),
+                automatic_dependencies: false,
+                executable: None,
+                timeout_seconds: 120,
+                inputs: vec![name],
+                advanced_argv: None,
+            },
+        )
+        .unwrap();
+        let id = saved.body["profile"]["id"].as_str().unwrap();
+        assert!(
+            research::get_execution_profile(&f.store, id)
+                .unwrap()
+                .is_build
+        );
+        assert!(research::list_execution_profiles(&f.store, &f.ws)
+            .unwrap()
+            .iter()
+            .any(|p| p.id == id && p.is_build));
+    }
+}

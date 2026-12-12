@@ -7,12 +7,13 @@ import {
   within,
 } from "@testing-library/react";
 import { createRef, type ComponentProps } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ReportViewer from "./ReportViewer";
 import IssuesTable from "./IssuesTable";
 import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
 import WorkspaceConversationView from "./WorkspaceConversationView";
-import { quotedReply } from "./MessageMenuItems";
+import { preloadTranscript } from "./transcriptPreload";
+import { quotedReply } from "../lib/workspaceTranscript";
 import { markdownPlainText } from "../lib/markdownPlainText";
 import { createStreamStore } from "../hooks/workspace/streamStore";
 import type { TranscriptItem } from "../lib/workbench/sessionTypes";
@@ -539,3 +540,5 @@ it("reads Markdown as plain text", () => {
   ).toBe("Title\n\n1. First\n2. Second\n   - nested\n\nQuoted code and x^2");
   expect(quotedReply("One\n\nTwo")).toBe("> One\n>\n> Two\n\n");
 });
+
+beforeAll(preloadTranscript);

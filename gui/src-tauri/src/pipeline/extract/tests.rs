@@ -204,16 +204,17 @@ fn latex_source_staging_copies_only_the_bounded_dependency_closure() {
     assert_eq!(scoped.read_root.as_deref(), Some(staged_root.as_path()));
     // The bundle looks figures up at the root by their authored name, so a
     // graphicspath rewrite (figures/irf) must also answer to "irf".
+    let captured = open_captured(&staged_root);
+    let graphic = |name: &str| {
+        captured.reference(CapturedResource::Graphic, &staged_root, &staged_root, name)
+    };
     assert_eq!(
-        captured_reference(&staged_root, &staged_root, "irf"),
+        graphic("irf"),
         Some(Some(
             staged_root.join("figures/irf.png").canonicalize().unwrap()
         ))
     );
-    assert_eq!(
-        captured_reference(&staged_root, &staged_root, "missing"),
-        Some(None)
-    );
+    assert_eq!(graphic("missing"), Some(None));
 }
 
 #[test]

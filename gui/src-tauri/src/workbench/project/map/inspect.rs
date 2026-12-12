@@ -103,11 +103,11 @@ fn keep(store: &Store, workspace_id: &str, kept: &Kept) -> WorkbenchResult<()> {
 
 /// The build settings of the project's paper: its main TeX file, and the
 /// folder its PDF is written to.
-fn build(store: &Store, workspace_id: &str) -> (Option<String>, Option<String>) {
-    let primary = home_record(store, workspace_id)
-        .ok()
-        .and_then(|record| decode::<ProjectHomeSettings>(&record).ok())
-        .and_then(|settings| settings.primary_document_id);
+fn build(
+    store: &Store,
+    workspace_id: &str,
+    primary: Option<&str>,
+) -> (Option<String>, Option<String>) {
     let saved = records_with_values(
         store,
         workspace_id,
@@ -118,9 +118,7 @@ fn build(store: &Store, workspace_id: &str) -> (Option<String>, Option<String>) 
     .unwrap_or_default();
     let chosen = saved
         .iter()
-        .find(|record| {
-            primary.is_some() && record.body["config"]["documentId"].as_str() == primary.as_deref()
-        })
+        .find(|record| primary.is_some() && record.body["config"]["documentId"].as_str() == primary)
         // One saved build is the paper's, whichever document it names.
         .or(match saved.as_slice() {
             [only] => Some(only),
@@ -134,14 +132,6 @@ fn build(store: &Store, workspace_id: &str) -> (Option<String>, Option<String>) 
         paths::join(config["directory"].as_str().unwrap_or(""), file)
     };
     (inside("rootDocument"), inside("expectedPdf"))
-}
-
-fn ignored_paths(store: &Store, workspace_id: &str) -> Vec<String> {
-    home_record(store, workspace_id)
-        .ok()
-        .and_then(|record| decode::<ProjectHomeSettings>(&record).ok())
-        .map(|settings| settings.ignored_paths)
-        .unwrap_or_default()
 }
 
 fn modified_ms(root: &Path, path: &str) -> Option<u64> {
@@ -331,33 +321,53 @@ pub struct Prepared {
 pub struct Found<T> {
     workspace_id: String,
     value: T,
-    grids: HashMap<String, Grid>,
+    grids: SharedGrids,
 }
+
+// The first subscriber to reach the store takes the grids. A second
+// subscriber may arrive much later, after the next folder reading.
+type SharedGrids = Arc<Mutex<Option<HashMap<String, Grid>>>>;
 
 impl<T> Found<T> {
     /// Keep the tables this reading saw, and hand back what it found.
     pub fn remember(self, store: &Store) -> T {
-        keep_tables(store, &self.workspace_id, self.grids);
+        let grids = self
+            .grids
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(grids) = grids.filter(|g| !g.is_empty()) {
+            keep_tables(store, &self.workspace_id, grids);
+        }
         self.value
     }
 }
 
 #[derive(Clone)]
 struct Reading {
-    view: ProjectMapView,
+    view: Arc<ProjectMapView>,
     /// Each generated table as read now.
-    grids: HashMap<String, Grid>,
+    grids: SharedGrids,
 }
 
 /// Read what a reading of the project's folder needs from the store.
 pub fn prepare(store: &Store, workspace_id: &str) -> WorkbenchResult<Prepared> {
     let root = root(store, workspace_id)?;
-    let (main, expected_pdf) = build(store, workspace_id);
+    let settings = home_record(store, workspace_id)
+        .ok()
+        .and_then(|record| decode::<ProjectHomeSettings>(&record).ok());
+    let (main, expected_pdf) = build(
+        store,
+        workspace_id,
+        settings
+            .as_ref()
+            .and_then(|s| s.primary_document_id.as_deref()),
+    );
     Ok(Prepared {
         selected_only: false,
         workspace_id: workspace_id.to_owned(),
         root,
-        ignored: ignored_paths(store, workspace_id),
+        ignored: settings.map(|s| s.ignored_paths).unwrap_or_default(),
         main,
         expected_pdf,
         kept: kept(store, workspace_id),
@@ -434,7 +444,7 @@ impl Prepared {
         self.main = Some(path.clone());
         self.expected_pdf = None;
         self.kept = Kept::default();
-        let view = read_folder(&self)?.view;
+        let view = Arc::unwrap_or_clone(read_folder(&self)?.view);
         if view.map.paper.as_ref().map(|paper| &paper.root) != Some(&path)
             || view
                 .map
@@ -456,7 +466,7 @@ impl Prepared {
         let Reading { view, grids } = self.shared(asked)?;
         Ok(Found {
             workspace_id,
-            value: view,
+            value: Arc::unwrap_or_clone(view),
             grids,
         })
     }
@@ -517,7 +527,10 @@ fn read_folder(prepared: &Prepared) -> WorkbenchResult<Reading> {
         ask_shallow: false,
     };
     let FolderRead { view, grids, .. } = read_listing(root, &listing, inputs)?;
-    Ok(Reading { view, grids })
+    Ok(Reading {
+        view: Arc::new(view),
+        grids: Arc::new(Mutex::new(Some(grids))),
+    })
 }
 
 /// Read the map of the folder at `root`, whose files are `listing`. The app
@@ -611,6 +624,7 @@ pub(crate) fn read_listing(
         .collect();
     let mut context = Context {
         root: main,
+        separate_paper: None,
         aux_folders: expected_pdf
             .as_deref()
             .map(|pdf| paths::folder(pdf).to_owned())
@@ -722,19 +736,21 @@ pub(crate) fn read_listing(
 /// the folder was read.
 fn keep_tables(store: &Store, workspace_id: &str, grids: HashMap<String, Grid>) {
     let mut kept = kept(store, workspace_id);
-    let before = kept.tables.clone();
+    let mut changed = false;
     for (path, grid) in grids {
         let readings = kept.tables.entry(path).or_default();
         if readings.first() != Some(&grid) {
+            changed = true;
             readings.insert(0, grid);
             readings.truncate(EARLIER_TABLES + 1);
         }
     }
     // A table the paper no longer shows is forgotten with the oldest first.
     while kept.tables.len() > MAX_TABLES {
+        changed = true;
         kept.tables.pop_first();
     }
-    if before != kept.tables {
+    if changed {
         // Nothing is lost if this fails but the memory of one reading.
         let _ = keep(store, workspace_id, &kept);
     }

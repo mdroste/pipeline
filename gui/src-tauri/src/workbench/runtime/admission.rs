@@ -433,6 +433,7 @@ mod tests {
             client_submission_id: submission.into(),
             model: None,
             effort: None,
+            expected_primary: None,
             second: None,
         }
     }
@@ -667,6 +668,72 @@ mod tests {
         assert!(super::super::definitely_not_sent(&stale));
         assert_eq!(stale.code, "turn_not_sent");
         assert_eq!(active_turn(&busy).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_primary_connection_and_revision_are_checked_before_touching_the_draft() {
+        let _turn = exclusive_turn_state().await;
+        let store = disposable_workspace();
+        let session = conversation(&store, "Saved choice", "Keep this");
+        let before = store.session_snapshot(&session).unwrap().session;
+        for (runtime, revision) in [("local", before.revision), ("codex", before.revision - 1)] {
+            let request = serde_json::from_value(json!({
+                "sessionId":session,"text":"Local only","clientSubmissionId":"submission-primary",
+                "expectedPrimary":{"runtime":runtime,"revision":revision}
+            }))
+            .unwrap();
+            let error = Box::pin(submit_turn(None, request, None, Default::default()))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "turn_not_sent");
+            assert!(error.message.contains("changed"));
+            let after = store.session_snapshot(&session).unwrap().session;
+            assert_eq!(after.revision, before.revision);
+            assert_eq!(after.draft, before.draft);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_generated_primary_response_leaves_the_addressed_draft_intact() {
+        let _turn = exclusive_turn_state().await;
+        let store = disposable_workspace();
+        let session = conversation(&store, "Second opinion", "Keep this");
+        let revision = store.session_snapshot(&session).unwrap().session.revision;
+        let before = store
+            .update_session(
+                serde_json::from_value(json!({
+                    "sessionId":session,"expectedRevision":revision,"operationId":"address-draft",
+                    "draft":"Keep this","overrides":{"secondModel":{"runtime":"claude"},
+                        "draftRecipient":{"to":"second","expected":{"runtime":"claude"}}}
+                }))
+                .unwrap(),
+            )
+            .unwrap()
+            .record;
+        let request: SendTurnRequest = serde_json::from_value(json!({
+            "sessionId":session,"text":"Respond to Claude","clientSubmissionId":"submission-reply",
+            "expectedPrimary":{"runtime":"codex","revision":before.revision,"generatedReply":true}
+        }))
+        .unwrap();
+        assert!(request.keeps_draft());
+        assert!(request.check_primary(&json!({"runtime":"local"})).is_err());
+        assert!(request.check_primary(&json!({"model":"changed"})).is_err());
+        let error = Box::pin(submit_turn(None, request, None, Default::default()))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "turn_not_sent");
+        assert!(error.message.contains("desktop runtime"));
+        let after = store.session_snapshot(&session).unwrap().session;
+        assert_eq!(after.overrides, before.overrides);
+        assert_eq!(after.draft, before.draft);
+        assert!(super::super::clear_sent_draft(&store, &session, "Keep this", "reply").unwrap());
+        let cleared = store.session_snapshot(&session).unwrap().session;
+        assert!(cleared.draft.is_empty());
+        assert!(cleared.overrides.get("draftRecipient").is_none());
+        assert_eq!(
+            cleared.overrides["secondModel"],
+            before.overrides["secondModel"]
+        );
     }
 
     #[tokio::test]

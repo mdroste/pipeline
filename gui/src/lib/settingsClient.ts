@@ -9,8 +9,10 @@ export interface SettingsResponse {
 
 export const settingsClient = {
   load: () => invoke<SettingsResponse>("get_settings"),
-  save: (args: { settings: Settings }) =>
-    invoke<unknown>("save_settings", args),
+  save: (args: {
+    settings: Partial<Settings>;
+    expectedLocalBaseUrl?: string;
+  }) => invoke<unknown>("save_settings", args),
   discardSecret: (args: { provider: string }) =>
     invoke<unknown>("discard_undecryptable_secret", args),
   modelCatalog: (args: {

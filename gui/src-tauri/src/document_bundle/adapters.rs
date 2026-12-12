@@ -211,7 +211,12 @@ fn resolve_tex_graphic(
     root: &Path,
     raw: &str,
 ) -> Option<PathBuf> {
-    if let Some(captured) = captured.reference(root, root, raw) {
+    if let Some(captured) = captured.reference(
+        crate::pipeline::extract::CapturedResource::Graphic,
+        root,
+        root,
+        raw,
+    ) {
         return captured;
     }
     let raw_path = Path::new(raw);

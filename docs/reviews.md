@@ -153,7 +153,8 @@ The review has four parts:
 
 The report starts with a coverage table. Each row names a table or figure,
 the script and line that writes it, and who made the link. Its status is
-checked, not tied to code, typed in the paper, or not checked, with the reason.
+checked, partly checked, not tied to code, typed in the paper, or not checked,
+with the reason. A comparison that checked nothing counts as **Not checked**.
 **Model** in the link column, or "listed by the model" after a name, means a
 model made that link or found that table, not Pipeline. Check those links
 before you rely on a finding. The findings follow, grouped by area. Each
@@ -408,6 +409,11 @@ it as Markdown with its evidence quote. With several findings selected, the
 menu decides on all of them. Right-click a heading in the report or its
 contents to copy the heading or its section.
 
+If two windows edit different findings, Pipeline saves both changes. If both
+change the same finding, Pipeline keeps the first save and shows the other
+edit in its window. Copy any text you want to keep before choosing
+**Reload saved decisions**.
+
 The header shows the report's status. When there is something to check, such
 as quotes that need checking, a chip beside the status lists it. A report with
 a step that didn't complete keeps these notes in view above the tabs.
@@ -605,7 +611,9 @@ upstream results before reusing work. A changed step and its dependents run
 again. A step that uses a secret variable runs again when you re-enter the
 secret. Under **Sources**, the effective workflow record lists reused steps
 and their parent run. Older runs without this record reuse the captured
-document and recompute the review.
+document and recompute the review. When extraction stopped before Pipeline
+saved the document, start a new review with the original file. Changing the
+order or contents of the selected inputs also causes Pipeline to plan again.
 
 A missing or changed figure is listed in the rerun's quality notes. A
 workflow that promises findings can report an empty findings list. If its

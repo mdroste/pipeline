@@ -5,7 +5,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import type { FileAdapter } from "../../lib/fileWorkspaceClient";
 import { isDirty, type Buffer } from "./useFileBuffers";
 
-const INTERVAL_MS = 2000;
+import { pollFiles } from "./filePolling";
 /** A clean buffer still showing text older than the disk; it must reload. */
 const outdated = (buffer: Buffer) => buffer.stale === true && !isDirty(buffer);
 const MAX_PATHS = 64;
@@ -34,7 +34,7 @@ export default function useFileChanges({
     let live = true;
     const stat = adapter.stat;
     if (!stat) return;
-    const check = async () => {
+    const check = async (readStamps: NonNullable<FileAdapter["stat"]>) => {
       const element = root.current;
       if (
         running.current ||
@@ -47,7 +47,7 @@ export default function useFileChanges({
       if (!open.length) return;
       running.current = true;
       try {
-        const stamps = await stat(
+        const stamps = await readStamps(
           open.slice(0, MAX_PATHS).map((b) => b.file.path),
         );
         if (!live) return;
@@ -161,12 +161,12 @@ export default function useFileChanges({
         running.current = false;
       }
     };
-    const timer = setInterval(() => void check(), INTERVAL_MS);
-    const focus = () => void check();
+    const stop = pollFiles(adapter, check);
+    const focus = () => void check(stat);
     window.addEventListener("focus", focus);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
       window.removeEventListener("focus", focus);
     };
   }, [adapter, root, latest, load, update, release]);

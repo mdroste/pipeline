@@ -41,9 +41,22 @@ pub struct SendTurnRequest {
     pub(crate) client_submission_id: String,
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<String>,
+    /// The renderer's primary selection. Automation bindings are checked separately.
+    #[serde(default)]
+    pub(crate) expected_primary: Option<PrimaryTurn>,
     /// Set when the conversation's second model takes this turn.
     #[serde(default)]
     pub(crate) second: Option<SecondTurn>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrimaryTurn {
+    pub(crate) runtime: String,
+    pub(crate) revision: i64,
+    /// A generated request to respond to a second opinion has no composer draft.
+    #[serde(default)]
+    pub(crate) generated_reply: bool,
 }
 
 /// What the second model is asked for. The renderer reads the same kind from
@@ -75,6 +88,9 @@ impl SecondKind {
 #[serde(rename_all = "camelCase")]
 pub struct SecondTurn {
     pub(crate) kind: SecondKind,
+    /// The recipient shown when the action was taken. Never used as authority.
+    #[serde(default)]
+    pub(crate) expected: Value,
     /// The answer an opinion is about. The latest answer when absent.
     #[serde(default)]
     pub(crate) subject_item_id: Option<String>,
@@ -89,20 +105,42 @@ pub struct SecondTurn {
     /// Sent with the history for this turn only; never saved as the message.
     #[serde(skip)]
     pub(crate) instructions: String,
-    /// History ends before the latest message with this text, so an
-    /// independent answer does not see the first model's.
+    /// First half of a message addressed to both models.
+    #[serde(default)]
+    pub(crate) first_submission_id: Option<String>,
+    /// Exclusive history boundary derived by the host for that submission.
     #[serde(skip)]
-    pub(crate) history_before: Option<String>,
+    pub(crate) history_before: Option<crate::workbench::store::TranscriptCursor>,
 }
 
 impl SendTurnRequest {
-    /// A second opinion is asked for with a button, and an independent answer
-    /// follows the first model's, so what the researcher has typed in the
-    /// composer is not this turn's message and stays.
+    /// Generated prompts leave the researcher's own draft in place.
     pub(crate) fn keeps_draft(&self) -> bool {
-        self.second
-            .as_ref()
-            .is_some_and(|second| second.kind != SecondKind::Reply)
+        match &self.second {
+            Some(second) => second.kind != SecondKind::Reply,
+            None => self
+                .expected_primary
+                .as_ref()
+                .is_some_and(|primary| primary.generated_reply),
+        }
+    }
+
+    /// Draft acknowledgement and working-copy preparation may advance the
+    /// revision after admission. Recheck the exact routing fields at dispatch.
+    pub(crate) fn check_primary(&self, saved: &Value) -> Result<(), WorkbenchError> {
+        if let Some(primary) = &self.expected_primary {
+            if primary.runtime != saved["runtime"].as_str().unwrap_or("codex")
+                || self.model.as_deref().unwrap_or_default()
+                    != saved["model"].as_str().unwrap_or_default()
+                || self.effort.as_deref().unwrap_or_default()
+                    != saved["effort"].as_str().unwrap_or_default()
+            {
+                return Err(WorkbenchError::conflict(
+                    "The conversation's model changed. Check the connection and model before sending again.",
+                ));
+            }
+        }
+        Ok(())
     }
 
     // Explicit automation model choices do not inherit another model's effort.

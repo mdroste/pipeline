@@ -55,7 +55,6 @@ pub(super) async fn message(
                 })
                 .await
             };
-            super::super::research::jobs::launch_pending();
             let mut response = match response {
                 Ok(value) => value,
                 Err(error) => {

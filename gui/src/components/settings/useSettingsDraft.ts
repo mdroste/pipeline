@@ -33,6 +33,7 @@ export function useSettingsDraft(
   const settingsRef = useRef<Settings | null>(settings);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const latestQueuedSnapshotRef = useRef<string | null>(null);
+  const acknowledged = useRef<Settings | null>(null);
   const latestSaveSequenceRef = useRef(0);
   const savedReadinessRef = useRef<string | null>(null);
   const diagnosticsRef = useRef(false);
@@ -78,6 +79,7 @@ export function useSettingsDraft(
         if (generation !== loadGeneration.current) return;
         providerCatalogs.initialize(resp.settings);
         setSettings(resp.settings);
+        acknowledged.current = resp.settings;
         const snapshot = JSON.stringify(resp.settings);
         latestQueuedSnapshotRef.current = snapshot;
         savedReadinessRef.current = readinessKey(resp.settings);
@@ -158,7 +160,32 @@ export function useSettingsDraft(
       .catch(() => undefined)
       .then(async () => {
         try {
-          await settingsClient.save({ settings: settingsToSave });
+          // Diff against the last successful write *inside* the queue. A delayed
+          // autosave must neither replay a key nor drop a previous failed edit.
+          const before = acknowledged.current;
+          if (!before) throw new Error("Reload Settings before saving.");
+          const keys = new Set([
+            ...Object.keys(before),
+            ...Object.keys(settingsToSave),
+          ] as (keyof Settings)[]);
+          const changes = Object.fromEntries(
+            [...keys]
+              .filter(
+                (key) =>
+                  JSON.stringify(settingsToSave[key]) !==
+                  JSON.stringify(before[key]),
+              )
+              .map((key) => [key, settingsToSave[key] ?? null]),
+          );
+          if (Object.keys(changes).length) {
+            await settingsClient.save({
+              settings: changes,
+              ...("local_api_key" in changes || "local_base_url" in changes
+                ? { expectedLocalBaseUrl: before.local_base_url }
+                : {}),
+            });
+          }
+          acknowledged.current = settingsToSave;
           setSavedSettingsSnapshot(savedSnapshot);
           setSaved(JSON.stringify(settingsRef.current) === savedSnapshot);
           providerCatalogs.didSave(settingsToSave);

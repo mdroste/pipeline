@@ -145,6 +145,46 @@ it("holds sources that follow an import until the conversation can take them", a
   expect(mocks.saveContext).toHaveBeenCalledTimes(1);
   expect(await screen.findByText("Source two")).toBeVisible();
 });
+it("keeps all sources accessible when the dock is shortened", async () => {
+  mocks.context.mockResolvedValue({
+    revision: 1,
+    items: ["one", "two"].map((id) => ({
+      role: "supporting",
+      object: paper(id),
+    })),
+  });
+  let resize: (height: number) => void = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.matches(".workspace-assistant")) {
+          resize = (height) =>
+            this.callback(
+              [{ contentRect: { width: 920, height } } as ResizeObserverEntry],
+              this as unknown as ResizeObserver,
+            );
+        }
+      }
+      disconnect() {}
+    },
+  );
+  try {
+    render(<section className="workspace-assistant">{tray()}</section>);
+    await screen.findByText("Source one");
+    act(() => resize(200));
+    expect(screen.queryByText("Source one")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "2 sources" }));
+    expect(screen.getByText("Source two")).toBeVisible();
+    act(() => resize(720));
+    expect(screen.queryByRole("button", { name: "2 sources" })).toBeNull();
+    expect(screen.getByText("Source one")).toBeVisible();
+    expect(mocks.saveContext).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 it("keeps the row to a few chips and lists the rest on request", async () => {
   mocks.context.mockResolvedValue({
     revision: 4,

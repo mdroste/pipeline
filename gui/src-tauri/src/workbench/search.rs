@@ -230,7 +230,7 @@ fn status_on(c: &Connection, ws: &str) -> WorkbenchResult<IndexStatus> {
 /// The order sources are indexed in: papers, sources and notes before
 /// conversation messages, artifacts and records, so a search reaches the
 /// project's research material first. The cursor saves this key.
-const INDEX_ORDER: &str = "SELECT (CASE WHEN kind IN ('paper','source','note') THEN '0' ELSE '1' END)||object_key AS sort_key,kind,id,revision,title,body,text_reference,provenance,access,completeness FROM research_search_sources WHERE workspace_id=?1";
+const INDEX_ORDER: &str = "SELECT (CASE WHEN kind IN ('paper','source','note') THEN '0' ELSE '1' END)||object_key AS sort_key,kind,id,revision,title,CASE WHEN object_key='message:'||id THEN '' ELSE body END AS body,text_reference,provenance,access,completeness FROM research_search_sources WHERE workspace_id=?1";
 
 /// What a project allows into search, read once per indexing call. Any change
 /// to it bumps the generation, which the write check below then sees.
@@ -380,12 +380,23 @@ fn index(store: &Store, ws: &str, deadline: Option<Instant>) -> WorkbenchResult<
     if !state.cursor.is_empty() && !state.cursor.starts_with(&['0', '1'][..]) {
         state = rebuild(store, ws)?;
     }
-    let mut writer = store.connection()?;
-    let reader = store.connection()?;
+    let mut writer = store.pooled_connection()?;
+    let reader = store.pooled_connection()?;
+    // A one-batch visit only needs the first BATCH keys. Longer visits
+    // stream one ordered cursor. Keep transcript JSON out of the sorter
+    // and fetch each selected payload in the same reader snapshot.
+    let limit = if deadline.is_none() {
+        format!(" LIMIT {BATCH}")
+    } else {
+        String::new()
+    };
+    let mut message = reader
+        .prepare("SELECT payload_json FROM transcript_items WHERE id=?1")
+        .map_err(err)?;
     let rules = IndexRules::load(store, &reader, ws)?;
     let mut q = reader
         .prepare(&format!(
-            "SELECT * FROM ({INDEX_ORDER}) WHERE sort_key>?2 OR (sort_key=?2 AND ?3>0) ORDER BY sort_key"
+            "SELECT * FROM ({INDEX_ORDER}) WHERE sort_key>?2 OR (sort_key=?2 AND ?3>0) ORDER BY sort_key{limit}"
         ))
         .map_err(err)?;
     let mut rows = q
@@ -403,7 +414,12 @@ fn index(store: &Store, ws: &str, deadline: Option<Instant>) -> WorkbenchResult<
                 Some(carried) => carried,
                 None => match rows.next().map_err(err)? {
                     Some(r) => {
-                        let source = row(r).map_err(err)?;
+                        let mut source = row(r).map_err(err)?;
+                        if source.key.starts_with("1message:") {
+                            source.body = message
+                                .query_row([&source.object.id], |row| row.get(0))
+                                .map_err(err)?;
+                        }
                         let start = if source.key == state.cursor {
                             state.byte_offset
                         } else {

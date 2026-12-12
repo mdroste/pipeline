@@ -418,3 +418,36 @@ it("uses Slide Review for a slide document and Paper Review for a paper", async 
     expect(client.switchProfile).toHaveBeenLastCalledWith({ id: profile });
   }
 });
+
+it.each([false, true])(
+  "clears a previous secret when the design changes (masked %s)",
+  async (secret) => {
+    const { result } = await setupReview();
+    client.executionPlan.mockRejectedValueOnce(Error("changed"));
+    client.runSetup.mockResolvedValueOnce({
+      profileId: "paper",
+      profileConfigSnapshotId: "updated",
+      inputMode: "document",
+      variables: [{ key: "x", kind: "text", secret }],
+      inputSlots: [],
+    });
+    await act(async () =>
+      result.current.launch.launch(
+        {
+          profileId: "paper",
+          profileConfigSnapshotId: "config",
+          inputMode: "document",
+          variables: [{ key: "x", kind: "text", secret: true }],
+          inputSlots: [],
+          paperPath: "/paper.pdf",
+          inputSelection: selection,
+        },
+        { x: "synthetic" },
+      ),
+    );
+    expect(
+      result.current.launch.launchRetry?.snapshot.profileConfigSnapshotId,
+    ).toBe("updated");
+    expect(result.current.launch.launchRetry?.values.x).toBeUndefined();
+  },
+);

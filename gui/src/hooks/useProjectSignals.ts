@@ -200,7 +200,7 @@ export default function useProjectSignals({
           const batch = linked.slice(start, start + 3);
           const results = await Promise.allSettled(
             batch.map((collection) =>
-              reviewCollectionClient.syncLedger({ projectId: collection.id }),
+              reviewCollectionClient.overviewLedger(collection.id),
             ),
           );
           results.forEach((result, index) => {

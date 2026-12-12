@@ -3,6 +3,57 @@ use super::*;
 
 const MANIFEST: &str = "_pipeline_source_map.json";
 
+/// Commands can refer to different resources with the same extensionless
+/// argument. The kind is part of the lookup, including in the build copy.
+#[derive(Clone, Copy)]
+pub(crate) enum Resource {
+    Source,
+    Graphic,
+    Bibliography,
+    Listing,
+    Package,
+}
+
+impl Resource {
+    pub(super) fn for_extensions(extensions: &[&str]) -> Self {
+        match extensions {
+            ["tex"] => Self::Source,
+            ["bib"] => Self::Bibliography,
+            ["sty" | "cls"] => Self::Package,
+            [] => Self::Listing,
+            _ => Self::Graphic,
+        }
+    }
+
+    fn typed_key(self, legacy: &str) -> String {
+        let kind = match self {
+            Self::Source => "tex",
+            Self::Graphic => "graphic",
+            Self::Bibliography => "bib",
+            Self::Listing => "listing",
+            Self::Package => "package",
+        };
+        format!("{kind}\n{legacy}")
+    }
+
+    fn accepts(self, target: &str, path: &Path) -> bool {
+        match self {
+            Self::Source => {
+                ext_eq(path, "tex")
+                    || path.extension().is_none()
+                    || (Path::new(target).extension() == path.extension()
+                        && !ext_eq(path, "bib")
+                        && !ext_eq(path, "bbl"))
+            }
+            Self::Bibliography => ext_eq(path, "bib"),
+            Self::Graphic => ["pdf", "png", "jpg", "jpeg", "webp", "eps", "svg"]
+                .iter()
+                .any(|ext| ext_eq(path, ext)),
+            Self::Listing | Self::Package => true,
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct SourceMap {
     pub main: PathBuf,
@@ -10,8 +61,9 @@ pub(crate) struct SourceMap {
 }
 
 impl SourceMap {
-    pub fn insert(&mut self, directory: &Path, target: &str, destination: PathBuf) {
-        self.references.insert(key(directory, target), destination);
+    pub fn insert(&mut self, kind: Resource, directory: &Path, target: &str, destination: PathBuf) {
+        self.references
+            .insert(kind.typed_key(&key(directory, target)), destination);
     }
 
     pub fn save(&self, root: &Path) -> Result<(), String> {
@@ -100,6 +152,7 @@ impl Captured {
     /// exists. None means the project was not captured.
     pub(crate) fn reference(
         &self,
+        kind: Resource,
         root: &Path,
         directory: &Path,
         target: &str,
@@ -112,16 +165,23 @@ impl Captured {
                 canonical_root,
             } => Some((|| {
                 let relative_dir = directory.strip_prefix(root).ok()?;
-                let relative = map.references.get(&key(relative_dir, target))?;
+                let legacy = key(relative_dir, target);
+                // Older snapshots have untyped keys. An ambiguous old mapping
+                // must not expand the wrong file or fall back to live input.
+                let relative = map
+                    .references
+                    .get(&kind.typed_key(&legacy))
+                    .or_else(|| map.references.get(&legacy))?;
                 resolve_with(canonical_root, root, relative)
+                    .filter(|file| kind.accepts(target, file))
             })()),
         }
     }
 }
 
-/// One lookup. Callers that resolve many references use `open` once instead.
+/// Resolve a bibliography declared outside the main source directory.
 pub(crate) fn reference(root: &Path, directory: &Path, target: &str) -> Option<Option<PathBuf>> {
-    open(root).reference(root, directory, target)
+    open(root).reference(Resource::Bibliography, root, directory, target)
 }
 
 #[cfg(test)]
@@ -150,5 +210,68 @@ mod tests {
         assert!(text.contains("original results"));
         assert!(!text.contains("changed results"));
         assert_eq!(reference(&captured, &captured, "/etc/passwd"), Some(None));
+    }
+
+    #[test]
+    fn same_stem_sources_graphics_and_bibliographies_remain_distinct() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        fs::create_dir(&project).unwrap();
+        fs::write(
+            project.join("chosen.tex"),
+            r"\documentclass{article}
+\begin{document}
+\input{references}
+\includegraphics{references}
+\bibliography{references}
+\end{document}",
+        )
+        .unwrap();
+        fs::write(
+            project.join("references.tex"),
+            "critical manuscript results",
+        )
+        .unwrap();
+        fs::write(
+            project.join("references.bib"),
+            "@book{bibonly,title={Bibliography entry}}",
+        )
+        .unwrap();
+        fs::write(project.join("references.png"), "graphic").unwrap();
+        let captured = temp.path().join("captured");
+        fs::create_dir(&captured).unwrap();
+        latex::stage_latex_project(&project.join("chosen.tex"), &project, &captured).unwrap();
+        let main = main_file(&captured).unwrap().unwrap();
+        let mut notes = Vec::new();
+        let text =
+            latex::extract_latex(&main, &captured.canonicalize().unwrap(), &mut notes).unwrap();
+        assert!(text.contains("critical manuscript results"));
+        assert!(!text.contains("Bibliography entry"));
+        let root = captured.canonicalize().unwrap();
+        let map = open(&root);
+        for (kind, ext) in [
+            (Resource::Source, "tex"),
+            (Resource::Bibliography, "bib"),
+            (Resource::Graphic, "png"),
+        ] {
+            assert_eq!(
+                map.reference(kind, &root, &root, "references"),
+                Some(Some(root.join(format!("references.{ext}"))))
+            );
+        }
+        let mut old = SourceMap::default();
+        old.references.insert(
+            key(Path::new(""), "references"),
+            PathBuf::from("references.bib"),
+        );
+        old.save(&root).unwrap();
+        assert_eq!(
+            open(&root).reference(Resource::Source, &root, &root, "references"),
+            Some(None)
+        );
+        assert_eq!(
+            reference(&root, &root, "references"),
+            Some(Some(root.join("references.bib")))
+        );
     }
 }

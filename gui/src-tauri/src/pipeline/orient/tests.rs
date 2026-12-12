@@ -166,7 +166,7 @@ fn host_note_limit_stays_below_the_schema_cap() {
 /// A local OpenAI-compatible server that returns a Paper Review survey
 /// echoing exactly the host notes in the prompt it received, and counts
 /// its calls.
-fn serve_survey(
+pub(crate) fn serve_survey(
     calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     response: impl Fn(usize, &str) -> serde_json::Value + Send + 'static,
 ) -> String {

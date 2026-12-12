@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   Project,
   ProjectIssueLedger,
+  OverviewLedger,
   ProjectsResponse,
   TrashedProject,
 } from "./reviewCollectionTypes";
@@ -21,6 +22,11 @@ export const reviewCollectionClient = {
     invoke<void>("restore_trashed_project", args),
   remove: (args: { id: string }) =>
     invoke<void>("permanently_delete_trashed_project", args),
+  overviewLedger: (projectId: string) =>
+    invoke<OverviewLedger>("sync_project_issue_ledger", {
+      projectId,
+      overview: true,
+    }),
   syncLedger: (args: { projectId: string }) =>
     invoke<ProjectIssueLedger>("sync_project_issue_ledger", args),
   updateIssue: (args: {

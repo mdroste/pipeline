@@ -14,6 +14,27 @@ import type {
   WorkbenchEvent,
 } from "./runtimeTypes";
 
+// Coalesce requests made before dispatch. A lifecycle event during a read
+// needs a newer answer, so queue a single trailing read behind that one.
+let reading: Promise<ActiveTurn[]> | undefined;
+let queued: Promise<ActiveTurn[]> | undefined;
+function activeTurns(): Promise<ActiveTurn[]> {
+  if (!queued) {
+    const dispatch = () => {
+      queued = undefined;
+      const current = invoke<ActiveTurn[]>("workbench_active_turns");
+      reading = current;
+      const clear = () => {
+        if (reading === current) reading = undefined;
+      };
+      void current.then(clear, clear);
+      return current;
+    };
+    queued = (reading ?? Promise.resolve()).then(dispatch, dispatch);
+  }
+  return queued;
+}
+
 export const runtimeClient = {
   connectCodex() {
     return invoke<WorkbenchCodexStatus>("workbench_codex_connect");
@@ -64,8 +85,11 @@ export const runtimeClient = {
   interruptTurn(threadId: string, turnId: string) {
     return invoke<void>("workbench_codex_interrupt_turn", { threadId, turnId });
   },
-  reconcileSession(sessionId: string) {
-    return invoke<boolean>("workbench_codex_reconcile_session", { sessionId });
+  reconcileSession(sessionId: string, options?: { opening: true }) {
+    return invoke<boolean>("workbench_codex_reconcile_session", {
+      sessionId,
+      ...options,
+    });
   },
   resolveServerRequest(request: ResolveServerRequest) {
     return invoke<void>("workbench_codex_resolve_server_request", { request });
@@ -77,7 +101,5 @@ export const runtimeClient = {
     return invoke<void>("workbench_clear_chat_approvals", { sessionId });
   },
   /** Every running turn, oldest first: one for each busy conversation. */
-  activeTurns() {
-    return invoke<ActiveTurn[]>("workbench_active_turns");
-  },
+  activeTurns,
 };

@@ -376,3 +376,86 @@ it("opens passage actions on a source selection and leaves ordinary editor click
     anchor: expect.objectContaining({ quote: "𝛽 may vary." }),
   });
 });
+
+it("offers every definition without jumping when a label is ambiguous or the index is partial", async () => {
+  const source = "\\ref{a} \\input{part} \\label{a} \\input{missing}";
+  const jump = vi.fn();
+  const read = vi.fn(async (path: string) => {
+    if (path === "part.tex") return { text: "\\label{a}" };
+    throw new Error("missing");
+  });
+  render(
+    <SourceEditor
+      path="doc/main.tex"
+      value={source}
+      references={{
+        scope: "doc",
+        path: "main.tex",
+        root: "main.tex",
+        paths: ["main.tex", "part.tex"],
+        setRoot: vi.fn(),
+        draft: false,
+        read,
+        jump,
+      }}
+    />,
+  );
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "F12" });
+  expect(await screen.findByText("a · 2 definitions found")).toBeVisible();
+  expect(screen.getByText("Partial index · 1 issue")).toBeVisible();
+  expect(screen.getByRole("button", { name: "main.tex:1" })).toBeVisible();
+  expect(jump).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "part.tex:1" }));
+  expect(jump).toHaveBeenCalledWith(
+    { path: "part.tex", line: 1, start: 7, end: 8 },
+    expect.objectContaining({ path: "main.tex" }),
+  );
+});
+
+it("ignores an abandoned lookup and jumps directly to a unique citation by keyboard", async () => {
+  const jump = vi.fn();
+  const back = vi.fn();
+  let finish!: (value: { text: string }) => void;
+  const read = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue({ text: "@article{key, title={Current draft}}" });
+  render(
+    <SourceEditor
+      path="doc/main.tex"
+      value={"\\cite{key}\\bibliography{refs}"}
+      references={{
+        scope: "doc",
+        path: "main.tex",
+        root: "main.tex",
+        paths: ["main.tex"],
+        setRoot: vi.fn(),
+        draft: false,
+        read,
+        jump,
+        back,
+      }}
+    />,
+  );
+  const editor = screen.getByRole("textbox");
+  fireEvent.keyDown(editor, { key: "F12" });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  fireEvent.keyDown(editor, { key: "Escape" });
+  await act(async () => finish({ text: "@article{key, title={Old draft}}" }));
+  expect(jump).not.toHaveBeenCalled();
+  fireEvent.keyDown(editor, { key: "F12" });
+  await waitFor(() => expect(jump).toHaveBeenCalledTimes(1));
+  expect(jump.mock.calls[0][0]).toEqual({
+    path: "refs.bib",
+    line: 1,
+    start: 9,
+    end: 12,
+  });
+  fireEvent.keyDown(editor, { key: "ArrowLeft", altKey: true });
+  expect(back).toHaveBeenCalledTimes(1);
+});

@@ -73,3 +73,43 @@ fn an_interpretation_needs_a_source_version_and_an_inspected_passage() {
     forged["acceptedAt"] = json!(10);
     assert!(serde_json::from_value::<Submission>(forged).is_err());
 }
+
+#[test]
+fn a_transcription_cannot_bridge_a_table_and_a_different_execution_result() {
+    let t = tempfile::tempdir().unwrap();
+    let s = crate::orchestration::store::Store::open(t.path()).unwrap();
+    let mut b = benchmark::case("supportedNull", &s);
+    for sign in [-1.0, 1.0] {
+        b.input.comparison = Some(Comparison {
+            reported: 0.0,
+            reproduced: sign * 0.004,
+            decimal_places: 2,
+        });
+        // The existing half-unit tolerance includes the boundary itself.
+        for (captured, supported) in [
+            (0.0049, true),
+            (0.005, true),
+            (0.0051, false),
+            (0.008, false),
+        ] {
+            b.retained.get_mut("r1-execution").unwrap()["result"]["receipt"]["outputManifest"]
+                ["slope"] = json!(sign * captured);
+            let r = assess(
+                "v1".into(),
+                ("Assessor", "child"),
+                std::slice::from_ref(&b.claim),
+                std::slice::from_ref(&b.input),
+                &b.retained,
+                vec![],
+                true,
+            )
+            .unwrap();
+            assert_eq!(r.supported, supported, "{}", r.describe());
+            if !supported {
+                assert!(r
+                    .describe()
+                    .contains("differs from the cited execution output"));
+            }
+        }
+    }
+}

@@ -70,10 +70,16 @@ fn one_budgeted_pass_indexes_every_batch_and_long_sources() {
         )
         .unwrap();
     }
+    let db = store.connection().unwrap();
+    db.execute("INSERT INTO sessions(id,workspace_id,title,created_at,updated_at) VALUES('session',?1,'Conversation','0','0')",[&ws]).unwrap();
+    db.execute_batch("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('binding','session','test','provider',1,'0');
+        INSERT INTO transcript_items(id,binding_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES ('message','binding','m','agentMessage',json_object('text','parametric'),1,'0','1'),('draft','binding','d','agentMessage',json_object('text','unfinished'),0,'0','1');").unwrap();
     // A single batch stops after twelve sources or one long source.
     assert!(!advance(&store, &ws).unwrap().complete);
     let done = advance_within(&store, &ws, std::time::Duration::from_secs(60)).unwrap();
     assert!(done.complete);
+    assert_eq!(find(&store, &ws, "parametric").hits.len(), 1);
+    assert!(find(&store, &ws, "unfinished").hits.is_empty());
     assert_eq!(find(&store, &ws, "zanzibar").hits.len(), 1);
     assert_eq!(find(&store, &ws, "tariffs").hits.len(), 3 * BATCH);
     for n in [0, BATCH, 3 * BATCH - 1] {

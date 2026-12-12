@@ -28,7 +28,7 @@ pub(super) struct WaveInputs {
     pub variables: HashMap<String, String>,
     pub extra_inputs: HashMap<String, String>,
     pub extra_input_sources: HashMap<String, String>,
-    pub prior_outputs: Vec<StepOutput>,
+    pub prior_outputs: Arc<Vec<StepOutput>>,
     pub write_dir: Option<String>,
     pub context_cache_enabled: bool,
     pub shared_context_pool: PreparedContextPool,

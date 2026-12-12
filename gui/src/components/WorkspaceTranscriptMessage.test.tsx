@@ -53,3 +53,36 @@ it("renders each math form and leaves dollar amounts as text", () => {
   expect(money.container.querySelector(".katex")).toBeNull();
   expect(money.container.textContent).toBe("Costs were $5 to $8 per unit.");
 });
+
+it("reuses live inline equations without changing the saved rendering", () => {
+  const { container, rerender } = render(
+    <TranscriptMarkdown text="Start $x^2$" />,
+  );
+  const expected = render(
+    <TranscriptMarkdown text="Start $x^2$" messageId="saved" />,
+  );
+  for (const text of [
+    "Start $x^2$ and $y_i$",
+    "Start $x^2$ and $y_i$\n\n$$\nx=z\n$$",
+    "$x^2$ and $\\frac{1}{2}$ and $x^2$",
+  ]) {
+    rerender(<TranscriptMarkdown text={text} />);
+    expected.rerender(<TranscriptMarkdown text={text} messageId="saved" />);
+    expect(container.innerHTML).toBe(expected.container.innerHTML);
+  }
+});
+
+it("keeps lists, autolinks and math when a plain reply becomes Markdown", () => {
+  const { container, rerender } = render(
+    <TranscriptMarkdown text="I found it. Here's why!" />,
+  );
+  expect(container.innerHTML).toBe("<p>I found it. Here's why!</p>");
+  rerender(<TranscriptMarkdown text="See www.example.org." />);
+  expect(container.querySelector("a")?.textContent).toBe("www.example.org");
+  rerender(<TranscriptMarkdown text="1. First" />);
+  expect(container.querySelector("ol li")?.textContent).toBe("First");
+  rerender(<TranscriptMarkdown text="An estimate of $x$" />);
+  expect(container.querySelector(".katex")).not.toBeNull();
+  rerender(<TranscriptMarkdown text="All done." />);
+  expect(container.innerHTML).toBe("<p>All done.</p>");
+});

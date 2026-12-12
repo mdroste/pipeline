@@ -80,9 +80,25 @@ impl Store {
             }
         }
         if notice.kind == EventKind::Files {
-            if let Some((from, to)) = latest_run(&c, &schedule.id)? {
-                return Ok(on.matched(&notice.outside(from, to)));
+            // A persisted inventory can span a shutdown. On that first
+            // scan only, retain provably post-launch writes. A missing path
+            // carries no deletion time, so it becomes part of the baseline.
+            let mut files = notice.clone();
+            if files
+                .scan_from_ms
+                .is_some_and(|start| start < self.opened_ms)
+            {
+                files.paths.retain(|path| {
+                    files
+                        .modified_ms
+                        .get(path)
+                        .is_some_and(|at| *at >= self.opened_ms)
+                });
             }
+            if let Some((from, to)) = latest_run(&c, &schedule.id)? {
+                files = files.outside(from, to);
+            }
+            return Ok(on.matched(&files));
         }
         Ok(on.matched(notice))
     }

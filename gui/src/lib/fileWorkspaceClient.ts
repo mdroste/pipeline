@@ -36,6 +36,7 @@ export interface FileListEntry {
   executable: boolean;
 }
 export interface FileListing {
+  stamp?: string;
   directory: string;
   entries: FileListEntry[];
   truncated: boolean;
@@ -412,7 +413,7 @@ export function artifactFileAdapter(
       };
     },
     release: releaseFileStream,
-    reveal: (path) => invoke("reveal_run_artifact", { runId, relPath: path }),
+    reveal: (path) => artifactClient.reveal(runId, path),
     external: (path) => artifactClient.open({ runId, relPath: path }),
   };
 }

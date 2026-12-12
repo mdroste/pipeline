@@ -28,6 +28,13 @@ import { useReviewLaunch } from "./app/useReviewLaunch";
 const IDLE: PipelineState = { kind: "idle" };
 
 export function useAppController() {
+  const navigation = useAppNavigation();
+  const { route, page } = navigation;
+  const attention = useAppAttention(page);
+  // The review on screen: `main` with a run key is one queued, running, or
+  // finished review; without one it is the new-review setup.
+  const selectedRunKey = route.page === "main" ? (route.runKey ?? null) : null;
+
   const {
     queue: runQueue,
     views: runViews,
@@ -39,14 +46,8 @@ export function useAppController() {
     cancel: cancelRun,
     dismiss: dismissRuns,
     retryResult,
-  } = usePipeline();
+  } = usePipeline(selectedRunKey);
   const setup = useReviewSetup();
-  const navigation = useAppNavigation();
-  const { route, page } = navigation;
-  const attention = useAppAttention(page);
-  // The review on screen: `main` with a run key is one queued, running, or
-  // finished review; without one it is the new-review setup.
-  const selectedRunKey = route.page === "main" ? (route.runKey ?? null) : null;
   const selectedRun =
     runQueue.runs.find((run) => run.key === selectedRunKey) ?? null;
   const selectedView = selectedRunKey ? runViews[selectedRunKey] : undefined;

@@ -1,0 +1,50 @@
+.reference-tools {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow: auto;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-page-soft);
+  color: var(--ui-text);
+  font-size: var(--ui-text-meta);
+  overflow-wrap: anywhere;
+}
+.reference-tools section,
+.reference-tools p,
+.reference-tools details {
+  padding: 4px 10px;
+}
+.reference-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 2px 6px;
+  position: sticky;
+  top: 0;
+  background: var(--ui-page-soft);
+}
+.reference-tools button {
+  padding: 3px 6px;
+  border-radius: var(--ui-radius-sm);
+  color: inherit;
+  text-align: left;
+}
+.reference-tools button:hover {
+  background: var(--ui-sunken);
+}
+.reference-tools select {
+  max-width: 75%;
+}
+.reference-hit {
+  border-top: 1px solid var(--ui-border);
+  padding: 4px 0;
+}
+.reference-hit button {
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.reference-hit pre {
+  margin: 4px 6px;
+  white-space: pre-wrap;
+  font: 12px/1.5 var(--file-mono);
+}

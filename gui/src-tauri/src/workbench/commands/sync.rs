@@ -22,8 +22,13 @@ pub async fn workbench_sync_now(
     // database and every turn, and finds them copied. A failure here is left
     // to the pass, which checks the same folder, tries each file again and
     // reports what it can't sync, record by record.
+    let timing = crate::workbench::runtime::timing::Timing::start();
     let _ = run_store(|store| sync::export_files(&store)).await;
-    run_storage_maintenance(move |store| sync::cycle(&store, layout, resolution)).await
+    timing.mark("sync_pre_export");
+    let result =
+        run_storage_maintenance(move |store| sync::cycle(&store, layout, resolution)).await;
+    timing.mark("sync_finished");
+    result
 }
 #[tauri::command]
 pub async fn workbench_sync_read_version(version_id: String) -> WorkbenchResult<Value> {

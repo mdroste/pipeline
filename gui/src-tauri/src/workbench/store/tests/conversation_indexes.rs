@@ -135,3 +135,75 @@ fn upgrade_trims_inventory_history_and_indexes_conversation_reads() {
         assert!(plan.contains(index), "{plan}");
     }
 }
+
+#[test]
+fn provider_lookup_survives_duplicate_ids_on_upgrade() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = historical_test_database(temp.path(), 39);
+    old.execute_batch("INSERT INTO sessions(id,title,created_at,updated_at) VALUES('s','s','0','0');
+     INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at)
+     VALUES('b','s','ns','thread',1,'0');
+     INSERT INTO turns(id,binding_id,client_submission_id,provider_turn_id,state,created_at,updated_at)
+     VALUES('late','b','z','p','completed','0','0'),('first','b','a','p','completed','0','0'),
+           ('missing','b','n',NULL,'completed','0','0')").unwrap();
+    drop(old);
+    let store = Store::open_at(temp.path()).unwrap();
+    let db = store.connection().unwrap();
+    let sql="SELECT id FROM turns WHERE binding_id='b' AND provider_turn_id='p' ORDER BY +client_submission_id LIMIT 1";
+    assert_eq!(
+        db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap(),
+        "first"
+    );
+    let query_plan = plan(&db, sql);
+    assert!(
+        query_plan.contains("turns_binding_provider"),
+        "{query_plan}"
+    );
+    assert_eq!(count(&db, "SELECT count(*) FROM turns"), 3);
+}
+
+#[test]
+fn latest_snapshot_indexes_supply_descending_rowid_ties() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = historical_test_database(temp.path(), 40);
+    drop(old);
+    let store = Store::open_at(temp.path()).unwrap();
+    let db = store.connection().unwrap();
+    db.execute_batch(
+        "INSERT INTO sessions(id,title,created_at,updated_at) VALUES('s','s','0','0');",
+    )
+    .unwrap();
+    for (table, column) in [
+        ("config_snapshots", "body_json"),
+        ("context_snapshots", "manifest_json"),
+    ] {
+        db.execute_batch(&format!(
+            "INSERT INTO {table}(id,session_id,schema_version,created_at,{column})
+            VALUES('z','s',1,'1','{{}}'),('a','s',1,'1','{{}}'),('b','s',2,'2','{{}}')"
+        ))
+        .unwrap();
+        let sql=format!("SELECT id,{column} FROM {table} WHERE session_id='s' AND schema_version=1 ORDER BY created_at DESC,rowid DESC LIMIT 1");
+        assert!(!plan(&db, &sql).contains("TEMP B-TREE"));
+        assert_eq!(
+            db.query_row(&sql, [], |r| r.get::<_, String>(0)).unwrap(),
+            "a"
+        );
+    }
+}
+#[test]
+fn compact_session_previews_leave_authoritative_drafts_untouched() {
+    let (_temp, store, _) = super::fixture();
+    let draft = format!("   {}  end", "x ".repeat(1024));
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO sessions(id,title,created_at,updated_at,draft) VALUES('s','s','0','0',?1)",
+            [&draft],
+        )
+        .unwrap();
+    let summary = store.session_page(None, false, None, true).unwrap();
+    assert_eq!(summary.sessions[0].draft.len(), 221);
+    assert_eq!(summary.sessions[0].started, Some(true));
+    assert_eq!(store.session_snapshot("s").unwrap().session.draft, draft);
+}

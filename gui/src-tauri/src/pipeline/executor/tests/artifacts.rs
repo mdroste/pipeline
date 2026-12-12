@@ -31,7 +31,7 @@ fn large_accepted_structure_is_staged_with_all_detail_pages_for_each_reviewer() 
                 source_path: "",
                 extra_inputs: &Default::default(),
                 extra_input_sources: &Default::default(),
-                outputs: &[],
+                outputs: &Default::default(),
                 run_artifact_dir: None,
                 context_pool: &pool,
             },
@@ -112,7 +112,7 @@ fn selected_artifacts_are_staged_without_exposing_unselected_inputs() {
             source_path: source_dir.to_str().unwrap(),
             extra_inputs: &named_inputs,
             extra_input_sources: &named_sources,
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: None,
             context_pool: &Default::default(),
         },
@@ -156,7 +156,7 @@ fn selected_source_folder_grants_only_that_folder() {
             source_path: source_dir.to_str().unwrap(),
             extra_inputs: &Default::default(),
             extra_input_sources: &Default::default(),
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: None,
             context_pool: &Default::default(),
         },
@@ -195,7 +195,7 @@ fn supporting_file_glob_stages_only_matching_producer_files() {
             source_path: "",
             extra_inputs: &Default::default(),
             extra_input_sources: &Default::default(),
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: Some(artifacts.to_str().unwrap()),
             context_pool: &Default::default(),
         },
@@ -250,7 +250,7 @@ fn multi_unit_supporting_files_stage_into_per_unit_namespaces() {
             source_path: "",
             extra_inputs: &Default::default(),
             extra_input_sources: &Default::default(),
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: Some(artifacts.to_str().unwrap()),
             context_pool: &Default::default(),
         },
@@ -310,7 +310,7 @@ fn select_csv_files(count: usize) -> (String, Vec<String>) {
             source_path: "",
             extra_inputs: &Default::default(),
             extra_input_sources: &Default::default(),
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: Some(artifacts.to_str().unwrap()),
             context_pool: &Default::default(),
         },
@@ -352,7 +352,7 @@ fn parallel_artifact_resolution_rejects_step_outputs() {
             source_path: "",
             extra_inputs: &Default::default(),
             extra_input_sources: &Default::default(),
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: None,
             context_pool: &Default::default(),
         },
@@ -423,7 +423,7 @@ fn every_unit_shares_one_document_index() {
                 source_path: "",
                 extra_inputs: &Default::default(),
                 extra_input_sources: &Default::default(),
-                outputs: &[],
+                outputs: &Default::default(),
                 run_artifact_dir: None,
                 context_pool: &pool,
             },
@@ -452,7 +452,7 @@ fn every_unit_shares_one_document_index() {
                 source_path: "",
                 extra_inputs: &Default::default(),
                 extra_input_sources: &Default::default(),
-                outputs: &[],
+                outputs: &Default::default(),
                 run_artifact_dir: None,
                 context_pool: pool,
             },
@@ -461,4 +461,29 @@ fn every_unit_shares_one_document_index() {
         .unwrap()
     };
     assert_eq!(failed(&broken), failed(&broken));
+}
+
+#[test]
+fn selected_reports_share_contiguous_storage_and_never_expose_siblings() {
+    use super::super::SelectedOutputs;
+    let all = std::sync::Arc::new(
+        (0..5)
+            .map(|i| crate::models::StepOutput {
+                step_id: i.to_string(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    );
+    let selected = SelectedOutputs::select(&all, |step| matches!(step.step_id.as_str(), "1" | "2"));
+    assert_eq!(selected.len(), 2);
+    assert!(std::ptr::eq(&selected[0], &all[1]));
+    let separate = SelectedOutputs::select(&all, |step| matches!(step.step_id.as_str(), "1" | "3"));
+    assert_eq!(
+        separate
+            .iter()
+            .map(|s| s.step_id.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+    assert!(SelectedOutputs::select(&all, |_| false).is_empty());
 }

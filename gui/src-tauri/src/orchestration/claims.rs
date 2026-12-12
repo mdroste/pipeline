@@ -338,9 +338,21 @@ fn check_reproduction(
         let receipt = &retained[id]["result"]["receipt"];
         let site = out.inspection.location.trim();
         match output_at(receipt, site) {
-            Some(n) if (n - c.reproduced).abs() <= tolerance => {}
-            Some(_) => issues
-                .push("The reproduced value disagrees with the cited execution output.".into()),
+            Some(n) => {
+                // A transcription between the table and the execution can be
+                // within half a unit of each while they disagree with each other.
+                if (n - c.reported).abs() > tolerance {
+                    issues.push(format!(
+                        "Reported value {} differs from the cited execution output {n} at the stated precision.",
+                        c.reported
+                    ));
+                }
+                if (n - c.reproduced).abs() > tolerance {
+                    issues.push(
+                        "The reproduced value disagrees with the cited execution output.".into(),
+                    );
+                }
+            }
             None => {
                 issues.push("The cited execution location has no readable numerical result.".into())
             }

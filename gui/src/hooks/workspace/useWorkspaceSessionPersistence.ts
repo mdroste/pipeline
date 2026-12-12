@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { flushDrafts } from "../../lib/flushDrafts";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import {
+  addressChanged,
   mergeSessionSnapshot,
   newOperation,
   saveWorkspaceDraft,
@@ -11,10 +12,12 @@ import { conversationProvider } from "../../lib/workspaceProviders";
 import { savedSecondModel, type SecondChoice } from "../../lib/secondModel";
 import type { WorkspaceConversationState } from "./useWorkspaceConversationRuntime";
 import type { ChatApprovalMode } from "../../lib/workbench/runtimeTypes";
+import useDraftRecipient from "./useDraftRecipient";
 
 type PersistenceContext = Pick<
   WorkspaceConversationState,
   | "sessionId"
+  | "snapshot"
   | "runtime"
   | "sessionRef"
   | "snapshotRef"
@@ -33,6 +36,7 @@ type PersistenceContext = Pick<
 /** Drafts and model selections share this one revision-ordered write lane. */
 export function useWorkspaceSessionPersistence({
   sessionId,
+  snapshot,
   runtime,
   sessionRef,
   snapshotRef,
@@ -48,11 +52,21 @@ export function useWorkspaceSessionPersistence({
   setEffort,
   setRuntime,
 }: PersistenceContext) {
+  const destination = useDraftRecipient(
+    snapshot?.session.id === sessionId ? snapshot.session : null,
+  );
+  const readRecipient = destination.read;
+  // The writes are serialized, but a second-model change must never mask
+  // failure of the primary model's save or prevent its rollback.
   const selectionSaveRef = useRef<Promise<void>>(Promise.resolve());
+  const secondSaveRef = useRef<Promise<void>>(Promise.resolve());
+  // A just-completed save may not have rendered yet when Send resumes.
+  const savedRevision = useRef(new Map<string, number>());
   const sessionWriteRef = useRef<Promise<unknown>>(Promise.resolve());
   const draftSaveRef = useRef<Promise<unknown>>(Promise.resolve());
   const persistDraft = useCallback(
     (selectedSession: string, text: string, expectedSent?: string) => {
+      const recipient = readRecipient(selectedSession);
       // Navigation can flush a draft while its debounce save is in flight.
       const pending = sessionWriteRef.current
         .catch(() => undefined)
@@ -63,9 +77,11 @@ export function useWorkspaceSessionPersistence({
             expectedSent,
             Boolean(activeRef.current) &&
               sessionRef.current === selectedSession,
+            recipient,
           ),
         )
         .then((next) => {
+          savedRevision.current.set(selectedSession, next.session.revision);
           if (sessionRef.current === selectedSession)
             setSnapshot((old) => mergeSessionSnapshot(old, next));
           return next;
@@ -74,7 +90,7 @@ export function useWorkspaceSessionPersistence({
       sessionWriteRef.current = pending;
       return pending;
     },
-    [],
+    [readRecipient],
   );
 
   const editDraft = (text: string) => {
@@ -104,7 +120,7 @@ export function useWorkspaceSessionPersistence({
   // one failed, or that one failure would hold the researcher on this page.
   const saveCurrentDraft = useCallback(async () => {
     flushDrafts();
-    await selectionSaveRef.current.catch(() => undefined);
+    await Promise.allSettled([selectionSaveRef.current, secondSaveRef.current]);
     const id = sessionRef.current;
     if (
       id &&
@@ -140,6 +156,7 @@ export function useWorkspaceSessionPersistence({
             ...(approvalMode ? { approvalMode } : {}),
           },
         });
+        savedRevision.current.set(selectedSession, updated.record.revision);
         if (sessionRef.current === selectedSession) {
           setSnapshot((old) =>
             mergeSessionSnapshot(old, {
@@ -178,7 +195,7 @@ export function useWorkspaceSessionPersistence({
 
   // A send waits for this save, so choosing a second model and asking it can
   // be one click.
-  const saveSecondModel = (next: SecondChoice | null) => {
+  const saveSecondModel = async (next: SecondChoice | null) => {
     const selectedSession = sessionRef.current;
     if (!selectedSession) return;
     const pending = sessionWriteRef.current
@@ -195,6 +212,7 @@ export function useWorkspaceSessionPersistence({
             secondModel: savedSecondModel(next),
           },
         });
+        savedRevision.current.set(selectedSession, updated.record.revision);
         if (sessionRef.current === selectedSession)
           setSnapshot((old) =>
             mergeSessionSnapshot(old, {
@@ -205,15 +223,19 @@ export function useWorkspaceSessionPersistence({
           );
       });
     sessionWriteRef.current = pending;
-    selectionSaveRef.current = pending;
-    void pending.catch((cause) => {
-      if (selectionSaveRef.current === pending)
-        selectionSaveRef.current = Promise.resolve();
-      if (sessionRef.current === selectedSession)
-        setError(
-          `The second model could not be saved: ${workbenchErrorMessage(cause)}. Choose it again to retry.`,
-        );
-    });
+    secondSaveRef.current = pending;
+    return pending.then(
+      () => true,
+      (cause) => {
+        if (secondSaveRef.current === pending)
+          secondSaveRef.current = Promise.resolve();
+        if (sessionRef.current === selectedSession)
+          setError(
+            `The second model could not be saved: ${workbenchErrorMessage(cause)}. Choose it again to retry.`,
+          );
+        return false;
+      },
+    );
   };
 
   return {
@@ -223,6 +245,9 @@ export function useWorkspaceSessionPersistence({
     saveSelection,
     saveSecondModel,
     selectionSaveRef,
+    secondSaveRef,
+    savedRevision,
+    destination,
     draftSaveRef,
   };
 }
@@ -246,7 +271,10 @@ export function useWorkspaceDraftAutosave(
     submitting,
     setError,
   } = conversation;
-  const { persistDraft } = persistence;
+  const {
+    persistDraft,
+    destination: { address },
+  } = persistence;
   useEffect(() => {
     const current = snapshot;
     if (
@@ -254,7 +282,8 @@ export function useWorkspaceDraftAutosave(
       current.session.id !== sessionId ||
       submitting ||
       contextBusy ||
-      current.session.draft === draft
+      (current.session.draft === draft &&
+        !addressChanged(current.session, draft ? address : null))
     )
       return;
     const selectedSession = current.session.id;
@@ -270,6 +299,7 @@ export function useWorkspaceDraftAutosave(
     return () => window.clearTimeout(timer);
   }, [
     active,
+    address,
     contextBusy,
     draft,
     pendingUser,

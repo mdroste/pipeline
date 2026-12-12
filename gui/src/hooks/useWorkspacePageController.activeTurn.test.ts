@@ -795,6 +795,69 @@ it("does not undo a newer model choice when an earlier save fails", async () => 
 describe("entering a conversation by route", () => {
   const entry = { page: "workspace", sessionId: "A" } as const;
 
+  it("reads the routed conversation just once after an unchanged refresh", async () => {
+    const { result, unmount } = renderHook(() =>
+      useWorkspacePageController({ entryTarget: entry }),
+    );
+    await waitFor(() =>
+      expect(result.current.conversation.snapshot?.session.id).toBe("A"),
+    );
+    await settle();
+    expect(mocks.reconcileSession).toHaveBeenCalledWith("A", { opening: true });
+    expect(
+      mocks.conversationSnapshot.mock.calls.filter(([id]) => id === "A"),
+    ).toHaveLength(1);
+    expect(mocks.listSessions).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("waits for the named conversation instead of opening the first row while resolving its project", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    mocks.sessionSnapshot.mockImplementationOnce(async () => {
+      await pending;
+      return saved.A;
+    });
+    mocks.listSessions.mockResolvedValue({ sessions: [saved.B.session] });
+    const { result, unmount } = renderHook(() =>
+      useWorkspacePageController({ entryTarget: entry, entrySurface: "chat" }),
+    );
+    await settle();
+    expect(mocks.connectCodex).not.toHaveBeenCalled();
+    expect(mocks.listSessions).not.toHaveBeenCalled();
+    await act(async () => finish());
+    await waitFor(() =>
+      expect(result.current.conversation.snapshot?.session.id).toBe("A"),
+    );
+    expect(mocks.conversationSnapshot).not.toHaveBeenCalledWith("B");
+    expect(mocks.listSessions).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("refreshes a routed snapshot if recovery did work", async () => {
+    let finish!: (changed: boolean) => void;
+    mocks.reconcileSession.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result, unmount } = renderHook(() =>
+      useWorkspacePageController({ entryTarget: entry }),
+    );
+    await waitFor(() =>
+      expect(result.current.conversation.snapshot?.session.id).toBe("A"),
+    );
+    saved.A = { ...saved.A, sequence: 42 };
+    await act(async () => finish(true));
+    await waitFor(() =>
+      expect(result.current.conversation.snapshot?.sequence).toBe(42),
+    );
+    unmount();
+  });
+
   it("fills the list when the conversation loads before the list", async () => {
     let finishList!: () => void;
     const listed = new Promise<void>((resolve) => (finishList = resolve));

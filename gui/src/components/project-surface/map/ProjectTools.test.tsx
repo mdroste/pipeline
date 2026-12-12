@@ -343,6 +343,12 @@ it("lists theory results and asks to reread a proof whose statement changed", ()
   );
   const card = screen.getByRole("region", { name: "Theory" });
   expect(card).toHaveTextContent("1 assumption, 1 lemma, 1 proposition");
+  fireEvent.change(within(card).getByLabelText("Trace dependencies"), {
+    target: { value: sample.map.statements![0].id },
+  });
+  expect(
+    within(card).getByRole("button", { name: "Assumption 1 → Lemma 1" }),
+  ).toBeVisible();
   expect(card).toHaveTextContent("2 proofs rely on a statement that changed");
   expect(card).toHaveTextContent("Reread its proof: Assumption 1 changed.");
   fireEvent.click(

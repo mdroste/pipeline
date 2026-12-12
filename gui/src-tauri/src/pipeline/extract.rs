@@ -42,14 +42,17 @@ pub(crate) use folder_snapshot::{
     MAX_FOLDER_COPY_BYTES, MAX_FOLDER_COPY_FILES, MAX_FOLDER_COPY_FILE_BYTES,
 };
 pub(crate) use latex::{
-    latex_without_comments, stage_selected_source, tex_file_name, TEX_GRAPHICS_PATTERN,
+    bibliography_targets, latex_without_comments, stage_selected_source, tex_file_name,
+    TEX_GRAPHICS_PATTERN,
 };
 pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
 pub use rendering::{
     render_pdf_page_preview, render_pdf_pages, render_retained_pdf_page, render_retained_pdf_pages,
     RenderedPdfPagePreview, RenderedPdfPages,
 };
-pub(crate) use staged::{open as open_captured, reference as captured_reference, Captured};
+pub(crate) use staged::{
+    open as open_captured, reference as captured_reference, Captured, Resource as CapturedResource,
+};
 #[allow(unused_imports)]
 pub(crate) use structured::{
     paddle_full_image_inventory, read_paddle_structure_for_method,

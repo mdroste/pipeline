@@ -46,6 +46,8 @@ pub(crate) use runs::insert_run;
 #[derive(Debug, Clone)]
 pub struct Store {
     pub root: PathBuf,
+    /// First instant at which this coordinator can observe file edits.
+    opened_ms: u64,
 }
 impl Store {
     pub fn default_root() -> Result<PathBuf> {
@@ -62,7 +64,10 @@ impl Store {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).map_err(err)?;
         }
-        let store = Self { root: root.into() };
+        let store = Self {
+            root: root.into(),
+            opened_ms: chrono::Utc::now().timestamp_millis().max(0) as u64,
+        };
         let c = store.connection()?;
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))

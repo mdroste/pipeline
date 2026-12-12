@@ -108,7 +108,7 @@ fn install_blob(
     Ok(())
 }
 
-/// Copies a whole database in one step. Callers hold the exclusive store gate,
+/// Copies all remaining pages in one step. Callers hold the exclusive store gate,
 /// so pausing between pages would only keep everyone else waiting longer.
 pub(super) fn copy_database(backup: &Backup<'_, '_>) -> rusqlite::Result<()> {
     loop {
@@ -208,17 +208,7 @@ fn remap_execution_paths(
     Ok(())
 }
 
-pub fn import_archive(
-    store: &Store,
-    request: ImportArchiveRequest,
-) -> WorkbenchResult<ArchiveReport> {
-    let source_path = validate_absolute_file(&request.path, "pwrx")?;
-    let archive_size = fs::metadata(&source_path)
-        .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
-        .len();
-    if archive_size > MAX_ARCHIVE_BYTES {
-        return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
-    }
+fn require_empty(store: &Store) -> WorkbenchResult<()> {
     let current = store.connection()?;
     let occupied: i64 = current
         .query_row(
@@ -230,7 +220,46 @@ pub fn import_archive(
     if occupied > 0 {
         return Err(WorkbenchError::invalid("Import would collide with existing Workspace IDs. Restore into an empty research store."));
     }
-    drop(current);
+    Ok(())
+}
+
+/// The app's store gate only excludes writers in this process. Start SQLite's
+/// destination write transaction without copying a page, then read the last
+/// committed state on a separate connection. The backup holds the writer lock
+/// across installation and rolls back on any early return. The source is the
+/// private, validated archive database with its schema already in place.
+fn reserve_destination<'a, 'b>(
+    store: &Store,
+    source: &'a Connection,
+    destination: &'b mut Connection,
+) -> WorkbenchResult<Backup<'a, 'b>> {
+    let backup = Backup::new(source, destination)
+        .map_err(|error| WorkbenchError::storage("Failed to start archive restore", error))?;
+    match backup.step(0).map_err(|error| {
+        WorkbenchError::storage("Failed to reserve the research store for restore", error)
+    })? {
+        StepResult::More => {
+            require_empty(store)?;
+            Ok(backup)
+        }
+        _ => Err(WorkbenchError::conflict(
+            "The research store is in use. Finish saving changes before restoring a backup.",
+        )),
+    }
+}
+
+pub fn import_archive(
+    store: &Store,
+    request: ImportArchiveRequest,
+) -> WorkbenchResult<ArchiveReport> {
+    let source_path = validate_absolute_file(&request.path, "pwrx")?;
+    let archive_size = fs::metadata(&source_path)
+        .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
+        .len();
+    if archive_size > MAX_ARCHIVE_BYTES {
+        return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
+    }
+    require_empty(store)?;
     let temporary = tempfile::tempdir().map_err(|error| {
         WorkbenchError::storage("Failed to create import staging directory", error)
     })?;
@@ -529,6 +558,8 @@ pub fn import_archive(
     transaction.commit().map_err(|error| {
         WorkbenchError::storage("Failed to commit imported root mapping", error)
     })?;
+    let mut destination = store.connection()?;
+    let backup = reserve_destination(store, &imported, &mut destination)?;
     let blob_root = store.root_path().join("blobs");
     fs::create_dir_all(&blob_root)
         .map_err(|error| WorkbenchError::storage("Failed to create imported blob store", error))?;
@@ -724,14 +755,9 @@ pub fn import_archive(
     record_location(&imported, store.root_path())?;
     let mut installed_copies =
         project_copies::install(store, &manifest.project_copies, temporary.path(), &imported)?;
-    drop(imported);
-    let imported = open_archived_database(&database_path)?;
     let mut installed =
         conversation_files::install(store, &manifest.conversation_files, temporary.path())?;
     let mut installed_about_you = about_you::install(store, &manifest.about_you, temporary.path())?;
-    let mut destination = store.connection()?;
-    let backup = Backup::new(&imported, &mut destination)
-        .map_err(|error| WorkbenchError::storage("Failed to start archive restore", error))?;
     copy_database(&backup)
         .map_err(|error| WorkbenchError::storage("Failed to restore archive database", error))?;
     drop(backup);
@@ -766,4 +792,70 @@ pub fn import_archive(
         portability_note,
         omitted_files,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::store::CreateSessionRequest;
+
+    fn save(store: &Store, title: &str) -> String {
+        store
+            .create_session(CreateSessionRequest {
+                workspace_id: None,
+                title: title.into(),
+                operation_id: format!("create-{title}"),
+            })
+            .unwrap()
+            .record
+            .id
+    }
+
+    #[test]
+    fn a_save_during_archive_staging_refuses_restore() {
+        let root = tempfile::tempdir().unwrap();
+        let source = Store::open_at(&root.path().join("source")).unwrap();
+        let target = Store::open_at(&root.path().join("target")).unwrap();
+        let other = Store::open_at(target.root_path()).unwrap();
+        let archived = save(&source, "Archived");
+        require_empty(&target).unwrap();
+        let saved = save(&other, "Concurrent");
+        let src = source.connection().unwrap();
+        let mut dest = target.connection().unwrap();
+        let error = reserve_destination(&target, &src, &mut dest).err().unwrap();
+        assert!(error.message.contains("empty research store"));
+        assert!(target.session_snapshot(&saved).is_ok());
+        assert!(target.session_snapshot(&archived).is_err());
+    }
+
+    #[test]
+    fn restore_excludes_preexisting_writers_until_publication() {
+        let root = tempfile::tempdir().unwrap();
+        let source = Store::open_at(&root.path().join("source")).unwrap();
+        let target = Store::open_at(&root.path().join("target")).unwrap();
+        let other = Store::open_at(target.root_path()).unwrap();
+        let writer = other.connection().unwrap();
+        writer.busy_timeout(Duration::ZERO).unwrap();
+        let archived = save(&source, "Archived");
+        let src = source.connection().unwrap();
+        let mut dest = target.connection().unwrap();
+        let backup = reserve_destination(&target, &src, &mut dest).unwrap();
+        let error = writer.execute_batch("BEGIN IMMEDIATE").unwrap_err();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
+        // Restore finishes updating the staged database while installing files.
+        src.execute("UPDATE sessions SET title='Rebased'", [])
+            .unwrap();
+        copy_database(&backup).unwrap();
+        drop(backup);
+        writer.execute_batch("BEGIN IMMEDIATE; COMMIT").unwrap();
+        let saved = save(&other, "New");
+        assert_eq!(
+            target.session_snapshot(&archived).unwrap().session.title,
+            "Rebased"
+        );
+        assert!(target.session_snapshot(&saved).is_ok());
+    }
 }

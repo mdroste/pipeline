@@ -483,7 +483,7 @@ fn write_all_artifacts(
     std::fs::create_dir_all(&steps_dir)
         .map_err(|e| format!("Failed to create steps directory: {e}"))?;
 
-    let outputs = report.all_outputs();
+    let outputs = report.outputs();
     for (i, output) in outputs.iter().enumerate() {
         let slug = output
             .step_id

@@ -19,7 +19,8 @@ function registeredCommands() {
     path.join(ROOT, "gui/src-tauri/src/lib.rs"),
     "utf8",
   );
-  const handler = lib.match(/generate_handler!\[([\s\S]*?)\]/)?.[1];
+  // Platform-specific commands have #[cfg(...)] before their paths.
+  const handler = lib.match(/generate_handler!\[([\s\S]*?)\]\s*\)/)?.[1];
   assert.ok(handler, "lib.rs must register commands with generate_handler!");
   return handler
     .split(",")

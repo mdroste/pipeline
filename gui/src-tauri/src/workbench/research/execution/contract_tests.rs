@@ -499,3 +499,33 @@ fn successful_exit_keeps_unchanged_preexisting_output_unverified() {
         Some("failed")
     );
 }
+
+#[test]
+fn preview_is_scoped_to_the_run_and_uses_only_verified_saved_bytes() {
+    use crate::workbench::project::execution_preview;
+    let f = fixture();
+    let prepared = prepare(&f, "printf original > plot.png", &["plot.png"]);
+    start_execution(&f.store, &prepared.execution_id).unwrap();
+    let output = wait_execution(&prepared);
+    let receipt = finalize_execution(&f.store, prepared, output).unwrap();
+    let id = receipt.output_manifest["artifacts"][0]["artifactId"]
+        .as_str()
+        .unwrap();
+    fs::write(f.root.join("plot.png"), b"changed").unwrap();
+    let read = |ws: &str, artifact: &str| execution_preview(&f.store, ws, &receipt.id, artifact);
+    assert_eq!(read(&f.workspace_id, id).unwrap(), "b3JpZ2luYWw=");
+    assert!(read("wrong-workspace", id).is_err());
+    assert!(read(&f.workspace_id, "other").is_err());
+    let file: String = f
+        .store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT storage_reference FROM artifacts WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    fs::write(file, b"corrupt").unwrap();
+    assert!(read(&f.workspace_id, id).is_err());
+}

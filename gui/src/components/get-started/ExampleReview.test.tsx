@@ -101,6 +101,11 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
 
   await user.click(screen.getByRole("button", { name: "Skip to results" }));
   await user.click(screen.getByRole("button", { name: "Explore freely" }));
+  const finish = within(dialog).getByRole("button", {
+    name: "Finish tutorial",
+  });
+  expect(finish.closest(".review-tutorial-completion")).toBeVisible();
+  expect(dialog.querySelector(".review-tutorial-coach")).toBeNull();
   expect(
     within(dialog).getByRole("heading", {
       name: "Bus Rapid Transit and Women's Employment: Evidence from Port Harlan",

@@ -82,7 +82,100 @@ fn external_change(
         format!("External change detected in {path}; no changes applied")
     }))
 }
+/// Studio holds the project lock. Assistant tools additionally hold an
+/// agent_locks::admit lease before reaching Studio. A direct editor save
+/// creates its own one-file journal, so it never accepts a pending proposal.
+pub(in crate::workbench::project) fn save_editor_file(
+    store: &Store,
+    ws: &str,
+    checkpoint: Option<&str>,
+    path: &str,
+    expected: Option<&str>,
+    bytes: &[u8],
+) -> WorkbenchResult<(String, Option<ProjectRecord>)> {
+    if let Some(cp) = checkpoint {
+        stage_file(store, ws, cp, path, expected, bytes)?;
+        super::capture_changes(store, ws, cp)?;
+        return Ok((cp.into(), None));
+    }
+    let (action, inputs, checks) = if expected.is_some() {
+        (
+            "Edit",
+            vec![path.into()],
+            vec!["Rebuild the accepted file combination".into()],
+        )
+    } else {
+        ("Create", Vec::new(), Vec::new())
+    };
+    let task = super::create_task(
+        store,
+        ws,
+        format!("{action} {path}"),
+        None,
+        vec![path.into()],
+        checks,
+    )?;
+    let cp = match super::checkpoint(store, ws, &task.id, inputs, "copy") {
+        Ok(copy) => copy.id,
+        Err(error) => {
+            let _ = super::update_task(store, ws, &task.id, task.revision, "rejected");
+            return Err(error);
+        }
+    };
+    let result = (|| {
+        stage_file(store, ws, &cp, path, expected, bytes)?;
+        let captured = super::capture_changes(store, ws, &cp)?;
+        apply_selection(store, ws, &cp, vec![path.into()], captured.revision)
+    })();
+    match result {
+        Ok(applied) => {
+            super::update_task(store, ws, &task.id, task.revision, "completed")?;
+            super::copies::discard_copy(store, ws, &cp)?;
+            Ok((cp, Some(applied)))
+        }
+        Err(error) => {
+            // Reject refuses a live application journal. Leave that copy for
+            // recovery, and keep any files outside the captured snapshots.
+            if super::reject(store, ws, &cp).is_ok() {
+                let _ = super::update_task(store, ws, &task.id, task.revision, "rejected");
+                let _ = super::reclaim_replaced_copy(store, ws, &cp);
+            }
+            Err(error)
+        }
+    }
+}
+
+pub(in crate::workbench::project) fn stage_file(
+    store: &Store,
+    ws: &str,
+    cp: &str,
+    path: &str,
+    expected: Option<&str>,
+    bytes: &[u8],
+) -> WorkbenchResult<()> {
+    files::relative(path)?;
+    let task_root = super::session_task_root(store, ws, cp)?;
+    // Capture refuses a copy with a job in it, so check before writing.
+    research::jobs::ensure_copy_free(ws, &task_root)?;
+    let safe = files::SafeRoot::open(&task_root)?;
+    let mode = safe.executable(path)?;
+    let claim = id("editor")?;
+    safe.replace(path, expected, mode, Some(bytes), mode, &claim)?;
+    safe.clear_claim(path, &claim)
+}
+
 pub(in crate::workbench::project) fn apply(
+    store: &Store,
+    ws: &str,
+    checkpoint_id: &str,
+    paths: Vec<String>,
+    expected: i64,
+) -> WorkbenchResult<ProjectRecord> {
+    super::super::agent_locks::check_paths(store, ws, paths.iter().map(String::as_str))?;
+    apply_selection(store, ws, checkpoint_id, paths, expected)
+}
+
+fn apply_selection(
     store: &Store,
     ws: &str,
     checkpoint_id: &str,
@@ -113,7 +206,6 @@ pub(in crate::workbench::project) fn apply(
             "Select changed files from this review",
         ));
     }
-    super::super::agent_locks::check_paths(store, ws, selection.iter())?;
     let app_id = id("apply")?;
     let mut files = Vec::new();
     for (n, path) in selection.iter().enumerate() {
@@ -206,6 +298,7 @@ pub(in crate::workbench::project) fn accept_changes(
         }
     };
     let source = original(store, ws, &c.root_identity)?;
+    super::super::agent_locks::check_paths(store, ws, std::iter::once(path))?;
     let current = source.optional_read(path)?.as_deref().map(hash);
     if current != before.hash || source.executable(path)? != before.executable {
         return Err(external_change(

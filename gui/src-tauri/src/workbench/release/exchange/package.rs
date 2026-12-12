@@ -28,6 +28,15 @@ pub(super) struct Extracted {
 }
 
 impl Extracted {
+    /// Include the actual records we parsed, even if a sync client replaced
+    /// the archive between hashing the path and opening the zip.
+    pub(super) fn contents(&self) -> BTreeMap<&str, String> {
+        self.objects
+            .iter()
+            .map(|(k, v)| (k.as_str(), super::hex(v)))
+            .collect()
+    }
+
     pub(super) fn object(&self, kind: &str, id: &str) -> WorkbenchResult<Value> {
         let bytes = self
             .objects

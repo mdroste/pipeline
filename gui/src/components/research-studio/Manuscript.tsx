@@ -3,6 +3,7 @@ import SourcePassageReview, {
   useSourceReviewRequest,
 } from "../file-workspace/SourcePassageReview";
 import type { SourceAnchor } from "../../lib/passageReview";
+import { useManuscriptReferences } from "./useManuscriptReferences";
 import { useManuscriptNavigation } from "./useManuscriptNavigation";
 import { useManuscriptBuilds } from "./useManuscriptBuilds";
 import { useManuscriptDocument } from "./useManuscriptDocument";
@@ -39,6 +40,18 @@ const FILE_COMPARED =
   "Changes now compares your draft with the current file. Saving replaces the current file with your draft.";
 const EDITABLE = /\.(tex|bib|md|markdown|rmd|qmd|typ|txt|py|r|jl|do)$/i;
 type SidePanel = "pdf" | "builds";
+
+function buildFolderPath({
+  directory,
+  rootDocument,
+}: {
+  directory: string;
+  rootDocument: string;
+}) {
+  return directory === "." || !directory
+    ? rootDocument
+    : `${directory}/${rootDocument}`;
+}
 
 /** LaTeX names files from its build folder, and the editor from the project's
  * top folder. The saved settings say which folder a build ran in. */
@@ -167,6 +180,7 @@ export default function Manuscript({
     sourcePassage,
     setSourcePassage,
     sourceRequest,
+    setSourceRequest,
     pdfPage,
     setPdfPage,
     pdfPosition,
@@ -196,6 +210,25 @@ export default function Manuscript({
     () => projectFiles.filter((p) => EDITABLE.test(p)),
     [projectFiles],
   );
+  const references = useManuscriptReferences({
+    workspaceId,
+    documentId,
+    checkpoint,
+    path: file?.path ?? "",
+    paths: fileOptions,
+    dirty,
+    selected:
+      documentPath ||
+      (chosen ? buildFolderPath(chosen.body.config) : undefined),
+    run,
+    stashDraft,
+    openFile,
+    reveal: (target) => {
+      setShowChanges(false);
+      setSourceRequest(target);
+      setSourceLine(String(target.line));
+    },
+  });
   const diff = useMemo(
     () =>
       file && showChanges && diffMode === "prose"
@@ -227,11 +260,7 @@ export default function Manuscript({
         saved.advancedArgv ? JSON.stringify(saved.advancedArgv, null, 2) : "",
       );
     }
-    const root =
-      saved &&
-      (saved.directory === "." || !saved.directory
-        ? saved.rootDocument
-        : `${saved.directory}/${saved.rootDocument}`);
+    const root = saved && buildFolderPath(saved);
     const target =
       path ||
       root ||
@@ -717,6 +746,7 @@ export default function Manuscript({
                       : sourceRequest
                   }
                   onSave={() => saveButton.current?.click()}
+                  references={references}
                   completionTexts={completionTexts}
                   wrapByDefault
                 />
@@ -797,6 +827,13 @@ export default function Manuscript({
                   Builds
                 </button>
               </div>
+              {side === "pdf" && receipt?.pdf?.revision && (
+                <span className="overview-meta" title={receipt.executionId}>
+                  {shownBuild !== latestBuild ? "Earlier build" : "Build"}{" "}
+                  {receipt.executionId.slice(-8)}
+                  {dirty && " · Draft edits excluded"}
+                </span>
+              )}
             </div>
             {side === "pdf" &&
               (receipt?.pdf?.revision ? (

@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
+import { streamingMath } from "../lib/streamingMath";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import {
@@ -23,6 +24,10 @@ import {
   REPORT_KATEX_OPTIONS,
 } from "../lib/mathRepair";
 
+// The copy menu uses the same Markdown dependencies. Keep it in this chunk
+// so an empty conversation need not evaluate the Markdown or math parsers.
+export { default as MessageMenuItems } from "./MessageMenuItems";
+
 type PluggableList = NonNullable<Options["rehypePlugins"]>;
 
 // Module-level plugin lists keep the Markdown options identical between renders.
@@ -42,6 +47,29 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   /** Keeps this message's footnotes apart from those of other messages. */
   messageId?: string;
 }) {
+  if (!text) return null;
+  // One plain prose line produces exactly a paragraph. Keep all markup,
+  // automatic links, math and whitespace-sensitive cases on the parser.
+  if (
+    /^[a-zA-Z][a-zA-Z0-9 ,.!?'’()-]*$/.test(text) &&
+    !text.endsWith(" ") &&
+    !/www\./i.test(text)
+  )
+    return <p>{text}</p>;
+  return <RichMessage text={text} messageId={messageId} />;
+});
+
+function RichMessage({
+  text,
+  messageId,
+}: {
+  text: string;
+  messageId?: string;
+}) {
+  const plugins = useMemo<PluggableList>(
+    () => (messageId ? REHYPE_PLUGINS : [rehypeValidateMath, streamingMath()]),
+    [messageId],
+  );
   const options = useMemo(
     () => (messageId ? { clobberPrefix: `message-${messageId}-` } : undefined),
     [messageId],
@@ -54,7 +82,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
         <ReactMarkdown
           urlTransform={fileMarkdownUrlTransform}
           remarkPlugins={fallback ? FALLBACK_REMARK_PLUGINS : REMARK_PLUGINS}
-          rehypePlugins={fallback ? undefined : REHYPE_PLUGINS}
+          rehypePlugins={fallback ? undefined : plugins}
           remarkRehypeOptions={options}
           components={fileMarkdownComponents}
         >
@@ -63,7 +91,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
       )}
     </MathErrorBoundary>
   );
-});
+}
 
 /**
  * One saved transcript message. Memoized so that typing in the composer or a

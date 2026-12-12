@@ -133,7 +133,7 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  min-height: 0;
+  min-height: clamp(2.25rem, 20cqh, 9rem);
 }
 .conversation-transcript-slot {
   display: flex;

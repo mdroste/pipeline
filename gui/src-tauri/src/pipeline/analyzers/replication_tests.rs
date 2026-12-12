@@ -522,3 +522,22 @@ fn referenced_files_match_path_tails_and_stop_at_the_location_cap() {
     assert!(locations.iter().all(|location| location.line != Some(1)));
     assert_eq!(locations[MAX_LOCATIONS - 1].path, "code/b.do");
 }
+
+#[test]
+fn stata_estimate_exports() {
+    for &(source, line) in crate::stata::EXPORT_CASES {
+        let mut checks = Vec::new();
+        output_checks(&[("tables.do".into(), source.into())], &mut checks);
+        assert_eq!(
+            checks[0].locations.first().and_then(|item| item.line),
+            line,
+            "{source}"
+        );
+        assert_eq!(checks[0].status == "pass", line.is_some(), "{source}");
+        if line.is_some() {
+            assert!(checks[0]
+                .detail
+                .starts_with("One export command was found."));
+        }
+    }
+}

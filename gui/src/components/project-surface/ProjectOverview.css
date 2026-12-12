@@ -121,83 +121,6 @@
   color: var(--ui-text);
   text-decoration: underline;
 }
-.overview-summary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-}
-.overview-summary > button {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--ui-space-1) / 2);
-  min-width: 0;
-  padding: calc(var(--ui-space-2) - 2px) var(--ui-space-3);
-  text-align: left;
-}
-.overview-summary > button:hover {
-  background: var(--ui-sunken);
-}
-.overview-summary > button + button {
-  border-left: 1px solid var(--ui-border);
-}
-.overview-summary > button > span,
-.overview-summary small {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-.overview-summary strong {
-  font-size: var(--ui-text-display);
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
-}
-.overview-summary small {
-  width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.overview-next {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-3);
-  border-radius: var(--ui-radius-md);
-  padding: var(--ui-space-2) var(--ui-space-3);
-  background: var(--ui-running-soft);
-}
-.overview-card-heading h2,
-.overview-next h2 {
-  font-size: var(--ui-text-label);
-  font-weight: 600;
-}
-.overview-next > h2 {
-  flex-shrink: 0;
-  color: var(--ui-running);
-}
-.overview-next > .project-overview-row {
-  flex: 1;
-  min-width: 0;
-}
-.overview-next > .project-home-link {
-  flex-shrink: 0;
-}
-.overview-next .project-overview-row {
-  padding: var(--ui-space-1) 0 0;
-  border: 0;
-}
-.overview-next .project-overview-row > div > p:first-child {
-  font-weight: 550;
-}
-.overview-next .project-overview-row .project-home-meta {
-  display: none;
-}
-.overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: var(--ui-space-2);
-}
 .overview-card {
   display: flex;
   flex-direction: column;
@@ -269,18 +192,6 @@
 .overview-dialog .project-overview-row > .project-home-link {
   max-width: 12rem;
 }
-.overview-next .project-overview-row > .project-home-link {
-  max-width: 18rem;
-}
-.overview-next .project-overview-row {
-  border-bottom: 0;
-}
-.command-center .overview-next .project-overview-row {
-  padding-block: 0;
-}
-.command-center .overview-card {
-  padding-block: var(--ui-space-4);
-}
 .overview-rows {
   min-width: 0;
 }
@@ -308,25 +219,6 @@
   padding: var(--ui-space-3) 0;
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
-}
-.overview-resume h3 {
-  font-size: var(--ui-text-body);
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.overview-resume-excerpt {
-  margin: var(--ui-space-1) 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.overview-resume .overview-card-footer {
-  align-items: flex-end;
 }
 .overview-conversation {
   display: flex;
@@ -399,9 +291,15 @@
   font-weight: 600;
 }
 .overview-dialog-body {
+  /* Fieldsets can size themselves to their full contents inside a flex
+     column. The surrounding div keeps long panels below the fixed header. */
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--ui-space-1);
+  /* Let the overlay scrollbar use the frame padding, clear of controls. */
+  margin-inline-end: calc(-1 * var(--ui-space-3));
+  padding-inline-end: var(--ui-space-4);
 }
 .overview-dialog-error {
   display: flex;
@@ -414,7 +312,7 @@
 .overview-dialog-error > span {
   flex: 1;
 }
-.overview-dialog-body > .ui-button {
+.overview-dialog-body > fieldset > .ui-button {
   margin-top: var(--ui-space-3);
 }
 .overview-tool-grid {
@@ -523,37 +421,13 @@
   .overview-brief-preview {
     flex: 1 1 12rem;
   }
-  .overview-summary strong {
-    font-size: var(--ui-text-title);
-  }
-  .overview-resume .overview-card-footer {
-    flex-wrap: wrap;
-  }
 }
 @container overview-host (max-width: 40rem) {
-  .overview-next {
-    flex-wrap: wrap;
-  }
-  .overview-next > .project-overview-row {
-    flex-basis: 80%;
-  }
   .overview-heading {
     flex-wrap: wrap;
   }
   .overview-heading > .overview-actions {
     flex-shrink: 1;
-  }
-  .overview-grid {
-    grid-template-columns: 1fr;
-  }
-  .overview-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .overview-summary > button:nth-child(3) {
-    border-left: 0;
-  }
-  .overview-summary > button:nth-child(n + 3) {
-    border-top: 1px solid var(--ui-border);
   }
   .overview-footer {
     flex-wrap: wrap;
@@ -588,43 +462,6 @@
     min-height: 2.75rem;
   }
 }
-/* Research dashboard: named artifacts and actions. */
-.research-dashboard .overview-resume {
-  grid-column: 1 / -1;
-}
-.research-dashboard .overview-question-preview {
-  text-align: left;
-  color: var(--ui-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.research-dashboard .overview-question-preview:hover {
-  color: var(--ui-text);
-}
-.overview-artifact {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-3);
-  padding: var(--ui-space-2) 0;
-  border-bottom: 1px solid var(--ui-border);
-}
-.overview-artifact:last-child {
-  border-bottom: 0;
-}
-.overview-artifact > div:first-child {
-  min-width: 0;
-}
-.overview-artifact h3 {
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.overview-artifact .overview-actions {
-  flex-shrink: 0;
-}
 .overview-attention-item {
   display: flex;
   align-items: center;
@@ -636,12 +473,6 @@
 }
 .overview-note-detail > div + div {
   margin-top: var(--ui-space-3);
-}
-@container overview-host (max-width: 40rem) {
-  .overview-artifact {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 .project-writing-workspace {
   display: flex;
@@ -678,86 +509,4 @@
   .project-writing-main {
     min-height: 26rem;
   }
-}
-.research-dashboard .overview-resume {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--ui-space-4);
-}
-.research-dashboard .overview-resume .overview-card-heading {
-  grid-column: 1 / -1;
-}
-.research-dashboard .overview-resume h3,
-.research-dashboard .overview-resume-excerpt {
-  grid-column: 1;
-}
-.research-dashboard .overview-resume .overview-card-footer {
-  grid-column: 2;
-  grid-row: 2 / 4;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin: 0;
-  padding: 0;
-}
-.research-dashboard .overview-activity {
-  grid-column: 1 / -1;
-}
-@container overview-host (max-width: 40rem) {
-  .research-dashboard .overview-resume {
-    display: flex;
-  }
-  .research-dashboard .overview-resume .overview-card-footer {
-    flex-direction: row;
-    align-items: center;
-  }
-}
-
-.overview-pickup-tiles {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.overview-pickup-tile {
-  display: grid;
-  gap: 0.125rem;
-  min-width: 0;
-  padding-block: var(--ui-space-2);
-  border-bottom: 1px solid var(--ui-border);
-  text-align: left;
-}
-.overview-pickup-tile:hover {
-  background: var(--ui-sunken);
-}
-.research-dashboard .overview-columns {
-  gap: var(--ui-space-6);
-}
-.research-dashboard .overview-columns > div:only-child {
-  grid-column: 1/-1;
-}
-.research-dashboard .overview-decisions {
-  border-inline-start: 3px solid var(--ui-warning);
-  padding-inline-start: var(--ui-space-4);
-}
-.research-dashboard .overview-card-heading h2 {
-  font-size: var(--ui-text-title);
-}
-.research-dashboard .overview-actions {
-  flex-wrap: wrap;
-}
-.overview-inventory:empty {
-  display: none;
-}
-.overview-pickup-tile strong {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.overview-pickup-label,
-.overview-pickup-where {
-  overflow: hidden;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

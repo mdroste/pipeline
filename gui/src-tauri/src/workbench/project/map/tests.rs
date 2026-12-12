@@ -329,8 +329,9 @@ fn takes_numbers_and_pages_from_the_aux_file() {
     assert_eq!(exhibit(&map, "fig:event").number.as_deref(), Some("2"));
     // Not in the run: no number is made up beside real ones.
     assert_eq!(exhibit(&map, "fig:map").number, None);
-    // A label the last run knew is not reported as undefined.
-    assert!(map.references.is_empty());
+    // The last run supplies numbers, but cannot prove a label still exists.
+    assert_eq!(map.references.len(), 1);
+    assert_eq!(map.references[0].label, "fig:placebo");
 }
 
 #[test]
@@ -1137,3 +1138,42 @@ mod discussed;
 mod quarto;
 mod theory;
 mod word;
+
+#[test]
+fn auxiliary_labels_do_not_mask_removals() {
+    let map = map_of(&[
+        (
+            "main.tex",
+            r"\documentclass{article}\begin{document}\ref{sec:gone}\end{document}",
+        ),
+        ("main.aux", r"\newlabel{sec:gone}{{1}{1}}"),
+    ]);
+    assert_eq!(map.references[0].label, "sec:gone");
+}
+#[test]
+fn freshness_follows_indirect_calls_and_stops_at_cycles() {
+    let inputs = memory(&[
+        (
+            "main.tex",
+            r"\documentclass{article}\begin{document}\begin{table}\caption{Results}\label{tab:a}\input{out/t.tex}\end{table}\end{document}",
+        ),
+        ("out/t.tex", "hello"),
+        (
+            "analysis.R",
+            "source(\"helper.R\")\nwriteLines(\"hello\",\"out/t.tex\")\n",
+        ),
+        ("helper.R", "source(\"settings.R\")\n"),
+        ("settings.R", "source(\"helper.R\")\nseed <- 123\n"),
+    ]);
+    let map = read_with(
+        &inputs,
+        &times(&[
+            ("out/t.tex", 90),
+            ("analysis.R", 10),
+            ("helper.R", 20),
+            ("settings.R", 200),
+        ]),
+    )
+    .0;
+    assert_eq!(map.exhibits[0].state.because.as_deref(), Some("settings.R"));
+}

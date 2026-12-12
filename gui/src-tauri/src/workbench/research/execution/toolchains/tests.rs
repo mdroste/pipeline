@@ -51,6 +51,17 @@ fn tools<'a>(report: &'a ToolchainReport, kind: &str) -> Vec<&'a DetectedToolcha
 }
 
 #[test]
+fn detects_conda_base_python_without_activation() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut mac = host(Platform::MacOs);
+    mac.prefixes.push(folder.path().into());
+    let python = folder.path().join("anaconda3/bin/python");
+    file(&python, "python");
+    let report = detect_with(&mac, None);
+    assert_eq!(tools(&report, "python")[0].path, python.to_string_lossy());
+}
+
+#[test]
 fn version_text_parsing_is_bounded_and_specific() {
     assert_eq!(
         extract_version("Rscript (R) version 4.4.1 (2024-06-14)").as_deref(),

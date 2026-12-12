@@ -114,7 +114,7 @@ describe("SettingsPage autosave", () => {
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
-        settings: { ...makeSettings(), step_timeout_secs: 1800 },
+        settings: { step_timeout_secs: 1800 },
       }),
     );
     expect(await screen.findByText("Saved")).toBeInTheDocument();
@@ -202,7 +202,7 @@ describe("SettingsPage autosave", () => {
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
-        settings: { ...makeSettings(), auto_revision_reconciliation: true },
+        settings: { auto_revision_reconciliation: true },
       }),
     );
     await user.click(reconciliation);
@@ -210,7 +210,7 @@ describe("SettingsPage autosave", () => {
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
-        settings: makeSettings(),
+        settings: { auto_revision_reconciliation: false },
       }),
     );
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));

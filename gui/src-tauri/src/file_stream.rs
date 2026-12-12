@@ -48,6 +48,7 @@ struct Entry {
     source: Arc<dyn FileSource>,
     mime: &'static str,
     stamp: String,
+    size: u64,
     presentation: Presentation,
     used: u64,
     pinned: bool,
@@ -70,9 +71,10 @@ pub fn issue(
     source: Arc<dyn FileSource>,
     mime: &'static str,
     stamp: String,
+    size: u64,
     presentation: Presentation,
 ) -> Result<String, String> {
-    register(source, mime, stamp, presentation, false).map(|(token, _)| token)
+    register(source, mime, stamp, size, presentation, false).map(|(token, _)| token)
 }
 
 /// Reserve a few slots for immutable documents held open by a reader.
@@ -81,15 +83,24 @@ pub fn issue(
 pub(crate) fn issue_capture(
     source: Arc<dyn FileSource>,
     stamp: String,
+    size: u64,
     local: bool,
 ) -> Result<(String, bool), String> {
-    register(source, "application/pdf", stamp, Presentation::Bytes, local)
+    register(
+        source,
+        "application/pdf",
+        stamp,
+        size,
+        Presentation::Bytes,
+        local,
+    )
 }
 
 fn register(
     source: Arc<dyn FileSource>,
     mime: &'static str,
     stamp: String,
+    size: u64,
     presentation: Presentation,
     pin: bool,
 ) -> Result<(String, bool), String> {
@@ -123,6 +134,7 @@ fn register(
             source,
             mime,
             stamp,
+            size,
             presentation,
             used,
             pinned,
@@ -136,6 +148,63 @@ pub fn release_captures() {
 }
 pub fn revoke(token: &str) {
     registry().entries.remove(token);
+}
+
+/// Large responses share one maximum whole-file allowance, rounded
+/// up to parts. Ranges and small files use just the reader slots. Waiting
+/// for bytes happens before taking a reader, leaving room for scrubbing.
+pub(crate) async fn admit(request: &Request<Vec<u8>>, main: bool) -> impl Send + use<> {
+    static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+    static LARGE: tokio::sync::Semaphore =
+        tokio::sync::Semaphore::const_new((MAX_WHOLE / MAX_PART) as usize);
+    let size = if main && request.method() == Method::GET {
+        registry()
+            .entries
+            .get(request.uri().path().trim_start_matches('/'))
+            .map_or(0, |entry| entry.size)
+    } else {
+        0
+    };
+    let units = large_units(request, size);
+    let bytes = if units == 0 {
+        None
+    } else {
+        Some(
+            LARGE
+                .acquire_many(units)
+                .await
+                .expect("file budget stays open"),
+        )
+    };
+    let reader = READERS.acquire().await.expect("file readers stay open");
+    (reader, bytes)
+}
+fn large_units(request: &Request<Vec<u8>>, size: u64) -> u32 {
+    if size <= MAX_PART || size > MAX_WHOLE {
+        return 0;
+    }
+    match request
+        .headers()
+        .get(header::RANGE)
+        .and_then(|header| header.to_str().ok())
+        .map(|range| parse_range(range, size))
+    {
+        Some(Ok(Some(_)) | Err(())) => 0,
+        _ => size.div_ceil(MAX_PART) as u32,
+    }
+}
+#[test]
+fn whole_budget_includes_ignored_range_headers() {
+    let request = |range: &str| {
+        Request::builder()
+            .header(header::RANGE, range)
+            .body(Vec::new())
+            .unwrap()
+    };
+    assert_eq!(large_units(&request("bytes=5-"), MAX_WHOLE), 0);
+    assert_eq!(large_units(&request("bytes=1-3,5-7"), MAX_WHOLE), 64);
+    assert_eq!(large_units(&request("broken"), MAX_PART + 1), 2);
+    assert_eq!(large_units(&request("broken"), MAX_PART), 0);
 }
 
 /// A single satisfiable range. `Ok(None)` means ignore the header and send the
@@ -215,12 +284,13 @@ fn serve(request: &Request<Vec<u8>>, is_main: bool) -> Response<Vec<u8>> {
                 entry.source.clone(),
                 entry.mime,
                 entry.stamp.clone(),
+                entry.size,
                 entry.presentation,
             )
         })
     };
     // Gone, not missing: a viewer holding a released token asks for a new one.
-    let Some((source, mime, stamp, presentation)) = entry else {
+    let Some((source, mime, stamp, issued_size, presentation)) = entry else {
         return status(StatusCode::GONE);
     };
     let opened = match source.open() {
@@ -228,7 +298,7 @@ fn serve(request: &Request<Vec<u8>>, is_main: bool) -> Response<Vec<u8>> {
         Ok(None) => return status(StatusCode::NOT_FOUND),
         Err(_) => return status(StatusCode::FORBIDDEN),
     };
-    if opened.stamp != stamp {
+    if opened.stamp != stamp || opened.size != issued_size {
         return status(StatusCode::CONFLICT);
     }
     let OpenedSource { mut file, size, .. } = opened;
@@ -290,7 +360,17 @@ pub fn handle(
     is_main: bool,
     dev_origin: Option<&str>,
 ) -> Response<Vec<u8>> {
+    let timing = crate::workbench::runtime::timing::Timing::start();
     let mut response = serve(request, is_main);
+    if request.method() == Method::GET && response.status().is_success() {
+        let name = if response.status() == StatusCode::PARTIAL_CONTENT {
+            "range_bytes"
+        } else {
+            "whole_bytes"
+        };
+        timing.count(name, response.body().len());
+        timing.mark("file_read");
+    }
     let headers = response.headers_mut();
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -353,6 +433,7 @@ mod tests {
             Arc::new(Disk(path)),
             "application/pdf",
             format!("size:{}", bytes.len()),
+            bytes.len() as u64,
             Presentation::Bytes,
         )
         .unwrap();
@@ -447,6 +528,7 @@ mod tests {
             Arc::new(Disk(path.clone())),
             "text/plain",
             "size:5".into(),
+            5,
             Presentation::Bytes,
         )
         .unwrap();
@@ -504,6 +586,7 @@ mod tests {
         let (pin, reserved) = issue_capture(
             Arc::new(Disk(_kept.path().join("file.bin"))),
             "size:4".into(),
+            4,
             true,
         )
         .unwrap();

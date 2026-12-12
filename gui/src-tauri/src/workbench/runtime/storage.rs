@@ -1,5 +1,6 @@
 //! Bounded store workers and exclusive storage maintenance.
 
+use super::timing::Timing;
 use super::turns::{hold_turns, TurnHold, TurnScope};
 use crate::workbench::{
     research,
@@ -20,8 +21,10 @@ where
     T: Send + 'static,
     F: FnOnce(Store) -> WorkbenchResult<T> + Send + 'static,
 {
+    let timing = Timing::start();
     let gate = DATABASE_GATE.read().await;
-    run_store_ungated(move |store| {
+    timing.mark("store_gate");
+    run_store_ungated(timing, move |store| {
         let _gate = gate;
         operation(store)
     })
@@ -33,20 +36,26 @@ where
     T: Send + 'static,
     F: FnOnce(Store) -> WorkbenchResult<T> + Send + 'static,
 {
+    let timing = Timing::start();
     let gate = DATABASE_GATE.read().await;
+    timing.mark("store_gate");
     let permit = DATABASE_WORKERS
         .acquire()
         .await
         .map_err(|_| WorkbenchError::worker("Database workers are unavailable", true))?;
+    timing.mark("store_permit");
     tokio::task::spawn_blocking(move || {
+        timing.mark("store_worker");
         let (_gate, _permit) = (gate, permit);
-        operation(store)
+        let result = operation(store);
+        timing.mark("store_done");
+        result
     })
     .await
     .map_err(|e| WorkbenchError::worker(format!("Database worker ended: {e}"), true))?
 }
 
-async fn run_store_ungated<T, F>(operation: F) -> WorkbenchResult<T>
+async fn run_store_ungated<T, F>(timing: Timing, operation: F) -> WorkbenchResult<T>
 where
     T: Send + 'static,
     F: FnOnce(Store) -> WorkbenchResult<T> + Send + 'static,
@@ -55,10 +64,14 @@ where
         .acquire()
         .await
         .map_err(|_| WorkbenchError::worker("Workbench database workers are unavailable", true))?;
+    timing.mark("store_permit");
     tokio::task::spawn_blocking(move || {
+        timing.mark("store_worker");
         // A cancelled await must not release admission while its worker runs.
         let _permit = permit;
-        operation(Store::open_default()?)
+        let result = operation(Store::open_default()?);
+        timing.mark("store_done");
+        result
     })
     .await
     .map_err(|error| {
@@ -71,8 +84,10 @@ where
     T: Send + 'static,
     F: FnOnce(Store) -> WorkbenchResult<T> + Send + 'static,
 {
+    let timing = Timing::start();
     let gate = DATABASE_GATE.write().await;
-    run_store_ungated(move |store| {
+    timing.mark("exclusive_gate");
+    run_store_ungated(timing, move |store| {
         let _gate = gate;
         operation(store)
     })
@@ -98,15 +113,20 @@ where
     // The hold also covers setup before a turn has a persisted identity.
     // The exclusive database gate prevents local jobs/captures starting mid-move.
     // The worker owns the hold, so a dropped await cannot free it mid-move.
+    let timing = Timing::start();
     let turns = storage_turn_hold()?;
+    timing.mark("turn_hold");
     run_store_exclusive(move |store| {
         let _turns = turns;
+        timing.mark("maintenance_start");
         if research::jobs::has_active() {
             return Err(WorkbenchError::conflict(
                 "Stop or finish local jobs before changing private storage",
             ));
         }
-        operation(store)
+        let result = operation(store);
+        timing.mark("maintenance_finish");
+        result
     })
     .await
 }

@@ -116,8 +116,10 @@ change it, from 10 seconds to one hour. Events in that time start one run.
 Events during a run wait for it to finish, then start one more. A build or
 run you stop doesn't count. Neither does what the automation's own runs do:
 a build or run in one of its conversations, or a file changed while its
-latest run was going. Nothing that happens while Pipeline is closed counts,
-and reopening Pipeline doesn't start a run for it.
+latest run was going. A deletion has no timestamp. If the time between two
+folder checks overlaps that run, Pipeline leaves the deletion out of that
+automation. On the first check after reopening, only files saved since
+Pipeline opened count. Deletions start counting at the next check.
 
 Each run gets what happened as the input named `event`. Write
 `{{input:event#/summary}}` in a step for one line that says what happened, or

@@ -18,8 +18,11 @@ export const reviewHistoryClient = {
   usage: () => invoke<RunsDiskUsage>("runs_disk_usage"),
   annotations: (args: { runId: string }) =>
     invoke<string>("get_annotations", args),
-  saveAnnotations: (args: { runId: string; content: string }) =>
-    invoke<void>("save_annotations", args),
+  saveAnnotations: (args: {
+    runId: string;
+    content: string;
+    baseline: string;
+  }) => invoke<void>("save_annotations", args),
   trashed: () => invoke<TrashedRun[]>("list_trashed_runs"),
   updateMeta: (args: { runId: string; title: string; tags: string[] }) =>
     invoke<unknown>("update_run_meta", args),

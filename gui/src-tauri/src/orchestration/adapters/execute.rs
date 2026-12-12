@@ -35,15 +35,9 @@ pub(in crate::orchestration) async fn settle_turn(app: Option<tauri::AppHandle>,
 
 async fn read_outcome(session: &str, submission: &str) -> Result<Option<Value>> {
     let (session, submission) = (session.to_string(), submission.to_string());
-    let value = run_store(move |s| tasks::outcome(&s, &session, &submission))
+    run_store(move |s| tasks::terminal_outcome(&s, &session, &submission))
         .await
-        .map_err(|e| e.message)?;
-    Ok(value.filter(|v| {
-        matches!(
-            v["state"].as_str(),
-            Some("completed" | "failed" | "interrupted" | "cancelled")
-        )
-    }))
+        .map_err(|e| e.message)
 }
 
 /// Nobody can answer a request during a step, and interrupting the turn ends the
@@ -283,6 +277,7 @@ async fn execute_inner(
                         client_submission_id: submission.clone(),
                         model: model.clone(),
                         effort: effort.clone(),
+                        expected_primary: None,
                         second: None,
                     },
                     Some(binding),

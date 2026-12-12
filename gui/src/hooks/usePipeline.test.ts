@@ -117,6 +117,42 @@ describe("usePipeline run queue", () => {
     );
   });
 
+  it("loads a retained report on selection and releases it on exit", async () => {
+    const hook = renderHook((key: string | null) => usePipeline(key), {
+      initialProps: null as string | null,
+    });
+    await waitFor(() => expect(hook.result.current.listenersReady).toBe(true));
+    invokeMock.mockResolvedValue({
+      run_id: "run-1",
+      markdown: "paper",
+      report: {},
+      extracted_text: "text",
+    });
+    act(() =>
+      emitQueue([
+        queued(RUN, "done", {
+          resultAvailable: true,
+          resultRetained: true,
+          runId: "run-1",
+        }),
+      ]),
+    );
+    const requests = () =>
+      invokeMock.mock.calls.filter(
+        ([command]) => command === "get_queued_run_result",
+      );
+    expect(requests()).toHaveLength(0);
+    hook.rerender(RUN);
+    await waitFor(() =>
+      expect(hook.result.current.views[RUN].state.kind).toBe("done"),
+    );
+    hook.rerender(null);
+    expect(hook.result.current.views[RUN].state.kind).toBe("idle");
+    hook.rerender(RUN);
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    hook.unmount();
+  });
+
   it("buffers response snapshots independently for concurrent runs", async () => {
     showPage("main");
     const { result } = await renderReady();

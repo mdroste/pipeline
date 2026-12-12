@@ -52,6 +52,7 @@ impl RecordBody for ProjectHomeSettings {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHome {
+    pub overview_layout: super::overview::OverviewLayout,
     pub settings: ProjectRecord,
     pub notes: Vec<research::ResearchNote>,
     pub note_history: Vec<Value>,
@@ -113,19 +114,24 @@ pub(super) fn home_record_on(
 }
 pub fn selected_manuscript(store: &Store, workspace_id: &str) -> WorkbenchResult<Option<String>> {
     let settings = typed_body::<ProjectHomeSettings>(&home_record(store, workspace_id)?)?;
+    let connection = store.pooled_connection()?;
+    selected_revision_on(&connection, workspace_id, &settings)
+}
+
+pub(crate) fn selected_revision_on(
+    connection: &rusqlite::Connection,
+    workspace_id: &str,
+    settings: &ProjectHomeSettings,
+) -> WorkbenchResult<Option<String>> {
     // Harnesses and task copies keep the explicitly chosen historical reference.
-    if let Some(id) = settings.manuscript_revision_id {
-        let valid: bool = store.connection()?.query_row(
+    if let Some(id) = &settings.manuscript_revision_id {
+        let valid: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM paper_revisions r JOIN papers p ON p.id=r.paper_id WHERE r.id=?1 AND p.workspace_id=?2 AND p.document_type='paper' AND p.archived=0)",
             [id.as_str(), workspace_id], |row| row.get(0),
         ).map_err(err)?;
-        return Ok(valid.then_some(id));
+        return Ok(valid.then(|| id.clone()));
     }
-    primary_current_revision(store, workspace_id)
-}
-fn primary_current_revision(store: &Store, workspace_id: &str) -> WorkbenchResult<Option<String>> {
-    let settings = typed_body::<ProjectHomeSettings>(&home_record(store, workspace_id)?)?;
-    primary_revision_on(&store.connection()?, workspace_id, &settings)
+    primary_revision_on(connection, workspace_id, settings)
 }
 
 fn primary_revision_on(
@@ -145,16 +151,25 @@ pub fn excluded_notes(store: &Store, workspace_id: &str) -> WorkbenchResult<Vec<
     Ok(typed_body::<ProjectHomeSettings>(&home_record(store, workspace_id)?)?.excluded_note_ids)
 }
 pub fn project_context(store: &Store, workspace_id: &str) -> WorkbenchResult<String> {
-    let mut connection = store.connection()?;
+    let mut connection = store.pooled_connection()?;
     let tx = connection.transaction().map_err(err)?;
-    scoped_workspace(&tx, workspace_id)?;
-    let settings: ProjectHomeSettings = typed_body(&home_record_on(&tx, workspace_id)?)?;
-    let notes =
-        research::list_notes_with_selection_on(&tx, workspace_id, true, &settings.brief_note_ids)?;
-    let primary = primary_revision_on(&tx, workspace_id, &settings)?;
-    let tasks = task_pages::page_on(&tx, workspace_id, None, true)?;
+    let (text, _) = project_context_on(&tx, workspace_id)?;
     tx.commit().map_err(err)?;
-    render_project_context(&settings, &notes, tasks, primary.as_deref())
+    Ok(text)
+}
+
+pub(crate) fn project_context_on(
+    tx: &rusqlite::Connection,
+    workspace_id: &str,
+) -> WorkbenchResult<(String, ProjectHomeSettings)> {
+    scoped_workspace(tx, workspace_id)?;
+    let settings: ProjectHomeSettings = typed_body(&home_record_on(tx, workspace_id)?)?;
+    let notes =
+        research::list_notes_with_selection_on(tx, workspace_id, true, &settings.brief_note_ids)?;
+    let primary = primary_revision_on(tx, workspace_id, &settings)?;
+    let tasks = task_pages::page_on(tx, workspace_id, None, true)?;
+    let text = render_project_context(&settings, &notes, tasks, primary.as_deref())?;
+    Ok((text, settings))
 }
 
 fn render_project_context(
@@ -175,6 +190,9 @@ fn render_project_context(
         text.push_str(&format!("Reference manuscript version: {reference}\n"));
     }
     for n in notes {
+        if text.len() > 24 * 1024 {
+            break;
+        }
         if n.state == "accepted"
             && !settings.excluded_note_ids.contains(&n.id)
             && (settings.brief_note_ids.contains(&n.id) || n.pinned)
@@ -193,7 +211,9 @@ fn render_project_context(
     }
     for task in tasks.records {
         let t: ResearchTask = decode(&task)?;
-        text.push_str(&format!("\nOpen task {}: {}\n", task.id, t.objective));
+        if text.len() <= 24 * 1024 {
+            text.push_str(&format!("\nOpen task {}: {}\n", task.id, t.objective));
+        }
     }
     if text.len() > 24 * 1024 {
         let mut end = 24 * 1024;
@@ -403,6 +423,7 @@ pub(crate) fn prepare_home(store: &Store, workspace_id: &str) -> WorkbenchResult
     let context_preview =
         render_project_context(&selected, &notes, open_tasks, primary.as_deref())?;
     let home = ProjectHome {
+        overview_layout: super::overview::read(&tx, workspace_id)?,
         settings: settings_record,
         notes,
         note_history: note_history(&tx, workspace_id)?,

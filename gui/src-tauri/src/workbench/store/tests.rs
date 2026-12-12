@@ -7,6 +7,8 @@ mod conversation_indexes;
 mod integration_migration;
 #[path = "tests/migration_retries.rs"]
 mod migration_retries;
+#[path = "tests/performance.rs"]
+mod performance;
 #[path = "tests/retired_bindings.rs"]
 mod retired_bindings;
 

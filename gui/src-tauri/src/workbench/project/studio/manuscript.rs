@@ -89,34 +89,14 @@ pub(super) fn save_text(
     if current.content == content {
         return Ok(json!({"saved":true,"hash":current.hash,"changed":false}));
     }
-    let (cp, auto_task) = if let Some(cp) = checkpoint_id {
-        (cp.to_string(), None)
-    } else {
-        let task = tasks::create_task(
-            store,
-            ws,
-            format!("Edit {path}"),
-            None,
-            vec![path.into()],
-            vec!["Rebuild the accepted file combination".into()],
-        )?;
-        let cp = tasks::checkpoint(store, ws, &task.id, vec![path.into()], "copy")?.id;
-        (cp, Some(task))
-    };
-    stage_text(store, ws, &cp, path, Some(expected_hash), content)?;
-    let captured = tasks::capture_changes(store, ws, &cp)?;
-    let application = if let Some(task) = auto_task {
-        let applied = tasks::apply(store, ws, &cp, vec![path.into()], captured.revision)?;
-        // A plain editor save is complete once applied: close the task it
-        // rode on and reclaim its copy, or every save leaves an open task in
-        // the overview and a directory under .pipeline-tasks. Undo still works
-        // from the retained blobs.
-        tasks::update_task(store, ws, &task.id, task.revision, "completed")?;
-        tasks::discard_copy(store, ws, &cp)?;
-        Some(applied)
-    } else {
-        None
-    };
+    let (cp, application) = tasks::save_editor_file(
+        store,
+        ws,
+        checkpoint_id,
+        path,
+        Some(expected_hash),
+        content.as_bytes(),
+    )?;
     Ok(
         json!({"saved":true,"hash":hash(content.as_bytes()),"checkpointId":cp,"application":application,"checksValid":false}),
     )
@@ -129,17 +109,7 @@ pub(super) fn stage_text(
     expected: Option<&str>,
     content: &str,
 ) -> WorkbenchResult<()> {
-    files::relative(path)?;
-    let task_root = session_task_root(store, ws, cp)?;
-    // Every caller captures the copy next, which refuses a copy with a job in
-    // it, so refuse before writing rather than leave a half-applied change.
-    research::jobs::ensure_copy_free(ws, &task_root)?;
-    let safe = files::SafeRoot::open(&task_root)?;
-    let mode = safe.executable(path)?;
-    let claim = id("editor")?;
-    safe.replace(path, expected, mode, Some(content.as_bytes()), mode, &claim)?;
-    safe.clear_claim(path, &claim)?;
-    Ok(())
+    tasks::stage_file(store, ws, cp, path, expected, content.as_bytes())
 }
 pub(super) fn save_build(
     store: &Store,
@@ -313,7 +283,7 @@ pub(super) fn save_build(
     }
     let profile_id = format!("profile_{id}");
     let existing = research::get_execution_profile(store, &profile_id).ok();
-    let profile = research::save_execution_profile(
+    let mut profile = research::save_execution_profile(
         store,
         research::SaveExecutionProfileRequest {
             profile_id: Some(profile_id),
@@ -338,6 +308,7 @@ pub(super) fn save_build(
             operation_id: super::super::id("profile_save")?,
         },
     )?;
+    profile.is_build = true;
     put(
         store,
         ws,

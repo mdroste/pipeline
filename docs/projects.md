@@ -174,6 +174,27 @@ header to browse files, or select a file link to preview it beside the chat.
 Drag the divider to resize the pane. Use **Show file list** to browse from a
 file preview.
 
+### Voice chat
+
+On a Mac, choose **Voice chat** (the microphone beside **Send**) with an
+empty message box. Choose **Start talking** and allow access to the
+microphone and speech recognition. Wait for **Listening…** before speaking.
+
+Your Mac transcribes speech on the device. After a short pause, Pipeline
+sends the text to the conversation’s primary model with the usual tools,
+approvals, and charges. Pipeline saves the exchange as text and keeps no
+audio recording. The microphone stays off while the assistant answers.
+Pipeline reads the completed reply aloud, then listens for your next question.
+
+- **Mute mic** discards the question in progress. Choose **Resume** to speak again.
+- **Skip reply** stops playback and opens the microphone for your next question.
+- **End voice chat** or Escape turns off voice chat. Switching conversations
+  also ends it. Use **Stop response** to stop a reply still in progress.
+
+Keep each question under 55 seconds. For long replies, Pipeline reads the
+opening aloud and shows the full text in the conversation. Voice chat
+requires on-device speech recognition for your Mac’s language.
+
 ### Work with files outside a project
 
 A conversation with no project folder has its own private working folder. The
@@ -260,13 +281,17 @@ the connection's default model.
   **Both**, from the list, or type the name and a space. The message box shows
   who the message is for; press Backspace at the start, or the **×**, to send
   to the conversation's own model again. The **@** button in the composer
-  offers the same choice.
+  offers the same choice. The draft keeps its address when you reopen the
+  conversation or when a send fails. If the model could not be saved, choose it again before
+  sending.
 - With **Both**, the conversation's model answers first. The second model then
   answers the same message without seeing that answer. Keep the conversation
-  open until the first answer finishes.
+  open until the first answer finishes. If Pipeline cannot identify the
+  original question in the saved conversation, it stops the second send.
 - Under a second opinion, **Reply** addresses your next message to the second
   model, and **Have … respond** asks the conversation's model to accept or
-  dispute each point and revise its answer.
+  dispute each point and revise its answer. This leaves your draft and its
+  address in place.
 
 The second model's messages carry its name and a rule at the left. It reads
 the conversation and can open project files, but it cannot change them,
@@ -395,22 +420,32 @@ without the chat history or edit permission.
 
 ## Overview
 
-The Overview keeps your research artifacts and next actions close at hand.
-When the attached folder holds a paper in LaTeX, Quarto, R Markdown, or Word,
-it also shows where the paper stands, read from the files in the folder.
+Each project starts with **Compact desk**. On **Overview**, choose **Options**
+and then **Overview** to change the layout. Pipeline saves the choice for
+this project on this computer.
+
+| Layout | How to use it |
+| --- | --- |
+| **Compact desk** | Scan **Attention**, **Pick up**, paper tools and recent changes together. Choose a heading's link to see the full list. |
+| **Action inbox** | Select an item or recent change to inspect it beside the list. For an outdated table or figure, open the script that produced it when available. |
+| **Working set** | Open a recent file, conversation or saved document from the top row. Use a document's menu for more actions. |
+| **Quick jump** | Type part of a file name, section title or action. Use the arrow keys to select a match and Enter to open it. Escape clears the search. |
+
+The sections below appear as the project grows. For a LaTeX, Quarto,
+R Markdown or Word paper, Pipeline reads the status from the attached folder.
 
 | Section | What it shows |
 | --- | --- |
 | Status line | The paper's main file, when it was last built, its pages and words, and a count of anything that needs a look. Each count opens its list. A Quarto or R Markdown paper was last rendered; a Word paper was last saved, by whom, as its document properties say |
-| **Pick up** | The last conversation, the last place in the code, and the last place in the paper, each a tile that opens it. With only one of these, the most recent work and access to recent conversations |
-| **Paper** | The title and authors, then each section with the tables and figures its text discusses, its open items, and who changed it since your last visit. A table or figure kept in a section at the end of the paper is listed under the section that refers to it. A section opens its source: the editor for TeX, Quarto, and R Markdown at its first line, and the Files viewer for a Word paper, at the top of the document. Its tables and figures are named in a few words, such as "Tables 1–3 · Figure 2": choose that to list them, and choose one in the list to open **Tables & figures** |
+| **Pick up** | Return to a conversation, a saved version, or your last place in the code or paper. **Recent work** lists more places to resume. |
+| **Paper outline** | Open a section at its first line, or at the start of the document for Word. Each section lists changes, open items and the tables and figures it discusses, including those printed at the end of the paper. Choose a table or figure to open **Tables & figures**. |
 | **Tables & figures** | Up to eight of the paper's tables and figures, in the paper's order, always including those that need a look. Each shows its state and the script line that writes it |
 | **Theory** | For a paper with theorems, lemmas, propositions, or assumptions: each result, what it uses, and what uses it. A proof that relies on a statement edited since your last visit is marked to reread, with **Ask which steps depend on it** |
 | **Checks** | The checks that need a look, then those that hold. **All checks** opens the **Checks** view |
 | **Responses** | For a revision: each referee comment, whether it has a reply, and the sections the change for it touched. Comments with no reply come first |
-| **Working set** | The main paper and pinned or recent documents; **Edit** opens attached source, **Read** opens a saved version, and **Compare** pins that version for comparison |
+| Saved documents | **Edit** opens attached source, **Read** opens a saved version, and **Compare** pins that version for comparison. |
 | **Attention** | Blockers, proposed decisions, and open tasks; **All items** searches the full loaded list |
-| **Since** your last visit | Who changed what since you were last here: each coauthor, commits on the remote branch not merged yet, you, the assistant, and finished reviews. Changes are named by section, table, and figure; routine build files are left out. In a Word paper, tracked changes and comments made since are listed by who made them, from what Word records |
+| **Since your last visit** | Inspect changes by coauthor, section, table or figure, including commits waiting to merge. For Word papers, Pipeline uses the authors recorded for tracked changes and comments. |
 | Repository footer | Local changes and ahead/behind counts as of the last remote fetch |
 
 Use an attention item's menu to **Pin for today** or choose **Later · 24 hours**.
@@ -444,7 +479,12 @@ files instead.
 **Theory** reads statements from the paper's theorem environments, including
 ones defined with `\newtheorem`. A proof belongs to the statement before it,
 or to the one its title cites. A statement uses another when it or its proof
-cites that one's label. Pipeline says what to reread; it doesn't check proofs.
+cites that one's label. In **Trace dependencies**, choose an assumption or
+definition to see a shortest chain of citations to each result that depends
+on it. Choose a chain to open the result. The chains describe the saved
+source. If an assumption changed, the card still suggests rereading the
+affected proofs, even those marked **Proof edited**. You decide whether the
+edits address the change.
 
 **Mark as seen**, or **Mark these changes seen** in the full list, advances the
 activity baseline. Returning to a project or leaving it open does not
@@ -552,6 +592,11 @@ is right.
 
 A README and a license file belong to the deposit, not the paper, so the
 Overview does not ask for them. The **Check Package Files** step still does.
+
+Both the project map and the replication package check recognize Stata
+tables written with `esttab` or `estout`, including commands that name
+several estimates before `using`. The package check looks for an export
+command. The map also tries to match its destination to a file.
 
 Choose a check to see each file and line behind it. **Open** opens the file
 there, and **Show** opens the table or figure.
@@ -735,6 +780,24 @@ Files opens these types:
 | Word (.docx) | The text, without the page layout |
 | Audio and video | A player, if your computer can decode the format |
 
+In **Variables**, search for a Stata variable by name, label, or value label.
+For example, searching for "hourly earnings" can find `w_hr`. Choose the name
+to copy it, then paste it into your script. The number on the left stays the
+variable's position in the file. Search covers the labels in the dictionary,
+including those beyond the short preview. The viewer tells you when labels
+were omitted. You can also search Parquet column names. Neither search reads
+data rows.
+
+Choose **Explore loaded rows** in a table to filter and sort a column. The
+row numbers still identify the original observations. The summary and chart
+use the matching rows on the current worksheet page or in the rows loaded so
+far. **Load more** extends that sample. **Reset** restores the file order.
+Choose a second numeric column under **Scatter against…** to plot the matching
+pairs. The summary counts blanks and Stata missing codes as missing. It uses stored
+numbers for the mean, sample standard deviation, range, and histogram. It
+excludes clipped cells and text from these calculations. A column with no
+numbers shows the most frequent values.
+
 Other files show their size, with **Open externally** and **Show in folder**
 (**Show in File Explorer** on Windows, **Show in Finder** on a Mac).
 So do Stata files saved by releases before Stata 8 and Parquet files with an
@@ -757,6 +820,20 @@ The editor handles LaTeX, BibTeX, Markdown, Stata, Python, R, Julia, MATLAB,
 and other common languages. Markdown has **Source** and **Preview** views, and
 notebooks and HTML have their own view beside **Source**. LaTeX completion
 suggests labels and citation keys.
+
+In **Files** or **Editor**, place the caret on a LaTeX reference, citation
+key, included filename, or Quarto identifier. **Preview reference** (Alt+F12)
+shows the source in place. **Go to definition** (F12) opens the target.
+**Find uses** (Shift+F12) lists the passages that refer to it. Choose a path
+to open that passage. **Back** (Alt+Left) returns to your selection.
+
+Check **Manuscript** in the preview if the project contains several papers.
+Pipeline reads the selected file, its includes and bibliographies, and the
+current source, using drafts from the same working copy. It lists duplicate
+definitions separately. Expand **Partial index** to see missing files,
+unresolved commands, or reading limits. Navigation reads literal references
+without running TeX, a model, or code in the document. The PDF beside the
+source shows which build produced it.
 
 **Save** and **Discard draft** appear once you change a file. You can also press
 Command/Ctrl+S to save. **Discard draft** asks first. Unsaved drafts survive
@@ -872,6 +949,8 @@ instead of making a second one. Otherwise a new project is the default. For a
 new project, choose **Choose project folder…** to select its folder on this
 computer.
 **Preview import** shows what's new, updated, identical, or in conflict.
+If the package or the records it would change are different when you choose
+**Import**, preview it again.
 Imported command runs show their results but never run again.
 
 Decisions stay with the person who made them. Notes and claims the sender
@@ -882,8 +961,10 @@ and change nothing in your files.
 
 Pipeline remembers the version of each item you last shared with a sender.
 If only the sender changed a note or a project item, such as a task, since
-then, the import takes their version as an update. Your old text stays in the
-item's history, and the sender's decisions still arrive as proposals.
+then, the import takes their newer version as an update. An older or
+unrecognized version that differs from yours needs review. Your old text
+stays in the item's history, and the sender's decisions still arrive as
+proposals.
 
 Otherwise, when an incoming item differs from yours, Pipeline keeps your
 version and lists it under **Import conflicts awaiting review**. That happens
@@ -891,7 +972,8 @@ when you changed the item yourself, when no shared version is known yet, as
 with the first package back from a coauthor, and always for papers, sources,
 command runs, claims, and evidence. **Compare** shows both, plus the shared
 earlier version when there is one. Choose **Keep local** or
-**Take imported**. Your old text stays in the item's history.
+**Take imported**. A later package closes the question if both sides now
+agree. If it changes the choice, review the new comparison before deciding.
 
 **Create a review design from saved research steps**, on the same page, turns
 completed action items into a draft review. Choose **Draft review**, then
@@ -914,7 +996,12 @@ the original objection automatically.
 In **Files**, **Run…** opens configuration over the Files pane for a supported
 script. Review the program, arguments, inputs, and expected outputs before
 launching. Play uses a saved profile and keeps its command review and test
-requirements. Save the script before running it.
+requirements. **Save and run** saves your changes first and stops if the save
+fails. Press Command-Shift-Enter on a Mac or Ctrl-Shift-Enter on Windows or
+Linux to run the script. Choose **Detect installed tools** to pick a program.
+Add any suggested output paths you want to keep, then check the list. Pipeline
+can suggest literal paths in commands such as `savefig` and `graph export`.
+Add paths constructed from variables yourself.
 
 Starting a run, or choosing its status beside the file tabs, opens **Output**
 below the editor. Drag the divider to resize it, switch between standard output
@@ -924,6 +1011,49 @@ and **Retry** reload unavailable output. Command details show the working folder
 exit status, input comparisons, and saved outputs. Input comparisons cover
 declared dependencies only. The project-wide command settings remain available
 from the project views menu.
+
+**Plots** shows saved PNG, JPEG, WebP, GIF, and PDF outputs up to 32 MiB each.
+Choose an earlier run to inspect its figures or use **Compare with…** to put
+two figures side by side. **Enlarge plots** gives them more room.
+**Export copy…** saves the selected figure. The preview uses the copy saved
+with the run, even if the file has since changed.
+A Python traceback can take you to the matching line in the script. For Stata,
+keep the batch log among the expected outputs. Open **Stata batch log** to
+read it. A link appears when the failed command matches a single line in the
+do-file. Check the source if you have edited it since the run.
+
+### Explore Python and Stata scripts
+
+For a quick check, open a Python script or Stata do-file in **Files**. The
+following commands use the text in the editor, including unsaved changes.
+
+- **Run selection / line** runs the selected text, or the current line when
+  nothing is selected. Press Command-Enter on a Mac or Ctrl-Enter elsewhere.
+- **Run cell** runs the block around the cursor. Mark the start of a cell with
+  `# %%` in Python or `* %%` or `// %%` in Stata. Shift-Enter runs the cell.
+  Without markers, the cell spans the entire file.
+- **Run clean** runs the whole editor in a fresh interpreter and closes it.
+
+Review the code and interpreter before starting. These commands run with your
+access to files and the network. Only run code you trust. Once you start a
+session, further selections and cells in the same language share its variables
+and run immediately. **Restart and rerun…** lets you review the selected
+command and run it again with no retained variables.
+**Stop session** ends the interpreter. Play asks before ending a session to
+run a saved profile. A session lasts up to two hours and a command can run for
+ten minutes. Pipeline ends the session if its log exceeds 64 MiB.
+
+Choose a Python installation with Matplotlib to see plots from `plt.show()`
+and open figures. In Stata, leave the graphs in memory. Pipeline previews up to
+six figures per command within a 12 MiB limit. Use the command history to
+compare figures or inspect the code. Interactive results stay in the current
+view. Use Play with declared inputs and outputs when you need a saved record.
+
+Use the outline to jump to a definition or press F12 on a name. In **Edit**,
+choose a Stata or Parquet file under **Variable dictionary** or enter its
+project path. **Complete** suggests variable and local names. Choose the issue
+count to move between warnings and errors. **Format** adjusts spacing in
+simple assignments and adds a final newline. You can undo it before saving.
 
 **Project options → Git** connects an existing source folder through one active
 transport. Version control can clone into an empty attached folder, add a remote

@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub(super) async fn run_sequential_step(
     app: &crate::emit::EventBus,
     step: &StepConfig,
-    artifacts: &ResolvedArtifactContext,
+    artifacts: &mut ResolvedArtifactContext,
     survey_hint: &str,
     variables: &std::collections::HashMap<String, String>,
     write_dir: Option<&str>,
@@ -160,7 +160,7 @@ pub(super) async fn run_sequential_step(
         .map(|_| crate::pipeline::editorial::Inputs {
             paper_path: artifacts.paper_text_path.clone(),
             orientation_path: artifacts.orientation_path.clone(),
-            prior_outputs: artifacts.prior_outputs.clone(),
+            prior_outputs: std::mem::take(&mut artifacts.prior_outputs),
             view_dir: artifacts._view.path().to_path_buf(),
         });
     let call = execute_step_call(StepCallRequest {
@@ -213,7 +213,7 @@ pub(super) struct SequentialArtifacts {
     pub source_path: String,
     pub extra_inputs: std::collections::HashMap<String, String>,
     pub extra_input_sources: std::collections::HashMap<String, String>,
-    pub outputs: Vec<StepOutput>,
+    pub outputs: Arc<Vec<StepOutput>>,
     pub write_dir: Option<String>,
     pub context_cache_enabled: bool,
     pub context_pool: crate::pipeline::context_cache::PreparedContextPool,

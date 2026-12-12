@@ -15,9 +15,17 @@ impl Store {
     /// Reads one app-owned preference. Preferences never enter harness
     /// fingerprints or archives' research semantics.
     pub fn preference(&self, key: &str) -> WorkbenchResult<Option<Value>> {
+        let connection = self.pooled_connection()?;
+        Self::preference_on(&connection, key)
+    }
+
+    /// Read within an existing snapshot without checking out another worker connection.
+    pub(crate) fn preference_on(
+        connection: &Connection,
+        key: &str,
+    ) -> WorkbenchResult<Option<Value>> {
         validate_id("preference key", key)?;
-        let raw: Option<String> = self
-            .pooled_connection()?
+        let raw: Option<String> = connection
             .query_row(
                 "SELECT value_json FROM preferences WHERE key = ?1",
                 [key],
@@ -61,9 +69,14 @@ impl Store {
     }
 
     pub fn conversation_snapshot(&self, session_id: &str) -> WorkbenchResult<ConversationSnapshot> {
-        const MAX_HYDRATED_TURNS: usize = 500;
+        let timing = crate::workbench::runtime::timing::Timing::start();
         validate_id("session id", session_id)?;
-        let connection = self.pooled_connection()?;
+        let mut checkout = self.pooled_connection()?;
+        // Scope, turns, messages and the sequence must describe one instant,
+        // including when a provider reconnects during this read.
+        let connection = checkout
+            .transaction()
+            .map_err(|e| WorkbenchError::storage("Failed to read conversation", e))?;
         let session = load_session(&connection, session_id)?;
         let workspace = session
             .workspace_id
@@ -71,13 +84,51 @@ impl Store {
             .map(|workspace_id| load_workspace(&connection, workspace_id))
             .transpose()?;
         let active_binding = load_active_binding(&connection, session_id)?;
-        let mut turns_statement = connection
-            .prepare(
-                "SELECT t.id, t.binding_id, t.client_submission_id, t.provider_turn_id, t.state, t.error_json, t.created_at, t.updated_at, t.terminal_at FROM turns t JOIN session_bindings b ON b.id = t.binding_id WHERE b.session_id = ?1 AND (t.provider_turn_id IS NULL OR NOT EXISTS (SELECT 1 FROM turns newer JOIN session_bindings nb ON nb.id = newer.binding_id WHERE nb.session_id = b.session_id AND nb.provider_thread_id = b.provider_thread_id AND newer.provider_turn_id = t.provider_turn_id AND nb.incarnation > b.incarnation)) ORDER BY (t.terminal_at IS NULL) DESC, t.created_at DESC, t.id DESC LIMIT ?2",
-            )
-            .map_err(|error| WorkbenchError::storage("Failed to prepare conversation turns", error))?;
+        let history = history::history_for(&connection, session_id, active_binding.as_ref())?;
+        let turns = Self::latest_turns(&connection, &history)?;
+        timing.mark("conversation_turns");
+        let page = history::first_page(&connection, &history)?;
+        timing.mark("conversation_page");
+        Ok(ConversationSnapshot {
+            workspace,
+            session,
+            active_binding,
+            turns,
+            items: page.items,
+            older_cursor: page.next_cursor,
+            sequence: current_sequence(&connection)?,
+        })
+    }
+
+    fn latest_turns(
+        connection: &Connection,
+        history: &super::history::History<'_>,
+    ) -> WorkbenchResult<Vec<ConversationTurn>> {
+        use super::history::History;
+        const MAX_HYDRATED_TURNS: i64 = 500;
+        let (key, sql) = match history {
+            History::Empty => return Ok(Vec::new()),
+            History::One(binding) => (binding.as_str(),
+                "SELECT id,binding_id,client_submission_id,provider_turn_id,state,error_json,created_at,updated_at,terminal_at
+                 FROM turns WHERE binding_id=?1
+                 ORDER BY (terminal_at IS NULL) DESC,created_at DESC,id DESC LIMIT ?2"),
+            History::Ranked(session) => (*session,
+            "SELECT id,binding_id,client_submission_id,provider_turn_id,state,error_json,created_at,updated_at,terminal_at
+             FROM (SELECT t.id,t.binding_id,t.client_submission_id,t.provider_turn_id,t.state,t.error_json,t.created_at,t.updated_at,t.terminal_at,
+                          b.incarnation,MAX(b.incarnation) OVER (PARTITION BY b.provider_thread_id,t.provider_turn_id) AS newest
+                   FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE b.session_id=?1)
+             WHERE provider_turn_id IS NULL OR incarnation=newest
+             ORDER BY (terminal_at IS NULL) DESC,created_at DESC,id DESC LIMIT ?2"
+            ),
+            History::Several(session) => (*session,
+            "SELECT t.id, t.binding_id, t.client_submission_id, t.provider_turn_id, t.state, t.error_json, t.created_at, t.updated_at, t.terminal_at FROM turns t JOIN session_bindings b ON b.id = t.binding_id WHERE b.session_id = ?1 AND (t.provider_turn_id IS NULL OR NOT EXISTS (SELECT 1 FROM turns newer JOIN session_bindings nb ON nb.id = newer.binding_id WHERE nb.session_id = b.session_id AND nb.provider_thread_id = b.provider_thread_id AND newer.provider_turn_id = t.provider_turn_id AND nb.incarnation > b.incarnation)) ORDER BY (t.terminal_at IS NULL) DESC, t.created_at DESC, t.id DESC LIMIT ?2"
+            ),
+        };
+        let mut turns_statement = connection.prepare(sql).map_err(|error| {
+            WorkbenchError::storage("Failed to prepare conversation turns", error)
+        })?;
         let mut turns = turns_statement
-            .query_map(params![session_id, MAX_HYDRATED_TURNS as i64], |row| {
+            .query_map(params![key, MAX_HYDRATED_TURNS], |row| {
                 let error: Option<String> = row.get(5)?;
                 Ok(ConversationTurn {
                     id: row.get(0)?,
@@ -97,16 +148,7 @@ impl Store {
                 WorkbenchError::storage("Failed to decode conversation turns", error)
             })?;
         turns.reverse();
-        let page = super::history::read_page(&connection, session_id, None, false)?;
-        Ok(ConversationSnapshot {
-            workspace,
-            session,
-            active_binding,
-            turns,
-            items: page.items,
-            older_cursor: page.next_cursor,
-            sequence: current_sequence(&connection)?,
-        })
+        Ok(turns)
     }
 
     pub(crate) fn active_binding(

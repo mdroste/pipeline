@@ -141,9 +141,11 @@ export const releaseClient = {
     path: string,
     target: ExchangeTarget,
     operationId: string,
+    previewToken: string,
   ) {
     return invoke<ExchangeImportReport>("workbench_import_project_exchange", {
       request: { path, target, operationId },
+      previewToken,
     });
   },
   listExchangeConflicts(workspaceId: string) {

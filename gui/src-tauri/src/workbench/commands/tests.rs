@@ -180,6 +180,7 @@ fn automated_selection_inherits_saved_model_and_effort_for_every_provider() {
             client_submission_id: "submission".into(),
             model: None,
             effort: None,
+            expected_primary: None,
             second: None,
         };
         request.inherit_selection(&saved);
@@ -359,6 +360,7 @@ fn send_request(session: &str) -> SendTurnRequest {
         client_submission_id: "submission-next".into(),
         model: None,
         effort: None,
+        expected_primary: None,
         second: None,
     }
 }
@@ -499,6 +501,56 @@ fn turn_state(store: &Store, session: &str, turn: &str) -> (String, bool) {
         .find(|record| record.provider_turn_id.as_deref() == Some(turn))
         .unwrap();
     (record.state.clone(), record.terminal_at.is_some())
+}
+
+#[tokio::test]
+async fn stopping_during_the_harness_write_prevents_a_native_send() {
+    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
+    let store = crate::orchestration::tests::disposable_workspace();
+    let (session, binding) = codex_conversation(&store, "stop-before-send", None);
+    let (supervisor, requests) = fake_app_server("/", |_| Ok(json!({"turn":{"id":"unexpected"}})));
+    let supervisor = Arc::new(supervisor);
+    let (stop, receiver) = tokio::sync::watch::channel(false);
+    let control = crate::workbench::submission::Control(Some(receiver));
+    let mut dispatched = None;
+    let request = crate::workbench::codex::StartTurnRequest {
+        workbench_binding_id: binding.id,
+        thread_id: binding.provider_thread_id,
+        text: "Scheduled question".into(),
+        client_user_message_id: "task-cancelled".into(),
+        model: None,
+        effort: None,
+    };
+    begin_turn_setup(
+        session.clone(),
+        TurnOrigin::Automation,
+        admit_turn(&session).unwrap(),
+    );
+    let gate = DATABASE_GATE.write().await;
+    let send = crate::workbench::runtime::submission::dispatch_codex_turn(
+        &supervisor,
+        &session,
+        &control,
+        request,
+        "a".repeat(64),
+        vec![],
+        &mut dispatched,
+    );
+    tokio::pin!(send);
+    // No selected model means validation finishes on the first poll. The
+    // harness write waits at the store gate, after that first Stop check.
+    tokio::select! {
+        biased;
+        _ = &mut send => panic!("the store gate is closed"),
+        _ = std::future::ready(()) => {}
+    }
+    stop.send(true).unwrap();
+    drop(gate);
+    let result = send.await;
+    finish_turn_setup(&session, result.is_err());
+    assert_eq!(result.unwrap_err().code, "turn_not_sent");
+    assert!(conversation_available(&session));
+    assert!(methods(&requests).is_empty());
 }
 
 #[tokio::test]

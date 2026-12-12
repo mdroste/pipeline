@@ -11,33 +11,10 @@ import ResizeHandle from "../ResizeHandle";
 import JobLog from "../research-studio/JobLog";
 import ExecutionEvidence from "../research-panel/ExecutionEvidence";
 import { formatDate } from "./shared";
+import RunInspection from "./RunInspection";
 
 const running = (run: ResearchExecution) =>
   ["queued", "running"].includes(run.outcome);
-
-// Only jump within the requested project file. A traceback may also
-// contain dependencies with the same basename or paths outside the project.
-function failedLine(run: ResearchExecution | undefined, path: string) {
-  if (run?.outcome !== "failed" || !run.stderr) return;
-  const normalize = (value: string) =>
-    value.replaceAll("\\", "/").replace(/^\.\//, "");
-  const relative = normalize(path);
-  const full = normalize(run.cwd).replace(/\/$/, "") + "/" + relative;
-  for (const row of run.stderr.split("\n")) {
-    const match =
-      row.match(/^\s*File "([^"]+)", line (\d+)/) ??
-      row.match(/^\s*(.+?):(\d+)(?::|$)/);
-    if (!match) continue;
-    const file = normalize(match[1]);
-    const line = Number(match[2]);
-    if (
-      (file === relative || file === full) &&
-      Number.isSafeInteger(line) &&
-      line > 0
-    )
-      return line;
-  }
-}
 
 export default function ProjectRunDock({
   workspaceId,
@@ -102,7 +79,6 @@ export default function ProjectRunDock({
     };
   }, [workspaceId, selected, active, refresh]);
   const run = runs.find((item) => item.id === selected);
-  const line = failedLine(run, path);
   const related = run?.profileId
     ? runs
         .filter((item) => item.profileId === run.profileId)
@@ -209,22 +185,7 @@ export default function ProjectRunDock({
           <>
             {run.outcome === "failed" && (
               <p className="text-danger">
-                Run failed.{" "}
-                {line && (
-                  <button
-                    type="button"
-                    className="underline"
-                    onClick={() =>
-                      appEvents.emit("open-file", {
-                        workspaceId,
-                        location: { path, line },
-                      })
-                    }
-                  >
-                    Open {path} at line {line}
-                  </button>
-                )}{" "}
-                Open Errors and warnings for details.
+                Run failed. Open Errors and warnings for details.
               </p>
             )}
             {related.length > 1 && (
@@ -247,6 +208,15 @@ export default function ProjectRunDock({
             )}
             {run.validation.importedFrom != null && (
               <p>Imported run; this command did not run on this computer.</p>
+            )}
+            {expanded && active && !running(run) && (
+              <RunInspection
+                key={selected + refresh}
+                workspaceId={workspaceId}
+                path={path}
+                related={related}
+                run={run}
+              />
             )}
             <JobLog
               key={`${selected}:${refresh}`}

@@ -166,6 +166,15 @@ fn jobs_in(ws: &str) -> Vec<ActiveJob> {
         .filter(|job| job.workspace_id == ws)
         .cloned()
         .collect();
+    if let Some((folder, busy)) = console::project_use(ws) {
+        let cwd = folded(&folder);
+        jobs.push(ActiveJob {
+            workspace_id: ws.into(),
+            name: "Files interpreter session".into(),
+            declared: if busy { vec![cwd.clone()] } else { vec![] },
+            cwd,
+        });
+    }
     if let Some((folder, name)) = super::artifact_runs::active_in_project(ws) {
         let cwd = folded(&folder);
         jobs.push(ActiveJob {
@@ -303,7 +312,8 @@ pub(crate) fn workspace_active(ws: &str) -> bool {
     !jobs_in(ws).is_empty()
 }
 pub(crate) fn has_active() -> bool {
-    super::artifact_runs::has_active()
+    console::has_active()
+        || super::artifact_runs::has_active()
         || !active()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -384,21 +394,26 @@ pub(crate) fn queue(
                     return Err(error);
                 }
             };
-            // Nothing after this point can fail, so a listed job always reaches
-            // launch_pending, and a refused one was never listed.
+            // A refused job was never listed. The project stays locked until
+            // the job has claimed its files.
             active()
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(p.execution_id.clone(), ActiveJob::new(&p.profile));
-            pending().lock().unwrap_or_else(|e| e.into_inner()).push(*p);
             #[cfg(test)]
             BEFORE_LOCK_RELEASE.with(|probe| {
                 if let Some(check) = probe.take() {
                     check();
                 }
             });
-            // Writers take this lock and then look for jobs, so they see this one.
+            pending().lock().unwrap_or_else(|e| e.into_inner()).push(*p);
             drop(guard);
+            // A turn can stop waiting for its blocking worker at any point.
+            // Hand off here, even on Stop, so the queue finalizes the receipt
+            // and releases the project without waiting for another job.
+            if owner == "turn" {
+                launch_pending();
+            }
             Ok(receipt)
         }
     }
@@ -528,6 +543,7 @@ pub(crate) fn launch_pending() {
     for mut p in work {
         let id = p.execution_id.clone();
         let name = p.profile.name.clone();
+        let build = p.profile.is_build;
         let (turn, mut ahead) = join_line(&p);
         tokio::spawn(async move {
             wait_for_turn(&id, &mut ahead).await;
@@ -558,7 +574,7 @@ pub(crate) fn launch_pending() {
             .await;
             crate::workbench::programs::commands::wake_scheduler();
             if let Ok(execution) = &result {
-                crate::workbench::project::events::execution_finished(execution, &name);
+                crate::workbench::project::events::execution_finished(execution, &name, build);
             }
             if let Err(error) = result {
                 let failed_id = id.clone();
@@ -852,6 +868,7 @@ pub fn reconcile_job(store: &Store, ws: &str, id: &str) -> WorkbenchResult<Resea
 }
 pub async fn shutdown() {
     STOPPING.store(true, Ordering::Release);
+    console::cancel_all();
     super::artifact_runs::cancel_all();
     let ids = active().lock().unwrap_or_else(|e| e.into_inner()).clone();
     cancelled_executions()

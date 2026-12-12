@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ProjectOverview from "./ProjectOverview";
+import OverviewOptions from "./OverviewOptions";
+import type { SurfaceApi } from "./shared";
 import { resetProjectMaps } from "../../hooks/useProjectMap";
 import { projectMapFixture } from "../../../e2e/projectMapFixture";
 import type { ProjectHome } from "../../lib/projectClient";
@@ -164,6 +166,157 @@ beforeEach(() => {
   resetProjectMaps();
 });
 afterEach(cleanup);
+
+const button = (name: string) => screen.getByRole("button", { name });
+// History starts after the folder debounce, independently of the first paint.
+const historyRequested = () =>
+  waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      "workbench_project_since",
+      expect.objectContaining({ workspaceId: "ws" }),
+    ),
+  );
+const chooseLayout = async (name: string) => {
+  fireEvent.click(button(name));
+  await waitFor(() =>
+    expect(button(name)).toHaveAttribute("aria-pressed", "true"),
+  );
+};
+
+it("switches only the view and persists one preference per change", async () => {
+  const { map, checks } = projectMapFixture();
+  backend({
+    workbench_project_map: map,
+    workbench_project_checks: checks,
+    workbench_set_overview_layout: null,
+  });
+  const data = home();
+  const api = { workspaceId: "ws", workspace, data } as SurfaceApi;
+  mount(data, {
+    options: (_close, active, layout) => (
+      <OverviewOptions
+        {...api}
+        layout={layout}
+        active={active}
+        watch={false}
+        setWatch={vi.fn()}
+        onImportPaper={vi.fn()}
+        onAttachFolder={vi.fn()}
+      />
+    ),
+  });
+  await folderRead();
+  expect(await screen.findByText("Checks")).toBeVisible();
+  await historyRequested();
+  invoke.mockClear();
+  fireEvent.click(button("Options"));
+  const picker = screen.getByRole("region", { name: "Overview layout" });
+  expect(within(picker).getAllByRole("button")).toHaveLength(4);
+  await chooseLayout("Compact desk");
+  expect(invoke).not.toHaveBeenCalled();
+  await chooseLayout("Action inbox");
+  await chooseLayout("Working set");
+  await chooseLayout("Quick jump");
+  fireEvent.click(button("Close panel"));
+  expect(screen.getByRole("searchbox", { name: "Quick jump" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Selected item" })).toBeNull();
+  expect(invoke.mock.calls).toEqual(
+    ["actionInbox", "workingSet", "quickJump"].map((layout) => [
+      "workbench_set_overview_layout",
+      { workspaceId: "ws", layout },
+    ]),
+  );
+});
+
+it("keeps the saved layout when a write fails", async () => {
+  backend({});
+  const reportError = vi.fn();
+  mount({ ...home(), overviewLayout: "workingSet" }, { reportError });
+  await folderRead();
+  fireEvent.click(button("Options"));
+  fireEvent.click(button("Quick jump"));
+  await waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
+  expect(button("Working set")).toHaveAttribute("aria-pressed", "true");
+  expect(button("Quick jump")).toBeEnabled();
+  fireEvent.click(button("Close panel"));
+  expect(screen.getByRole("heading", { name: "Working set" })).toBeVisible();
+  expect(screen.queryByRole("searchbox", { name: "Quick jump" })).toBeNull();
+});
+
+it("selects an inbox item before navigating and follows deferrals", async () => {
+  backend({ workbench_project_map: projectMapFixture().map });
+  const onOpenTarget = vi.fn();
+  const { onAsk } = mount(
+    { ...home(), overviewLayout: "actionInbox" },
+    { onOpenTarget },
+  );
+  await folderRead();
+  const inspector = screen.getByRole("region", { name: "Selected item" });
+  expect(inspector).toHaveTextContent("Figure 2 is out of date");
+  fireEvent.click(button("Figure 3 is out of date"));
+  expect(inspector).toHaveTextContent("Figure 3 is out of date");
+  expect(onOpenTarget).not.toHaveBeenCalled();
+  fireEvent.click(button("Ask about this"));
+  expect(onAsk).toHaveBeenCalledWith(
+    expect.stringContaining("Figure 3 is out of date"),
+    [],
+  );
+  fireEvent.click(within(inspector).getByRole("button", { name: "Inspect" }));
+  expect(onOpenTarget).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "tab",
+      tab: "exhibits",
+      targetId: expect.any(String),
+    }),
+  );
+  fireEvent.click(button("Actions for Figure 3 is out of date"));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Later · 24 hours" }),
+  );
+  expect(inspector).toHaveTextContent("Figure 2 is out of date");
+});
+
+it("filters local Quick jump results, wraps the cursor and opens the selected section", async () => {
+  backend({ workbench_project_map: projectMapFixture().map });
+  const onOpenTarget = vi.fn();
+  mount({ ...home(), overviewLayout: "quickJump" }, { onOpenTarget });
+  await folderRead();
+  const input = screen.getByRole("searchbox", { name: "Quick jump" });
+  await historyRequested();
+  invoke.mockClear();
+  fireEvent.change(input, { target: { value: "no matches here" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onOpenTarget).not.toHaveBeenCalled();
+  expect(screen.getByText("No matches in this project.")).toBeVisible();
+  fireEvent.change(input, { target: { value: "paper/" } });
+  fireEvent.keyDown(input, { key: "ArrowUp" });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onOpenTarget).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "file",
+      location: { path: "paper/intro.tex", line: 1 },
+    }),
+  );
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input).toHaveValue("");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("keeps a saved layout on a conversation-only project without reading a folder", () => {
+  backend({});
+  const data = home();
+  data.papers = [];
+  data.overviewLayout = "workingSet";
+  const { onResume } = mount(data, {
+    workspace: { ...workspace, root: null },
+    sessions: [session("Latest thread", "2026-09-03")],
+  });
+  fireEvent.click(button("Resume conversation →"));
+  expect(onResume).toHaveBeenCalledWith("Latest thread");
+  expect(invoke).not.toHaveBeenCalled();
+});
 
 it("waits for the folder's first reading instead of drawing a layout", async () => {
   backend({});
@@ -472,8 +625,9 @@ it("keeps document rows beyond the preview reachable, including the full library
   expect(handlers.setTab).toHaveBeenCalledWith("documents");
 });
 
-it("preserves a new context note across closing", async () => {
+it("preserves a new context note across closing and changing layouts", async () => {
   backend({
+    workbench_set_overview_layout: null,
     list_runs: [],
     list_projects: { projects: [], warnings: [] },
     workbench_project_review_links: [],
@@ -488,6 +642,9 @@ it("preserves a new context note across closing", async () => {
   });
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() => expect(trigger).toHaveFocus());
+  fireEvent.click(button("Options"));
+  await chooseLayout("Working set");
+  fireEvent.click(button("Close panel"));
   fireEvent.click(trigger);
   expect(screen.getByRole("textbox", { name: "New note" })).toHaveValue(
     "How does credit affect investment?",

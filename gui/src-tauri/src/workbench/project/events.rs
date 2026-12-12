@@ -24,6 +24,7 @@ fn notice(kind: EventKind, workspace_id: &str, summary: String) -> ProjectNotice
         summary,
         paths: Vec::new(),
         modified_ms: BTreeMap::new(),
+        scan_from_ms: None,
         ids: Vec::new(),
         succeeded: None,
         profile_id: None,
@@ -33,14 +34,17 @@ fn notice(kind: EventKind, workspace_id: &str, summary: String) -> ProjectNotice
 }
 
 /// A local job ended. `name` is its run profile's, or its build's.
-pub(crate) fn execution_finished(execution: &ResearchExecution, name: &str) {
-    if let Some(notice) = execution_notice(execution, name) {
+pub(crate) fn execution_finished(execution: &ResearchExecution, name: &str, build: bool) {
+    if let Some(notice) = execution_notice(execution, name, build) {
         publish(notice);
     }
 }
 
-fn execution_notice(execution: &ResearchExecution, name: &str) -> Option<ProjectNotice> {
-    let build = execution.adapter == "latex";
+fn execution_notice(
+    execution: &ResearchExecution,
+    name: &str,
+    build: bool,
+) -> Option<ProjectNotice> {
     let (succeeded, summary) = match (build, execution.outcome.as_str()) {
         (true, "completed") => (true, format!("The build “{name}” succeeded")),
         (true, "timed_out") => (false, format!("The build “{name}” reached its time limit")),
@@ -104,6 +108,11 @@ fn files_notice(
     Some(ProjectNotice {
         paths,
         modified_ms,
+        scan_from_ms: Some(
+            chrono::DateTime::parse_from_rfc3339(&previous.captured_at)
+                .map(|at| at.timestamp_millis().max(0) as u64)
+                .unwrap_or(0),
+        ),
         ..notice(EventKind::Files, workspace_id, String::new())
     })
 }
@@ -165,12 +174,12 @@ mod tests {
 
     #[test]
     fn a_finished_build_or_run_says_how_it_ended() {
-        let build = execution_notice(&execution("latex", "completed"), "Paper").unwrap();
+        let build = execution_notice(&execution("latex", "completed"), "Paper", true).unwrap();
         assert_eq!(build.kind, EventKind::Build);
         assert_eq!(build.succeeded, Some(true));
         assert_eq!(build.summary, "The build “Paper” succeeded");
         assert_eq!(build.session_id.as_deref(), Some("conversation"));
-        let run = execution_notice(&execution("stata", "timed_out"), "Main tables").unwrap();
+        let run = execution_notice(&execution("stata", "timed_out"), "Main tables", false).unwrap();
         assert_eq!(run.kind, EventKind::Run);
         assert_eq!(run.succeeded, Some(false));
         assert_eq!(run.summary, "“Main tables” reached its time limit");
@@ -178,7 +187,25 @@ mod tests {
         assert_eq!(run.ids, ["execution_1"]);
         // A run someone stopped, or one whose end is unknown, starts nothing.
         for outcome in ["interrupted", "outcome_unknown", "running"] {
-            assert!(execution_notice(&execution("python", outcome), "x").is_none());
+            assert!(execution_notice(&execution("python", outcome), "x", false).is_none());
+        }
+    }
+
+    #[test]
+    fn configured_builds_and_regular_runs_can_share_an_adapter() {
+        for adapter in ["quarto", "typst"] {
+            for outcome in ["completed", "failed", "timed_out"] {
+                let e = execution(adapter, outcome);
+                assert_eq!(
+                    execution_notice(&e, "Main", true).unwrap().kind,
+                    EventKind::Build
+                );
+                assert_eq!(
+                    execution_notice(&e, "Main", false).unwrap().kind,
+                    EventKind::Run
+                );
+            }
+            assert!(execution_notice(&execution(adapter, "interrupted"), "Paper", true).is_none());
         }
     }
 

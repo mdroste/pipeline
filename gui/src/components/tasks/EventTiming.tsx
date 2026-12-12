@@ -50,7 +50,9 @@ export function EventTiming({
         if (current)
           setProfiles(
             list
-              .filter((profile) => profile.adapter !== "latex")
+              .filter(
+                (profile) => !profile.isBuild && profile.adapter !== "latex",
+              )
               .map(({ id, name }) => ({ id, name })),
           );
       })

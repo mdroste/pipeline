@@ -1,8 +1,7 @@
 /* The composer: source chips, the message field, and one row of controls. */
 .workspace-composer-dock {
   flex-shrink: 0;
-  max-height: 60%;
-  overflow-y: auto;
+  /* The entire assistant pane can scroll when the controls cannot fit. */
   padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-3);
   background: var(--ui-surface);
 }
@@ -48,7 +47,7 @@
   display: block;
   width: 100%;
   min-height: 2.375rem;
-  max-height: 12.25rem;
+  max-height: clamp(2.375rem, 45cqh - 8rem, 12.25rem);
   padding: 0.5rem 0.5rem 0.375rem;
   border: 0;
   background: transparent;
@@ -174,6 +173,51 @@
   opacity: 0.3;
 }
 
+/* Voice chat takes the composer's place, keeping the usual Stop control
+   available while a reply is running. */
+.workspace-composer:has(.workspace-voice) .workspace-composer-input,
+.workspace-composer-actions:has(.workspace-voice) .workspace-composer-leading,
+.workspace-composer-actions:has(.workspace-voice)
+  .workspace-send-button:disabled {
+  display: none;
+}
+.workspace-composer-actions:has(.workspace-voice) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workspace-voice {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ui-space-1);
+  font-size: var(--ui-text-label);
+}
+.workspace-voice-row,
+.workspace-voice-status {
+  display: flex;
+  gap: var(--ui-space-2);
+  align-items: center;
+}
+.workspace-voice-row {
+  flex-wrap: wrap;
+}
+.workspace-voice-status {
+  margin-right: auto;
+  font-weight: 550;
+}
+.workspace-voice-status[data-live] {
+  color: var(--ui-success);
+}
+.workspace-voice > p {
+  max-height: 5lh;
+  margin-top: var(--ui-space-1);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--ui-muted);
+}
+.workspace-voice > p[role="alert"] {
+  color: var(--ui-danger);
+}
+
 /* Model and thinking: one chip that sizes to its text and never stretches. */
 .workspace-model-chip {
   display: inline-flex;
@@ -256,6 +300,12 @@
     max-width: 100%;
   }
 }
+/* Leave space beside Send when the microphone is present. */
+@container composer-actions (max-width: 22.5rem) {
+  .workspace-composer-leading:has(+ .workspace-voice-trigger) {
+    flex-wrap: wrap;
+  }
+}
 /* Attached sources: one row of chips above the field. */
 .workspace-source-row[hidden] {
   display: none;
@@ -268,6 +318,44 @@
   padding: 0.125rem 0.125rem 0.375rem;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--ui-border);
+}
+.workspace-source-row[data-compact] {
+  border: 0;
+  padding: 0;
+}
+@container conversation (height < 23rem) {
+  .workspace-composer-dock {
+    padding-block: 0.125rem;
+  }
+  .workspace-composer {
+    padding-block: 0.125rem;
+  }
+  .workspace-composer:where(
+    :has(.workspace-source-row[data-compact]:not([hidden]))
+  ) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .workspace-composer > :not(.workspace-source-row, .workspace-composer-input) {
+    grid-column: 1 / -1;
+  }
+}
+@container conversation (height < 23rem) and (width >= 36rem) {
+  .workspace-composer:not(:has(.workspace-recipient, .workspace-voice)) {
+    display: flex;
+    align-items: center;
+    padding-block: 0;
+  }
+  .workspace-source-row {
+    flex: none;
+  }
+  .workspace-composer-input {
+    min-width: 0;
+  }
+  .workspace-composer-actions {
+    flex: 0 0 45%;
+  }
 }
 .workspace-source-chip {
   display: inline-flex;

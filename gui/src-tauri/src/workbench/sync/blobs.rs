@@ -207,10 +207,11 @@ impl Exporter {
         })
     }
 
-    /// Exports the stored file or folder at `text` ahead of capture. Capture
-    /// reports a failure, for the record that refers to it.
-    pub fn prefetch(&mut self, connection: &Connection, text: &str) {
-        let _ = self.reference(connection, text);
+    /// True when the file needs first access to a later pass's budget.
+    /// Capture reports other errors on the record that refers to the file.
+    pub fn prefetch_deferred(&mut self, connection: &Connection, text: &str) -> bool {
+        self.reference(connection, text)
+            .is_err_and(|error| error.code == WAITING)
     }
 
     /// Replaces stored-file paths in one record with portable references.

@@ -121,7 +121,7 @@ pub fn render_markdown(
                  the run for inspection.\n\n",
             );
         } else if report
-            .all_outputs()
+            .outputs()
             .iter()
             .all(|output| output.skipped || output.raw_text.trim().is_empty())
         {
@@ -168,7 +168,7 @@ fn models_that_ran(report: &PipelineReport) -> (String, String, String) {
     let mut providers = std::collections::BTreeSet::new();
     let mut models = std::collections::BTreeSet::new();
     let mut efforts = std::collections::BTreeSet::new();
-    for output in report.all_outputs().iter().filter(|output| !output.skipped) {
+    for output in report.outputs().iter().filter(|output| !output.skipped) {
         let mut record =
             |provider: &str, transport: &str, model: &str, basis: &str, effort: Option<&str>| {
                 // Host analyzers record this provider but call no model.

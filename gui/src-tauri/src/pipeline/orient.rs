@@ -821,5 +821,8 @@ fn substitute_input_text(template: &str, paper_text: &str) -> Result<String, Str
     Ok(out)
 }
 
+#[cfg(all(test, unix))]
+pub(crate) use tests::serve_survey;
+
 #[cfg(test)]
 mod tests;

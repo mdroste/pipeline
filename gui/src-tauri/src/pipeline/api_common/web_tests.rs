@@ -82,11 +82,14 @@ async fn run(url: &str, provider: &str, tools: Vec<Value>) -> Result<(String, Us
             &LOCAL_HTTP_CLIENT,
             url,
             "",
-            provider,
+            if provider == "Local" {
+                crate::connections::ApiProvider::Local
+            } else {
+                crate::connections::ApiProvider::OpenAi
+            },
             request,
             StepClock::starting_now(120),
             "web fixture",
-            provider == "Local",
             false,
             &ToolAccess::default(),
         ),
@@ -271,4 +274,133 @@ async fn a_model_that_ignores_the_final_request_fails_instead_of_looping() {
     let error = run(&url, "Local", web::tools()).await.unwrap_err();
     assert!(error.contains("kept calling tools"), "{error}");
     assert_eq!(task.await.unwrap().len(), MAX_TOOL_ITERATIONS);
+}
+
+#[tokio::test]
+async fn rejected_tool_replies_cannot_invoke_a_tool_or_continue() {
+    for (reason, refusal) in [
+        ("length", None),
+        ("content_filter", None),
+        ("tool_calls", Some("Refused")),
+    ] {
+        let mut reply = call("WebSearch", json!({"query":""}));
+        reply["choices"][0]["finish_reason"] = json!(reason);
+        reply["choices"][0]["message"]["refusal"] = json!(refusal);
+        let (url, task) = server(vec![(200, reply)]).await;
+        let (response, usage) =
+            crate::pipeline::logging::measure_usage(run(&url, "OpenAI", web::tools())).await;
+        let error = response.expect_err("the reply must be refused");
+        assert!(error.contains(refusal.unwrap_or(reason)), "{error}");
+        assert!(usage.tool_calls.is_empty());
+        assert_eq!(task.await.unwrap().len(), 1);
+    }
+}
+
+#[derive(Default)]
+struct RecordingMeter {
+    class: std::sync::Mutex<Option<crate::usage_allowance::Class>>,
+    settled: std::sync::Mutex<Option<[u64; 4]>>,
+}
+impl crate::usage_allowance::Meter for RecordingMeter {
+    fn reserve(
+        &self,
+        class: crate::usage_allowance::Class,
+        _: &str,
+        _: u64,
+        _: u64,
+    ) -> Result<i64, String> {
+        *self.class.lock().unwrap() = Some(class);
+        Ok(1)
+    }
+    fn settle(&self, _: i64, _: &str, tokens: [u64; 4]) -> Result<(), String> {
+        *self.settled.lock().unwrap() = Some(tokens);
+        Ok(())
+    }
+}
+#[tokio::test]
+async fn local_server_is_charged_to_the_local_counter() {
+    let (url, task) = server(vec![(200, answer())]).await;
+    let m = std::sync::Arc::new(RecordingMeter::default());
+    let scope = crate::run_scope::ActiveScope::begin("local-counter");
+    let _ = scope.scope().allowance.set(m.clone());
+    let settings = crate::settings::Settings {
+        local_model: "fixture-local".into(),
+        local_base_url: url,
+        ..Default::default()
+    };
+    let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    crate::run_scope::scoped(
+        scope.scope().clone(),
+        crate::pipeline::api_openai::call_local_api(
+            &app,
+            "test",
+            &[],
+            None,
+            60,
+            "local test",
+            &settings,
+            &[],
+            &Default::default(),
+        ),
+    )
+    .await
+    .unwrap();
+    task.await.unwrap();
+    assert_eq!(
+        *m.class.lock().unwrap(),
+        Some(crate::usage_allowance::Class::Local)
+    );
+}
+#[tokio::test]
+async fn incomplete_receipts_keep_the_cost_reservation() {
+    for (usage, expected) in [
+        (json!({}), None),
+        (json!({"prompt_tokens":9}), None),
+        (json!({"completion_tokens":2}), None),
+        (
+            json!({"prompt_tokens":9,"completion_tokens":2}),
+            Some([9, 2, 0, 0]),
+        ),
+    ] {
+        let mut payload = answer();
+        payload["usage"] = usage;
+        let (url, task) = server(vec![(200, payload)]).await;
+        let m = std::sync::Arc::new(RecordingMeter::default());
+        let scope = crate::run_scope::ActiveScope::begin("usage-receipt");
+        let _ = scope.scope().allowance.set(m.clone());
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let request = OpenAIRequest {
+            model: "fixture".into(),
+            messages: vec![OpenAIMessage {
+                role: "user".into(),
+                content: Some(json!("test")),
+                tool_calls: None,
+                tool_call_id: None,
+            }],
+            tools: vec![],
+            reasoning_effort: None,
+            max_completion_tokens: None,
+            prompt_cache_key: None,
+            response_format: None,
+        };
+        crate::run_scope::scoped(
+            scope.scope().clone(),
+            openai_tool_loop(
+                &app,
+                &LOCAL_HTTP_CLIENT,
+                &url,
+                "",
+                crate::connections::ApiProvider::OpenAi,
+                request,
+                StepClock::starting_now(60),
+                "usage test",
+                false,
+                &ToolAccess::default(),
+            ),
+        )
+        .await
+        .unwrap();
+        task.await.unwrap();
+        assert_eq!(*m.settled.lock().unwrap(), expected);
+    }
 }

@@ -37,7 +37,10 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
                 .iter()
                 .map(|id| session_lease(&store, id).unwrap().unwrap())
                 .collect::<Vec<_>>();
-            for (id, ns) in ids.iter().zip([api::NAMESPACE, claude::NAMESPACE]) {
+            for (id, ns) in
+                ids.iter()
+                    .zip([api::NAMESPACE, claude::NAMESPACE, "codex-0-147-0-epoch-1"])
+            {
                 let binding = store.bind_session(id, ns, "thread").unwrap();
                 store
                     .record_turn_submission(&binding.id, &format!("submission-{id}"), "turn")
@@ -50,6 +53,15 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
         } else {
             assert!(api::reconcile(store.clone(), ids[0].clone()).unwrap());
             assert!(claude::reconcile(store.clone(), ids[1].clone()).unwrap());
+            let binding = store.active_binding(&ids[2]).unwrap().unwrap();
+            let closed = crate::workbench::runtime::codex::close_unowned_turns(
+                &store,
+                &ids[2],
+                &binding.id,
+                &binding.provider_thread_id,
+            )
+            .unwrap();
+            assert_eq!(closed, mode == "crashed");
             for id in &ids {
                 let snapshot = store.conversation_snapshot(id).unwrap();
                 assert_eq!(snapshot.turns.len(), 1);
@@ -65,7 +77,7 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let store = Store::open_at(&root.join("store")).unwrap();
-    let ids = ["api", "claude"].map(|provider| {
+    let ids = ["api", "claude", "codex"].map(|provider| {
         store
             .create_session(CreateSessionRequest {
                 workspace_id: None,

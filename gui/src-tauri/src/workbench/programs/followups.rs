@@ -286,6 +286,7 @@ pub fn prepare_dispatch(
             model: r.model,
             effort: r.effort,
             client_submission_id: operation,
+            expected_primary: None,
             second: None,
         },
         r.binding,

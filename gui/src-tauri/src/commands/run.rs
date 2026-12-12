@@ -3,7 +3,7 @@ use super::*;
 mod document;
 mod inputs;
 mod orientation;
-mod preparation;
+pub(super) mod preparation;
 pub(super) mod report;
 mod visuals;
 
@@ -429,6 +429,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         Some(&source_record),
         author_note.as_deref(),
         &extraction.quality_notes,
+        &planning_inputs,
     )?;
     let usage_before_orientation = crate::pipeline::logging::run_usage();
     let orientation::OrientedDocument {

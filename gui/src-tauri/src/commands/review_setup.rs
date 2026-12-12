@@ -48,10 +48,22 @@ pub struct RunSetupResponse {
 /// asks to review the report.
 #[tauri::command]
 pub async fn get_run_setup() -> Result<RunSetupResponse, String> {
+    tokio::task::spawn_blocking(run_setup)
+        .await
+        .map_err(|e| e.to_string())?
+}
+fn writing_available(config: &pipeline_config::PipelineConfig) -> bool {
+    crate::pipeline::style_examples::accepts(config)
+        && crate::researcher::folder()
+            .ok()
+            .as_deref()
+            .and_then(crate::pipeline::style_examples::render)
+            .is_some()
+}
+
+fn run_setup() -> Result<RunSetupResponse, String> {
     let snapshot = load_run_snapshot()?;
-    let match_writing_available = bind_style_examples(snapshot.clone(), true)?
-        .style_examples
-        .is_some();
+    let match_writing_available = writing_available(&snapshot.config);
     Ok(RunSetupResponse {
         profile_id: snapshot.settings.active_profile.clone(),
         profile_config_snapshot_id: snapshot.config_fingerprint,
@@ -112,6 +124,13 @@ pub struct ExecutionPlanResponse {
     pub match_writing_available: bool,
 }
 
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub enum PlanResponse {
+    Readiness { readiness: crate::deps::DepsReport },
+    Full(Box<ExecutionPlanResponse>),
+}
+
 /// Return the canonical scheduler timeline for one immutable active-profile
 /// snapshot. The frontend must not independently infer dependency waves.
 #[tauri::command]
@@ -126,7 +145,8 @@ pub async fn get_execution_plan(
     run_parallel_overrides: Option<RunModelOverrides>,
     author_note: Option<String>,
     match_writing: Option<bool>,
-) -> Result<ExecutionPlanResponse, String> {
+    readiness_only: Option<bool>,
+) -> Result<PlanResponse, String> {
     let variables = variables.unwrap_or_default();
     let extra_inputs = extra_inputs.unwrap_or_default();
     crate::safety::validate_runtime_context(&variables, "Planned run variables")?;
@@ -187,9 +207,7 @@ pub async fn get_execution_plan(
     let snapshot = bind_author_note(snapshot, author_note.as_deref())?;
     let snapshot = bind_style_examples(snapshot, match_writing.unwrap_or(false))?;
     let match_writing_available = snapshot.style_examples.is_some()
-        || bind_style_examples(snapshot.clone(), true)?
-            .style_examples
-            .is_some();
+        || (readiness_only != Some(true) && writing_available(&snapshot.config));
     let snapshot = bind_foreground_launch(
         snapshot,
         paper_path.as_deref().unwrap_or(""),
@@ -221,6 +239,11 @@ pub async fn get_execution_plan(
             .unwrap_or_else(|| snapshot.settings.merge_agent().to_string())
     });
     let mut stages = executor::execution_plan(&planning_config)?;
+    // Keep every fallible launch check, including scheduler validation.
+    // The shell status indicator needs none of the display-only estimates.
+    if readiness_only == Some(true) {
+        return Ok(PlanResponse::Readiness { readiness });
+    }
     let usage_estimate = executor::budget::preview_estimate(
         &planning_config,
         &snapshot.settings,
@@ -239,7 +262,7 @@ pub async fn get_execution_plan(
     if let Some(stage) = stages.iter_mut().find(|stage| stage.kind == "extracting") {
         stage.label = executor::input_processing_label(&resolved_interpretation).to_string();
     }
-    Ok(ExecutionPlanResponse {
+    Ok(PlanResponse::Full(Box::new(ExecutionPlanResponse {
         profile_id: snapshot.settings.active_profile.clone(),
         profile_config_snapshot_id,
         profile_snapshot_id: snapshot.fingerprint,
@@ -281,7 +304,7 @@ pub async fn get_execution_plan(
         host_checks: crate::pipeline::analyzers::registry::host_checks(&planning_config),
         input_notices,
         match_writing_available,
-    })
+    })))
 }
 
 /// The models a review would call with these one-report choices, without the

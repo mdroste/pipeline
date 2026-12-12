@@ -6,6 +6,8 @@ use serde_json::Value;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionProfile {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_build: bool,
     pub id: String,
     pub workspace_id: String,
     pub name: String,

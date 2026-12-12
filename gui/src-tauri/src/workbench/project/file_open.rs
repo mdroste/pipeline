@@ -193,9 +193,11 @@ fn captured_preview(store: &Store, request: FileReadRequest) -> WorkbenchResult<
     if let Some(source) = source {
         let local =
             crate::storage::local_root().is_ok_and(|local| store.root_path().starts_with(local));
-        let (token, pinned) =
-            file_stream::issue_capture(Arc::new(source), preview.hash.clone(), local)
-                .map_err(err)?;
+        let (token, pinned) = {
+            let size = source.size;
+            file_stream::issue_capture(Arc::new(source), preview.hash.clone(), size, local)
+        }
+        .map_err(err)?;
         preview.stream_token = Some(token);
         preview.range_capture = pinned;
     }
@@ -451,6 +453,7 @@ fn open_scoped_file_at(
                 }),
                 found.mime,
                 stat.stamp(),
+                stat.size,
                 presentation.unwrap_or(Presentation::Bytes),
             )
             .map_err(err)

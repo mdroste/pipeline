@@ -155,6 +155,7 @@ export interface ExchangeDecision {
   title: string;
 }
 export interface ExchangeImportPreview {
+  previewToken: string;
   targetWorkspaceId: string | null;
   new: number;
   identical: number;

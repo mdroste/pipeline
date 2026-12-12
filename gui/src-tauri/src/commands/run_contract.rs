@@ -61,6 +61,7 @@ pub(super) struct OrientationRecipe {
 }
 
 impl OrientationRecipe {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: &PipelineConfig,
         settings: &Settings,
@@ -69,6 +70,7 @@ impl OrientationRecipe {
         source_record: Option<&str>,
         note: Option<&str>,
         quality_notes: &[String],
+        supporting: &[orient::SupportingInput],
     ) -> Result<Self, String> {
         let template = match orient::resolve_survey_template(&config.orientation_prompt, mode) {
             Some(template) => template,
@@ -89,7 +91,7 @@ impl OrientationRecipe {
             template.clone()
         };
         let agent = settings.orientation_agent();
-        let plan = serde_json::json!({
+        let mut plan = serde_json::json!({
             "template": expanded,
             "schema": resolved,
             "model": provider(settings, agent, settings.orientation_model_selection(agent), settings.orientation_effort(agent)),
@@ -98,6 +100,11 @@ impl OrientationRecipe {
             "document_digest": format!("{:x}",Sha256::digest(text.as_bytes())),
             "source_record_digest": source_record.map(|r|format!("{:x}",Sha256::digest(r.as_bytes()))),
         });
+        // Only indexed planning reads supporting texts. Even an empty list
+        // must differ from an older record that did not identify its inputs.
+        if orient::uses_manuscript_index(schema.as_ref()) {
+            plan["supporting_inputs"] = orient::SupportingInput::identities(supporting);
+        }
         let key = digest(&(env!("CARGO_PKG_VERSION"), &plan, note, quality_notes))?;
         Ok(Self {
             template,
@@ -307,6 +314,47 @@ mod tests {
     use crate::pipeline_config::{AnalyzerSpec, StepConfig, StepKind};
 
     #[test]
+    fn automatic_planning_tracks_the_order_and_contents_of_selected_inputs() {
+        let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+        config.orientation_schema = Some(crate::auto_review::orientation_schema());
+        let settings = Settings::default();
+        let key = |supporting: &[orient::SupportingInput]| {
+            let recipe = OrientationRecipe::new(
+                &config,
+                &settings,
+                "document",
+                "draft",
+                None,
+                None,
+                &[],
+                supporting,
+            )
+            .unwrap();
+            assert!(!recipe.plan.to_string().contains("appendix text"));
+            recipe.key
+        };
+        let mut inputs = [
+            orient::SupportingInput {
+                key: "appendix".into(),
+                text: "appendix text".into(),
+            },
+            orient::SupportingInput {
+                key: "code".into(),
+                text: "scripts".into(),
+            },
+        ];
+        let original = key(&inputs);
+        assert_eq!(original, key(&inputs));
+        assert_ne!(original, key(&inputs[1..]));
+        assert_ne!(original, key(&[]));
+        inputs.swap(0, 1);
+        assert_ne!(original, key(&inputs));
+        inputs.swap(0, 1);
+        inputs[0].text.push('!');
+        assert_ne!(original, key(&inputs));
+    }
+
+    #[test]
     fn changed_instructions_invalidate_only_their_consumers() {
         let root = tempfile::tempdir().unwrap();
         let mut writer = RunWriter::create_in(root.path(), "original").unwrap();
@@ -339,7 +387,8 @@ mod tests {
             },
         ];
         let recipe = |config: &PipelineConfig| {
-            OrientationRecipe::new(config, &settings, "document", "draft", None, None, &[]).unwrap()
+            OrientationRecipe::new(config, &settings, "document", "draft", None, None, &[], &[])
+                .unwrap()
         };
         let response = serde_json::json!({"topic":"trade"});
         let inputs = HashMap::new();
@@ -416,9 +465,17 @@ mod tests {
             },
             compare,
         ];
-        let recipe =
-            OrientationRecipe::new(&workflow, &settings, "document", "draft", None, None, &[])
-                .unwrap();
+        let recipe = OrientationRecipe::new(
+            &workflow,
+            &settings,
+            "document",
+            "draft",
+            None,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
         let response = serde_json::json!({});
         let inputs = HashMap::new();
         let build = |cfg: &PipelineConfig| {
@@ -456,7 +513,7 @@ mod tests {
         config.steps[0].prompt = "Use {var: key }".into();
         let s = Settings::default();
         let recipe =
-            OrientationRecipe::new(&config, &s, "document", "draft", None, None, &[]).unwrap();
+            OrientationRecipe::new(&config, &s, "document", "draft", None, None, &[], &[]).unwrap();
         let secret = HashMap::from([("key".into(), "secret-value".into())]);
         let c = ExecutionContract::build(
             &config,

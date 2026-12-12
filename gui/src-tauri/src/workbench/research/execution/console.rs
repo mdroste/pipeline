@@ -1,0 +1,521 @@
+//! User-started, transient project interpreters. A command never becomes a
+//! profile or evidence. The normal process runner supervises each interpreter.
+//! Only an explicit continuation carrying the live ID can reuse its namespace.
+use super::{
+    artifact, cancelled_executions, launch_manifest, run_profile_process, safe_relative_path,
+};
+use crate::workbench::{
+    project,
+    research::{hash_bytes, jobs, new_id},
+    store::{Store, WorkbenchError, WorkbenchResult},
+};
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    time::{Duration, Instant},
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Command {
+    pub workspace_id: String,
+    session_id: Option<String>,
+    path: String,
+    code: String,
+    line: u32,
+    python: Option<String>,
+    persistent: bool,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    id: String,
+    language: String,
+    interpreter: String,
+    busy: bool,
+    stopping: bool,
+    progress: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub session: Option<Status>,
+    success: bool,
+    output: String,
+    truncated: bool,
+    plots: Vec<String>,
+}
+struct Session {
+    state: Status,
+    root: PathBuf,
+    scratch: Arc<tempfile::TempDir>,
+    sequence: u32,
+    previous: Vec<String>,
+    exit: Arc<Mutex<Option<String>>>,
+}
+#[derive(Default)]
+struct Registry {
+    closing: bool,
+    sessions: HashMap<String, Session>,
+}
+fn registry() -> MutexGuard<'static, Registry> {
+    static LIVE: OnceLock<Mutex<Registry>> = OnceLock::new();
+    LIVE.get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+pub(crate) fn status(ws: &str) -> Option<Status> {
+    registry().sessions.get(ws).map(|s| s.state.clone())
+}
+/// Polling reads only the tail of the current command's own log. Keep disk
+/// reads off the app thread and outside the session registry lock.
+pub(crate) fn progress(ws: &str) -> Option<Status> {
+    let (mut state, path) = {
+        let live = registry();
+        let s = live.sessions.get(ws)?;
+        (
+            s.state.clone(),
+            s.scratch.path().join(format!("{}.log", s.sequence)),
+        )
+    };
+    if state.busy {
+        state.progress = artifact::read_batch_log(&path).map(|(text, _)| text);
+    }
+    Some(state)
+}
+pub(crate) fn project_use(ws: &str) -> Option<(PathBuf, bool)> {
+    registry()
+        .sessions
+        .get(ws)
+        .map(|s| (s.root.clone(), s.state.busy || s.state.stopping))
+}
+pub(crate) fn has_active() -> bool {
+    !registry().sessions.is_empty()
+}
+pub(crate) fn uses(root: &Path) -> bool {
+    registry().sessions.values().any(|s| s.root == root)
+}
+fn signal(session: &mut Session) {
+    session.state.stopping = true;
+    let _ = fs::File::create_new(session.scratch.path().join("stop"));
+    if session.state.busy {
+        cancelled_executions()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.state.id.clone());
+    }
+}
+pub(crate) fn cancel_all() {
+    let mut live = registry();
+    live.closing = true;
+    for session in live.sessions.values_mut() {
+        signal(session)
+    }
+}
+pub(crate) fn stop(ws: &str, id: &str) -> WorkbenchResult<()> {
+    if let Some(s) = registry().sessions.get_mut(ws).filter(|s| s.state.id == id) {
+        signal(s)
+    }
+    let start = Instant::now();
+    while status(ws).is_some_and(|s| s.id == id) {
+        if start.elapsed() > Duration::from_secs(2) {
+            cancelled_executions()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.into());
+        }
+        if start.elapsed() > Duration::from_secs(40) {
+            return Err(WorkbenchError::conflict(
+                "The interpreter is still stopping.",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+fn io(error: std::io::Error) -> WorkbenchError {
+    WorkbenchError::storage("Could not prepare the interpreter", error)
+}
+
+fn start(
+    ws: &str,
+    root: &Path,
+    language: &str,
+    python: Option<&str>,
+    store: &Store,
+) -> WorkbenchResult<()> {
+    jobs::ensure_project_free(ws)?;
+    let capacity = jobs::reserve_artifact_slot()?;
+    let slot = project::job_slot(store, ws)?;
+    let id = new_id("console")?;
+    let selected = python.filter(|_| language == "python").map(Path::new);
+    if let Some(path) = selected {
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        if !path.is_absolute()
+            || !path.is_file()
+            || !name
+                .strip_prefix("python")
+                .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        {
+            return Err(WorkbenchError::invalid(
+                "Choose an installed Python interpreter by absolute path.",
+            ));
+        }
+    }
+    let (mut profile, scratch) =
+        artifact::launch_profile(&id, ws, language, root, "console", b"", selected)?;
+    let scratch = Arc::new(match scratch {
+        Some(folder) => {
+            fs::write(
+                folder.path().join("artifact.do"),
+                include_str!("console.do"),
+            )
+            .map_err(io)?;
+            folder
+        }
+        None => {
+            let mut builder = tempfile::Builder::new();
+            builder.prefix("pipeline-python-");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                builder.permissions(fs::Permissions::from_mode(0o700));
+            }
+            let folder = builder.tempdir().map_err(io)?;
+            let script = folder.path().join("console.py");
+            fs::write(&script, include_str!("console.py")).map_err(io)?;
+            profile.argv[2] = script.to_string_lossy().into_owned();
+            folder
+        }
+    });
+    profile.timeout_seconds = 7200;
+    let launch = launch_manifest(&profile)?;
+    let state = Status {
+        id: id.clone(),
+        language: language.into(),
+        interpreter: profile.argv[0].clone(),
+        busy: false,
+        stopping: false,
+        progress: None,
+    };
+    let exit = Arc::new(Mutex::new(None));
+    let mut live = registry();
+    if live.closing || live.sessions.contains_key(ws) {
+        return Err(WorkbenchError::conflict(
+            "Close the existing project session first.",
+        ));
+    }
+    live.sessions.insert(
+        ws.into(),
+        Session {
+            state,
+            scratch,
+            root: root.into(),
+            sequence: 0,
+            previous: vec![],
+            exit: exit.clone(),
+        },
+    );
+    let ws = ws.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = run_profile_process(&id, &profile, &launch);
+        let message = match result {
+            Ok(output) => format!(
+                "Interpreter ended ({}). {}",
+                output.outcome,
+                artifact::output_tail(&output.stderr).0
+            ),
+            Err(error) => error,
+        };
+        *exit.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
+        jobs::forget_artifact_log(&id);
+        let mut live = registry();
+        cancelled_executions()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+        drop((capacity, slot));
+        live.sessions.remove(&ws);
+    });
+    Ok(())
+}
+
+pub(crate) struct Pending {
+    ws: String,
+    id: String,
+    dir: Arc<tempfile::TempDir>,
+    exit: Arc<Mutex<Option<String>>>,
+    step: u32,
+    persistent: bool,
+    previous: Vec<String>,
+}
+pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
+    let ws = &cmd.workspace_id;
+    let _guard = project::execution_lock(store, ws)?;
+    let root = project::root(store, ws)?;
+    safe_relative_path("Script", &cmd.path)?;
+    let language = match Path::new(&cmd.path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase()
+        .as_str()
+    {
+        "py" => "python",
+        "do" => "stata",
+        _ => return Err(WorkbenchError::invalid("Choose a Python or Stata script.")),
+    };
+    if cmd.code.trim().is_empty()
+        || cmd.code.len() > 2 * 1024 * 1024
+        || cmd.code.contains('\0')
+        || !(1..=2_000_000).contains(&cmd.line)
+    {
+        return Err(WorkbenchError::invalid(
+            "Choose a nonempty block up to 2 MiB.",
+        ));
+    }
+    if cmd.session_id.is_none() {
+        start(ws, &root, language, cmd.python.as_deref(), store)?;
+    }
+    let mut live = registry();
+    let session = live
+        .sessions
+        .get_mut(ws)
+        .ok_or_else(|| WorkbenchError::conflict("The interpreter ended. Start a new session."))?;
+    if session.root != root
+        || session.state.language != language
+        || session.state.busy
+        || session.state.stopping
+        || cmd
+            .session_id
+            .as_ref()
+            .is_some_and(|id| id != &session.state.id || !cmd.persistent)
+    {
+        return Err(WorkbenchError::conflict(
+            "The session changed or is busy. Check its status and try again.",
+        ));
+    }
+    let step = session.sequence + 1;
+    let dir = session.scratch.path();
+    let publish = || -> std::io::Result<()> {
+        if language == "stata" {
+            writeln!(
+                fs::File::create_new(dir.join(format!("{step}.do")))?,
+                "{}",
+                cmd.code
+            )?;
+        }
+        let mut file = fs::File::create_new(dir.join("publishing"))?;
+        if language == "python" {
+            write!(
+                file,
+                "{}",
+                json!({"code":cmd.code,"path":cmd.path,"line":cmd.line,"interactive":cmd.persistent})
+            )?;
+        }
+        drop(file);
+        fs::rename(dir.join("publishing"), dir.join(format!("{step}.run")))
+    };
+    if let Err(error) = publish() {
+        signal(session);
+        return Err(io(error));
+    }
+    session.sequence = step;
+    session.state.busy = true;
+    Ok(Pending {
+        ws: ws.clone(),
+        id: session.state.id.clone(),
+        dir: session.scratch.clone(),
+        step,
+        persistent: cmd.persistent,
+        previous: session.previous.clone(),
+        exit: session.exit.clone(),
+    })
+}
+
+pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
+    let started = Instant::now();
+    let path = |suffix: &str| p.dir.path().join(format!("{}{suffix}", p.step));
+    while !path(".ok").exists() && !path(".err").exists() {
+        if let Some(error) = p.exit.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let log = artifact::read_batch_log(&path(".log"))
+                .or_else(|| artifact::read_batch_log(&p.dir.path().join("artifact.log")));
+            return Err(WorkbenchError::invalid(format!(
+                "{error}\n{}",
+                log.unwrap_or_default().0
+            )));
+        }
+        if [path(".log"), p.dir.path().join("artifact.log")]
+            .iter()
+            .any(|file| fs::symlink_metadata(file).is_ok_and(|m| m.len() > 64 * 1024 * 1024))
+        {
+            stop(&p.ws, &p.id)?;
+            return Err(WorkbenchError::invalid(
+                "The interpreter log exceeded 64 MiB. The session ended.",
+            ));
+        }
+        if started.elapsed() > Duration::from_secs(600) {
+            stop(&p.ws, &p.id)?;
+            return Err(WorkbenchError::invalid(
+                "The command exceeded ten minutes. The session ended.",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let success = path(".ok").exists();
+    let (mut output, mut truncated) = artifact::read_batch_log(&path(".log"))
+        .unwrap_or_else(|| ("No command log was available.".into(), true));
+    let mut plots = vec![];
+    let mut hashes = vec![];
+    let mut remaining = 12 * 1024 * 1024;
+    for index in 0..6 {
+        let image = path(&format!("-{index}.png"));
+        let Ok(file) = crate::safety::open_regular_file(&image) else {
+            break;
+        };
+        let mut bytes = Vec::new();
+        let read = file.take(remaining + 1).read_to_end(&mut bytes);
+        let _ = fs::remove_file(image);
+        if read.is_err()
+            || bytes.len() as u64 > remaining
+            || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        {
+            truncated = true;
+            output.push_str("\nA figure could not be read within the 12 MiB preview limit.");
+            continue;
+        }
+        remaining -= bytes.len() as u64;
+        let digest = hash_bytes(&bytes);
+        if !p.previous.contains(&digest) {
+            plots.push(base64::engine::general_purpose::STANDARD.encode(bytes));
+        }
+        hashes.push(digest);
+    }
+    for suffix in [".do", ".run", ".log", ".ok", ".err"] {
+        let _ = fs::remove_file(path(suffix));
+    }
+    let mut state = None;
+    if let Some(s) = registry()
+        .sessions
+        .get_mut(&p.ws)
+        .filter(|s| s.state.id == p.id)
+    {
+        s.previous = hashes;
+        s.state.busy = false;
+        if p.persistent && !s.state.stopping {
+            state = Some(s.state.clone());
+        }
+    }
+    if !p.persistent {
+        stop(&p.ws, &p.id)?;
+    }
+    Ok(Response {
+        session: state,
+        success,
+        output,
+        truncated,
+        plots,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::store::CreateWorkspaceRequest;
+    fn exercise(path: &str, source: &str, second: &str, fail: &str) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("project");
+        fs::create_dir(&root).unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let ws = store
+            .create_workspace(CreateWorkspaceRequest {
+                name: "Live console".into(),
+                root: Some(root.to_string_lossy().into_owned()),
+                operation_id: "live-fixture".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let command = |session_id: Option<String>, code: &str| Command {
+            workspace_id: ws.clone(),
+            session_id,
+            path: path.into(),
+            code: code.into(),
+            line: 12,
+            python: std::env::var("PIPELINE_PROGRAM_PYTHON").ok(),
+            persistent: true,
+        };
+        assert!(submit(&store, command(None, " ")).is_err());
+        let pending = submit(&store, command(None, source)).unwrap();
+        let id = Some(pending.id.clone());
+        assert!(submit(&store, command(id.clone(), second)).is_err());
+        let result = finish(pending).unwrap();
+        assert!(result.success, "{}", result.output);
+        assert!(!result.plots.is_empty(), "{}", result.output);
+        let again = finish(submit(&store, command(id.clone(), second)).unwrap()).unwrap();
+        assert!(again.output.contains("75"), "{}", again.output);
+        assert!(again.plots.is_empty());
+        assert!(submit(&store, command(Some("wrong".into()), second)).is_err());
+        let error = finish(submit(&store, command(id.clone(), fail)).unwrap()).unwrap();
+        assert!(!error.success, "{}", error.output);
+        if path.ends_with(".py") {
+            assert!(error.output.contains("line 12"), "{}", error.output);
+            let save=submit(&store,command(id.clone(),"plt.figure(); plt.plot([3,1]); plt.savefig('saved.png'); plt.close()\nplt.figure(); plt.plot([5,6])")).unwrap();
+            let saved = finish(save).unwrap();
+            assert_eq!(saved.plots.len(), 2, "{}", saved.output);
+            assert!(root.join("saved.png").is_file());
+            let waiting =
+                submit(&store, command(id.clone(), "import time; time.sleep(60)")).unwrap();
+            stop(&ws, id.as_deref().unwrap()).unwrap();
+            assert!(finish(waiting).is_err());
+        } else {
+            assert!(error.output.contains("r(198)"));
+            stop(&ws, id.as_deref().unwrap()).unwrap();
+        }
+        assert!(status(&ws).is_none());
+        let clean = finish(
+            submit(
+                &store,
+                Command {
+                    persistent: false,
+                    ..command(None, second)
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(!clean.output.contains("75"), "{}", clean.output);
+        assert!(status(&ws).is_none());
+    }
+    #[test]
+    #[ignore = "Needs Python with Matplotlib"]
+    fn live_python_console() {
+        exercise(
+            "figures.py",
+            "import matplotlib.pyplot as plt\nx=72\nplt.plot([1,2]); plt.show(); plt.close()",
+            "x+3",
+            "raise ValueError('bad input')",
+        )
+    }
+    #[test]
+    #[ignore = "Needs licensed Stata"]
+    fn live_stata_console() {
+        exercise(
+            "figures.do",
+            "local x 72\nsysuse auto, clear\nscatter price mpg\nsummarize mpg",
+            "display `x' + r(N) - 71",
+            "error 198",
+        )
+    }
+}

@@ -141,7 +141,8 @@ it("leaves partial keys private during search and asks before discarding a crede
   await user.click(screen.getByRole("button", { name: "Save Local API Key" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("save_settings", {
-      settings: expect.objectContaining({ local_api_key: "private-key" }),
+      expectedLocalBaseUrl: "http://localhost:11434/v1",
+      settings: { local_api_key: "private-key" },
     }),
   );
 });

@@ -1,3 +1,5 @@
+import Figures, { figures } from "../project-surface/Figures";
+import ScriptSuggestions from "./ScriptSuggestions";
 import CommandReview, { rememberApproval } from "../CommandReview";
 import { useEffect, useRef, useState } from "react";
 import ExecutionArguments from "./ExecutionArguments";
@@ -105,6 +107,7 @@ export default function ResultsTab({
   const shownProfiles = initialScript
     ? profiles.filter(
         (profile) =>
+          profile.entrypoint === initialScript.path ||
           profile.name === initialScript.path ||
           profile.inputs.includes(initialScript.path),
       )
@@ -241,6 +244,27 @@ export default function ResultsTab({
           placeholder="Input paths, one relative path per line"
           className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
+        {initialScript && (
+          <ScriptSuggestions
+            key={initialScript.request}
+            workspaceId={workspaceId}
+            path={initialScript.path}
+            outputs={lines(outputs)}
+            onAdd={(file) => setOutputs([...lines(outputs), file].join("\n"))}
+            onAlias={
+              adapter === "stata"
+                ? () =>
+                    setArgv(
+                      JSON.stringify([
+                        "/bin/zsh",
+                        "-lic",
+                        'stata -q -b do "' + initialScript.path + '"',
+                      ]),
+                    )
+                : undefined
+            }
+          />
+        )}
         <textarea
           aria-label="Expected output paths"
           value={outputs}
@@ -500,6 +524,17 @@ export default function ResultsTab({
                 )}
                 {openRuns.has(run.id) && (
                   <>
+                    <Figures
+                      items={figures(workspaceId, run)}
+                      history={executions
+                        .filter(
+                          (older) =>
+                            older.profileId &&
+                            older.profileId === run.profileId &&
+                            older.id !== run.id,
+                        )
+                        .flatMap((older) => figures(workspaceId, older))}
+                    />
                     <RunOutput workspaceId={workspaceId} run={run} />
                     <ExecutionEvidence workspaceId={workspaceId} run={run} />
                   </>

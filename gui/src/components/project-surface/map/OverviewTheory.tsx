@@ -2,7 +2,9 @@
 // reread because a statement they rely on changed since the last visit. It
 // says what to reread, never whether a proof holds.
 
+import { useState } from "react";
 import {
+  dependencyChains,
   isResult,
   rereadPrompt,
   statementName,
@@ -25,6 +27,10 @@ export default function OverviewTheory({
   rows: StatementRow[];
   onAction: (action: OverviewAction) => void;
 }) {
+  const [startId, setStartId] = useState("");
+  const inputs = rows.filter((row) => !isResult(row.statement));
+  const start = inputs.find((row) => row.statement.id === startId);
+  const chains = start && dependencyChains(rows, start.statement);
   if (!rows.length) return null;
   const reread = rows.filter((row) => row.reread.length > 0);
   const results = rows.filter((row) => isResult(row.statement));
@@ -56,6 +62,61 @@ export default function OverviewTheory({
           a statement that changed since your last visit.
         </p>
       )}
+      {inputs.length > 0 && (
+        <div className="map-theory-trace">
+          <label>
+            Trace dependencies{" "}
+            <select
+              value={start?.statement.id ?? ""}
+              onChange={(e) => setStartId(e.target.value)}
+            >
+              <option value="">Choose a starting statement…</option>
+              {inputs.map((row) => (
+                <option key={row.statement.id} value={row.statement.id}>
+                  {row.name} · {row.statement.path}:{row.statement.line}
+                </option>
+              ))}
+            </select>
+          </label>
+          {start && chains && (
+            <>
+              <button
+                type="button"
+                className="project-home-link"
+                onClick={() => open(start)}
+              >
+                Open {start.name}
+              </button>
+              {chains.length ? (
+                <>
+                  <p className="overview-meta">
+                    One shortest citation path to each result in the saved
+                    source
+                  </p>
+                  <ul className="map-list">
+                    {chains.map(({ row, chain }) => (
+                      <li key={row.statement.id}>
+                        <button
+                          type="button"
+                          className="project-home-link"
+                          onClick={() => open(row)}
+                        >
+                          {chain}
+                        </button>
+                        {row.proofEdited && <small>Proof edited</small>}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p className="overview-meta">
+                  No dependent results found in the saved source.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <ul className="map-list">
         {shown.map((row) => (
           <li
@@ -75,6 +136,9 @@ export default function OverviewTheory({
                 <span className="map-list-meta">{row.statement.title}</span>
               )}
               {row.edited && <span className="map-list-tag">Edited</span>}
+              {row.proofEdited && (
+                <span className="map-list-tag">Proof edited</span>
+              )}
             </div>
             <small>
               {row.reread.length

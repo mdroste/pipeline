@@ -119,10 +119,14 @@ export function useReviewLaunch(
     // same options would then be refused again. Reload the setup first.
     const latest = await loadRunSetup();
     if (!latest || !inNewReview()) return;
-    if (latest.profileConfigSnapshotId === snapshot.profileConfigSnapshotId) {
+    if (
+      latest.profileId === snapshot.profileId &&
+      latest.profileConfigSnapshotId === snapshot.profileConfigSnapshotId
+    ) {
       setPendingRun(snapshot);
       return;
     }
+    optionDraft.current = null;
     const pending: PendingRun = {
       ...latest,
       paperPath: snapshot.paperPath,
@@ -131,6 +135,7 @@ export function useReviewLaunch(
       matchWriting: snapshot.matchWriting,
     };
     const reopen =
+      latest.profileId === snapshot.profileId &&
       latest.inputMode === snapshot.inputMode &&
       (latest.variables.length > 0 || latest.inputSlots.length > 0);
     if (!reopen) {
@@ -140,7 +145,8 @@ export function useReviewLaunch(
       });
       return;
     }
-    // Carry over the values for options the updated workflow still declares.
+    // A key can be reused by a different control or lose its secret flag.
+    // Never put the old secret in the new form, even if it is still masked.
     const declared = (values: Record<string, string>, keys: string[]) =>
       Object.fromEntries(
         Object.entries(values).filter(([key]) => keys.includes(key)),
@@ -152,11 +158,33 @@ export function useReviewLaunch(
         snapshot: pending,
         values: declared(
           submitted.values,
-          latest.variables.map((variable) => variable.key),
+          latest.variables
+            .filter((next) => {
+              const old = snapshot.variables.find((v) => v.key === next.key);
+              return (
+                old &&
+                !old.secret &&
+                !next.secret &&
+                (old.kind || "text") === (next.kind || "text") &&
+                (next.kind !== "choice" ||
+                  next.choices?.includes(submitted.values[next.key]))
+              );
+            })
+            .map((variable) => variable.key),
         ),
         inputs: declared(
           submitted.inputs,
-          latest.inputSlots.map((slot) => slot.key),
+          latest.inputSlots
+            .filter((next) =>
+              snapshot.inputSlots.some(
+                (old) =>
+                  old.key === next.key &&
+                  (old.mode || "document") === (next.mode || "document") &&
+                  old.sensitivity === next.sensitivity &&
+                  old.sensitivity !== "secret",
+              ),
+            )
+            .map((slot) => slot.key),
         ),
       },
     });
@@ -401,6 +429,7 @@ export function useReviewLaunch(
       const edited = noteEditPreview.current;
       if (
         edited &&
+        edited.snapshot.profileId === pending.profileId &&
         edited.snapshot.profileConfigSnapshotId ===
           pending.profileConfigSnapshotId &&
         edited.snapshot.paperPath === pending.paperPath &&
@@ -518,6 +547,7 @@ export function useReviewLaunch(
   const matchingDraft =
     pendingRun &&
     draft &&
+    pendingRun.profileId === draft.snapshot.profileId &&
     pendingRun.profileConfigSnapshotId ===
       draft.snapshot.profileConfigSnapshotId &&
     pendingRun.paperPath === draft.snapshot.paperPath &&

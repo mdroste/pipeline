@@ -28,7 +28,7 @@ I inspected the separately identified **Pipeline UX Dev** macOS build from this 
 | Settings → Models | Six jump links, the default-model form and review overrides preceded the provider configurations. The first provider began near the bottom of the window. | Finding a usable connection takes a substantial scan, particularly on initial setup. |
 | Automations and Search | With another instance owning task execution, Active showed the same diagnostic twice and “No active automations.” Search separately reported incomplete automation results while other results remained usable. | A failed read needs a distinct state. Search already demonstrates how to retain useful partial results. |
 
-The [earlier release audit](releases/ui-ux-audit-2026-12-10.md) records 17 fixes already present in this checkout. In particular, current code retains failed finding edits for retry, prepares each batch document, restores review options on Back, distinguishes a saved key from a verified connection, and supports PowerPoint revisions. These are regression cases for the redesign. The proposed changes reuse those behaviors. The automation queue requires a small native query change to filter outcomes before pagination.
+The current code retains failed finding edits for retry, prepares each batch document, restores review options on Back, distinguishes a saved key from a verified connection, and supports PowerPoint revisions. These are regression cases for the redesign. The proposed changes reuse those behaviors. The automation queue requires a small native query change to filter outcomes before pagination.
 
 ## Visual specification
 
@@ -214,7 +214,7 @@ These are separate small changes and can ship independently.
 | 5. Projects and conversations | Extend row and pane conventions to 4–11 and 22. Prioritize document comparison, exhibit detail and conversation history. Keep independent fixes from increment 1 in place. | Open a project, compare versions, ask about a passage, find an old answer and return to the same evidence using keyboard alone. |
 | 6. Automations and specialized tools | Complete 17 and 19–20, then 24. Schedule the refinements in 21, 23 and 25 independently. Each migration keeps its native workflow owner. | Filter a mixed queue across pages, explain a saved recurrence, inspect a template without activating it, and read an exact host command before approving. |
 
-Search (5) can proceed alongside the Home pilot once focus/selection behavior is specified. Maintain the current lazy route imports and idle review preload. Home should read lightweight metadata rather than loading reports, project maps or full transcripts. Use an existing screen as the first real consumer of any new shared component. Local feature styling can then migrate as each workflow is touched. [Route loading](../gui/src/components/app/routePages.ts) · [Review preload](../gui/src/components/reviewPreload.ts) · [Performance audit](performance-audit-2026-12-10.md)
+Search (5) can proceed alongside the Home pilot once focus/selection behavior is specified. Maintain the current lazy route imports and idle review preload. Home should read lightweight metadata rather than loading reports, project maps or full transcripts. Use an existing screen as the first real consumer of any new shared component. Local feature styling can then migrate as each workflow is touched. [Route loading](../gui/src/components/app/routePages.ts) · [Review preload](../gui/src/components/reviewPreload.ts)
 
 ## Evaluation and acceptance
 

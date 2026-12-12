@@ -7,6 +7,7 @@
 // search result has the same menu, and empty space has one for the top folder.
 // With `onFileDrag`, a file row can also be dragged out, for a conversation to
 // pick it up.
+import { pollFiles } from "./filePolling";
 import useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import {
   memo,
@@ -80,7 +81,6 @@ function LockMark({ description }: { description?: string }) {
   ) : null;
 }
 
-const POLL_MS = 2000;
 /** Names the unsaved drafts a trash would leave without their files. */
 function unsavedNote(drafts: string[]) {
   if (!drafts.length) return "";
@@ -207,6 +207,8 @@ export default memo(function FileBrowser({
       const listing = adapter.list
         ? await adapter.list(directory)
         : listingFromPaths(fixedPaths.current, directory);
+      if (listing.stamp !== undefined)
+        stamps.current[directory] = listing.stamp;
       setListings((old) =>
         JSON.stringify(old[directory]) === JSON.stringify(listing)
           ? old
@@ -258,7 +260,8 @@ export default memo(function FileBrowser({
     const stat = adapter.stat;
     if (!stat || !adapter.list) return;
     let running = false;
-    const check = async () => {
+    let live = true;
+    const check = async (readStamps: NonNullable<FileAdapter["stat"]>) => {
       const element = root.current;
       if (
         running ||
@@ -272,11 +275,13 @@ export default memo(function FileBrowser({
       const folders = shownFolders.current
         .filter((folder) => latest.current[folder])
         .slice(0, MAX_POLLED);
+      if (!folders.length) return;
       running = true;
       try {
-        const result = await stat(folders);
-        // A folder's first stamp lists it once more, in case it changed since
-        // its first listing.
+        const result = await readStamps(folders);
+        if (!live) return;
+        // Older adapters without a verified listing stamp still need the
+        // initial reread to close the race with a simultaneous rename.
         const changed = result.filter(
           ({ path, stamp }) => stamps.current[path] !== stamp,
         );
@@ -288,8 +293,11 @@ export default memo(function FileBrowser({
         running = false;
       }
     };
-    const timer = setInterval(() => void check(), POLL_MS);
-    return () => clearInterval(timer);
+    const stop = pollFiles(adapter, check);
+    return () => {
+      live = false;
+      stop();
+    };
   }, [adapter, read, refresh]);
   const rows = useMemo(
     () => visibleRows(listings, expanded),

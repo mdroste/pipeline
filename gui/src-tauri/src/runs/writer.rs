@@ -494,7 +494,12 @@ impl RunWriter {
     }
 
     /// Write manifest.json. Call once, last.
-    pub fn finish(mut self, meta: RunFinishMeta) -> Result<RunManifest, String> {
+    pub fn finish(mut self, mut meta: RunFinishMeta) -> Result<RunManifest, String> {
+        // Partial preparation can return before the caller has collected the
+        // completed inputs. Every capture already indexed by this writer stays
+        // available to Resume, including inputs before a later slot failed.
+        meta.extra_inputs
+            .extend(std::mem::take(&mut self.meta.extra_inputs));
         self.meta = meta;
         let manifest = self.current_manifest();
         write_manifest(&self.dir, &manifest)?;

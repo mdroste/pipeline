@@ -87,74 +87,83 @@ export default function TutorialCoach({
           <div className="review-tutorial-mask" />
         )}
       </div>
-      <aside
-        ref={coach}
-        className={`review-tutorial-coach ${complete ? "is-complete" : ""}`}
-        style={position ?? undefined}
-        aria-label={label}
-      >
-        <header>
-          <span>
-            <Icon name={complete ? "check" : icon} />
-            {complete ? "Tutorial complete" : label}
-          </span>
-          <button
-            type="button"
-            aria-label={closeLabel ?? "Close example"}
-            title={closeLabel ?? "Close tutorial"}
-            onClick={onClose}
-          >
-            <Icon name="close" />
-          </button>
-        </header>
-        {!complete && (
+      {complete ? (
+        <aside
+          ref={coach}
+          className="review-tutorial-completion"
+          aria-label={label}
+        >
+          <div className="mr-auto">
+            <span className="text-ui-meta text-ink-muted">
+              Tutorial complete
+            </span>
+            <h2
+              ref={title}
+              tabIndex={-1}
+              className="text-ui-label font-semibold"
+            >
+              {completionTitle}
+            </h2>
+          </div>
+          <Button variant="link" onClick={onRestart}>
+            Restart
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            {closeLabel ?? "Finish tutorial"}
+          </Button>
+        </aside>
+      ) : (
+        <aside
+          ref={coach}
+          className="review-tutorial-coach"
+          style={position ?? undefined}
+          aria-label={label}
+        >
+          <header>
+            <span>
+              <Icon name={icon} />
+              {label}
+            </span>
+            <button
+              type="button"
+              aria-label={closeLabel ?? "Close example"}
+              title={closeLabel ?? "Close tutorial"}
+              onClick={onClose}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
           <div
             className="review-tutorial-meter"
             aria-label={`Step ${step + 1} of ${steps.length}`}
           >
-            <span
-              style={{
-                width: `${((step + 1) / steps.length) * 100}%`,
-              }}
-            />
+            <span style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
           </div>
-        )}
-        <h2 ref={title} tabIndex={-1}>
-          {complete ? completionTitle : guide.title}
-        </h2>
-        <p>
-          {complete
-            ? "You can keep exploring the example. Finishing returns you to where you were."
-            : guide.body}
-        </p>
-        <div className="review-tutorial-actions">
-          {!complete && (
+          <h2 ref={title} tabIndex={-1}>
+            {guide.title}
+          </h2>
+          <p>{guide.body}</p>
+          <div className="review-tutorial-actions">
             <Button variant="link" onClick={onBack} disabled={step === 0}>
               <Icon name="arrow-left" /> Back
             </Button>
-          )}
-          {complete ? (
-            <Button variant="primary" onClick={onClose}>
-              {closeLabel ?? "Finish tutorial"}
-            </Button>
-          ) : guide.next ? (
-            <Button variant="primary" onClick={onNext}>
-              {guide.next}
-              <Icon name="chevron-right" />
-            </Button>
-          ) : (
-            <span className="review-tutorial-prompt">
-              <Icon name="arrow-up" />
-              {guide.prompt}
-            </span>
-          )}
-        </div>
-        <footer>
-          <button type="button" onClick={onRestart} disabled={step === 0}>
-            Restart
-          </button>
-          {!complete &&
-            (skipLabel ? (
+            {guide.next ? (
+              <Button variant="primary" onClick={onNext}>
+                {guide.next}
+                <Icon name="chevron-right" />
+              </Button>
+            ) : (
+              <span className="review-tutorial-prompt">
+                <Icon name="arrow-up" />
+                {guide.prompt}
+              </span>
+            )}
+          </div>
+          <footer>
+            <button type="button" onClick={onRestart} disabled={step === 0}>
+              Restart
+            </button>
+            {skipLabel ? (
               <button type="button" onClick={onSkip}>
                 {skipLabel}
               </button>
@@ -162,10 +171,13 @@ export default function TutorialCoach({
               <button type="button" onClick={onExplore}>
                 Explore freely
               </button>
-            ))}
-          <span>{!complete && `${step + 1} / ${steps.length}`}</span>
-        </footer>
-      </aside>
+            )}
+            <span>
+              {step + 1} / {steps.length}
+            </span>
+          </footer>
+        </aside>
+      )}
     </>
   );
 }

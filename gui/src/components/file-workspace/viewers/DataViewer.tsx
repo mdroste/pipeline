@@ -4,10 +4,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type {
   DataDictionary,
-  DataVariable,
   FileAdapter,
   ValueLabelSet,
 } from "../../../lib/fileWorkspaceClient";
+import { copyText } from "../../../lib/clipboard";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { SegmentedControl } from "../../../ui";
 import TableViewer from "./TableViewer";
@@ -62,6 +62,7 @@ export default function DataViewer(props: Props) {
 function DataFile({ adapter, path, version, fallback }: Props) {
   const [dictionary, setDictionary] = useState<DataDictionary | null>(null);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("variables");
   useEffect(() => {
     let live = true;
@@ -120,7 +121,12 @@ function DataFile({ adapter, path, version, fallback }: Props) {
       {view === "rows" && rows ? (
         <TableViewer adapter={adapter} path={path} version={version} />
       ) : (
-        <Variables dictionary={dictionary} path={path} />
+        <Variables
+          dictionary={dictionary}
+          path={path}
+          query={query}
+          setQuery={setQuery}
+        />
       )}
     </div>
   );
@@ -129,20 +135,79 @@ function DataFile({ adapter, path, version, fallback }: Props) {
 function Variables({
   dictionary,
   path,
+  query,
+  setQuery,
 }: {
+  query: string;
+  setQuery: (value: string) => void;
   dictionary: DataDictionary;
   path: string;
 }) {
   const stata = dictionary.format === "stata";
-  const sets = new Map(dictionary.valueLabels.map((set) => [set.name, set]));
+  const term = query.trim().toLowerCase();
+  const matches = (text?: string) => text?.toLowerCase().includes(term);
+  // Search each set once, including entries beyond the short display preview.
+  const sets = new Map(
+    dictionary.valueLabels.map((set) => {
+      const hits = term
+        ? set.labels.filter(({ value, label }) => matches(`${value} ${label}`))
+        : [];
+      return [
+        set.name,
+        {
+          preview: labelText(set, SHOWN_LABELS),
+          hits: hits.map(({ value, label }) => `${value} ${label}`).join(" · "),
+          omitted: set.omitted,
+        },
+      ];
+    }),
+  );
+  const omitted = dictionary.valueLabels.reduce(
+    (sum, set) => sum + (set.omitted ?? 0),
+    0,
+  );
+  const rows = dictionary.variables.flatMap((variable, index) => {
+    const set = variable.valueLabels
+      ? sets.get(variable.valueLabels)
+      : undefined;
+    return !term ||
+      matches(variable.name) ||
+      matches(variable.label) ||
+      matches(variable.valueLabels) ||
+      set?.hits
+      ? [{ variable, index, set }]
+      : [];
+  });
   const hidden = dictionary.variableCount - dictionary.variables.length;
   const noun = stata ? "variable" : "column";
-  const labels = (variable: DataVariable) => {
-    const set = variable.valueLabels ? sets.get(variable.valueLabels) : null;
-    return set ? labelText(set, SHOWN_LABELS) : undefined;
-  };
+  const searchLabel = stata
+    ? "Search names, labels and value labels"
+    : "Search column names";
   return (
     <>
+      <div className="file-data-header file-data-search">
+        <input
+          type="search"
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {query && (
+          <button type="button" onClick={() => setQuery("")}>
+            Clear
+          </button>
+        )}
+        <span role="status">
+          {term &&
+            (rows.length ? count(rows.length, noun) : `No matching ${noun}s`)}
+        </span>
+        {omitted > 0 && (
+          <span className="file-data-facts">
+            {count(omitted, "value label")} omitted from search.
+          </span>
+        )}
+      </div>
       {(dictionary.notes.length > 0 || hidden > 0) && (
         <div className="file-data-notes">
           {hidden > 0 && (
@@ -158,7 +223,7 @@ function Variables({
           ))}
         </div>
       )}
-      <div className="file-table-scroll" tabIndex={0}>
+      <div className="file-table-scroll" tabIndex={0} key={term}>
         <table aria-label={`${stata ? "Variables" : "Columns"}: ${path}`}>
           <thead>
             <tr>
@@ -171,25 +236,49 @@ function Variables({
             </tr>
           </thead>
           <tbody>
-            {dictionary.variables.map((variable, index) => (
+            {rows.map(({ variable, index, set }) => (
               <tr key={variable.name}>
                 <th scope="row">{index + 1}</th>
-                <td title={variable.name}>{variable.name}</td>
+                <td>
+                  <button
+                    className="file-data-copy"
+                    type="button"
+                    title={`Copy ${variable.name}`}
+                    aria-label={`Copy name ${variable.name}`}
+                    onClick={() => void copyText(variable.name, variable.name)}
+                  >
+                    {variable.name}
+                  </button>
+                </td>
                 {stata && (
-                  <td title={variable.label} data-missing={!variable.label}>
+                  <td
+                    className={term ? "file-data-hits" : undefined}
+                    title={variable.label}
+                    data-missing={!variable.label}
+                  >
                     {variable.label ?? ""}
                   </td>
                 )}
                 <td>{variable.storageType}</td>
                 {stata && <td>{variable.displayFormat ?? ""}</td>}
                 {stata && (
-                  <td title={labels(variable)}>{variable.valueLabels ?? ""}</td>
+                  <td title={set?.preview}>
+                    {variable.valueLabels ?? ""}
+                    {term && set?.hits && (
+                      <div className="file-data-hits">{set.hits}</div>
+                    )}
+                    {term && !!set?.omitted && (
+                      <div className="file-data-facts">
+                        {count(set.omitted, "value label")} omitted
+                      </div>
+                    )}
+                  </td>
                 )}
               </tr>
             ))}
           </tbody>
         </table>
-        {dictionary.valueLabels.length > 0 && (
+        {!term && dictionary.valueLabels.length > 0 && (
           <section className="file-data-labels" aria-label="Value labels">
             <h3>Value labels</h3>
             <dl>

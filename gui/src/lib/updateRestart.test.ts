@@ -52,6 +52,20 @@ describe("confirmUpdateRestart", () => {
     expect(confirmDialog).not.toHaveBeenCalled();
   });
 
+  it("lets the researcher defer restarting for a standalone local job", async () => {
+    invoke.mockImplementation(async (name) =>
+      name === "update_has_local_jobs" ? true : 0,
+    );
+    confirmDialog.mockResolvedValue(false);
+    await expect(confirmUpdateRestart(work, confirmDialog)).resolves.toBe(
+      false,
+    );
+    expect(confirmDialog).toHaveBeenCalledWith(
+      "Restarting will stop running local jobs.",
+      expect.anything(),
+    );
+  });
+
   it("asks when an automation is running", async () => {
     invoke.mockResolvedValue(2);
     confirmDialog.mockResolvedValue(false);

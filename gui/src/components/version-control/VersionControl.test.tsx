@@ -120,6 +120,17 @@ beforeEach(() => {
   vi.mocked(confirmDialog).mockReset().mockResolvedValue(false);
 });
 
+it("explains the clone requirement without assuming an untracked folder is empty", async () => {
+  stub({ state: "notRepository", problem: null });
+  page();
+  fireEvent.click(await screen.findByText("Clone from GitHub or Overleaf"));
+  expect(screen.getByText(/The attached folder must be empty/)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Clone into attached folder" }),
+  ).toBeDisabled();
+  expect(actions()).toEqual([]);
+});
+
 it("leads a folder with no repository to one first step", async () => {
   stub({ state: "notRepository", problem: null }, repository());
   page();

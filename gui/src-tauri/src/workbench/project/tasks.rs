@@ -8,12 +8,10 @@ mod update;
 pub(super) use recovery::{discard_settled_copy, recover_copy};
 pub(super) use update::{bring_up_to_date, resume_update};
 
-pub(super) use application::{accept_changes, apply, recover, undo};
+pub(super) use application::{accept_changes, apply, recover, save_editor_file, stage_file, undo};
 #[cfg(all(test, unix))]
 pub(super) use copies::git;
-pub(super) use copies::{
-    capture_changes, checkpoint, discard_copy, git_fetch, reclaim_replaced_copy, reject,
-};
+pub(super) use copies::{capture_changes, checkpoint, git_fetch, reclaim_replaced_copy, reject};
 pub use copies::{session_task_root, task_session};
 pub use records::{Application, AppliedFile, Checkpoint, ResearchTask};
 

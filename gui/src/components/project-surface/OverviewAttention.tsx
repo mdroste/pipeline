@@ -16,6 +16,7 @@ import {
   type RowPriority,
 } from "./OverviewRows";
 import WorkspaceMenu from "../WorkspaceMenu";
+import { Icon } from "../../ui/icons";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 
 export default function OverviewAttention({
@@ -24,12 +25,16 @@ export default function OverviewAttention({
   onPreferences,
   onAction,
   preview = false,
+  selected,
+  onSelect,
 }: {
   rows: OverviewRow[];
   preferences: AttentionPreferences;
   onPreferences: (value: AttentionPreferences) => void;
   onAction: (action: OverviewAction) => void;
   preview?: boolean;
+  selected?: string;
+  onSelect?: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [later, setLater] = useState(false);
@@ -105,13 +110,57 @@ export default function OverviewAttention({
           </label>
         </div>
       )}
-      {(preview ? visible.slice(0, 1) : visible).map((row) => (
+      {(preview ? visible.slice(0, 3) : visible).map((row) => (
         <div
           className="overview-attention-item"
           key={row.id}
+          data-selected={selected === row.id || undefined}
+          data-category={row.category}
+          data-stale={row.id.startsWith("output:") || undefined}
           onContextMenu={menu.onContextMenu(row)}
+          onKeyDown={(event) => menu.onMenuKey(row, event)}
         >
-          <OverviewRowView row={row} onAction={onAction} />
+          {preview ? (
+            <>
+              <button
+                type="button"
+                className="ov-row"
+                title={[row.text, row.detail].filter(Boolean).join(" · ")}
+                aria-pressed={onSelect ? selected === row.id : undefined}
+                onClick={() =>
+                  onSelect ? onSelect(row.id) : onAction(row.action)
+                }
+              >
+                <Icon
+                  name={
+                    row.category === "blocker"
+                      ? "warning"
+                      : row.id.startsWith("output:")
+                        ? "table"
+                        : row.category === "task"
+                          ? "tasks"
+                          : row.action.kind === "notes"
+                            ? "notes"
+                            : "review"
+                  }
+                />
+                <span>{row.text}</span>
+              </button>
+              {!onSelect && (
+                <button
+                  type="button"
+                  className="ov-action"
+                  title={row.action.label}
+                  aria-label={row.action.label + " →"}
+                  onClick={() => onAction(row.action)}
+                >
+                  {row.action.label.length > 16 ? "Open" : row.action.label}
+                </button>
+              )}
+            </>
+          ) : (
+            <OverviewRowView row={row} onAction={onAction} />
+          )}
           {priorityPinned(row, preferences) && (
             <span className="overview-meta">Pinned</span>
           )}

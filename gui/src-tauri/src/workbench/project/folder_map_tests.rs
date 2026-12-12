@@ -438,3 +438,34 @@ fn word_uses_the_document_limit_independently_of_the_edit_capture_limit() {
         .iter()
         .any(|s| s.path == "paper.docx" && s.reason.contains("128 MiB")));
 }
+
+#[test]
+fn discovery_distinguishes_skipped_manuscripts_from_empty_and_code_only_folders() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let found = || checks(root, &read(root, None, None).unwrap()).checks;
+    assert!(found().is_empty());
+    write(root, "script.py", "print(1)\n");
+    assert!(!found().iter().any(|check| check.id == "manuscript_unread"));
+    write(root, "large.tex", &"a".repeat(2 * 1024 * 1024 + 1));
+    write(root, "paper.docx", "Not a document");
+    write(root, "article.qmd", &"a".repeat(2 * 1024 * 1024 + 1));
+    let checks = found();
+    let failure = checks
+        .iter()
+        .find(|check| check.id == "manuscript_unread")
+        .unwrap();
+    assert_eq!(failure.status, "attention");
+    for path in ["large.tex", "paper.docx", "article.qmd"] {
+        assert!(
+            failure
+                .evidence
+                .iter()
+                .any(|e| e.path.as_deref() == Some(path) && !e.text.is_empty()),
+            "{failure:?}"
+        );
+        assert!(read(root, Some(path), None).is_err());
+    }
+    write(root, "main.tex", PAPER);
+    assert!(!found().iter().any(|check| check.id == "manuscript_unread"));
+}

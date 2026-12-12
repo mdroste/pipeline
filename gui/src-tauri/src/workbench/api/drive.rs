@@ -138,7 +138,7 @@ pub(super) async fn model_call(
             } else {
                 crate::usage_allowance::Class::Api
             };
-            let bytes = serde_json::to_vec(body).map_err(|e| e.to_string())?.len();
+            let bytes = wire::encoded(body);
             crate::usage_allowance::Hold::reserve(
                 meter.as_ref(),
                 class,
@@ -292,7 +292,6 @@ async fn execute(
         run_store(move |store| super::super::research::handle_dynamic_tool_call(&store, &params))
             .await
     };
-    super::super::research::jobs::launch_pending();
     let mut response = response.unwrap_or_else(
         |e| json!({"success":false,"contentItems":[{"type":"inputText","text":e.message}]}),
     );

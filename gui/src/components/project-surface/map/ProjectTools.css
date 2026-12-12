@@ -508,3 +508,16 @@
   font-family: inherit;
   resize: vertical;
 }
+
+.map-theory-trace {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-2);
+  margin-block: var(--ui-space-2);
+  font-size: var(--ui-text-label);
+}
+.map-theory-trace label,
+.map-theory-trace select {
+  max-width: 100%;
+  min-width: 0;
+}

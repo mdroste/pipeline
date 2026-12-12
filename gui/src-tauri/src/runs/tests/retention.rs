@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn concurrent_decisions_merge_disjoint_changes_and_refuse_conflicts() {
+    use super::super::retention::merge_annotations;
+    let a = r#"{"first":{"status":"done","note":"keep"}}"#;
+    let b = r#"{"second":{"status":"accept"}}"#;
+    let both = merge_annotations("{}", b, a).unwrap();
+    assert_eq!(merge_annotations("{}", a, b).unwrap(), both);
+    assert!(both.contains("keep") && both.contains("accept"));
+    assert_eq!(merge_annotations("{}", b, &both).unwrap(), both);
+    assert_eq!(merge_annotations(a, "{}", &both).unwrap(), b);
+    assert!(merge_annotations("{}", &a.replace("done", "reject"), &both).is_err());
+    assert!(merge_annotations(a, "{}", &a.replace("keep", "revised")).is_err());
+}
+
+#[test]
 fn annotations_require_a_bounded_json_object() {
     assert!(validate_annotation_content(r#"{"a":{"status":"done"}}"#).is_ok());
     assert!(validate_annotation_content("[]").is_err());
@@ -347,4 +361,29 @@ fn a_file_linked_from_history_into_trash_counts_once() {
         run_folders_usage(&trash, "Test scan", &mut counted).unwrap(),
         (1, 5)
     );
+}
+
+#[test]
+fn count_only_candidates_are_independent_of_artifact_sizes() {
+    for protections in 0..64 {
+        let sized = (0..6)
+            .map(|i| {
+                (
+                    format!("run-{i}"),
+                    protections & (1 << i) != 0,
+                    100 + i * 13,
+                )
+            })
+            .collect::<Vec<_>>();
+        let summaries = sized
+            .iter()
+            .map(|(id, p, _)| (id.clone(), *p, 0))
+            .collect::<Vec<_>>();
+        for keep in 1..=7 {
+            assert_eq!(
+                retention_plan_from_state(&summaries, keep, 0).candidates,
+                retention_plan_from_state(&sized, keep, 0).candidates
+            );
+        }
+    }
 }

@@ -10,6 +10,8 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
 import { appEvents } from "../lib/appEvents";
+import * as platform from "../lib/platform";
+import * as voice from "../lib/workbench/voiceClient";
 import WorkspacePage from "./WorkspacePage";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
 import type {
@@ -183,6 +185,46 @@ const mount = async () => {
   await screen.findByRole("heading", { name: "Policy discussion" });
   return view;
 };
+
+it("routes a voice question through the selected conversation and leaves Stop available", async ({
+  onTestFinished,
+}) => {
+  const mac = vi.spyOn(platform, "isMac", "get").mockReturnValue(true);
+  const audio = vi.spyOn(voice, "startVoice").mockReturnValue(vi.fn());
+  onTestFinished(() => {
+    mac.mockRestore();
+    audio.mockRestore();
+  });
+  snapshot.session.overrides = { runtime: "codex", model: "test-model" };
+  mocks.sendTurn.mockResolvedValueOnce({
+    epoch: 1,
+    threadId: "thread",
+    turnId: "turn",
+  });
+  await mount();
+  const field = screen.getByLabelText("Message");
+  fireEvent.change(field, { target: { value: "My draft" } });
+  expect(screen.queryByLabelText("Voice chat")).toBeNull();
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Voice chat" }));
+  expect(audio).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Start talking" }));
+  await act(async () => {
+    audio.mock.calls[0][1]({ kind: "final", text: "What is the sample?" });
+  });
+  expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      sessionId: "conversation",
+      text: "What is the sample?",
+      model: "test-model",
+      expectedPrimary: { runtime: "codex", revision: 1 },
+    }),
+  );
+  expect(screen.getByText("Waiting for ChatGPT…")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "End voice chat" }));
+  expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
+  expect(mocks.interruptTurn).not.toHaveBeenCalled();
+});
 
 it("keeps the active tab and draft when closing cannot save", async () => {
   localStorage.setItem("pipeline.workspace.sessionId", "conversation");
@@ -515,7 +557,10 @@ it("opens a linked file beside the chat in a collapsible, resizable pane", async
   });
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
-  expect(await within(panel).findByText("Ln 2, Col 1")).toBeVisible();
+  // Opening the first source file also loads the editor and its language.
+  expect(
+    await within(panel).findByText("Ln 2, Col 1", {}, { timeout: 5000 }),
+  ).toBeVisible();
   expect(within(panel).getByLabelText("Source language")).toHaveValue("python");
   expect(
     within(panel).getByRole("button", { name: "Show file list" }),

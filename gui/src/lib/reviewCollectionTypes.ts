@@ -83,3 +83,13 @@ export interface ProjectIssueLedger {
   issues: ProjectIssue[];
   warnings: string[];
 }
+
+/** The project overview also accepts a full ledger from an older host. */
+export type OverviewLedger = Pick<
+  ProjectIssueLedger,
+  "project_id" | "warnings"
+> &
+  Partial<Pick<ProjectIssueLedger, "schema_version" | "updated">> & {
+    issues: (Pick<ProjectIssue, "title" | "severity" | "status"> &
+      Partial<ProjectIssue>)[];
+  };

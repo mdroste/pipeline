@@ -1,6 +1,6 @@
 //! Chunked LLM PDF transcription, verification, and targeted repair.
 
-use super::super::core::{extraction_log, read_utf8_capped, stage_pdf_input};
+use super::super::core::{extraction_log, read_utf8_capped, stage_hashed_pdf};
 use super::super::document::scan_math_quality;
 use super::super::structured::atomic_write_cache;
 use super::cache::llm_extraction_cache_path;
@@ -258,7 +258,6 @@ pub(super) async fn run_llm_ranges(
 pub(in crate::pipeline::extract) async fn extract_llm(
     app: &crate::emit::EventBus,
     path: &Path,
-    hash: &str,
     deadline: tokio::time::Instant,
 ) -> Result<ExtractionResult, String> {
     let path_str = path
@@ -287,8 +286,8 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let source = path.to_path_buf();
     let input_root = provider_input.path().to_path_buf();
-    let staged_path =
-        crate::run_scope::spawn_blocking(move || stage_pdf_input(&source, &input_root))
+    let (staged_path, hash) =
+        crate::run_scope::spawn_blocking(move || stage_hashed_pdf(&source, &input_root))
             .await
             .map_err(|error| format!("PDF staging task failed: {error}"))??;
 
@@ -309,7 +308,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
     })?;
     let cache_path = settings
         .reuse_pdf_extraction_cache
-        .then(|| llm_extraction_cache_path(hash, &settings))
+        .then(|| llm_extraction_cache_path(&hash, &settings))
         .flatten();
     if let Some(path) = &cache_path {
         if let Ok(cached) = read_utf8_capped(path, crate::pipeline::claude::MAX_STDOUT_BYTES) {

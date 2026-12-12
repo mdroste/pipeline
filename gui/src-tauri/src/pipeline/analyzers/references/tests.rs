@@ -71,12 +71,19 @@ fn tex_letter_commands_become_letters_and_match_crossref_spellings() {
         ("Nguyễn", "Nguyen"),
     ] {
         let text = format!("{}. 2001. A title.", bibtex::plain(cited));
-        assert!(
-            crossref::author_present(&named(crossref_name), &text),
+        assert_eq!(
+            crossref::author_match(
+                &named(crossref_name),
+                bibliography::first_family(&text).as_deref()
+            ),
+            Some(true),
             "{crossref_name} against {text}"
         );
     }
-    assert!(!crossref::author_present(&named("Miller"), "Müller. 2001."));
+    assert_eq!(
+        crossref::author_match(&named("Miller"), Some("Müller")),
+        Some(false)
+    );
     assert_eq!(
         crossref::title_coverage("Überblick über Märkte", "Uberblick uber Markte"),
         1.0
@@ -419,6 +426,7 @@ fn reference(text: &str) -> Reference {
     Reference {
         index: 1,
         text: text.into(),
+        first_author: bibliography::first_family(text),
         year: bibliography::year(text),
         origin: "bibliography",
         status: "not_checked",

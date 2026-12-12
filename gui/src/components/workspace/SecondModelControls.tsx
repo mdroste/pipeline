@@ -151,12 +151,15 @@ export function SecondOpinionButton({
 /** Who the message being written is for. Removing it returns to the first model. */
 export function RecipientChip({ second }: { second: SecondModelView }) {
   const { first } = second;
-  if (!second.recipient || !second.name) return null;
-  const to =
-    second.recipient === "both" ? `${first} and ${second.name}` : second.name;
+  if (!second.recipient) return null;
+  const to = !second.name
+    ? "Choose a second model"
+    : second.recipient === "both"
+      ? `${first} and ${second.name}`
+      : second.name;
   return (
     <div className="workspace-recipient">
-      <span>To {to}</span>
+      <span>{second.name ? <>To {to}</> : to}</span>
       <button
         type="button"
         aria-label={`Send to ${first} only`}

@@ -428,8 +428,8 @@ export default function HistoryPage({
   // ── List view ──
   return (
     <div
-      ref={scroll.rootRef}
-      className="ui-layout-workspace flex flex-col h-full"
+      ref={scroll.listRef}
+      className="ui-layout-workspace h-full overflow-auto"
     >
       <header className="ui-workspace-header space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -670,7 +670,7 @@ export default function HistoryPage({
       )}
 
       {compareMode && (
-        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-sunken px-[var(--ui-page-gutter)] py-2 text-ui-label shrink-0">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-sunken px-[var(--ui-page-gutter)] py-2 text-ui-label">
           <span className="text-gray-500 dark:text-gray-400">
             {compareIds.length === 0
               ? "Select two reports to compare."
@@ -683,7 +683,7 @@ export default function HistoryPage({
                 key={id}
                 className="flex min-w-0 items-center gap-2 rounded border border-line px-2 py-1"
               >
-                <span>
+                <span className="truncate">
                   {selected?.title || selected?.input_name || id} ·{" "}
                   {selected ? fmtDate(selected.created) : ""}
                 </span>
@@ -729,7 +729,7 @@ export default function HistoryPage({
           <ReportIssueLink />
         </div>
       )}
-      <div ref={scroll.listRef} className="flex-1 overflow-auto p-4">
+      <div className="p-4">
         {showLoading ? (
           <p className="text-gray-500 dark:text-gray-400 text-sm px-2">
             Loading…

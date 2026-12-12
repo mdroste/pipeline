@@ -10,6 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectsPage from "./ProjectsPage";
 import { router } from "../lib/router";
 
+const confirmLeave = vi.hoisted(() => vi.fn());
+vi.mock("./DialogService", () => ({
+  confirmDialog: confirmLeave,
+  notify: vi.fn(),
+}));
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
@@ -20,7 +25,7 @@ const project = {
   description: "R&R",
   created: "2026-08-01T00:00:00Z",
   updated: "2026-08-02T00:00:00Z",
-  run_ids: [],
+  run_ids: [] as string[],
 };
 const run = {
   run_id: "run_1",
@@ -103,13 +108,14 @@ describe("ProjectsPage", () => {
       name: string;
       description: string;
     }) => Promise<unknown>,
+    initialProject = project,
   ) {
     const original = invoke.getMockImplementation()!;
     invoke.mockImplementation((command, args) => {
       if (command === "list_projects")
         return Promise.resolve({
           projects: [
-            project,
+            initialProject,
             { ...project, id: "other", name: "Other collection" },
           ],
           warnings: [],
@@ -118,6 +124,72 @@ describe("ProjectsPage", () => {
       return original(command, args);
     });
   }
+
+  it("guards unsaved finding notes after a failed save and on a collection switch", async () => {
+    twoProjects(vi.fn(), { ...project, run_ids: [run.run_id] });
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command, args) => {
+      if (command === "sync_project_issue_ledger")
+        return {
+          project_id: args.projectId,
+          warnings: [],
+          issues: [
+            {
+              id: "finding",
+              title: "First estimate",
+              status: "open",
+              note: "",
+              created: project.created,
+              updated: project.updated,
+              decision_updated: "",
+              severity: "high",
+              section: "",
+              occurrences: [],
+            },
+          ],
+        };
+      if (command === "update_project_issue")
+        throw new Error("Drive unavailable");
+      return original(command, args);
+    });
+    const user = userEvent.setup();
+    const dirty = vi.fn();
+    const register = vi.fn();
+    const open = vi.fn(() => register.mock.calls.at(-1)![0]());
+    render(
+      <ProjectsPage
+        onOpenRun={open}
+        onDirtyChange={dirty}
+        onSaveHandlerChange={register}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Review First estimate" }),
+    );
+    const note = screen.getByLabelText("Collection note or decision rationale");
+    await user.type(note, "Keep this note");
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    await user.click(screen.getByRole("button", { name: "Save note" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Drive unavailable",
+    );
+    confirmLeave.mockResolvedValueOnce(false);
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(open).toHaveBeenCalledWith("run_1");
+    expect(confirmLeave).toHaveBeenCalledTimes(1);
+    expect(note).toHaveValue("Keep this note");
+    confirmLeave.mockClear();
+    const other = screen.getByRole("button", { name: /Other collection/ });
+    confirmLeave.mockResolvedValueOnce(false);
+    await user.click(other);
+    expect(confirmLeave).toHaveBeenCalledTimes(1);
+    expect(note).toHaveValue("Keep this note");
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    confirmLeave.mockResolvedValueOnce(true);
+    await user.click(other);
+    await screen.findByDisplayValue("Other collection");
+    await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false));
+  });
 
   it("keeps a failed edit selected and retries before switching collections", async () => {
     const update = vi

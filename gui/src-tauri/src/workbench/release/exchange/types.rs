@@ -188,6 +188,7 @@ pub struct ObjectDecision {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
+    pub preview_token: String,
     pub target_workspace_id: Option<String>,
     pub new: usize,
     pub identical: usize,

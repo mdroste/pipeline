@@ -263,6 +263,35 @@ pub(super) fn load_workspace(
 }
 
 pub(super) fn read_session_row(row: &Row<'_>) -> rusqlite::Result<WorkbenchSession> {
+    read_list_row(row, false)
+}
+
+// Mirror the overview's whitespace collapse. Retain one extra character for
+// the renderer's ellipsis decision, including UTF-16 surrogate pairs.
+fn preview(text: &str) -> String {
+    let mut spaced = false;
+    let mut output = String::new();
+    let mut count = 0;
+    for ch in text.chars() {
+        if (ch.is_whitespace() && ch != '\u{85}') || ch == '\u{feff}' {
+            spaced = !output.is_empty();
+            continue;
+        }
+        if spaced {
+            output.push(' ');
+            count += 1;
+            spaced = false;
+        }
+        output.push(ch);
+        count += ch.len_utf16();
+        if count > 220 {
+            break;
+        }
+    }
+    output
+}
+
+pub(super) fn read_list_row(row: &Row<'_>, summary: bool) -> rusqlite::Result<WorkbenchSession> {
     let overrides: String = row.get(5)?;
     Ok(WorkbenchSession {
         id: row.get(0)?,
@@ -274,7 +303,18 @@ pub(super) fn read_session_row(row: &Row<'_>) -> rusqlite::Result<WorkbenchSessi
             .get::<_, Option<String>>(4)?
             .map(crate::workbench::research::current_preset_id),
         overrides: parse_json(overrides, 5)?,
-        draft: row.get(6)?,
+        draft: if summary {
+            let text = row.get_ref(6)?.as_str().map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    6,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
+            preview(text)
+        } else {
+            row.get(6)?
+        },
         revision: row.get(7)?,
         archived_at: row.get(8)?,
         created_at: row.get(9)?,

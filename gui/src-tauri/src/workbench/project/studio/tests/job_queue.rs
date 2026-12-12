@@ -332,6 +332,72 @@ async fn a_writer_never_finds_the_project_free_while_a_job_is_being_queued() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_a_tool_caller_after_registration_still_releases_its_stopped_job() {
+    let _gate = JOB_TEST_GATE.lock().await;
+    let f = fixture();
+    let p = profile(&f, "printf ran > unexpected.out", vec![], vec![]);
+    let session = f
+        .store
+        .create_session(crate::workbench::store::CreateSessionRequest {
+            workspace_id: Some(f.ws.clone()),
+            title: "Turn-owned job".into(),
+            operation_id: "create-job-session".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let thread = id("thread").unwrap();
+    let binding = f.store.bind_session(&session, "test", &thread).unwrap();
+    let (registered, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let caller = tokio::spawn(crate::workbench::runtime::run_store_owned(
+        f.store.clone(),
+        move |store| {
+            research::jobs::BEFORE_LOCK_RELEASE.with(|probe| {
+                probe.set(Some(Box::new(move || {
+                    registered.send(()).unwrap();
+                    wait.recv_timeout(Duration::from_secs(10)).unwrap();
+                })));
+            });
+            research::jobs::queue(
+                &store,
+                research::RunExecutionRequest {
+                    plan_id: None,
+                    profile_id: p.id,
+                    session_id: Some(session),
+                    test_only: true,
+                    operation_id: "stopped-tool".into(),
+                },
+                "turn",
+                Some((&binding.id, "turn", "call")),
+            )
+        },
+    ));
+    ready.await.unwrap();
+    assert!(research::jobs::workspace_active(&f.ws));
+    caller.abort();
+    assert!(caller.await.unwrap_err().is_cancelled());
+    assert_eq!(
+        research::cancel_executions_for_provider_turn(&f.store, &thread, "turn").unwrap(),
+        1
+    );
+    release.send(()).unwrap();
+    wait_until(|| !research::jobs::workspace_active(&f.ws)).await;
+    let id: String = f
+        .store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT execution_id FROM execution_jobs WHERE operation_id='stopped-tool'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(outcome(&f, &id), "interrupted");
+    assert!(!f.root.join("unexpected.out").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_that_fails_while_being_queued_is_never_listed_and_frees_the_project() {
     let _gate = JOB_TEST_GATE.lock().await;
     let f = fixture();

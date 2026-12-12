@@ -333,6 +333,12 @@
   --viewer-container-height: 100%;
 }
 /* A host that sets its own minimum height lets the reader shrink to it. */
+.file-pane .pdf-reader,
+.manuscript-pdf .pdf-reader {
+  min-height: 6rem;
+}
+.file-pane .pdf-positioner,
+.manuscript-pdf .pdf-positioner,
 .pdf-reader-host > .pdf-reader,
 .pdf-reader-host .pdf-positioner {
   min-height: 0;

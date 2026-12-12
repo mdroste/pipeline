@@ -31,6 +31,7 @@ import ReportViewer from "../ReportViewer";
 import ResearchTablePreview from "../ResearchTablePreview";
 import SplitView from "../SplitView";
 import SourceDiff from "./SourceDiff";
+import type { ReferenceNavigation } from "./useReferenceNavigation";
 import SourceEditor from "./SourceEditor";
 import type { Buffer } from "./useFileBuffers";
 import type { FilePassage } from "./FileWorkspace";
@@ -63,6 +64,7 @@ interface Props {
   setMode: (mode: FileMode) => void;
   saving: string | null;
   editOnDemand?: boolean;
+  references?: ReferenceNavigation;
   completionTexts: string[];
   onDraft: (draft: string) => void;
   onDiscard: () => void;
@@ -110,6 +112,7 @@ export default function FilePane({
   setMode,
   saving,
   editOnDemand,
+  references,
   completionTexts,
   onDraft,
   onDiscard,
@@ -225,11 +228,13 @@ export default function FilePane({
       }
       value={shownText}
       path={`${adapter.id}/${file.path}`}
+      scriptPath={file.path}
       label={`Source editor: ${file.path}`}
       readOnly={!canEdit}
       reveal={
         reviewReveal?.location === location ? reviewReveal.anchor : location
       }
+      references={references}
       completionTexts={completionTexts}
       onSave={canEdit ? onSave : undefined}
       onChange={canEdit ? onDraft : undefined}

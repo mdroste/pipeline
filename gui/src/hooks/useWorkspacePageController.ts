@@ -40,7 +40,12 @@ import {
   TRANSCRIPT_WINDOW,
 } from "../lib/workspaceTranscript";
 import { deskClient, type ContextItem } from "../lib/deskClient";
-import { secondKind, type SecondKind } from "../lib/secondModel";
+import {
+  secondKind,
+  type SecondKind,
+  savedSecondModel,
+  secondModelSetting,
+} from "../lib/secondModel";
 import type { SendOptions } from "./workspace/submissionIntents";
 import { appEvents } from "../lib/appEvents";
 import { clearDeskObjects } from "../lib/deskLayout";
@@ -49,6 +54,7 @@ import {
   useWorkspaceRouteEntry,
   type WorkspaceEntryTarget,
 } from "./useWorkspaceRouteEntry";
+import { preloadTranscript } from "../components/transcriptPreload";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
@@ -181,6 +187,15 @@ export function useWorkspacePageController({
   // A route entry being applied still names where the researcher is going; the
   // state on the way there must not replace it as the place to reopen.
   const enteringRoute = useRef(Boolean(entryTarget));
+  // A deep link can name a conversation in another project, or one absent
+  // from the first page. Wait for its project before choosing a list and
+  // for its saved provider before connecting a model catalog.
+  const [initialRoute, setInitialRoute] = useState(
+    Boolean(entryTarget?.sessionId),
+  );
+  const resolving = initialRoute && Boolean(entryTarget?.sessionId);
+  const openingSession =
+    sessionId ?? (resolving ? (entryTarget?.sessionId ?? null) : null);
   // A conversation a route entry opened in another project. It may be archived
   // or on a later page, so that project's list must not choose a different one.
   const routedSession = useRef<string | null>(null);
@@ -233,11 +248,11 @@ export function useWorkspacePageController({
     return () => {
       disposed = true;
     };
-  }, [surface, sessionId]);
+  }, [surface, openingSession]);
 
   useWorkspaceModelCatalog(
     surface,
-    sessionId,
+    openingSession,
     snapshot?.session.id,
     runtime,
     setModels,
@@ -246,6 +261,7 @@ export function useWorkspacePageController({
 
   const lastListScope = useRef<string | null | undefined>(undefined);
   useEffect(() => {
+    if (resolving) return;
     const keepSelection = lastListScope.current === workspaceId;
     lastListScope.current = workspaceId;
     const routed = routedSession.current;
@@ -255,7 +271,7 @@ export function useWorkspacePageController({
       showArchived,
       keepSelection || (routed !== null && routed === sessionRef.current),
     );
-  }, [loadSessions, workspaceId]);
+  }, [loadSessions, workspaceId, resolving]);
 
   useEffect(() => {
     writeOptionalPreference("pipeline.workspace.workspaceId", workspaceId);
@@ -355,6 +371,8 @@ export function useWorkspacePageController({
     async (id: string) => {
       if (contextBusyRef.current || harnessEditor) return false;
       const generation = ++navigationGeneration.current;
+      if (id !== sessionId && sessions.find((s) => s.id === id)?.started)
+        void preloadTranscript();
       await saveCurrentDraft();
       if (generation !== navigationGeneration.current) return false;
       if (id !== sessionId) {
@@ -368,7 +386,14 @@ export function useWorkspacePageController({
       setAssistantRequest((value) => value + 1);
       return true;
     },
-    [harnessEditor, retryFailedLoad, saveCurrentDraft, sessionId, workspaceId],
+    [
+      harnessEditor,
+      retryFailedLoad,
+      saveCurrentDraft,
+      sessionId,
+      workspaceId,
+      sessions,
+    ],
   );
 
   /** Leaves no conversation selected, as when its last tab closes. */
@@ -601,6 +626,17 @@ export function useWorkspacePageController({
   );
   const send = (options?: SendOptions) => {
     setSentSecond(options?.second?.kind ?? null);
+    if (options?.second && options.second.expected === undefined) {
+      return submit({
+        ...options,
+        second: {
+          ...options.second,
+          expected: savedSecondModel(
+            secondModelSetting(snapshot?.session.overrides),
+          ),
+        },
+      });
+    }
     return submit(options);
   };
   // A message for both models: the second answers it once the first has,
@@ -608,18 +644,28 @@ export function useWorkspacePageController({
   const bothRef = useRef<{
     sessionId: string;
     text: string;
-    before: Set<string>;
+    firstSubmissionId: string;
+    expected: ReturnType<typeof savedSecondModel>;
   } | null>(null);
-  const sendBoth = async () => {
+  const sendBoth = async (
+    expected = savedSecondModel(
+      secondModelSetting(snapshot?.session.overrides),
+    ),
+  ) => {
     const text = draft.trim();
-    if (!sessionId || !text) return;
+    if (!sessionId || !text || !expected) return false;
     const queued = {
+      expected,
       sessionId,
       text,
-      before: new Set((snapshot?.turns ?? []).map((turn) => turn.id)),
+      firstSubmissionId: newOperation("submission"),
     };
     bothRef.current = queued;
-    if (!(await send()) && bothRef.current === queued) bothRef.current = null;
+    const accepted = await send({
+      clientSubmissionId: queued.firstSubmissionId,
+    });
+    if (!accepted && bothRef.current === queued) bothRef.current = null;
+    return accepted;
   };
   useEffect(() => {
     const queued = bothRef.current;
@@ -629,12 +675,21 @@ export function useWorkspacePageController({
       return;
     }
     if (active || submitting || snapshot?.session.id !== sessionId) return;
-    const first = snapshot.turns.find((turn) => !queued.before.has(turn.id));
+    const first = snapshot.turns.find(
+      (turn) => turn.clientSubmissionId === queued.firstSubmissionId,
+    );
     if (!first?.terminalAt) return;
     bothRef.current = null;
     // A first answer that failed or was stopped leaves nothing to answer beside.
     if (first.state === "completed" && !secondKind(first.clientSubmissionId))
-      void send({ text: queued.text, second: { kind: "independent" } });
+      void send({
+        text: queued.text,
+        second: {
+          kind: "independent",
+          firstSubmissionId: queued.firstSubmissionId,
+          expected: queued.expected,
+        },
+      });
   }, [active, submitting, snapshot, sessionId]);
   const outlineEntries = useMemo(
     () =>
@@ -673,12 +728,22 @@ export function useWorkspacePageController({
   });
   useEffect(() => {
     if (!jumpTarget) return;
-    const target = document.getElementById(`workspace-message-${jumpTarget}`);
-    if (target) {
+    const reveal = () => {
+      const target = document.getElementById(`workspace-message-${jumpTarget}`);
+      if (!target) return false;
       target.scrollIntoView({ block: "start" });
       target.focus({ preventScroll: true });
       setJumpTarget(null);
-    }
+      return true;
+    };
+    if (reveal() || !transcriptRef.current) return;
+    // The first message can mount after the transcript chunk arrives,
+    // without a change to the page or its items.
+    const observer = new MutationObserver(() => {
+      if (reveal()) observer.disconnect();
+    });
+    observer.observe(transcriptRef.current, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [jumpTarget, renderedItems]);
   // WorkspaceConversationView keeps the latest message pinned while following.
   const latest = () => {
@@ -750,6 +815,7 @@ export function useWorkspacePageController({
     entryTarget,
     async (target, current) => {
       enteringRoute.current = true;
+      if (target.messageId) void preloadTranscript();
       try {
         const generation = ++navigationGeneration.current;
         await saveCurrentDraft();
@@ -769,7 +835,7 @@ export function useWorkspacePageController({
           conversation.navigateTo(target.sessionId ?? null);
           sessionListSequence.current++;
           routedSession.current =
-            project !== workspaceRef.current
+            resolving || project !== workspaceRef.current
               ? (target.sessionId ?? null)
               : null;
           composerFocusFor.current = target.sessionId ?? null;
@@ -779,8 +845,7 @@ export function useWorkspacePageController({
           // The sequence above retired any list load in flight, and an
           // unchanged project starts no other. The target may be archived or
           // on a later page, so the list must not choose a different one.
-          else void loadSessions(project, false, true);
-          if (target.sessionId) void hydrate(target.sessionId);
+          else if (!resolving) void loadSessions(project, false, true);
         } else if (target.sessionId) {
           retryFailedLoad(target.sessionId);
         }
@@ -806,7 +871,10 @@ export function useWorkspacePageController({
         setInspector(null);
         setEntryApplied(entryRequest);
       } finally {
-        if (current()) enteringRoute.current = false;
+        if (current()) {
+          enteringRoute.current = false;
+          setInitialRoute(false);
+        }
       }
     },
     (cause) => setError(workbenchErrorMessage(cause)),
@@ -897,6 +965,7 @@ export function useWorkspacePageController({
       ...conversationActions,
     },
     persistence: {
+      destination: persistence.destination,
       draft,
       editDraft,
       saveCurrentDraft,

@@ -3,6 +3,7 @@
 .vc-page {
   position: relative;
   container-type: inline-size;
+  overflow: auto;
   display: flex;
   height: 100%;
   min-height: 0;
@@ -10,6 +11,7 @@
   color: var(--ui-text);
   font-size: var(--ui-text-label);
 }
+.vc-page > :not(.vc-split),
 .vc-bar > button {
   flex-shrink: 0;
 }
@@ -120,10 +122,21 @@
   padding: var(--ui-space-2) var(--ui-space-4);
   border-bottom: 1px solid var(--ui-border);
 }
+/* Let the form and a few file rows set the minimum height. Long diffs
+   scroll independently and never determine the height of the page. */
 .vc-split {
   display: flex;
-  min-height: 0;
-  flex: 1;
+  flex: 1 0 auto;
+}
+@container (width > 680px) {
+  .vc-split > .vc-detail {
+    contain: size;
+    min-height: 10rem;
+  }
+  .vc-list :is(.vc-files, .vc-commits) {
+    contain: size;
+    min-height: 6rem;
+  }
 }
 .vc-list {
   display: flex;
@@ -476,7 +489,6 @@
 @container (max-width: 680px) {
   .vc-split {
     flex-direction: column;
-    overflow: auto;
   }
   .vc-list {
     width: 100%;

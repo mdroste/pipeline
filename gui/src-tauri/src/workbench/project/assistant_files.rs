@@ -212,33 +212,7 @@ pub(super) fn create_file(
     if files::SafeRoot::open(&root)?.optional_read(path)?.is_some() {
         return Err(WorkbenchError::conflict(format!("{EXISTS}{path}")));
     }
-    let (cp, task) = if let Some(cp) = checkpoint {
-        (cp.to_owned(), None)
-    } else {
-        let task = tasks::create_task(
-            store,
-            ws,
-            format!("Create {path}"),
-            None,
-            vec![path.into()],
-            vec![],
-        )?;
-        let cp = tasks::checkpoint(store, ws, &task.id, vec![], "copy")?.id;
-        (cp, Some(task))
-    };
-    let safe = files::SafeRoot::open(&session_task_root(store, ws, &cp)?)?;
-    let claim = id("create")?;
-    safe.replace(path, None, false, Some(bytes), false, &claim)?;
-    safe.clear_claim(path, &claim)?;
-    let captured = tasks::capture_changes(store, ws, &cp)?;
-    let application = if let Some(task) = task {
-        let applied = tasks::apply(store, ws, &cp, vec![path.into()], captured.revision)?;
-        tasks::update_task(store, ws, &task.id, task.revision, "completed")?;
-        tasks::discard_copy(store, ws, &cp)?;
-        Some(applied)
-    } else {
-        None
-    };
+    let (cp, application) = tasks::save_editor_file(store, ws, checkpoint, path, None, bytes)?;
     Ok(
         json!({"created":true,"path":path,"hash":hash(bytes),"bytes":bytes.len(),"checkpointId":cp,"application":application}),
     )

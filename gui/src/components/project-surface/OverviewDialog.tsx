@@ -75,13 +75,11 @@ export default function OverviewDialog({
             )}
           </div>
         )}
-        <fieldset
-          disabled={busy}
-          aria-busy={busy}
-          className="overview-dialog-body min-w-0"
-        >
-          {children}
-        </fieldset>
+        <div className="overview-dialog-body">
+          <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
+            {children}
+          </fieldset>
+        </div>
       </div>
     </div>
   );

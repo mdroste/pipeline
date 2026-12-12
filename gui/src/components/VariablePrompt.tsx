@@ -152,7 +152,7 @@ export default function VariablePrompt({
             <ReportIssueLink />
           </p>
         )}
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto -mr-4 pr-4">
           {variables.map((v) => {
             const error = errors[v.key];
             const errorId = `${idPrefix}-variable-${v.key}-error`;

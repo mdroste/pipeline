@@ -8,6 +8,7 @@ use serde_json::Value;
 mod adapters;
 pub(crate) mod artifact;
 mod authorization;
+pub(crate) mod console;
 mod file_identity;
 mod launch;
 mod lifecycle;

@@ -1,4 +1,5 @@
 import { conversationClient } from "./workbench/conversationClient";
+import type { Recipient, savedSecondModel } from "./secondModel";
 import type {
   ConversationSnapshot,
   SessionSnapshot,
@@ -79,11 +80,32 @@ export function newOperation(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
 }
 
+export interface DraftRecipient {
+  to: Recipient;
+  expected: ReturnType<typeof savedSecondModel>;
+  primary?: string;
+}
+
+export function addressChanged(
+  current: WorkbenchSession,
+  address: DraftRecipient | null,
+) {
+  const prior = current.overrides.draftRecipient as DraftRecipient | undefined;
+  return (
+    prior?.to !== address?.to ||
+    prior?.primary !== address?.primary ||
+    prior?.expected?.runtime !== address?.expected?.runtime ||
+    prior?.expected?.model !== address?.expected?.model ||
+    prior?.expected?.effort !== address?.expected?.effort
+  );
+}
+
 export async function saveWorkspaceDraft(
   selectedSession: string,
   text: string,
   expectedSent?: string,
   retainLocal = false,
+  address: DraftRecipient | null = null,
 ): Promise<SessionSnapshot> {
   const latest = await conversationClient.sessionSnapshot(selectedSession);
   if (
@@ -92,12 +114,18 @@ export async function saveWorkspaceDraft(
   )
     return latest;
   let result = latest;
-  if (latest.session.draft !== text) {
+  const recipient = text ? address : null;
+  const changeAddress = addressChanged(latest.session, recipient);
+  if (latest.session.draft !== text || changeAddress) {
+    const overrides = { ...latest.session.overrides };
+    if (recipient) overrides.draftRecipient = recipient;
+    else delete overrides.draftRecipient;
     const updated = await conversationClient.updateSession({
       sessionId: selectedSession,
       expectedRevision: latest.session.revision,
       operationId: `save-draft-${crypto.randomUUID()}`,
       draft: text,
+      ...(changeAddress || recipient ? { overrides } : {}),
     });
     result = { ...latest, session: updated.record, sequence: updated.sequence };
   }

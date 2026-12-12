@@ -1,6 +1,16 @@
 //! HTTP retry and error policy for direct API providers.
 
 use super::*;
+use crate::connections::ApiProvider;
+
+pub(super) fn provider_label(provider: ApiProvider) -> &'static str {
+    match provider {
+        ApiProvider::Local => "Local server",
+        ApiProvider::OpenAi => "OpenAI",
+        ApiProvider::Google => "Google",
+        ApiProvider::Anthropic => "Anthropic",
+    }
+}
 
 /// Backoff before each retry of a transient status, when the response
 /// carries no usable Retry-After header.
@@ -85,7 +95,7 @@ pub(super) fn durable_exhaustion(body: &str) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn send_with_status_retry(
     app: &crate::emit::EventBus,
-    provider: &str,
+    identity: ApiProvider,
     label: &str,
     request: reqwest::RequestBuilder,
     pass_key: Option<&str>,
@@ -112,7 +122,8 @@ pub(super) async fn send_with_status_retry(
                 .map(super::input_estimate::input_tokens)
         })
         .unwrap_or(0);
-    let class = if provider.eq_ignore_ascii_case("local") {
+    let provider = provider_label(identity);
+    let class = if identity == ApiProvider::Local {
         crate::usage_allowance::Class::Local
     } else {
         crate::usage_allowance::Class::Api
@@ -337,7 +348,7 @@ mod admission_tests {
                 .body("test");
             let error = send_with_status_retry(
                 &app,
-                "fixture",
+                crate::connections::ApiProvider::OpenAi,
                 "fan-out",
                 request,
                 None,
@@ -479,7 +490,7 @@ mod quota_tests {
         let started = std::time::Instant::now();
         let error = send_with_status_retry(
             &app,
-            "OpenAI",
+            crate::connections::ApiProvider::OpenAi,
             "call",
             request,
             None,
@@ -537,7 +548,7 @@ mod quota_tests {
         let error = crate::run_scope::scoped(active.scope().clone(), async {
             send_with_status_retry(
                 &app,
-                "OpenAI",
+                crate::connections::ApiProvider::OpenAi,
                 "call",
                 request,
                 None,
@@ -578,7 +589,15 @@ mod quota_tests {
         // Ten seconds left: a 5 s wait would leave less than MIN_REMAINING_SECS.
         let deadline = started + std::time::Duration::from_secs(MIN_REMAINING_SECS);
         let error = send_with_status_retry(
-            &app, "OpenAI", "call", request, None, "fixture", 8, true, deadline,
+            &app,
+            crate::connections::ApiProvider::OpenAi,
+            "call",
+            request,
+            None,
+            "fixture",
+            8,
+            true,
+            deadline,
         )
         .await
         .err()

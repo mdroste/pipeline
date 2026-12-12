@@ -532,3 +532,19 @@ fn conversations_are_listed_from_the_time_index() {
     assert!(plan.contains("sessions_index_time"), "{plan}");
     assert!(!plan.contains("TEMP B-TREE"), "{plan}");
 }
+
+#[test]
+fn a_cancelled_page_cannot_block_or_cancel_another_search() {
+    let f = fixture();
+    let query = request("phrase", None, None, None);
+    let before = connection_opens();
+    assert!(f
+        .store
+        .search_messages_until(&query, &AtomicBool::new(true))
+        .is_err());
+    assert_eq!(connection_opens(), before);
+    assert!(f
+        .store
+        .search_messages_until(&query, &AtomicBool::new(false))
+        .is_ok());
+}

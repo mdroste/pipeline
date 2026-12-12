@@ -210,6 +210,7 @@ pub fn run_map(paper: &Path, code: Option<&Path>) -> Result<Value, String> {
         &tree,
         &map::Context {
             root,
+            separate_paper: (found == Found::Beside).then(|| prefix.clone()),
             ..map::Context::default()
         },
     );

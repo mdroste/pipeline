@@ -13,7 +13,7 @@
 
 use super::research::{resolve_harness_as, EffectiveHarness};
 use super::runtime::{SecondKind, SecondTurn};
-use super::store::{Store, WorkbenchError, WorkbenchResult};
+use super::store::{Store, TranscriptCursor, WorkbenchError, WorkbenchResult};
 use super::transcript_text::transcript_text;
 use rusqlite::{params, OptionalExtension as _};
 use serde_json::{json, Value};
@@ -125,15 +125,27 @@ pub(crate) fn prepare(
     }
     let saved = store.session_snapshot(session_id)?.session.overrides;
     let first = speaker(saved["runtime"].as_str().unwrap_or("codex"));
+    let chosen = saved[SETTING].clone();
     turn.overrides = turn_overrides(saved)?;
+    // A queued send can outlive a change in another window or a failed save.
+    // Compare the actual routing fields, not the session revision (draft
+    // autosaves advance it without changing the destination).
+    if ["runtime", "model", "effort"].iter().any(|key| {
+        chosen[*key].as_str().unwrap_or_default()
+            != turn.expected[*key].as_str().unwrap_or_default()
+    }) {
+        return Err(invalid(
+            "The second model changed. Choose it again before sending.",
+        ));
+    }
     let own = speaker(turn.overrides["runtime"].as_str().unwrap_or_default());
     turn.instructions = match turn.kind {
         SecondKind::Opinion => {
-            let (question, answer) = subject(store, session_id, turn.subject_item_id.as_deref())?;
+            let (question, answer, first) = subject(store, session_id, turn.subject_item_id.as_deref())?;
             opinion_instructions(first, own, question.as_deref(), &answer, passage.as_deref())
         }
         SecondKind::Independent => {
-            turn.history_before = Some(text.to_owned());
+            turn.history_before = Some(first_boundary(store,session_id,turn.first_submission_id.as_deref(),text)?);
             format!("You are {own}, the second model in this conversation. {first} is answering the researcher's message separately and you have not seen that answer. Give your own answer to the current message, from the history and the project files. {ACCESS}")
         }
         SecondKind::Reply => format!("You are {own}, the second model in this conversation. The first model is {first}; each assistant message in the history names its speaker. The researcher has addressed the current message to you. Answer it directly. Where you disagree with {first}, say so and give the evidence. {ACCESS}"),
@@ -197,34 +209,44 @@ fn subject(
     store: &Store,
     session_id: &str,
     item_id: Option<&str>,
-) -> WorkbenchResult<(Option<String>, String)> {
+) -> WorkbenchResult<(Option<String>, String, &'static str)> {
     let failed = |error| WorkbenchError::storage("Failed to read the answer to review", error);
     let connection = store.connection()?;
     const ITEMS: &str = "FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id WHERE b.session_id=?1 AND i.is_final=1 AND lower(i.item_kind) LIKE '%message%'";
-    let answer: Option<(String, String, String)> = match item_id {
+    let answer: Option<(String, String, String, String)> = match item_id {
         Some(item) => connection
             .query_row(
-                &format!("SELECT i.id,i.created_at,i.payload_json {ITEMS} AND lower(i.item_kind) NOT LIKE '%user%' AND i.id=?2"),
+                &format!("SELECT i.id,i.created_at,i.payload_json,b.runtime_namespace {ITEMS} AND lower(i.item_kind) NOT LIKE '%user%' AND i.id=?2"),
                 params![session_id, item],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional(),
         None => connection
             .query_row(
-                &format!("SELECT i.id,i.created_at,i.payload_json {ITEMS} AND lower(i.item_kind) NOT LIKE '%user%' ORDER BY i.created_at DESC,i.id DESC LIMIT 1"),
+                &format!("SELECT i.id,i.created_at,i.payload_json,b.runtime_namespace {ITEMS} AND lower(i.item_kind) NOT LIKE '%user%' ORDER BY i.created_at DESC,i.id DESC LIMIT 1"),
                 [session_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional(),
     }
     .map_err(failed)?;
-    let (id, created_at, payload) =
+    let (id, created_at, payload, namespace) =
         answer.ok_or_else(|| invalid("There is no answer to give a second opinion on."))?;
     let text = |payload: String| {
         transcript_text(&serde_json::from_str(&payload).unwrap_or(Value::Null)).map(bounded)
     };
-    let answer =
-        text(payload).ok_or_else(|| invalid("That answer has no text to give an opinion on."))?;
+    let payload: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+    let author = match payload["runtime"].as_str() {
+        Some(runtime) if crate::connections::ConnectionId::from_runtime(runtime).is_ok() => {
+            speaker(runtime)
+        }
+        _ if namespace == super::claude::NAMESPACE => "Claude",
+        _ if namespace.starts_with("codex-") => "ChatGPT",
+        _ => "the assistant",
+    };
+    let answer = transcript_text(&payload)
+        .map(bounded)
+        .ok_or_else(|| invalid("That answer has no text to give an opinion on."))?;
     let question: Option<String> = connection
         .query_row(
             &format!("SELECT i.payload_json {ITEMS} AND lower(i.item_kind) LIKE '%user%' AND (i.created_at,i.id) < (?2,?3) ORDER BY i.created_at DESC,i.id DESC LIMIT 1"),
@@ -233,5 +255,48 @@ fn subject(
         )
         .optional()
         .map_err(failed)?;
-    Ok((question.and_then(text), answer))
+    Ok((question.and_then(text), answer, author))
+}
+
+/// Find the first item of the exact completed turn, in the same order the
+/// history reader uses. Even an answer tied with the question is excluded.
+fn first_boundary(
+    store: &Store,
+    session: &str,
+    submission: Option<&str>,
+    text: &str,
+) -> WorkbenchResult<TranscriptCursor> {
+    let missing =
+        || invalid("Could not verify the first message. The independent answer was not sent.");
+    let submission = submission
+        .filter(|id| !id.is_empty() && !id.starts_with("second-"))
+        .ok_or_else(missing)?;
+    let failed = |error| WorkbenchError::storage("Failed to read the first message", error);
+    let connection = store.connection()?;
+    let mut statement=connection.prepare(
+        "SELECT i.payload_json, first.created_at, first.id
+         FROM turns t JOIN session_bindings b ON b.id=t.binding_id
+         JOIN transcript_items i ON i.turn_id=t.id AND i.binding_id=t.binding_id
+         JOIN transcript_items first ON first.id=(
+           SELECT f.id FROM transcript_items f WHERE f.binding_id=t.binding_id AND f.turn_id=t.id
+           ORDER BY f.created_at,f.id LIMIT 1)
+         WHERE b.session_id=?1 AND t.client_submission_id=?2 AND t.state='completed'
+         AND i.is_final=1 AND lower(i.item_kind) LIKE '%user%' AND lower(i.item_kind) LIKE '%message%'
+         LIMIT 2").map_err(failed)?;
+    let mut rows = statement
+        .query(params![session, submission])
+        .map_err(failed)?;
+    let row = rows.next().map_err(failed)?.ok_or_else(missing)?;
+    let payload: String = row.get(0).map_err(failed)?;
+    let cursor = TranscriptCursor {
+        created_at: row.get(1).map_err(failed)?,
+        id: row.get(2).map_err(failed)?,
+    };
+    let saved = transcript_text(&serde_json::from_str(&payload).unwrap_or(Value::Null));
+    if rows.next().map_err(failed)?.is_some()
+        || saved.as_deref().map(str::trim) != Some(text.trim())
+    {
+        return Err(missing());
+    }
+    Ok(cursor)
 }

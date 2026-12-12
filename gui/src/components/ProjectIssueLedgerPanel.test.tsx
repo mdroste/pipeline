@@ -259,6 +259,17 @@ describe("ProjectIssueLedgerPanel", () => {
       screen.getByRole("combobox", { name: "Combine duplicate into" }),
       "issue-paper",
     );
+    const editor = screen.getByLabelText(
+      "Collection note or decision rationale",
+    );
+    await user.type(editor, "More details");
+    await user.click(screen.getByRole("button", { name: "Combine" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Save the notes",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    await user.clear(editor);
+    await user.type(editor, ledger.issues[1].note);
     confirm.mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Combine" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -510,6 +521,12 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     const page = render(view(project.id));
     await screen.findByText("Identification assumption is unstated");
+    for (const label of ["Status", "Severity", "Review design", "Report"]) {
+      const filter = screen.getByRole("combobox", {
+        name: `Finding ${label.toLowerCase()} filter`,
+      });
+      expect(filter.closest("label")).toHaveTextContent(label);
+    }
     const severity = () =>
       screen.getByRole("combobox", { name: "Finding severity filter" });
     const search = () => screen.getByLabelText("Search collection findings");

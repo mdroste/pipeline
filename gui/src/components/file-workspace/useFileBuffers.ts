@@ -357,6 +357,7 @@ export function useFileBuffers({
       }));
       retain(latest.current);
       onSaved?.();
+      return latest.current[path]?.draft === text;
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "storage_conflict") {
         setError(workbenchErrorMessage(e));

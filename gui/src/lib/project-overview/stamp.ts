@@ -1,22 +1,52 @@
-import type { ProjectHome } from "../projectTypes";
+import type { ProjectHome, ProjectRecord } from "../projectTypes";
 
-/**
- * A change key for the Overview's status sources. Every project read returns a
- * new object, and every folder check writes a new inventory record even when
- * no file changed, so neither identity nor the inventory's revision says
- * whether anything changed. The key keeps the project data but drops the
- * inventory's record and capture time, so a quiet check does not reload Git
- * status, review history and ledgers.
- */
-export function projectSignalsStamp(home: ProjectHome): string {
-  const { inventory, ...rest } = home;
-  return JSON.stringify({
-    ...rest,
-    inventory: inventory && {
-      rootIdentity: inventory.body.rootIdentity,
-      files: inventory.body.files,
-      warnings: inventory.body.warnings,
-      complete: inventory.body.complete,
-    },
-  });
+const revision = ({ id, revision, updatedAt }: ProjectRecord<unknown>) => [
+  id,
+  revision,
+  updatedAt,
+];
+
+/** The scanner reads the folder and paper selection. A check writes a new
+ * inventory even for an identical tree. Keep coverage and errors, omit its clock. */
+export function projectMapStamp({
+  inventory,
+  settings,
+  papers,
+  workingCopyStatus,
+  workingCopyChanged,
+}: ProjectHome): string {
+  const { primaryDocumentId, ignoredPaths, outputSources } = settings.body;
+  const body = inventory?.body;
+  return JSON.stringify([
+    primaryDocumentId,
+    ignoredPaths,
+    outputSources,
+    papers,
+    workingCopyStatus,
+    workingCopyChanged,
+    body && [body.rootIdentity, body.files, body.warnings, body.complete],
+  ]);
+}
+
+/** A note or context edit updates the home view directly. The dependent
+ * status readers need neither the text nor its history. */
+export function projectSignalsStamp(
+  home: ProjectHome,
+  folder = projectMapStamp(home),
+): string {
+  return (
+    folder +
+    "\n" +
+    JSON.stringify([
+      revision(home.settings),
+      home.tasks.map(revision),
+      home.anchors.map(revision),
+      home.changes.map(revision),
+      home.applications.map(revision),
+      home.checks?.map(revision),
+      home.executions,
+      home.ledger,
+      home.fileAcceptance,
+    ])
+  );
 }

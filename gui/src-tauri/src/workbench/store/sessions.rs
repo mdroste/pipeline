@@ -231,6 +231,14 @@ impl Store {
             )));
         }
         let next_revision = current.revision + 1;
+        // Ordinary host draft replacements and acknowledgement clear the
+        // previous address atomically. The composer supplies both together.
+        let mut saved_overrides = current.overrides;
+        if request.draft.is_some() && overrides.is_none() {
+            if let Some(saved) = saved_overrides.as_object_mut() {
+                saved.remove("draftRecipient");
+            }
+        }
         let archived_at = match request.archived {
             Some(true) => current.archived_at.or_else(|| Some(timestamp.clone())),
             Some(false) => None,
@@ -246,7 +254,7 @@ impl Store {
                 "UPDATE sessions SET title = ?1, overrides_json = ?2, draft = ?3, revision = ?4, archived_at = ?5, updated_at = ?6, preset_id = ?7, paper_id = ?8 WHERE id = ?9",
                 params![
                     title.unwrap_or(current.title),
-                    overrides.unwrap_or_else(|| current.overrides.to_string()),
+                    overrides.unwrap_or_else(|| saved_overrides.to_string()),
                     request.draft.unwrap_or(current.draft),
                     next_revision,
                     archived_at,
@@ -297,37 +305,63 @@ impl Store {
         include_archived: bool,
         cursor: Option<&SessionCursor>,
     ) -> WorkbenchResult<SessionList> {
+        self.session_page(workspace_id, include_archived, cursor, false)
+    }
+
+    /// The rail needs only the draft badge and a short, flattened overview
+    /// preview. Full snapshots remain authoritative for opening and editing.
+    pub(crate) fn session_page(
+        &self,
+        workspace_id: Option<&str>,
+        include_archived: bool,
+        cursor: Option<&SessionCursor>,
+        summary: bool,
+    ) -> WorkbenchResult<SessionList> {
         if let Some(workspace_id) = workspace_id {
             validate_id("workspace id", workspace_id)?;
         }
         let connection = self.pooled_connection()?;
-        // Unused conversations stay listed, marked, so the open one keeps its
-        // place in the page's selection while the list leaves it off screen.
+        let scope = if workspace_id.is_some() {
+            "workspace_id=?1"
+        } else {
+            "workspace_id IS NULL"
+        };
+        let archived = if include_archived {
+            ""
+        } else {
+            " AND archived_at IS NULL"
+        };
+        let after = if cursor.is_some() {
+            " AND updated_at<=?3 AND (updated_at<?3 OR (updated_at=?3 AND id>?4))"
+        } else {
+            ""
+        };
+        let overrides = if summary { "'{}'" } else { "overrides_json" };
         let sql = format!(
-            "SELECT id, workspace_id, paper_id, title, preset_id, overrides_json, draft, revision, archived_at, created_at, updated_at, {STARTED} FROM sessions s WHERE id NOT IN (SELECT session_id FROM discovery_roles) AND ((?1 IS NULL AND workspace_id IS NULL) OR workspace_id = ?1){} AND (?3 IS NULL OR updated_at < ?3 OR (updated_at = ?3 AND id > ?4)) ORDER BY updated_at DESC, id LIMIT ?2",
-            if include_archived { "" } else { " AND archived_at IS NULL" }
+            "SELECT id, workspace_id, paper_id, title, preset_id, {overrides}, draft, revision, archived_at, created_at, updated_at, {STARTED}
+             FROM sessions s WHERE id NOT IN (SELECT session_id FROM discovery_roles)
+             AND {scope}{archived}{after} ORDER BY updated_at DESC, id LIMIT ?2"
         );
         let mut statement = connection
             .prepare(&sql)
             .map_err(|error| WorkbenchError::storage("Failed to prepare session list", error))?;
         // One row past the page shows whether older conversations remain.
-        let mut sessions = statement
-            .query_map(
-                params![
-                    workspace_id,
-                    MAX_SESSIONS_PER_LIST as i64 + 1,
-                    cursor.map(|cursor| &cursor.updated_at),
-                    cursor.map(|cursor| &cursor.id)
-                ],
-                |row| {
-                    let mut session = read_session_row(row)?;
-                    session.started = Some(row.get(11)?);
-                    Ok(session)
-                },
-            )
-            .map_err(|error| WorkbenchError::storage("Failed to list sessions", error))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| WorkbenchError::storage("Failed to decode sessions", error))?;
+        let decode = |row: &rusqlite::Row<'_>| {
+            let mut session = records::read_list_row(row, summary)?;
+            session.started = Some(row.get(11)?);
+            Ok(session)
+        };
+        let limit = MAX_SESSIONS_PER_LIST as i64 + 1;
+        let mut sessions = match cursor {
+            Some(cursor) => statement.query_map(
+                params![workspace_id, limit, cursor.updated_at, cursor.id],
+                decode,
+            ),
+            None => statement.query_map(params![workspace_id, limit], decode),
+        }
+        .map_err(|error| WorkbenchError::storage("Failed to list sessions", error))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| WorkbenchError::storage("Failed to decode sessions", error))?;
         let more = sessions.len() > MAX_SESSIONS_PER_LIST;
         sessions.truncate(MAX_SESSIONS_PER_LIST);
         let next_cursor = sessions

@@ -537,3 +537,27 @@ fn markdown_matches_what_the_app_writes_for_the_same_map() {
         assert_eq!(markdown::agents_block(&map), case.agents, "{}", case.name);
     }
 }
+
+#[test]
+fn automatic_discovery_reports_unreadable_manuscripts_even_with_no_fail() {
+    let temp = tempfile::tempdir().unwrap();
+    write(temp.path(), "paper.docx", "Not a Word file");
+    let folder = temp.path().to_str().unwrap();
+    let text = run(&parsed(&["checks", folder]), None);
+    assert_eq!(text.code, NEEDS_A_LOOK);
+    assert!(text.stdout.contains("paper.docx"));
+    assert!(text.stdout.contains("No manuscript could be read"));
+    let json = run(&parsed(&["checks", folder, "--json", "--no-fail"]), None);
+    assert_eq!(json.code, 0);
+    let found: Value = serde_json::from_str(&json.stdout).unwrap();
+    assert_eq!(found["checks"][0]["id"], "manuscript_unread");
+    assert_eq!(found["checks"][0]["status"], "attention");
+    assert_eq!(
+        run(
+            &parsed(&["checks", folder, "--root", "paper.docx", "--no-fail"]),
+            None
+        )
+        .code,
+        2
+    );
+}

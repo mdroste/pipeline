@@ -494,26 +494,22 @@ pub(super) fn substitute_run_context(
 /// context. Keyed by the producing step's schema, so canonical findings JSON
 /// — for example a consolidation product feeding validation — passes through
 /// verbatim.
-pub(super) fn specialist_context_outputs(
-    outputs: &[StepOutput],
+pub(super) fn specialist_context_outputs<'a>(
+    outputs: &'a [StepOutput],
     specialist_steps: &std::collections::HashSet<String>,
-) -> Vec<StepOutput> {
-    outputs
-        .iter()
-        .map(|output| {
-            let base_id = output.step_id.split('/').next().unwrap_or(&output.step_id);
-            if !output.skipped && specialist_steps.contains(base_id) {
-                if let Some(rendered) =
-                    crate::auto_review::specialist_context_text(&output.step_id, &output.raw_text)
-                {
-                    let mut rendered_output = output.clone();
-                    rendered_output.raw_text = rendered;
-                    return rendered_output;
-                }
+) -> std::borrow::Cow<'a, [StepOutput]> {
+    let mut result = std::borrow::Cow::Borrowed(outputs);
+    for (index, output) in outputs.iter().enumerate() {
+        let base_id = output.step_id.split('/').next().unwrap_or(&output.step_id);
+        if !output.skipped && specialist_steps.contains(base_id) {
+            if let Some(rendered) =
+                crate::auto_review::specialist_context_text(&output.step_id, &output.raw_text)
+            {
+                result.to_mut()[index].raw_text = rendered;
             }
-            output.clone()
-        })
-        .collect()
+        }
+    }
+    result
 }
 
 fn runtime_placeholder(

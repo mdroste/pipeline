@@ -125,6 +125,7 @@ export function useReviewSetup() {
       setDepsError(null);
       try {
         const plan = await appClient.executionPlan({
+          readinessOnly: true,
           variables: null,
           extraInputs: null,
           expectedProfileConfigSnapshotId: null,

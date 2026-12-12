@@ -34,6 +34,16 @@ pub struct SupportingInput {
     pub text: String,
 }
 
+impl SupportingInput {
+    /// Preserve the planner's order in both the inventory and the reuse key.
+    pub(crate) fn identities(inputs: &[Self]) -> Value {
+        use sha2::{Digest, Sha256};
+        Value::Array(inputs.iter().map(|input| {
+            json!({"key":input.key,"text_sha256":format!("{:x}",Sha256::digest(input.text.as_bytes()))})
+        }).collect())
+    }
+}
+
 pub struct PreparedReview {
     pub orientation: Value,
     pub index: Option<String>,
@@ -177,10 +187,7 @@ impl DocumentPreparation {
         let snapshot = json!({"schema_version":1,"paper_hash":extraction.paper_hash,
             "bundle_id":bundle.map(|bundle|&bundle.bundle_id),"extraction_method":extraction.method,
             "inventory_source":"captured structure; not an exhaustive semantic inventory",
-            "fields":fields,"supporting_inputs":supporting.iter().map(|input|{
-                use sha2::{Digest,Sha256};
-                json!({"key":input.key,"text_sha256":format!("{:x}",Sha256::digest(input.text.as_bytes()))})
-            }).collect::<Vec<_>>()});
+            "fields":fields,"supporting_inputs":SupportingInput::identities(supporting)});
         Self {
             fields,
             provider_schema,

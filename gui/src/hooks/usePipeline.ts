@@ -42,7 +42,7 @@ type Tagged<T> = T & { runKey?: string };
 
 /** Follow every review in the run queue: its queue entry plus a live view
  *  (progress, console, usage, result) built from its tagged events. */
-export function usePipeline() {
+export function usePipeline(selectedKey: string | null = null) {
   const [queue, setQueue] = useState<RunQueueSnapshot>({ limit: 1, runs: [] });
   const [views, setViews] = useState<Record<string, RunView>>({});
   const [listenersReady, setListenersReady] = useState(false);
@@ -275,9 +275,21 @@ export function usePipeline() {
   // Failures remain visible until an explicit retry; unrelated queue events
   // must not repeatedly fetch a report whose read failed.
   useEffect(() => {
-    for (const run of queue.runs)
-      if (run.status === "done" && run.resultAvailable) loadResult(run.key);
-  }, [queue, loadResult]);
+    for (const run of queue.runs) {
+      if (run.status !== "done" || !run.resultAvailable) continue;
+      // Keep eager retrieval for older hosts which can evict the only copy.
+      if (!run.resultRetained || run.key === selectedKey) {
+        loadResult(run.key);
+      } else if (requestedResults.current.delete(run.key)) {
+        // Drop only the heavy result. Keep stage history, usage and errors.
+        setViews((old) => {
+          const view = old[run.key];
+          if (view?.state.kind !== "done") return old;
+          return { ...old, [run.key]: { ...view, state: { kind: "idle" } } };
+        });
+      }
+    }
+  }, [queue, loadResult, selectedKey]);
 
   const retryResult = useCallback(
     (key: string) => {

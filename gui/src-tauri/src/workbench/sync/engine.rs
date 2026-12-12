@@ -147,6 +147,7 @@ pub fn cycle(
     layout: Value,
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
+    let timing = crate::workbench::runtime::timing::Timing::start();
     let mut connection = store.connection()?;
     let mut config = config(&connection)?
         .ok_or_else(|| WorkbenchError::invalid("Set up Dropbox sync first."))?;
@@ -160,6 +161,7 @@ pub fn cycle(
     // Read and verify new deliveries before committing any incoming data.
     let known = history::known(&connection)?;
     let delivery = transport::read_versions(&root, &known)?;
+    timing.mark("sync_verify");
     for message in &delivery.rejected {
         pending_push(&mut pending, message.clone());
     }
@@ -177,9 +179,11 @@ pub fn cycle(
     // is stopped, doesn't copy them again.
     let mut exporter = blobs::Exporter::new(store, &root)?;
     records::export_files(&mut exporter, &connection)?;
+    timing.mark("sync_export");
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
+    timing.mark("sync_immediate");
     // A copy of a forgotten revision, such as Dropbox's conflicted copy of
     // its file, stays forgotten.
     for v in delivery.versions.iter().filter(|v| !known.contains(&v.id)) {
@@ -190,7 +194,14 @@ pub fn cycle(
         .iter()
         .map(|(key, b)| (key.clone(), b.hash.clone()))
         .collect();
+    timing.mark("sync_capture_start");
     let mut captured = records::capture(&mut exporter, &tx, &synced)?;
+    timing.mark("sync_capture_end");
+    timing.count("captured", captured.hashes.len());
+    timing.count("changed", captured.changed.len());
+    timing.count("skipped", captured.skipped.len());
+    timing.count("deferred", captured.deferred);
+    timing.count("waiting", captured.waiting);
     for ((kind, id), reason) in &captured.skipped {
         if !reason.is_empty() {
             let title = records::title(kind, &Value::Null, id);
@@ -433,6 +444,7 @@ pub fn cycle(
             "Sync could not save its changes; nothing was committed. {error}"
         ))
     })?;
+    timing.mark("sync_commit");
     let published = publish_outbox(&connection, &root, &delivery.present)?;
     connection
         .execute(
@@ -440,12 +452,14 @@ pub fn cycle(
             [chrono::Utc::now().to_rfc3339()],
         )
         .map_err(err)?;
+    timing.mark("sync_publish");
     let mut status = history::summarize(
         &connection,
         Some(config),
         &history::index(&connection, false)?,
         &history::baselines(&connection, false)?,
     )?;
+    timing.mark("sync_summary");
     status.received = applied.received;
     status.published = published;
     for item in pending {

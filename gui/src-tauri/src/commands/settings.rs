@@ -14,7 +14,7 @@ pub struct SettingsResponse {
 /// Opaque renderer-side marker for a credential that is already stored. The
 /// marker carries no secret material; commands resolve it only against the
 /// persisted settings and never send it to a provider.
-const STORED_SECRET: &str = "__PIPELINE_STORED_SECRET__";
+use crate::settings::STORED_SECRET;
 
 fn redact_settings(mut settings: crate::settings::Settings) -> crate::settings::Settings {
     for secret in [
@@ -100,13 +100,13 @@ pub async fn discard_undecryptable_secret(provider: String) -> Result<(), String
 }
 
 #[tauri::command]
-pub async fn save_settings(settings: crate::settings::Settings) -> Result<(), String> {
+pub async fn save_settings(
+    settings: serde_json::Map<String, serde_json::Value>,
+    expected_local_base_url: Option<String>,
+) -> Result<(), String> {
     // Saving waits on the settings file lock, which the CLI may hold.
     crate::run_scope::blocking(move || {
-        refuse_embedded_marker(&settings)?;
-        let persisted = crate::settings::load_persisted();
-        let settings = materialize_settings(settings, &persisted);
-        crate::settings::save_preserving_active(&settings)
+        crate::settings::save_edits(settings, expected_local_base_url.as_deref())
     })
     .await?;
     // A raised review concurrency limit starts waiting reviews now.

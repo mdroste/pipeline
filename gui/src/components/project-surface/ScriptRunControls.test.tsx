@@ -202,3 +202,30 @@ it("prefers a tested profile named for the script", () => {
     profileFor([profile({ entrypoint: null })], "code/03_panel.do"),
   ).toBeNull();
 });
+
+it("does not play a stale draft after a refused save", async () => {
+  const save = vi.fn(async () => false);
+  render(
+    <ScriptRunControls
+      workspaceId="project"
+      path="code/03_panel.do"
+      dirty
+      save={save}
+      onSetup={onSetup}
+      onShowRun={onShowRun}
+    />,
+  );
+  const button = screen.getByRole("button", { name: "Save and run" });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(save).toHaveBeenCalledOnce();
+  expect(mocks.previewExecution).not.toHaveBeenCalled();
+  expect(mocks.runExecution).not.toHaveBeenCalled();
+  save.mockResolvedValue(true);
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(mocks.previewExecution).toHaveBeenCalledWith("profile");
+  expect(mocks.runExecution).toHaveBeenCalledOnce();
+});

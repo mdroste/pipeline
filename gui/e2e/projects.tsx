@@ -378,6 +378,10 @@ Object.assign(window, {
         return item;
       }
       if (command === "workbench_project_home") return home;
+      if (command === "workbench_set_overview_layout") {
+        home.overviewLayout = args.layout;
+        return;
+      }
       if (command === "workbench_get_workspace") return workspace;
       if (command === "workbench_create_note") {
         const note = {

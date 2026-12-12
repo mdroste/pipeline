@@ -1063,3 +1063,33 @@ fn unsafe_default_models_are_rejected() {
         assert!(settings.validate().is_err(), "{default_model:?}");
     }
 }
+
+#[test]
+fn edits_preserve_unrelated_keys_and_bind_local_tokens_to_their_endpoint() {
+    use super::persistence::{apply_edits, STORED_SECRET};
+    let current = Settings {
+        local_base_url: "http://localhost:9988/v1".into(),
+        openai_api_key: "newly-stored".into(),
+        ..Default::default()
+    };
+    let changes = serde_json::json!({"max_workers": 7, "google_api_key": ""});
+    let merged = apply_edits(&current, changes.as_object().unwrap().clone(), None).unwrap();
+    assert_eq!(merged.max_workers, 7);
+    assert_eq!(merged.openai_api_key, STORED_SECRET);
+    assert_eq!(merged.local_api_key, STORED_SECRET);
+    assert!(merged.google_api_key.is_empty());
+    let change = serde_json::json!({"local_api_key": "new-token"});
+    assert!(apply_edits(
+        &current,
+        change.as_object().unwrap().clone(),
+        Some("http://localhost:8000/v1")
+    )
+    .is_err());
+    let change = serde_json::json!({"local_base_url": "http://localhost:8000/v1"});
+    assert!(
+        apply_edits(&current, change.as_object().unwrap().clone(), None)
+            .unwrap()
+            .local_api_key
+            .is_empty()
+    );
+}

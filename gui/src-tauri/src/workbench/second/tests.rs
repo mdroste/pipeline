@@ -43,6 +43,7 @@ fn fixture(settings: Value) -> (tempfile::TempDir, Store, String) {
             json!({"text":text}),
         );
     }
+    store.connection().unwrap().execute("UPDATE turns SET client_submission_id='submission-first', state='completed', terminal_at=updated_at WHERE provider_turn_id='turn2'", []).unwrap();
     (temp, store, id)
 }
 
@@ -55,7 +56,12 @@ fn say(store: &Store, binding: &str, thread: &str, item_id: &str, kind: &str, it
             &NormalizedEvent::ItemCompleted {
                 epoch: 1,
                 thread_id: thread.into(),
-                turn_id: "turn".into(),
+                turn_id: if matches!(item_id, "q2" | "a2") {
+                    "turn2"
+                } else {
+                    "turn"
+                }
+                .into(),
                 item_id: item_id.into(),
                 item_kind: kind.into(),
                 item,
@@ -65,7 +71,10 @@ fn say(store: &Store, binding: &str, thread: &str, item_id: &str, kind: &str, it
 }
 
 fn turn(kind: SecondKind) -> SecondTurn {
-    serde_json::from_value(json!({"kind":kind.name()})).unwrap()
+    serde_json::from_value(
+        json!({"kind":kind.name(),"expected":{"runtime":"claude","model":"claude-second"}}),
+    )
+    .unwrap()
 }
 
 fn chosen() -> Value {
@@ -150,6 +159,7 @@ fn an_opinion_can_name_an_earlier_answer() {
 fn an_independent_answer_does_not_see_the_first_models_answer() {
     let (_temp, store, id) = fixture(chosen());
     let mut independent = turn(SecondKind::Independent);
+    independent.first_submission_id = Some("submission-first".into());
     prepare(
         &store,
         &id,
@@ -316,4 +326,70 @@ fn an_opinion_can_be_about_a_selected_passage() {
     let mut reply = turn(SecondKind::Reply);
     reply.passage = Some("cluster".into());
     assert!(prepare(&store, &id, "second-reply-1", "Is this right?", &mut reply).is_err());
+}
+
+#[test]
+fn the_expected_second_connection_and_model_must_still_match() {
+    let (_temp, store, id) = fixture(chosen());
+    for expected in [
+        Value::Null,
+        json!({"runtime":"local"}),
+        json!({"runtime":"claude","model":"other"}),
+    ] {
+        let mut request = turn(SecondKind::Reply);
+        request.expected = expected;
+        let err = prepare(&store, &id, "second-reply-1", "Why?", &mut request).unwrap_err();
+        assert!(err.message.contains("changed"));
+    }
+}
+
+#[test]
+fn independent_answers_require_the_exact_saved_question() {
+    let (_temp, store, id) = fixture(chosen());
+    let mut turn = turn(SecondKind::Independent);
+    let send = |turn: &mut SecondTurn| {
+        prepare(
+            &store,
+            &id,
+            "second-independent-1",
+            "Should Table 3 cluster by firm?",
+            turn,
+        )
+    };
+    assert!(send(&mut turn).is_err());
+    turn.first_submission_id = Some("submission-unknown".into());
+    assert!(send(&mut turn).is_err());
+    turn.first_submission_id = Some("submission-first".into());
+    let db = store.connection().unwrap();
+    db.execute("UPDATE transcript_items SET payload_json=(SELECT payload_json FROM transcript_items WHERE provider_item_id='q2') WHERE provider_item_id='q1'",[]).unwrap();
+    send(&mut turn).unwrap();
+    let history = history::turn_context(&store, &id, Some(&turn)).unwrap();
+    assert!(history.contains("Firm and year fixed effects."));
+    assert!(!history.contains("cluster at the firm level"));
+    db.execute(
+        "DELETE FROM transcript_items WHERE provider_item_id='q2'",
+        [],
+    )
+    .unwrap();
+    assert!(send(&mut turn).is_err());
+}
+
+#[test]
+fn second_opinion_uses_answer_author_after_a_provider_switch() {
+    let (_temp, store, id) =
+        fixture(json!({"runtime":"anthropic-api","secondModel":{"runtime":"local"}}));
+    let mut opinion = turn(SecondKind::Opinion);
+    opinion.expected = json!({"runtime":"local"});
+    prepare(&store, &id, "second-opinion-1", "Review it", &mut opinion).unwrap();
+    assert!(opinion.instructions.contains("from ChatGPT"));
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE transcript_items SET payload_json=?1 WHERE provider_item_id='a2'",
+            [json!({"text":"This one.","runtime":"google-api"}).to_string()],
+        )
+        .unwrap();
+    prepare(&store, &id, "second-opinion-2", "Review it", &mut opinion).unwrap();
+    assert!(opinion.instructions.contains("from Gemini"));
 }

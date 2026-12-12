@@ -227,6 +227,10 @@ fn outcome_answer_is_the_final_answer_with_a_fallback_to_the_whole_reply() {
     let finish = |turn: &str, items: Value| {
         s.record_turn_submission(&binding.id, &format!("task-{turn}"), turn)
             .unwrap();
+        let operation = format!("task-{turn}");
+        let before = super::super::store::connection_opens();
+        assert!(terminal_outcome(&s, &id, &operation).unwrap().is_none());
+        assert_eq!(super::super::store::connection_opens() - before, 1);
         s.project_codex_event(
             &binding.id,
             &NormalizedEvent::TurnCompleted {
@@ -238,7 +242,12 @@ fn outcome_answer_is_the_final_answer_with_a_fallback_to_the_whole_reply() {
             },
         )
         .unwrap();
-        outcome(&s, &id, &format!("task-{turn}")).unwrap().unwrap()
+        let value = outcome(&s, &id, &operation).unwrap().unwrap();
+        assert_eq!(
+            terminal_outcome(&s, &id, &operation).unwrap(),
+            Some(value.clone())
+        );
+        value
     };
     let progress = json!({"id":"a","type":"agentMessage","text":"I'll inspect the project files first","phase":"commentary"});
     let paper = json!({"id":"b","type":"agentMessage","text":"# The paper","phase":"final_answer"});
@@ -525,4 +534,98 @@ fn binding_rejects_a_replaced_root() {
     .unwrap();
     std::fs::create_dir(&expected.runtime_root).unwrap();
     assert!(validate_binding(&s, &expected).is_err());
+}
+
+#[test]
+fn a_recovered_native_turn_still_belongs_to_the_automation_that_submitted_it() {
+    use crate::agent_runtime::events::NormalizedEvent;
+    let (_dir, store, session) = fixture();
+    let old = store
+        .bind_session(&session, "codex-0-147-0-epoch-1", "thread-1")
+        .unwrap();
+    store
+        .record_turn_submission(&old.id, "task-operation", "turn-1")
+        .unwrap();
+    let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
+    store
+        .attach_turn_snapshots(
+            &old.id,
+            "task-operation",
+            &prepared.config_snapshot_id,
+            &prepared.context_snapshot_id,
+        )
+        .unwrap();
+    let new = store
+        .bind_session(&session, "codex-0-147-0-epoch-2", "thread-1")
+        .unwrap();
+    // The native answer was saved before the old connection went away,
+    // but only the new connection was able to project it.
+    let answer =
+        json!({"id":"reply","type":"agentMessage","text":"Saved answer","phase":"final_answer"});
+    for (binding, epoch, status, items) in [
+        (&new.id, 2, "completed", vec![answer]),
+        (&old.id, 3, "interrupted", vec![]),
+    ] {
+        store
+            .project_codex_event(
+                binding,
+                &NormalizedEvent::TurnCompleted {
+                    epoch,
+                    thread_id: "thread-1".into(),
+                    turn_id: "turn-1".into(),
+                    status: status.into(),
+                    turn: json!({"id":"turn-1","status":status,"items":items}),
+                },
+            )
+            .unwrap();
+    }
+    let result = terminal_outcome(&store, &session, "task-operation")
+        .unwrap()
+        .unwrap();
+    let owner = own_newest_turn(&store, &session, &["operation".into()]).unwrap();
+    assert_eq!(result["state"], "completed");
+    assert_eq!(result["answer"], "Saved answer");
+    assert_eq!(
+        owner,
+        Some((result["cursor"].as_str().unwrap().into(), true))
+    );
+    let snapshots: (String, String) = store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT config_snapshot_id, context_snapshot_id FROM turns WHERE binding_id=?1",
+            [&new.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        snapshots,
+        (prepared.config_snapshot_id, prepared.context_snapshot_id)
+    );
+    // A different thread reusing the id must not become the task's owner.
+    let other = store
+        .bind_session(&session, "codex-0-147-0-epoch-2", "other")
+        .unwrap();
+    store
+        .project_codex_event(
+            &other.id,
+            &NormalizedEvent::TurnStarted {
+                epoch: 2,
+                thread_id: "other".into(),
+                turn_id: "turn-1".into(),
+                turn: json!({"id":"turn-1","status":"inProgress"}),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .conversation_snapshot(&session)
+            .unwrap()
+            .turns
+            .iter()
+            .find(|turn| turn.binding_id == other.id)
+            .unwrap()
+            .client_submission_id,
+        "provider:turn-1"
+    );
 }

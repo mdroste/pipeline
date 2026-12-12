@@ -567,6 +567,23 @@ pub fn year(text: &str) -> Option<u16> {
         .and_then(|captures| captures[1].parse().ok())
 }
 
+/// A title between the year and the venue in an author-year citation.
+/// If its boundaries are unclear, a search hit alone cannot verify a notice.
+pub fn author_year_title(text: &str) -> Option<&str> {
+    let date = year_pattern().find(text)?;
+    if text[..date.start()].chars().count() > ENTRY_YEAR_WINDOW_CHARS {
+        return None;
+    }
+    let rest = text[date.end()..]
+        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ')' | '.' | ',' | ':'));
+    let title = if let Some(quoted) = rest.strip_prefix(['"', '“']) {
+        quoted.split_once(['"', '”'])?.0
+    } else {
+        rest.split_once(". ").map_or(rest, |(title, _)| title)
+    };
+    (!title.trim().is_empty()).then_some(title)
+}
+
 /// First author's family name from the start of an entry.
 pub fn first_family(text: &str) -> Option<String> {
     static INITIALS_FIRST: OnceLock<Regex> = OnceLock::new();
@@ -585,7 +602,18 @@ pub fn first_family(text: &str) -> Option<String> {
         return captures[1].split_whitespace().last().and_then(clean);
     }
     // "Card, David" / "Card D" / "David Card and Alan Krueger" / "van der Berg"
-    let head = text.split([',', '(']).next()?.trim();
+    let author = year_pattern()
+        .find(text)
+        .map_or(text, |date| &text[..date.start()]);
+    let head = author.split([',', '(']).next()?.trim();
+    let head = head
+        .split_once(". ")
+        .filter(|(name, _)| {
+            name.split_whitespace()
+                .next_back()
+                .is_some_and(|word| word.chars().count() > 1)
+        })
+        .map_or(head, |(name, _)| name);
     let head = head.split(" and ").next().unwrap_or(head).trim();
     let words: Vec<&str> = head.split_whitespace().collect();
     let last = words.last()?;

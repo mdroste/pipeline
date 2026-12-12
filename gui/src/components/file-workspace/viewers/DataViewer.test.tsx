@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import * as clipboard from "../../../lib/clipboard";
 import DataViewer from "./DataViewer";
 import type {
   DataDictionary,
   FileAdapter,
   FileTable,
 } from "../../../lib/fileWorkspaceClient";
+
+afterEach(() => vi.restoreAllMocks());
 
 const survey: DataDictionary = {
   format: "stata",
@@ -219,6 +222,13 @@ it("lists a Parquet file's columns, and says how many are not listed", async () 
       .map((h) => h.textContent),
   ).toEqual(["#", "Name", "Type"]);
   expect(within(columns).getByText("list of string")).toBeVisible();
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Search column names" }),
+    { target: { value: "TAGS" } },
+  );
+  expect(screen.getByRole("row", { name: /tags/ })).toHaveTextContent(/^2tags/);
+  expect(screen.queryByRole("button", { name: "Copy name id" })).toBeNull();
+  expect(adapter.table).not.toHaveBeenCalled();
   expect(screen.queryByRole("radio", { name: "Rows" })).toBeNull();
 });
 
@@ -242,4 +252,65 @@ it("says why a data file cannot be read, above the fallback", async () => {
     await screen.findByText("Stata release 105 is not supported."),
   ).toBeVisible();
   expect(screen.getByText("Data file · 2.0 KB")).toBeVisible();
+});
+
+it("searches the dictionary beyond the preview, keeps source positions and copies the stored name", async () => {
+  const table = vi.fn();
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue(true);
+  const dictionary = vi.fn(async () => ({
+    ...survey,
+    variables: [
+      ...survey.variables.slice(0, 2),
+      {
+        name: "w_hr",
+        label: "Hourly earnings",
+        storageType: "double",
+        valueLabels: "pay",
+      },
+    ],
+    valueLabels: [
+      ...survey.valueLabels,
+      {
+        name: "pay",
+        labels: [
+          ...Array.from({ length: 12 }, (_, i) => ({
+            value: String(i),
+            label: "standard",
+          })),
+          { value: "13", label: "Piece rate" },
+        ],
+        omitted: 3,
+      },
+    ],
+  }));
+  render(
+    <DataViewer
+      adapter={{ id: "w", read: vi.fn(), dictionary, table }}
+      path="wages.dta"
+      version="1"
+      fallback={null}
+    />,
+  );
+  const search = await screen.findByRole("searchbox");
+  const find = (value: string) =>
+    fireEvent.change(search, { target: { value } });
+  for (const term of [" hourly EARNINGS ", "w_hr", "piece rate", "pay"]) {
+    find(term);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByRole("row", { name: /w_hr/ })).toHaveTextContent(
+      /^3w_hr/,
+    );
+  }
+  find("piece rate");
+  expect(screen.getByText("13 Piece rate")).toBeVisible();
+  expect(screen.getByText("3 value labels omitted")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Copy name w_hr" }));
+  expect(copy).toHaveBeenCalledWith("w_hr", "w_hr");
+  find("nonexistent");
+  expect(screen.getByText("No matching variables")).toBeVisible();
+  expect(screen.getByText("5 value labels omitted from search.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  expect(screen.getAllByRole("row")).toHaveLength(4);
+  expect(dictionary).toHaveBeenCalledTimes(1);
+  expect(table).not.toHaveBeenCalled();
 });

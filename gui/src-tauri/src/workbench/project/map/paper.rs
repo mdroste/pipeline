@@ -6,7 +6,7 @@ use super::paths::{self, Index};
 use super::tex::{self, regex};
 use super::{
     BrokenReference, Context, Coverage, Extent, Folder, Marker, Numbering, Paper, Section,
-    Statement, MAX_SOURCE_BYTES,
+    Statement,
 };
 use regex::Regex;
 use std::collections::HashMap;
@@ -208,17 +208,22 @@ pub(super) fn candidates(folder: &Folder<'_>, coverage: &mut Coverage) -> Vec<Ca
     let mut sources: Vec<_> = folder
         .files
         .iter()
-        .filter(|file| paths::extension(&file.path) == "tex" && file.size <= MAX_SOURCE_BYTES)
+        .filter(|file| matches!(paths::extension(&file.path).as_str(), "tex" | "ltx"))
+        .filter(|file| coverage.candidate_fits(file))
         .collect();
     // Shallow files first: the main file is rarely deep in the tree.
     sources.sort_by_key(|file| (file.path.matches('/').count(), file.path.as_str()));
     if sources.len() > 400 {
-        coverage.complete = false;
+        coverage.skip_candidate(
+            &sources[400].path,
+            "The manuscript search reached its file limit",
+        );
         sources.truncate(400);
     }
     let mut found = Vec::new();
     for file in sources {
         let Some(text) = (folder.read)(&file.path) else {
+            coverage.skip_candidate(&file.path, "Could not read the manuscript source as text");
             continue;
         };
         let text = tex::without_comments(&text);
@@ -543,7 +548,18 @@ pub(super) fn read(
         numbered_within,
     );
     discussed(&mut document, &taken, body, end);
-    document.references = references(&document, body, end, aux.as_ref().map(|(_, labels)| labels));
+    // Last build output supplies numbering, but cannot establish that
+    // a label is still defined in the current source.
+    document.references = references(&document, body, end);
+    if let Some((_, labels)) = &aux {
+        if document
+            .references
+            .iter()
+            .any(|r| labels.contains_key(&r.label))
+        {
+            coverage.notes.push("Some references appear in the last LaTeX build but have no visible label in the source. Check generated labels and rebuild the paper.".into());
+        }
+    }
     document.statements = super::theory::statements(&document, body, end);
     document.markers = document
         .flat
@@ -1042,12 +1058,7 @@ fn discussed(document: &mut Document, taken: &[(usize, usize, String)], body: us
 }
 
 /// References to labels that no file in the paper defines.
-fn references(
-    document: &Document,
-    body: usize,
-    end: usize,
-    aux: Option<&AuxLabels>,
-) -> Vec<BrokenReference> {
+fn references(document: &Document, body: usize, end: usize) -> Vec<BrokenReference> {
     let flat = &document.flat;
     let text = flat.text.as_str();
     // Labels in a file this reading could not open would all look undefined,
@@ -1069,7 +1080,6 @@ fn references(
             if name.is_empty()
                 || name.contains(['\\', '#'])
                 || labels.contains_key(name)
-                || aux.is_some_and(|aux| aux.contains_key(name))
                 || broken.iter().any(|known| known.label == name)
             {
                 continue;

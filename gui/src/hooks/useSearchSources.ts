@@ -100,7 +100,7 @@ export default function useSearchSources() {
         setTasks([...kept.tasks, ...fresh]);
         setMoreTasks(more);
         setTaskNotices(kept.notices);
-        const pending = [...fresh];
+        const pending = fresh.filter((task) => !task.projectScope);
         const notices: string[] = [];
         const scopes = new Map<string, string | null>();
         const worker = async () => {
@@ -126,7 +126,9 @@ export default function useSearchSources() {
             ...kept.tasks,
             ...fresh.map((task) => ({
               ...task,
-              projectId: scopes.get(task.id),
+              projectId: task.projectScope
+                ? task.projectScope.workspaceId
+                : scopes.get(task.id),
             })),
           ],
           notices: [...kept.notices, ...notices],

@@ -192,6 +192,27 @@ pub(crate) async fn reconcile_local_session(session_id: String) -> WorkbenchResu
     .await
 }
 
+/// Opening a saved conversation needs recovery only for a live server or
+/// pending work. Explicit retries, disconnects and Automations always use
+/// full reconciliation. Check live owners after the persisted state.
+pub(crate) async fn reconcile_on_open(
+    app: tauri::AppHandle,
+    session_id: String,
+) -> Result<bool, RuntimeCommandError> {
+    let id = session_id.clone();
+    let unfinished = run_store(move |store| store.has_unfinished_turn(&id)).await?;
+    let owned = turns().get(&session_id).is_some();
+    if !unfinished
+        && !owned
+        && crate::workbench::codex::supervisor_manager()
+            .existing_for(&session_id)
+            .is_none()
+    {
+        return Ok(false);
+    }
+    codex_reconcile_session(app, session_id).await
+}
+
 /// True when the conversation's state may have changed, so it is worth
 /// reloading. Closing an abandoned turn needs no matching harness or selected
 /// connection: how a turn ended doesn't depend on either.
@@ -226,12 +247,7 @@ async fn close_retired_turns(session_id: String) -> Result<bool, RuntimeCommandE
             ) {
                 continue;
             }
-            for turn in store.open_provider_turns(&binding)? {
-                if turn_is_abandoned(&session_id, &thread, &turn) {
-                    project_interrupted(&store, &binding, &thread, turn)?;
-                    closed = true;
-                }
-            }
+            closed |= close_unowned_turns(&store, &session_id, &binding, &thread)?;
         }
         Ok(closed)
     })
@@ -286,10 +302,17 @@ async fn settle_abandoned_turns(
     let Some(binding) = abandoned else {
         return Ok(false);
     };
-    let native = crate::workbench::codex::supervisor_manager()
+    let native = match crate::workbench::codex::supervisor_manager()
         .connect_for(&binding.session_id)
         .await
-        .ok();
+    {
+        Ok(supervisor) => Some(supervisor),
+        // Another instance can still be receiving this turn's answer.
+        Err(error) if error.message == crate::agent_runtime::codex::chatgpt::ACCOUNT_IN_USE => {
+            return Ok(false);
+        }
+        Err(_) => None,
+    };
     if let Some(supervisor) = &native {
         ensure_event_bridge(app.clone(), supervisor.clone());
     }
@@ -301,6 +324,27 @@ async fn settle_abandoned_turns(
 /// Only this conversation's own setup counts.
 fn turn_is_abandoned(session_id: &str, thread: &str, turn: &str) -> bool {
     !turn_in_setup(session_id) && !turn_has_live_owner(thread, turn)
+}
+
+/// A missing process-local owner is not enough to infer a crash. Hold the
+/// same lock as submission while checking and closing the remaining rows.
+pub(crate) fn close_unowned_turns(
+    store: &crate::workbench::store::Store,
+    session: &str,
+    binding: &str,
+    thread: &str,
+) -> WorkbenchResult<bool> {
+    let Some(_lease) = crate::workbench::submission::session_lease(store, session)? else {
+        return Ok(false);
+    };
+    let mut closed = false;
+    for turn in store.open_provider_turns(binding)? {
+        if turn_is_abandoned(session, thread, &turn) {
+            project_interrupted(store, binding, thread, turn)?;
+            closed = true;
+        }
+    }
+    Ok(closed)
 }
 
 /// Projects Codex's own ending for each open turn it still knows, then marks
@@ -316,16 +360,8 @@ pub(crate) async fn close_abandoned_turns(
     }
     let session = binding.session_id;
     let binding = binding.id;
-    run_store(move |store| {
-        for turn in store.open_provider_turns(&binding)? {
-            if !turn_is_abandoned(&session, &thread, &turn) {
-                continue;
-            }
-            project_interrupted(&store, &binding, &thread, turn)?;
-        }
-        Ok(())
-    })
-    .await
+    run_store(move |store| close_unowned_turns(&store, &session, &binding, &thread).map(|_| ()))
+        .await
 }
 
 async fn reconcile_codex_thread(
@@ -485,7 +521,6 @@ pub(crate) fn ensure_event_bridge(
                                     })
                                     .await
                                 };
-                                crate::workbench::research::jobs::launch_pending();
                                 let mut response = match response {
                                     Ok(value) => value,
                                     Err(error) => json!({

@@ -38,19 +38,21 @@ pub fn list_conflicts(store: &Store, ws: &str) -> WorkbenchResult<Vec<ExchangeCo
         .map_err(err)?;
     Ok(rows)
 }
-fn load_conflict(store: &Store, ws: &str, conflict_id: &str) -> WorkbenchResult<ExchangeConflict> {
-    store
-        .connection()?
-        .query_row(
-            &format!(
-                "SELECT {CONFLICT_COLUMNS} FROM exchange_conflicts WHERE id=?1 AND workspace_id=?2"
-            ),
-            params![conflict_id, ws],
-            conflict_from_row,
-        )
-        .optional()
-        .map_err(err)?
-        .ok_or_else(|| WorkbenchError::invalid("Conflict was not found"))
+fn load_conflict(
+    conn: &rusqlite::Connection,
+    ws: &str,
+    conflict_id: &str,
+) -> WorkbenchResult<ExchangeConflict> {
+    conn.query_row(
+        &format!(
+            "SELECT {CONFLICT_COLUMNS} FROM exchange_conflicts WHERE id=?1 AND workspace_id=?2"
+        ),
+        params![conflict_id, ws],
+        conflict_from_row,
+    )
+    .optional()
+    .map_err(err)?
+    .ok_or_else(|| WorkbenchError::invalid("Conflict was not found"))
 }
 /// What taking an imported copy writes over a note or a project record. The
 /// sender's decisions stay held back, as on a first import.
@@ -98,14 +100,13 @@ pub(super) fn taken(kind: &str, imported: &Value, namespace: &str) -> WorkbenchR
 }
 
 /// Writes `taken` over local `id` under a fresh revision; the previous one
-/// stays in history. With `revision`, it writes only while the local copy is
-/// still at that revision. Returns whether it wrote.
+/// stays in history. Writes only at the expected revision.
 pub(super) fn write_taken(
     tx: &rusqlite::Connection,
     ws: &str,
     id: &str,
     taken: &Taken,
-    revision: Option<i64>,
+    revision: i64,
 ) -> WorkbenchResult<bool> {
     let written = match taken {
         Taken::Note {
@@ -113,11 +114,11 @@ pub(super) fn write_taken(
             state,
             origin,
             pinned,
-        } => tx.execute("UPDATE research_notes SET body=?2, state=?3, origin=?4, pinned=?5, revision=revision+1, updated_at=?6 WHERE id=?1 AND workspace_id=?7 AND (?8 IS NULL OR revision=?8)", params![id, body, state, origin, pinned, now(), ws, revision]),
-        Taken::Record(body) => tx.execute("UPDATE project_records SET revision=revision+1, body_json=?2, updated_at=?3 WHERE id=?1 AND workspace_id=?4 AND (?5 IS NULL OR revision=?5)", params![id, body.to_string(), now(), ws, revision]),
+        } => tx.execute("UPDATE research_notes SET body=?2, state=?3, origin=?4, pinned=?5, revision=revision+1, updated_at=?6 WHERE id=?1 AND workspace_id=?7 AND revision=?8", params![id, body, state, origin, pinned, now(), ws, revision]),
+        Taken::Record(body) => tx.execute("UPDATE project_records SET revision=revision+1, body_json=?2, updated_at=?3 WHERE id=?1 AND workspace_id=?4 AND revision=?5", params![id, body.to_string(), now(), ws, revision]),
     }
     .map_err(err)?;
-    Ok(written > 0)
+    Ok(written == 1)
 }
 
 /// Resolve a conflict. `keep_local` records the decision; `take_imported`
@@ -131,32 +132,14 @@ pub fn resolve_conflict(
     take_imported: bool,
 ) -> WorkbenchResult<ExchangeConflict> {
     store.workspace(ws)?;
-    let conflict = load_conflict(store, ws, conflict_id)?;
-    if conflict.state != "open" {
-        return Err(WorkbenchError::invalid("This conflict is already resolved"));
-    }
-    // A stale question must never overwrite a newer local edit. Read before
-    // the write lock, refused once the imported copy itself has been checked.
-    let stale = take_imported && {
-        let kind = conflict.object_kind.as_str();
-        let mut current = local_value(store, ws, kind, &conflict.object_id)?;
-        let mut recorded = conflict.local.clone();
-        as_sent(kind, &mut current);
-        as_sent(kind, &mut recorded);
-        fingerprint(&current) != fingerprint(&recorded)
-    };
-    let refuse_stale = || {
-        if stale {
-            return Err(WorkbenchError::conflict(
-                "The local copy changed after this conflict was recorded. Import the package again to compare it with the current version.",
-            ));
-        }
-        Ok(())
-    };
     let mut conn = store.connection()?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
+    let conflict = load_conflict(&tx, ws, conflict_id)?;
+    if conflict.state != "open" {
+        return Err(WorkbenchError::invalid("This conflict is already resolved"));
+    }
     if take_imported {
         let namespace: String = tx
             .query_row(
@@ -166,12 +149,33 @@ pub fn resolve_conflict(
             )
             .map_err(err)?;
         let taken = taken(&conflict.object_kind, &conflict.imported, &namespace)?;
-        refuse_stale()?;
-        write_taken(&tx, ws, &conflict.object_id, &taken, None)?;
+        // The immediate transaction excludes other writers while the exchange
+        // reader reconstructs the local object and the guarded update runs.
+        let kind = conflict.object_kind.as_str();
+        let mut current = local_value(store, ws, kind, &conflict.object_id)?;
+        let mut recorded = conflict.local.clone();
+        let stale = || {
+            WorkbenchError::conflict(
+            "The local copy changed after this conflict was recorded. Import the package again to compare it with the current version.",
+        )
+        };
+        let revision = current["revision"].as_i64().ok_or_else(stale)?;
+        as_sent(kind, &mut current);
+        as_sent(kind, &mut recorded);
+        if Some(revision) != recorded["revision"].as_i64()
+            || fingerprint(&current) != fingerprint(&recorded)
+        {
+            return Err(stale());
+        }
+        if !write_taken(&tx, ws, &conflict.object_id, &taken, revision)? {
+            return Err(WorkbenchError::conflict(
+                "The local copy changed during resolution. Import the package again.",
+            ));
+        }
         tx.execute("INSERT INTO exchange_bases(workspace_id,source_namespace,kind,source_id,local_id,value_json) SELECT ?1,i.source_namespace,?2,json_extract(d.value,'$.id'),?3,?4 FROM exchange_imports i,json_each(i.decisions_json) d WHERE i.id=?5 AND json_extract(d.value,'$.kind')=?2 AND COALESCE(json_extract(d.value,'$.newId'),json_extract(d.value,'$.id'))=?3 ON CONFLICT(workspace_id,source_namespace,kind,source_id) DO UPDATE SET value_json=excluded.value_json,local_id=excluded.local_id",params![ws,conflict.object_kind,conflict.object_id,conflict.imported.to_string(),conflict.import_id]).map_err(err)?;
     }
-    tx.execute(
-        "UPDATE exchange_conflicts SET state=?2, resolved_at=?3 WHERE id=?1",
+    let changed = tx.execute(
+        "UPDATE exchange_conflicts SET state=?2, resolved_at=?3 WHERE id=?1 AND state='open' AND import_id=?4 AND workspace_id=?5",
         params![
             conflict_id,
             if take_imported {
@@ -179,10 +183,16 @@ pub fn resolve_conflict(
             } else {
                 "kept_local"
             },
-            now()
+            now(), conflict.import_id, ws
         ],
     )
     .map_err(err)?;
+    if changed != 1 {
+        return Err(WorkbenchError::conflict(
+            "This question changed or was already resolved. Refresh the import conflicts.",
+        ));
+    }
+    let resolved = load_conflict(&tx, ws, conflict_id)?;
     tx.commit().map_err(err)?;
-    load_conflict(store, ws, conflict_id)
+    Ok(resolved)
 }

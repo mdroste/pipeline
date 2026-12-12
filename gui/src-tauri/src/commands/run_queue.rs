@@ -13,9 +13,10 @@ use std::sync::{LazyLock, Mutex};
 
 /// Finished entries kept in the list (oldest are dropped first).
 const MAX_FINISHED: usize = 20;
-/// Finished entries whose full result (report, markdown, extracted text) is
-/// kept in memory; older ones open from Review history instead.
-const MAX_RESULTS: usize = 6;
+// Retain a lossless copy for the lifetime of each queue entry. Disk history
+// may already have been purged or damaged when the window first opens it.
+mod retained;
+use retained::Retained;
 /// Delay before retrying a start blocked by an exclusive job or another
 /// Pipeline process.
 const BLOCKED_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -53,6 +54,8 @@ pub struct QueuedRun {
     /// Finished, but one or more steps failed.
     pub partial: bool,
     pub result_available: bool,
+    /// Older hosts could evict a result while its entry was still visible.
+    pub result_retained: bool,
 }
 
 /// The queue as the window sees it.
@@ -112,7 +115,7 @@ struct Entry {
     launch: Option<Launch>,
     /// Registered while queued or running, so cancellation reaches the run.
     run: Option<crate::run_scope::ActiveScope>,
-    result: Option<serde_json::Value>,
+    result: Option<std::sync::Arc<Retained>>,
 }
 
 #[derive(Default)]
@@ -278,20 +281,6 @@ fn prune(queue: &mut Queue) {
     queue
         .entries
         .retain(|entry| !dropped.contains(&&entry.info.key));
-    let mut with_results: Vec<(u64, usize)> = queue
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| entry.result.is_some())
-        .map(|(index, entry)| (entry.info.finished_at.unwrap_or_default(), index))
-        .collect();
-    with_results.sort();
-    let excess = with_results.len().saturating_sub(MAX_RESULTS);
-    for (_, index) in with_results.into_iter().take(excess) {
-        let entry = &mut queue.entries[index];
-        entry.result = None;
-        entry.info.result_available = false;
-    }
 }
 
 fn enqueue(
@@ -320,6 +309,7 @@ fn enqueue(
         error: None,
         partial: false,
         result_available: false,
+        result_retained: false,
     };
     {
         let mut queue = lock_queue();
@@ -447,13 +437,33 @@ pub(crate) fn pump() {
             })
             .join()
             .await;
-            finish(&key, result);
+            // Encoding large papers is CPU work. Do it outside both the
+            // queue mutex and the async runtime's scheduling threads.
+            let finished = key.clone();
+            if let Err(e) = tokio::task::spawn_blocking(move || finish(&finished, result)).await {
+                finish(
+                    &key,
+                    Err(format!("Could not finish the queued review: {e}")),
+                );
+            }
             pump();
         });
     }
 }
 
 fn finish(key: &str, result: Result<serde_json::Value, String>) {
+    let result = result.map(|value| {
+        let run_id = value
+            .get("run_id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let partial = value
+            .pointer("/report/failed_steps")
+            .and_then(|v| v.as_array())
+            .is_some_and(|steps| !steps.is_empty())
+            || value.get("status").and_then(|v| v.as_str()) == Some("partial");
+        (run_id, partial, std::sync::Arc::new(Retained::new(value)))
+    });
     {
         let mut queue = lock_queue();
         let Some(entry) = queue.entries.iter_mut().find(|entry| entry.info.key == key) else {
@@ -465,17 +475,10 @@ fn finish(key: &str, result: Result<serde_json::Value, String>) {
             .is_some_and(|run| run.scope().is_cancelled());
         entry.info.finished_at = Some(now_ms());
         match result {
-            Ok(value) => {
-                entry.info.run_id = value
-                    .get("run_id")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string);
-                let failed_steps = value
-                    .pointer("/report/failed_steps")
-                    .and_then(|value| value.as_array())
-                    .is_some_and(|steps| !steps.is_empty());
-                entry.info.partial = failed_steps
-                    || value.get("status").and_then(|value| value.as_str()) == Some("partial");
+            Ok((run_id, partial, value)) => {
+                entry.info.run_id = run_id;
+                entry.info.partial = partial;
+                entry.info.result_retained = true;
                 entry.info.status = QueuedRunStatus::Done;
                 entry.info.result_available = true;
                 entry.result = Some(value);
@@ -725,12 +728,20 @@ pub async fn list_run_queue() -> Result<RunQueueSnapshot, String> {
 /// The full result (report, markdown, extracted text, run id) of a recently
 /// finished review, while the queue still retains it.
 #[tauri::command]
-pub async fn get_queued_run_result(key: String) -> Result<Option<serde_json::Value>, String> {
-    Ok(lock_queue()
+pub async fn get_queued_run_result(key: String) -> Result<tauri::ipc::Response, String> {
+    let retained = lock_queue()
         .entries
         .iter()
         .find(|entry| entry.info.key == key)
-        .and_then(|entry| entry.result.clone()))
+        .and_then(|entry| entry.result.clone());
+    // A JSON response avoids materializing another Value tree just to send it.
+    let json = match retained {
+        Some(value) => tokio::task::spawn_blocking(move || value.json())
+            .await
+            .map_err(|e| e.to_string())??,
+        None => "null".to_string(),
+    };
+    Ok(tauri::ipc::Response::new(json))
 }
 
 /// Remove finished reviews from the list: one by key, or all of them.
@@ -782,10 +793,11 @@ mod tests {
                 error: None,
                 partial: false,
                 result_available: result,
+                result_retained: result,
             },
             launch: None,
             run: None,
-            result: result.then(|| serde_json::json!({})),
+            result: result.then(|| std::sync::Arc::new(Retained::new(serde_json::json!({})))),
         }
     }
 
@@ -834,10 +846,11 @@ mod tests {
             .filter(|entry| entry.result.is_some())
             .map(|entry| entry.info.key.as_str())
             .collect();
-        assert_eq!(with_results.len(), MAX_RESULTS);
+        assert_eq!(with_results.len(), MAX_FINISHED);
+        assert_eq!(with_results[0], "run-3");
         assert_eq!(
-            with_results[0],
-            format!("run-{}", MAX_FINISHED as u64 + 3 - MAX_RESULTS as u64)
+            queue.entries[0].result.as_ref().unwrap().json().unwrap(),
+            "{}"
         );
         assert!(queue
             .entries

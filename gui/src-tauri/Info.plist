@@ -4,5 +4,9 @@
 <dict>
   <key>LSRequiresCarbon</key>
   <false/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Pipeline listens to your questions while voice chat is on.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Pipeline transcribes your speech on this Mac and sends the text to the assistant in your conversation.</string>
 </dict>
 </plist>

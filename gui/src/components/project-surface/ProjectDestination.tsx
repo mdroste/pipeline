@@ -17,7 +17,7 @@ import {
   type RecentWork,
 } from "../../lib/project-overview/continuation";
 import type { OverviewAction } from "../../lib/project-overview/types";
-import { projectSignalsStamp } from "../../lib/project-overview/stamp";
+import { projectMapStamp } from "../../lib/project-overview/stamp";
 import type { OpenResearchObject } from "../../lib/deskClient";
 import type { FileLocation } from "../../lib/fileLinks";
 import RetainedWorkspaceView from "../RetainedWorkspaceView";
@@ -142,7 +142,7 @@ export default function ProjectDestination({
     request: number;
   }>({ request: 0 });
   // The map views read the folder again only when the project's data changed.
-  const mapStamp = useMemo(() => projectSignalsStamp(data), [data]);
+  const mapStamp = useMemo(() => projectMapStamp(data), [data]);
   const askSource = async (
     passage: FilePassage & { checkpointId?: string | null },
     prompt?: string,
@@ -419,9 +419,10 @@ export default function ProjectDestination({
             {...api}
             error={error}
             onDismissError={clearError}
-            options={(onClose, open) => (
+            options={(onClose, open, layout) => (
               <OverviewOptions
                 {...api}
+                layout={layout}
                 active={open}
                 watch={watch}
                 setWatch={setWatch}

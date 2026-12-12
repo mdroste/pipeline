@@ -1,7 +1,7 @@
 //! Named-input restoration from immutable parent-run artifacts.
 
 use super::super::{extra_input_artifact_path, write_run_input_file};
-use super::files::read_run_file;
+use super::files::read_captured_text;
 use std::collections::HashMap;
 
 pub(super) struct RestoredInputs {
@@ -9,14 +9,13 @@ pub(super) struct RestoredInputs {
     pub(super) resolved_inputs: HashMap<String, String>,
     pub(super) persisted_inputs: HashMap<String, String>,
     pub(super) extra_tmps: Vec<tempfile::NamedTempFile>,
+    pub(super) planning_inputs: Vec<crate::pipeline::orient::SupportingInput>,
 }
 
 pub(super) fn restore_named_inputs(
-    parent_run_id: &str,
     parent_dir: &std::path::Path,
     parent: &crate::runs::RunManifest,
     config: &crate::pipeline_config::PipelineConfig,
-    execution_config: &crate::pipeline_config::PipelineConfig,
     run_input_dir: &tempfile::TempDir,
     run_writer: &mut Option<crate::runs::RunWriter>,
 ) -> Result<RestoredInputs, String> {
@@ -26,6 +25,7 @@ pub(super) fn restore_named_inputs(
     let mut runtime_extra_sources = std::collections::HashMap::new();
     let mut resolved_inputs = std::collections::HashMap::new();
     let mut persisted_inputs = std::collections::HashMap::new();
+    let mut planning_inputs = Vec::new();
     let mut extra_tmps: Vec<tempfile::NamedTempFile> = Vec::new();
     for (input_index, slot) in config.extraction.extra_inputs.iter().enumerate() {
         let Some(parent_rel) = parent.extra_inputs.get(&slot.key) else {
@@ -45,7 +45,7 @@ pub(super) fn restore_named_inputs(
             parent_dir,
             &slot.key,
             run_input_dir.path(),
-            crate::commands::reuse_artifacts::requires_named_source(execution_config, &slot.key),
+            crate::commands::reuse_artifacts::requires_named_source(config, &slot.key),
         )?;
         if let Some(path) = captured_source.source_path.as_ref() {
             runtime_extra_sources.insert(slot.key.clone(), path.to_string_lossy().into_owned());
@@ -57,7 +57,7 @@ pub(super) fn restore_named_inputs(
                 writer,
             )?;
         }
-        let content = read_run_file(parent_run_id, parent_rel)
+        let content = read_captured_text(parent_dir, parent, parent_rel)
             .map_err(|e| format!("Cannot restore named input '{}': {e}", slot.key))?;
         let rel_path = extra_input_artifact_path(input_index, &slot.key);
         let label = if slot.label.is_empty() {
@@ -84,6 +84,10 @@ pub(super) fn restore_named_inputs(
         )?;
         resolved_inputs.insert(slot.key.clone(), path);
         extra_tmps.push(temp);
+        planning_inputs.push(crate::pipeline::orient::SupportingInput {
+            key: slot.key.clone(),
+            text: content,
+        });
     }
 
     Ok(RestoredInputs {
@@ -91,6 +95,7 @@ pub(super) fn restore_named_inputs(
         resolved_inputs,
         persisted_inputs,
         extra_tmps,
+        planning_inputs,
     })
 }
 

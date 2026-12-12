@@ -102,3 +102,45 @@ it("asks for a dependency check only when a save can change readiness", async ()
     [{ readiness: true }],
   ]);
 });
+
+it("does not restore a key removed in another view when changing workers", async () => {
+  let key = "";
+  const marker = "__PIPELINE_STORED_SECRET__";
+  const writes: string[] = [];
+  invoke.mockImplementation(async (cmd: string, args) => {
+    if (cmd === "get_settings")
+      return {
+        settings: { max_workers: 4, openai_api_key: key ? marker : "" },
+        warnings: [],
+        undecryptable_keys: [],
+      };
+    if (cmd === "save_settings") {
+      const field = args.settings.openai_api_key;
+      if (field !== undefined && field !== marker) key = field;
+      writes.push(field);
+    }
+  });
+  const a = renderHook(() => useSettingsDraft()).result;
+  await waitFor(() => expect(a.current.loading).toBe(false));
+  act(() =>
+    a.current.setSettings({
+      ...a.current.settings!,
+      openai_api_key: "synthetic",
+    }),
+  );
+  await waitFor(() => expect(writes.length).toBe(1), { timeout: 3000 });
+  expect(key).toBe("synthetic");
+  const b = renderHook(() => useSettingsDraft()).result;
+  await waitFor(() =>
+    expect(b.current.settings?.openai_api_key).toEqual(marker),
+  );
+  act(() =>
+    b.current.setSettings({ ...b.current.settings!, openai_api_key: "" }),
+  );
+  await waitFor(() => expect(writes.length).toBe(2), { timeout: 3000 });
+  expect(key).toBe("");
+  act(() => a.current.setSettings({ ...a.current.settings!, max_workers: 8 }));
+  await waitFor(() => expect(writes.length).toBe(3), { timeout: 3000 });
+  expect(writes).toEqual(["synthetic", "", undefined]);
+  expect(key).toBe("");
+});

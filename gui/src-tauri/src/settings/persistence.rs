@@ -220,22 +220,59 @@ pub fn save(settings: &Settings) -> Result<(), String> {
     result
 }
 
-/// Save settings originating from the Settings page while preserving the
-/// active profile selected by another window/process after that page loaded.
-pub fn save_preserving_active(settings: &Settings) -> Result<(), String> {
+pub(crate) const STORED_SECRET: &str = "__PIPELINE_STORED_SECRET__";
+
+/// Merge only edited fields into the latest on-disk record while holding both
+/// locks. Omitted credentials keep the current ciphertext, including a key
+/// that another instance has just replaced or removed.
+pub(crate) fn save_edits(
+    edits: serde_json::Map<String, serde_json::Value>,
+    expected_local_base_url: Option<&str>,
+) -> Result<(), String> {
     let path = settings_path()?;
-    let (_process_guard, lock_file) = acquire_settings_write_lock(&path)?;
-    let current = load_raw_settings_required(&path);
-    let mut merged = settings.clone();
-    let result = match current {
-        Ok(current) => {
-            merged.active_profile = current.active_profile.clone();
-            save_unlocked_preserving_raw_secrets(&path, &merged, &current)
+    let _guard = acquire_settings_write_lock(&path)?;
+    let current = load_raw_settings_required(&path)?;
+    let merged = apply_edits(&current, edits, expected_local_base_url)?;
+    save_unlocked_preserving_raw_secrets(&path, &merged, &current)
+}
+
+pub(super) fn apply_edits(
+    current: &Settings,
+    edits: serde_json::Map<String, serde_json::Value>,
+    expected_local_base_url: Option<&str>,
+) -> Result<Settings, String> {
+    if expected_local_base_url.is_some_and(|url| url != current.local_base_url) {
+        return Err(
+            "The local server changed in another window. Reload Settings before saving its key."
+                .into(),
+        );
+    }
+    let mut value = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    let fields = value.as_object_mut().ok_or("Cannot read settings")?;
+    for name in [
+        "openai_api_key",
+        "anthropic_api_key",
+        "google_api_key",
+        "local_api_key",
+    ] {
+        fields.insert(name.into(), STORED_SECRET.into());
+    }
+    for (field, edit) in edits {
+        if field == "active_profile" {
+            continue;
         }
-        Err(e) => Err(e),
-    };
-    let _ = std::fs::File::unlock(&lock_file);
-    result
+        if edit.is_null() {
+            fields.remove(&field);
+        } else {
+            fields.insert(field, edit);
+        }
+    }
+    let mut updated: Settings = serde_json::from_value(value)
+        .map_err(|_| "Invalid settings. Reload Settings and try again.")?;
+    if updated.local_base_url != current.local_base_url && updated.local_api_key == STORED_SECRET {
+        updated.local_api_key.clear();
+    }
+    Ok(updated)
 }
 
 /// Change only the active profile under the same process/cross-process lock as
@@ -314,6 +351,21 @@ pub(super) fn prepare_secret_for_save(
     key: &Result<[u8; KEY_SIZE], String>,
     label: &str,
 ) -> Result<String, String> {
+    if plaintext == STORED_SECRET {
+        if raw.is_empty() || raw.starts_with(ENC_PREFIX) {
+            return Ok(raw.to_string());
+        }
+        // Preserve encryption on upgrade from legacy plaintext.
+        return key
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|key| encrypt_string(raw, key));
+    }
+    if plaintext.contains(STORED_SECRET) {
+        return Err(format!(
+            "Enter the {label} key without the saved-key placeholder."
+        ));
+    }
     match key {
         Ok(key) => {
             // An empty UI value after a decryption failure must not erase the

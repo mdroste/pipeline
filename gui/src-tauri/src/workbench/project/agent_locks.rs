@@ -197,6 +197,10 @@ fn normalized(path: &str) -> String {
 
 fn check(paths: &BTreeSet<String>, path: &str) -> WorkbenchResult<()> {
     files::relative(path)?;
+    check_rules(paths, path)
+}
+
+fn check_rules(paths: &BTreeSet<String>, path: &str) -> WorkbenchResult<()> {
     let candidate = normalized(path);
     if let Some(locked) = paths.iter().find(|p| {
         let rule = normalized(p);
@@ -218,11 +222,12 @@ fn check(paths: &BTreeSet<String>, path: &str) -> WorkbenchResult<()> {
 pub(super) fn check_paths<'a>(
     store: &Store,
     ws: &str,
-    paths: impl Iterator<Item = &'a String>,
+    paths: impl Iterator<Item = &'a str>,
 ) -> WorkbenchResult<()> {
     let rules = list(store, ws)?;
     for path in paths {
-        check(&rules, path)?;
+        files::recorded(path)?;
+        check_rules(&rules, path)?;
     }
     Ok(())
 }
@@ -278,6 +283,31 @@ pub(crate) fn shell_access(store: &Store, ws: &str) -> WorkbenchResult<(bool, Op
 mod tests {
     use super::super::test_support::fixture;
     use super::*;
+    #[test]
+    fn recorded_generated_folder_paths_still_obey_locks_and_path_validation() {
+        let f = fixture();
+        let generated = ".pipeline-workbench/generated/a/plot.py".to_string();
+        let allowed = |path: &str| check_paths(&f.store, &f.ws, std::iter::once(path));
+        allowed(&generated).unwrap();
+        assert!(check(&BTreeSet::new(), &generated).is_err());
+        for bad in [
+            ".git/config",
+            "../elsewhere",
+            ".pipeline-workbench/../private",
+        ] {
+            assert!(allowed(bad).is_err());
+        }
+        f.store
+            .connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO agent_file_locks(workspace_id,path) VALUES (?1,?2)",
+                rusqlite::params![f.ws, ".pipeline-workbench/generated"],
+            )
+            .unwrap();
+        assert!(allowed(&generated).unwrap_err().message.contains("locked"));
+    }
+
     #[test]
     fn bulk_output_locks_commit_the_whole_review_or_none_of_it() {
         let f = fixture();

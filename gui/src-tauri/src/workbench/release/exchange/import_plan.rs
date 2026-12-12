@@ -91,6 +91,7 @@ pub(super) fn local_value(store: &Store, ws: &str, kind: &str, id: &str) -> Work
 /// What an import would do with each package object.
 pub(super) struct Plan {
     pub(super) decisions: Vec<ObjectDecision>,
+    observations: Vec<(String, Option<i64>)>,
     /// Sender IDs to this project's IDs.
     pub(super) map: HashMap<String, String>,
     /// The local value of each conflict by kind and local ID, unnormalized, as
@@ -104,13 +105,14 @@ pub(super) struct Plan {
 
 /// The fingerprint of what this project last shared with `namespace` for one
 /// object: the version it imported, found identical, or took.
-fn base_print(
+fn earlier_base(
     conn: &Connection,
     ws: &str,
     namespace: &str,
     kind: &str,
     source_id: &str,
     local_id: &str,
+    incoming: &Value,
 ) -> WorkbenchResult<Option<String>> {
     let base: Option<String> = conn
         .query_row(
@@ -122,6 +124,14 @@ fn base_print(
         .map_err(err)?;
     Ok(base
         .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+        // Content equality alone cannot order packages. Only fast-forward
+        // from a comparable, strictly earlier revision of the same sender.
+        .filter(|base| {
+            base["revision"]
+                .as_u64()
+                .zip(incoming["revision"].as_u64())
+                .is_some_and(|(old, new)| old < new)
+        })
         .map(|mut base| {
             as_sent(kind, &mut base);
             fingerprint(&base)
@@ -337,6 +347,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
     let mut decisions = Vec::with_capacity(values.len());
     let mut conflict_locals = HashMap::new();
     let mut update_revisions = HashMap::new();
+    let mut observations = Vec::new();
     for ((o, mut value), (outcome, new_id, _)) in x.manifest.objects.iter().zip(values).zip(states)
     {
         // Only an object in the target project is "existing".
@@ -351,6 +362,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
                 as_sent(&o.kind, &mut local);
                 as_sent(&o.kind, &mut value);
                 let local_print = fingerprint(&local);
+                observations.push((local_print.clone(), revision));
                 // Unchanged here since the version both sides last shared, so
                 // only the sender changed it: theirs is taken without asking.
                 // A copy this store can't take stays a question. Holding back
@@ -359,7 +371,8 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
                     "identical"
                 } else if revision.is_some()
                     && taken(&o.kind, &value, namespace).is_ok()
-                    && base_print(&locals.conn, ws, namespace, &o.kind, &o.id, &id)?.as_deref()
+                    && earlier_base(&locals.conn, ws, namespace, &o.kind, &o.id, &id, &value)?
+                        .as_deref()
                         == Some(local_print.as_str())
                 {
                     "updated"
@@ -389,6 +402,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
         });
     }
     Ok(Plan {
+        observations,
         decisions,
         map,
         conflict_locals,
@@ -422,6 +436,40 @@ pub(super) fn rewrite_ids(value: &mut Value, map: &HashMap<String, String>) {
         _ => {}
     }
 }
+impl Plan {
+    pub(super) fn receipt(
+        &self,
+        x: &Extracted,
+        target: &ExchangeTarget,
+    ) -> WorkbenchResult<String> {
+        // A new project gets its actual ID only at import. IDs derived from
+        // that ID can differ, whereas the selected target and outcomes cannot.
+        let existing = matches!(target, ExchangeTarget::ExistingWorkspace { .. });
+        let decisions: Vec<_> = self
+            .decisions
+            .iter()
+            .map(|d| {
+                (
+                    &d.kind,
+                    &d.id,
+                    &d.outcome,
+                    d.new_id.as_ref().filter(|_| existing),
+                )
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&(
+            &x.package_hash,
+            &x.manifest,
+            x.contents(),
+            target,
+            decisions,
+            &self.observations,
+        ))
+        .map_err(err)?;
+        Ok(hex(&bytes))
+    }
+}
+
 pub fn preview_import(
     store: &Store,
     path: &str,
@@ -442,9 +490,12 @@ pub fn preview_import(
             None
         }
     };
-    let decisions = plan(store, &x, target_ws.as_deref())?.decisions;
+    let planned = plan(store, &x, target_ws.as_deref())?;
+    let preview_token = planned.receipt(&x, target)?;
+    let decisions = planned.decisions;
     let count = |o: &str| decisions.iter().filter(|d| d.outcome == o).count();
     Ok(ImportPreview {
+        preview_token,
         target_workspace_id: target_ws,
         new: count("new"),
         identical: count("identical"),

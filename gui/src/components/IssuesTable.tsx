@@ -21,25 +21,41 @@ import { EvidenceVerificationBadge } from "./report-workspace/EvidenceVerificati
 import CompactMarkdown, {
   InlineMathText,
 } from "./report-viewer/CompactMarkdown";
+import { confirmDialog } from "./DialogService";
 import ReportIssueLink from "./ReportIssueLink";
 
 // A report can unmount while its final write is pending. Keep the latest
 // unacknowledged snapshot and serialize writes across successive table mounts.
-const pendingDecisions = new Map<string, string>();
+interface DecisionBase {
+  text: string;
+}
+const pendingDecisions = new Map<
+  string,
+  { content: string; base: DecisionBase }
+>();
 const decisionWrites = new Map<string, Promise<void>>();
-function enqueueSave(runId: string, value: Annotations) {
+function enqueueSave(runId: string, value: Annotations, base: DecisionBase) {
   const content = JSON.stringify(value);
-  pendingDecisions.set(runId, content);
+  const draft = { content, base };
+  pendingDecisions.set(runId, draft);
   const previous = decisionWrites.get(runId) ?? Promise.resolve();
   const request = previous
     .catch(() => undefined)
-    .then(() => reviewHistoryClient.saveAnnotations({ runId, content }));
+    .then(async () => {
+      await reviewHistoryClient.saveAnnotations({
+        runId,
+        content,
+        baseline: base.text,
+      });
+      // Advance only this reader's base, after the previous write completed.
+      base.text = content;
+    });
   decisionWrites.set(runId, request);
   void request.then(
     () => {
       if (decisionWrites.get(runId) === request) {
         decisionWrites.delete(runId);
-        if (pendingDecisions.get(runId) === content)
+        if (pendingDecisions.get(runId) === draft)
           pendingDecisions.delete(runId);
       }
     },
@@ -442,6 +458,7 @@ export default function IssuesTable({
     if (target) followedFinding.current = initialFindingId;
   }, [initialFindingId, expanded]);
   const annotationsRef = useRef<Annotations>({});
+  const baseRef = useRef<DecisionBase>({ text: "{}" });
   const loadedRunRef = useRef<string | null>(null);
   const dirtyRunRef = useRef<string | null>(null);
   const loadVersionRef = useRef(0);
@@ -483,17 +500,19 @@ export default function IssuesTable({
         ? {
             text: await reviewHistoryClient.annotations({ runId }),
             recovered: false,
+            base: undefined,
           }
-        : { text: draft, recovered: true };
+        : { text: draft.content, recovered: true, base: draft.base };
     };
     read()
-      .then(({ text, recovered }) => {
+      .then(({ text, recovered, base }) => {
         if (loadVersionRef.current !== version) return;
         try {
           const loaded = JSON.parse(text) as Annotations;
           if (!loaded || typeof loaded !== "object" || Array.isArray(loaded)) {
             throw new Error("annotations file is not a JSON object");
           }
+          baseRef.current = base ?? { text };
           annotationsRef.current = loaded;
           setAnnotations(loaded);
           loadedRunRef.current = runId;
@@ -526,7 +545,7 @@ export default function IssuesTable({
       loadedRunRef.current = null;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       if (dirtyRunRef.current === runId) {
-        enqueueSave(runId, annotationsRef.current);
+        enqueueSave(runId, annotationsRef.current, baseRef.current);
         dirtyRunRef.current = null;
       }
     };
@@ -543,7 +562,7 @@ export default function IssuesTable({
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     const snapshot = JSON.stringify(annotations);
     saveTimerRef.current = setTimeout(() => {
-      const request = enqueueSave(runId, annotations);
+      const request = enqueueSave(runId, annotations, baseRef.current);
       request
         .then(() => {
           if (runId !== loadedRunRef.current) return;
@@ -727,7 +746,11 @@ export default function IssuesTable({
     }
     if (persistenceError.operation === "save") {
       const snapshot = JSON.stringify(annotationsRef.current);
-      const request = enqueueSave(runId, annotationsRef.current);
+      const request = enqueueSave(
+        runId,
+        annotationsRef.current,
+        baseRef.current,
+      );
       request
         .then(() => {
           if (runId !== loadedRunRef.current) return;
@@ -949,6 +972,32 @@ export default function IssuesTable({
                 className="ml-2 rounded border border-danger px-2 py-0.5 hover:bg-danger-soft"
               >
                 Retry
+              </button>
+            )}
+            {runId && persistenceError.operation === "save" && (
+              <button
+                type="button"
+                className="ml-2 underline"
+                onClick={async () => {
+                  if (
+                    !(await confirmDialog(
+                      "Discard unsaved decisions and notes on this report?",
+                      {
+                        confirmLabel: "Discard and reload",
+                        destructive: true,
+                      },
+                    )) ||
+                    loadedRunRef.current !== runId
+                  )
+                    return;
+                  if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+                  dirtyRunRef.current = null;
+                  if (pendingDecisions.get(runId)?.base === baseRef.current)
+                    pendingDecisions.delete(runId);
+                  setLoadAttempt((attempt) => attempt + 1);
+                }}
+              >
+                Reload saved decisions
               </button>
             )}
             <ReportIssueLink />

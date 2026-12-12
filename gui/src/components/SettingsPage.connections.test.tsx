@@ -64,7 +64,6 @@ it("uses one default connection control and keeps other providers configurable",
       settings: expect.objectContaining({
         preferred_provider: "codex",
         claude_access_mode: "api",
-        codex_access_mode: "subscription",
       }),
     }),
   );

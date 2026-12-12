@@ -592,52 +592,52 @@ export default function ReportWorkspace({
           onSources={runId ? openAgentReports : undefined}
         />
       )}
-      <div
-        role="tablist"
-        aria-label="Report workspace"
-        data-review-tour="report-tabs"
-        className="flex min-h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line bg-surface py-1 pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]"
-      >
-        <TabButton
-          active={tab === "report"}
-          tabProps={tabList.tabProps("report")}
-          label={TAB_LABELS.report}
-        />
-        {issues && issues.length > 0 && (
+      <div className="flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface py-1 pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
+        <div
+          role="tablist"
+          aria-label="Report workspace"
+          data-review-tour="report-tabs"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+        >
           <TabButton
-            active={tab === "issues"}
-            count={issues.length}
-            tabProps={
-              {
-                ...tabList.tabProps("issues"),
-                "data-review-tour": "report-issues",
-              } as React.ComponentPropsWithRef<"button">
-            }
-            label={TAB_LABELS.issues}
+            active={tab === "report"}
+            tabProps={tabList.tabProps("report")}
+            label={TAB_LABELS.report}
           />
-        )}
-        <TabButton
-          active={tab === "sources"}
-          tabProps={tabList.tabProps("sources")}
-          label={TAB_LABELS.sources}
-        />
-        {provenance && (
+          {issues && issues.length > 0 && (
+            <TabButton
+              active={tab === "issues"}
+              count={issues.length}
+              tabProps={
+                {
+                  ...tabList.tabProps("issues"),
+                  "data-review-tour": "report-issues",
+                } as React.ComponentPropsWithRef<"button">
+              }
+              label={TAB_LABELS.issues}
+            />
+          )}
           <TabButton
-            active={tab === "provenance"}
-            tabProps={tabList.tabProps("provenance")}
-            label={TAB_LABELS.provenance}
+            active={tab === "sources"}
+            tabProps={tabList.tabProps("sources")}
+            label={TAB_LABELS.sources}
           />
-        )}
-        {hasRunLog && (
-          <TabButton
-            active={tab === "runlog"}
-            tabProps={tabList.tabProps("runlog")}
-            label={TAB_LABELS.runlog}
-          />
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-1 pl-4 text-ui-meta text-ink-muted">
+          {provenance && (
+            <TabButton
+              active={tab === "provenance"}
+              tabProps={tabList.tabProps("provenance")}
+              label={TAB_LABELS.provenance}
+            />
+          )}
+          {hasRunLog && (
+            <TabButton
+              active={tab === "runlog"}
+              tabProps={tabList.tabProps("runlog")}
+              label={TAB_LABELS.runlog}
+            />
+          )}
           <span
-            className="whitespace-nowrap"
+            className="ml-auto min-w-0 truncate pl-2 text-ui-meta text-ink-muted"
             title={
               provenance
                 ? [
@@ -652,10 +652,12 @@ export default function ReportWorkspace({
               ? runFacts.join(" · ")
               : "Report details unavailable · saved outputs are still accessible"}
           </span>
-          {activeTab === "report" && readableReport && (
-            <ReaderSettingsButtons settings={readerSettings} />
-          )}
         </div>
+        {activeTab === "report" && readableReport && (
+          <div className="flex shrink-0 items-center gap-1">
+            <ReaderSettingsButtons settings={readerSettings} />
+          </div>
+        )}
       </div>
 
       <Fragment key={panels.generation}>

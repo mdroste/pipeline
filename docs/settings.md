@@ -29,7 +29,9 @@ Most settings save as soon as you change them. API keys need **Save**,
 **Cancel** discards an unsaved key, and **Remove** deletes a saved one. Your
 background in **About you** needs **Save background**. A status
 note appears beside each setting you change. If you leave a section with unsaved
-edits, Pipeline asks first.
+edits, Pipeline asks first. Saving a preference leaves changes to other
+settings in another window intact. If the local server address has changed,
+reopen Settings and check the address before saving its key.
 
 Review defaults apply to reviews you start afterward. Use **New review →
 Advanced** to opt into saved stage and workflow model choices. A running review
@@ -339,7 +341,10 @@ computers.
 
 If you move or rename your Dropbox folder, choose **Reconnect folder…** and
 select its new location. Pipeline accepts the folder only if it holds this
-computer's sync library; switching to a different library is not supported.
+computer's sync library. If two computers upgraded the same library before
+Dropbox finished syncing, they may disagree about its identity. Once Dropbox
+has caught up, choose **Reconnect folder…**. Pipeline checks for shared
+history. Choose **Reconnect my library** only if you recognize the folder.
 
 Research backups omit the sync connection and device identity. After restoring
 a backup, set up sync again and review any differences.
@@ -403,7 +408,7 @@ about once a day while it stays open. When one is available, a banner offers:
 
 When the download finishes, choose **Restart now** to install the update. Pipeline
 warns you first if restarting would discard unsaved changes or stop a running
-review, conversation, or automation. Choose **Later** to keep working, and
+review, conversation, automation, or local job. Choose **Later** to keep working, and
 Pipeline offers the update again the next time it starts.
 
 On macOS, your computer may ask for an administrator password if your account

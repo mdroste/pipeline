@@ -16,7 +16,15 @@
 use super::history::message_page_query;
 use super::*;
 use crate::workbench::transcript_text::transcript_text;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+fn check_cancelled(cancelled: &AtomicBool) -> WorkbenchResult<()> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(WorkbenchError::invalid("Message search stopped"));
+    }
+    Ok(())
+}
 
 const DEFAULT_HITS: usize = 20;
 const MAX_HITS: usize = 50;
@@ -159,6 +167,7 @@ struct Scan<'a> {
     newest: rusqlite::Statement<'a>,
     older: rusqlite::Statement<'a>,
     needle: &'a str,
+    cancelled: &'a AtomicBool,
     limit: usize,
     budget: usize,
     deadline: Instant,
@@ -178,6 +187,7 @@ impl Scan<'_> {
     ) -> WorkbenchResult<Stop> {
         let mut position = start;
         loop {
+            check_cancelled(self.cancelled)?;
             let statement = if position.is_some() {
                 &mut self.older
             } else {
@@ -193,6 +203,7 @@ impl Scan<'_> {
                 .map_err(search_error)?;
             let mut read = 0;
             while let Some(row) = rows.next().map_err(search_error)? {
+                check_cancelled(self.cancelled)?;
                 read += 1;
                 let item = TranscriptCursor {
                     id: row.get(0).map_err(search_error)?,
@@ -315,6 +326,25 @@ impl Store {
         request: &MessageSearchRequest,
         budget: ScanBudget,
     ) -> WorkbenchResult<MessageSearchPage> {
+        self.scan_messages(request, budget, &AtomicBool::new(false))
+    }
+
+    pub(crate) fn search_messages_until(
+        &self,
+        request: &MessageSearchRequest,
+        cancelled: &AtomicBool,
+    ) -> WorkbenchResult<MessageSearchPage> {
+        self.scan_messages(request, ScanBudget::default(), cancelled)
+    }
+
+    fn scan_messages(
+        &self,
+        request: &MessageSearchRequest,
+        budget: ScanBudget,
+        cancelled: &AtomicBool,
+    ) -> WorkbenchResult<MessageSearchPage> {
+        let deadline = Instant::now() + budget.time;
+        check_cancelled(cancelled)?;
         let phrase = request.query.trim();
         if phrase.chars().count() < 2 || phrase.len() > MAX_QUERY_BYTES {
             return Err(WorkbenchError::invalid(
@@ -374,6 +404,7 @@ impl Store {
                 )
                 .map_err(search_error)?;
             for row in rows {
+                check_cancelled(cancelled)?;
                 conversations.push((row.map_err(search_error)?, None));
             }
         }
@@ -387,7 +418,8 @@ impl Store {
             needle: &needle,
             limit: request.limit.unwrap_or(DEFAULT_HITS).clamp(1, MAX_HITS),
             budget: budget.bytes,
-            deadline: Instant::now() + budget.time,
+            deadline,
+            cancelled,
             spent: 0,
             messages: 0,
             hits: Vec::new(),

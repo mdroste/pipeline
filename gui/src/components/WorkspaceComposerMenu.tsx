@@ -1,4 +1,4 @@
-import AttachProjectPicker from "./AttachProjectPicker";
+import { preloadable } from "../lib/preloadable";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import IconButton from "../ui/IconButton";
 import Popover from "../ui/Popover";
@@ -11,6 +11,8 @@ import type {
   SessionSnapshot,
 } from "../lib/workbench/sessionTypes";
 
+const picker = preloadable(() => import("./AttachProjectPicker"));
+const AttachProjectPicker = picker.Component;
 const WorkspaceAttachmentsPanel = lazy(
   () => import("./WorkspaceAttachmentsPanel"),
 );
@@ -52,6 +54,10 @@ export default function WorkspaceComposerMenu({
   useEffect(() => {
     if (resumeView) setView(resumeView);
   }, [resumeView]);
+  useEffect(() => {
+    if (view === "menu" && !snapshot?.session.workspaceId)
+      void picker.preload();
+  }, [view, snapshot?.session.workspaceId]);
   const [busy, setBusy] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -174,15 +180,19 @@ export default function WorkspaceComposerMenu({
                     {pendingFiles.length === 1 ? "file" : "files"} ready to add.
                   </p>
                 ) : null}
-                <AttachProjectPicker
-                  onMove={(id) => onMoveToProject(id, panel)}
-                  onCreated={onProjectCreated}
-                  moveError={moveError}
-                  onBusy={(value) => {
-                    setBusy(value);
-                    onBusy(value);
-                  }}
-                />
+                <Suspense
+                  fallback={<Skeleton label="Loading projects" lines={3} />}
+                >
+                  <AttachProjectPicker
+                    onMove={(id) => onMoveToProject(id, panel)}
+                    onCreated={onProjectCreated}
+                    moveError={moveError}
+                    onBusy={(value) => {
+                      setBusy(value);
+                      onBusy(value);
+                    }}
+                  />
+                </Suspense>
               </div>
             )}
           </>

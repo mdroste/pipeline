@@ -87,7 +87,7 @@ pub(crate) fn openai_stop_error(
 }
 
 /// The first choice's `message.refusal`, which the shared response record does
-/// not keep. Read only for a final answer, so tool rounds pay nothing extra.
+/// not keep. Check every round before accepting output or dispatching tools.
 pub(crate) fn openai_refusal(bytes: &[u8]) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Message {
@@ -167,7 +167,7 @@ pub async fn anthropic_tool_loop(
         };
         let (resp, receipt) = send_with_status_retry(
             app,
-            "Anthropic",
+            ApiProvider::Anthropic,
             label,
             request_builder,
             pass_key.as_deref(),
@@ -196,12 +196,15 @@ pub async fn anthropic_tool_loop(
         let body: AnthropicResponse = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Failed to parse Anthropic response: {e}"))?;
 
-        if let Some(u) = &body.usage {
-            let uncached = u.input_tokens.unwrap_or(0);
+        // An incomplete provider receipt leaves the reservation in force.
+        if let Some((u, uncached, out)) = body
+            .usage
+            .as_ref()
+            .and_then(|u| Some((u, u.input_tokens?, u.output_tokens?)))
+        {
             let cached = u.cache_read_input_tokens.unwrap_or(0);
             let cache_write = u.cache_creation_input_tokens.unwrap_or(0);
             let inp = uncached.saturating_add(cached).saturating_add(cache_write);
-            let out = u.output_tokens.unwrap_or(0);
             let web_searches = anthropic_hosted_search_count(u);
             receipt.settle(&request.model, inp, out, cached, cache_write);
             usage.add(inp, out, cached, cache_write);
@@ -332,8 +335,8 @@ pub async fn anthropic_tool_loop(
 ///
 /// `base_url` is the API root without the `/chat/completions` suffix
 /// (e.g. "https://api.openai.com/v1", "http://localhost:11434/v1").
-/// `provider` names the endpoint in log/error messages.
-/// When `drop_tools_on_400` is set (local servers), a 400 response to a
+/// The provider determines the rate limit and the label in error messages.
+/// For local servers, a 400 response to a
 /// request that declared tools retries once without tools unless web search
 /// was requested. Search must never be silently disabled by that fallback.
 #[allow(clippy::too_many_arguments)]
@@ -342,11 +345,10 @@ pub async fn openai_tool_loop(
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
-    provider: &str,
+    identity: ApiProvider,
     mut request: OpenAIRequest,
     clock: StepClock,
     label: &str,
-    drop_tools_on_400: bool,
     accept_output_cap: bool,
     access: &ToolAccess,
 ) -> Result<(String, Usage), String> {
@@ -356,6 +358,7 @@ pub async fn openai_tool_loop(
     };
     let mut tool_budget = ToolBudget::default();
     let mut web_budget = web::Budget::default();
+    let provider = super::retry::provider_label(identity);
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
     let mut tools_retry_used = false;
     let mut effort_retry_used = false;
@@ -384,11 +387,11 @@ pub async fn openai_tool_loop(
         } else {
             req.json(&request)
         };
-        req = authorize(ApiProvider::OpenAi, req, api_key);
+        req = authorize(identity, req, api_key);
         let pass_key = crate::pipeline::logging::current_pass();
         let (resp, receipt) = send_with_status_retry(
             app,
-            provider,
+            identity,
             label,
             req,
             pass_key.as_deref(),
@@ -421,7 +424,7 @@ pub async fn openai_tool_loop(
                 effort_retry_used = true;
                 continue;
             }
-            if drop_tools_on_400
+            if identity == ApiProvider::Local
                 && !tools_retry_used
                 && status.as_u16() == 400
                 && !request.tools.is_empty()
@@ -445,9 +448,11 @@ pub async fn openai_tool_loop(
         let body: OpenAIResponse = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Failed to parse {provider} response: {e}"))?;
 
-        if let Some(u) = &body.usage {
-            let inp = u.prompt_tokens.unwrap_or(0);
-            let out = u.completion_tokens.unwrap_or(0);
+        if let Some((u, inp, out)) = body
+            .usage
+            .as_ref()
+            .and_then(|u| Some((u, u.prompt_tokens?, u.completion_tokens?)))
+        {
             let cached = u
                 .prompt_tokens_details
                 .as_ref()
@@ -475,6 +480,15 @@ pub async fn openai_tool_loop(
             .first()
             .ok_or_else(|| format!("{provider} returned no choices"))?;
 
+        if let Some(error) = openai_stop_error(
+            choice.finish_reason.as_deref(),
+            openai_refusal(&bytes).as_deref(),
+            accept_output_cap && choice.message.tool_calls.as_ref().is_none_or(Vec::is_empty),
+            provider,
+            label,
+        ) {
+            return Err(error);
+        }
         if let Some(tool_calls) = &choice.message.tool_calls {
             if !tool_calls.is_empty() {
                 if finalizing {
@@ -569,15 +583,6 @@ pub async fn openai_tool_loop(
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        if let Some(error) = openai_stop_error(
-            choice.finish_reason.as_deref(),
-            openai_refusal(&bytes).as_deref(),
-            accept_output_cap,
-            provider,
-            label,
-        ) {
-            return Err(error);
-        }
         return Ok((text, usage.usage.clone()));
     }
 }
@@ -641,7 +646,7 @@ pub async fn google_tool_loop(
             .json(&request);
         let (resp, receipt) = send_with_status_retry(
             app,
-            "Google",
+            ApiProvider::Google,
             label,
             request_builder,
             pass_key.as_deref(),
@@ -679,17 +684,15 @@ pub async fn google_tool_loop(
         }
 
         // Google returns usageMetadata at the top level
-        if let Some(um) = body.usage_metadata.as_ref() {
-            let prompt = um
-                .get("promptTokenCount")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
+        if let Some((um, prompt, candidates)) = body.usage_metadata.as_ref().and_then(|u| {
+            Some((
+                u,
+                u["promptTokenCount"].as_u64()?,
+                u["candidatesTokenCount"].as_u64()?,
+            ))
+        }) {
             let tool_prompt = um
                 .get("toolUsePromptTokenCount")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            let candidates = um
-                .get("candidatesTokenCount")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0);
             let thoughts = um
@@ -741,6 +744,16 @@ pub async fn google_tool_loop(
                     .map_err(|error| format!("Failed to parse Google function call: {error}"))
             })
             .collect::<Result<_, _>>()?;
+
+        if google_stop_fails(
+            candidate.finish_reason.as_deref(),
+            accept_output_cap && function_calls.is_empty(),
+        ) {
+            return Err(format!(
+                "Google did not complete {label} (finish reason: {})",
+                candidate.finish_reason.as_deref().unwrap_or("unknown")
+            ));
+        }
 
         if !function_calls.is_empty() {
             if finalizing {
@@ -812,13 +825,6 @@ pub async fn google_tool_loop(
             .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
             .collect::<Vec<_>>()
             .join("");
-
-        if google_stop_fails(candidate.finish_reason.as_deref(), accept_output_cap) {
-            return Err(format!(
-                "Google did not complete {label} (finish reason: {})",
-                candidate.finish_reason.as_deref().unwrap_or("unknown")
-            ));
-        }
 
         return Ok((text, usage.usage.clone()));
     }

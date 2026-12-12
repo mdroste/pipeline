@@ -242,7 +242,7 @@ fn fmt_reported_activity(
 /// A per-step run summary table (time, model, tokens, estimated cost), or None
 /// when there is nothing worth showing (e.g. a legacy report with no metrics).
 pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -> Option<String> {
-    let outputs = report.all_outputs();
+    let outputs = report.outputs();
     let has_metrics = outputs.iter().any(|o| {
         o.duration_secs > 0
             || o.input_tokens > 0
@@ -268,7 +268,7 @@ pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -
     let mut any_api_estimate = false;
 
     let mut rows = String::new();
-    for o in &outputs {
+    for o in outputs.iter() {
         total_in += o.input_tokens;
         total_out += o.output_tokens;
         total_cached += o.cached_input_tokens;
@@ -432,7 +432,7 @@ pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -
          terminally failed work that has no saved per-model row._\n\n",
     );
     let mut provenance = Vec::new();
-    for output in &outputs {
+    for output in outputs.iter() {
         if output.calls.is_empty() {
             if !output.model_source.is_empty() {
                 provenance.push(format!(

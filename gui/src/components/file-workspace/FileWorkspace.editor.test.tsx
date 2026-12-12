@@ -145,3 +145,83 @@ it("keeps no draft of a file that can't be edited", async () => {
   await settle();
   expect(view.state.sliceDoc()).toBe("xfirst part second part");
 });
+
+it("follows a draft equation from the second pane and returns to the original selection", async () => {
+  const id = "split-reference-test";
+  const files: Record<string, string> = {
+    "main.tex": "\\input{appendix}\n",
+    "appendix.tex": "A proof.\r\nSee \\eqref{eq:euler}.",
+  };
+  localStorage.setItem(
+    `pipeline.files.layout.${id}`,
+    JSON.stringify({
+      groups: Object.keys(files).map((path) => ({
+        tabs: [path],
+        active: { path },
+      })),
+      focus: 1,
+      direction: "horizontal",
+    }),
+  );
+  const read = vi.fn(async (path: string) => ({
+    ...large,
+    path,
+    text: files[path],
+    editable: true,
+    truncated: false,
+    streamToken: null,
+  }));
+  render(<FileWorkspace adapter={{ id, read }} paths={Object.keys(files)} />);
+  const main = await screen.findByRole("textbox", {
+    name: "Source editor: main.tex",
+  });
+  const appendix = await screen.findByRole("textbox", {
+    name: "Source editor: appendix.tex",
+  });
+  const left = EditorView.findFromDOM(main)!;
+  const right = EditorView.findFromDOM(appendix)!;
+  act(() =>
+    left.dispatch({
+      changes: {
+        from: left.state.doc.length,
+        insert: "\\begin{equation}\n42\\label{eq:euler}\n\\end{equation}",
+      },
+    }),
+  );
+  const anchor = right.state.doc.toString().indexOf("euler");
+  act(() =>
+    right.dispatch({ selection: { anchor: anchor + 2, head: anchor } }),
+  );
+  right.scrollDOM.scrollTop = 24;
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Preview reference" })[1],
+  );
+  const target = await screen.findByRole("button", {
+    name: /main.tex:3 · Unsaved draft/,
+  });
+  expect(
+    screen.getByRole("region", { name: "Reference preview" }),
+  ).toHaveTextContent("42");
+  fireEvent.click(target);
+  await settle();
+  const editors = screen.getAllByRole("textbox", {
+    name: "Source editor: main.tex",
+  });
+  expect(editors).toHaveLength(2);
+  const dest = EditorView.findFromDOM(editors[1])!;
+  const selection = dest.state.selection.main;
+  expect(dest.state.sliceDoc(selection.from, selection.to)).toBe("eq:euler");
+  fireEvent.keyDown(editors[1], { key: "F12", shiftKey: true });
+  expect(await screen.findByText("eq:euler · 1 use found")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  const returned = EditorView.findFromDOM(
+    await screen.findByRole("textbox", { name: "Source editor: appendix.tex" }),
+  )!;
+  expect(returned.state.selection.main).toMatchObject({
+    anchor: anchor + 2,
+    head: anchor,
+  });
+  expect(returned.scrollDOM.scrollTop).toBe(24);
+  expect(left.state.sliceDoc()).toContain("42");
+  expect(read).toHaveBeenCalledTimes(2);
+});

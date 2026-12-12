@@ -116,6 +116,34 @@ pub(crate) fn body(
     body
 }
 
+pub(crate) fn encoded(value: &Value) -> usize {
+    #[derive(Default)]
+    struct Size(usize);
+    impl std::io::Write for Size {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut sink = Size::default();
+    serde_json::to_writer(&mut sink, value).expect("JSON values can be counted without I/O");
+    sink.0
+}
+
+#[test]
+fn counting_matches_the_encoded_request() {
+    for value in [
+        json!(null),
+        json!(["é", "\n\t\"", "😄", null, 123.45, true]),
+        json!({"name":"a".repeat(500000)}),
+    ] {
+        assert_eq!(encoded(&value), value.to_string().len());
+    }
+}
+
 /// Replaces the turn's oldest tool images with a note until the request fits, so
 /// a turn that reads many pages keeps its newest ones and goes on. The changes
 /// stay in `messages`, so later requests of the turn send the same history.
@@ -133,7 +161,6 @@ pub(crate) fn make_room(
     messages: &mut [Value],
     specs: &[Value],
 ) {
-    let encoded = |value: &Value| value.to_string().len();
     let fixed = encoded(&body(connection, instructions, &[], specs));
     // Streaming adds a few fields to the body just before it is sent.
     let budget = MAX_BODY.saturating_sub(fixed + 128);
@@ -225,7 +252,7 @@ fn leave_out_image(provider: Provider, message: &mut Value) -> Option<usize> {
         let Some(index) = parts.iter().position(|p| is_tool_image(provider, p)) else {
             continue;
         };
-        let size = parts[index].to_string().len();
+        let size = encoded(&parts[index]);
         if provider == Provider::Google {
             // Beside a function response, Gemini is only known to take media,
             // so the note goes in the response this image belongs to.
@@ -279,29 +306,81 @@ pub(crate) async fn request(
     connection: &Connection,
     body: &Value,
 ) -> Result<Value, String> {
-    exchange(client, connection, body, None).await
+    exchange(client, connection, &mut body.clone(), None).await
+}
+
+/// Stream fields belong to this exchange alone. Restore the retry body
+/// before yielding, even on an encoding error. Only the two extension
+/// fields move. The history and any images stay in place.
+fn request_bytes(body: &mut Value, provider: Provider, stream: bool) -> Result<Vec<u8>, String> {
+    if !stream || provider == Provider::Google {
+        return serde_json::to_vec(body).map_err(|e| e.to_string());
+    }
+    let map = body
+        .as_object_mut()
+        .ok_or("Expected a model request object")?;
+    let original = map.insert("stream".into(), json!(true));
+    let options = (provider == Provider::OpenAi)
+        .then(|| map.insert("stream_options".into(), json!({"include_usage":true})));
+    let encoded = serde_json::to_vec(&map).map_err(|e| e.to_string());
+    let mut restore = |key: &str, old: Option<Value>| {
+        if let Some(value) = old {
+            map.insert(key.into(), value);
+        } else {
+            map.remove(key);
+        }
+    };
+    if let Some(old) = options {
+        restore("stream_options", old);
+    }
+    restore("stream", original);
+    encoded
+}
+
+#[test]
+fn stream_encoding_keeps_exact_bytes_and_the_retry_body() {
+    for provider in [
+        Provider::OpenAi,
+        Provider::Google,
+        Provider::Anthropic,
+        Provider::Local,
+    ] {
+        for mut body in [
+            json!({"messages":["Δ","\n"]}),
+            json!({"stream":false,"stream_options":{"extra":true}}),
+        ] {
+            let before = body.clone();
+            let mut expected = before.clone();
+            if provider != Provider::Google {
+                expected["stream"] = json!(true);
+            }
+            if provider == Provider::OpenAi {
+                expected["stream_options"] = json!({"include_usage":true});
+            }
+            assert_eq!(
+                request_bytes(&mut body, provider, true).unwrap(),
+                serde_json::to_vec(&expected).unwrap()
+            );
+            assert_eq!(
+                serde_json::to_vec(&body).unwrap(),
+                serde_json::to_vec(&before).unwrap()
+            );
+        }
+    }
 }
 
 pub(crate) async fn exchange(
     client: &reqwest::Client,
     connection: &Connection,
-    body: &Value,
+    body: &mut Value,
     mut emit: Option<&mut (dyn FnMut(&str) + Send + '_)>,
 ) -> Result<Value, String> {
-    let mut body = body.clone();
     let mut endpoint = connection.endpoint.clone();
-    if emit.is_some() {
-        if connection.provider == Provider::Google {
-            endpoint = endpoint.replace(":generateContent", ":streamGenerateContent");
-            endpoint.push_str("?alt=sse");
-        } else {
-            body["stream"] = json!(true);
-            if connection.provider == Provider::OpenAi {
-                body["stream_options"] = json!({"include_usage":true});
-            }
-        }
+    if emit.is_some() && connection.provider == Provider::Google {
+        endpoint = endpoint.replace(":generateContent", ":streamGenerateContent");
+        endpoint.push_str("?alt=sse");
     }
-    let bytes = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
+    let bytes = request_bytes(body, connection.provider, emit.is_some())?;
     if bytes.len() > MAX_BODY {
         return Err("Conversation exceeds the 8 MB request limit. Start a new conversation or use less context.".into());
     }
@@ -520,7 +599,7 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
                 || c.name.is_empty()
                 || c.name.len() > 200
                 || !c.arguments.is_object()
-                || c.arguments.to_string().len() > 256 * 1024
+                || encoded(&c.arguments) > 256 * 1024
         })
     {
         return Err("Invalid or oversized tool calls".into());

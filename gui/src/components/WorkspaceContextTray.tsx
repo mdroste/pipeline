@@ -185,6 +185,18 @@ export default function WorkspaceContextTray({
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const [row, rowWidth] = useContainerWidth<HTMLDivElement>();
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const pane = row.current?.closest(".workspace-assistant");
+    if (!pane || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setCompact(height < 460 || (width < 460 && height < 700));
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [row]);
   const scope = useRef(0);
   const saving = useRef(false);
   useEffect(() => {
@@ -321,7 +333,7 @@ export default function WorkspaceContextTray({
   }, [ready, pending, add]);
 
   // Show every source when all fit; otherwise leave room for "+N more".
-  const fits = visibleFor(rowWidth);
+  const fits = compact ? 0 : visibleFor(rowWidth);
   const visible =
     selection.items.length <= fits ? selection.items.length : fits;
   const hidden = selection.items.length - visible;
@@ -359,8 +371,11 @@ export default function WorkspaceContextTray({
       role="group"
       aria-label="Selected sources"
       className="workspace-source-row"
+      data-compact={compact || undefined}
     >
-      <span className="workspace-source-heading">Selected sources</span>
+      {!compact && (
+        <span className="workspace-source-heading">Selected sources</span>
+      )}
       {selection.items.slice(0, visible).map(chip)}
       {hidden > 0 && (
         <>
@@ -372,7 +387,9 @@ export default function WorkspaceContextTray({
             onClick={() => setMoreOpen((value) => !value)}
             className="workspace-source-more"
           >
-            +{hidden} more
+            {compact
+              ? `${hidden} ${hidden === 1 ? "source" : "sources"}`
+              : `+${hidden} more`}
           </button>
           <Popover
             open={moreOpen}

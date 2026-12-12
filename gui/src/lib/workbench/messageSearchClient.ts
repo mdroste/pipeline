@@ -43,9 +43,18 @@ export const messageSearchClient = {
     workspaceId: string | null,
     cursor: MessageSearchCursor | null,
     limit = 20,
+    signal?: AbortSignal,
   ) {
+    const requestId = signal ? crypto.randomUUID() : undefined;
+    const cancel = () => {
+      void invoke("workbench_cancel_message_search", { requestId }).catch(
+        () => {},
+      );
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     return invoke<MessageSearchPage>("workbench_message_search", {
+      requestId,
       request: { query, workspaceId, cursor, limit },
-    });
+    }).finally(() => signal?.removeEventListener("abort", cancel));
   },
 };

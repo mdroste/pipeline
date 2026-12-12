@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn a_partial_plan_keeps_required_and_optional_captures_for_the_next_attempt() {
+    let root = tempfile::tempdir().unwrap();
+    let mut writer = crate::runs::RunWriter::create_in(root.path(), "parent").unwrap();
+    let dir = writer.dir().to_owned();
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    for (key, text, required) in [
+        ("appendix", "Appendix A", true),
+        ("code", "Script B", false),
+    ] {
+        config
+            .extraction
+            .extra_inputs
+            .push(crate::pipeline_config::InputSlot {
+                key: key.to_string(),
+                required,
+                ..Default::default()
+            });
+        let rel = format!("context/inputs/{key}.txt");
+        writer.add_text(&rel, key, "context", text).unwrap();
+        writer.record_extra_input(key, &rel).unwrap();
+    }
+    // A limit before execution leaves the caller's completion map empty.
+    let parent = writer
+        .finish(crate::runs::RunFinishMeta {
+            status: "partial".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(parent.extra_inputs.len(), 2);
+    let input_dir = tempfile::tempdir().unwrap();
+    let mut child = Some(crate::runs::RunWriter::create_in(root.path(), "child").unwrap());
+    config.extraction.extra_inputs.reverse();
+    let restored = restore_named_inputs(&dir, &parent, &config, &input_dir, &mut child).unwrap();
+    for (index, (key, text)) in [("code", "Script B"), ("appendix", "Appendix A")]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(restored.planning_inputs[index].key, key);
+        assert_eq!(restored.planning_inputs[index].text, text);
+        assert_eq!(
+            std::fs::read_to_string(&restored.resolved_inputs[key]).unwrap(),
+            text
+        );
+        let copy = child
+            .as_ref()
+            .unwrap()
+            .dir()
+            .join(&restored.persisted_inputs[key]);
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
+    }
+}
+
+#[test]
 fn missing_captured_named_input_preserves_required_and_optional_admission() {
     let directory = tempfile::tempdir().unwrap();
     let parent: crate::runs::RunManifest = serde_json::from_value(serde_json::json!({
@@ -32,15 +85,7 @@ fn missing_captured_named_input_preserves_required_and_optional_admission() {
         ..Default::default()
     }];
     let mut writer = None;
-    let result = restore_named_inputs(
-        "old-parent",
-        directory.path(),
-        &parent,
-        &config,
-        &config,
-        &directory,
-        &mut writer,
-    );
+    let result = restore_named_inputs(directory.path(), &parent, &config, &directory, &mut writer);
     match result {
         Err(error) => assert_eq!(
             error,
@@ -49,16 +94,8 @@ fn missing_captured_named_input_preserves_required_and_optional_admission() {
         Ok(_) => panic!("missing required captured input must fail"),
     }
     config.extraction.extra_inputs[0].required = false;
-    let restored = restore_named_inputs(
-        "old-parent",
-        directory.path(),
-        &parent,
-        &config,
-        &config,
-        &directory,
-        &mut writer,
-    )
-    .unwrap();
+    let restored =
+        restore_named_inputs(directory.path(), &parent, &config, &directory, &mut writer).unwrap();
     assert!(restored.runtime_extra_sources.is_empty());
     assert!(restored.resolved_inputs.is_empty());
     assert!(restored.persisted_inputs.is_empty());

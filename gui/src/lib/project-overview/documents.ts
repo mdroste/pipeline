@@ -2,6 +2,42 @@ import { documentTypeLabel } from "../documentTypes";
 import type { OverviewBlock } from "./types";
 import type { ProjectHome } from "../projectClient";
 import { block, overviewDay } from "./presentation";
+import { currentManuscript } from "./manuscript";
+import { documentSourcePath } from "./documentSource";
+import type { PaperWithRevision } from "../workbench/researchTypes";
+
+/** Resolve only visible documents. Reuse the inventory and the result when
+ * moving a document between the heading, recent work and the shelf. */
+export function workingSourceResolver(data: ProjectHome, root?: string | null) {
+  const resolved = new Map<PaperWithRevision, string | null>();
+  let paths: string[] | undefined;
+  return (item: PaperWithRevision) => {
+    if (!resolved.has(item)) {
+      const path =
+        data.settings.body.outputSources?.[item.paper.id] ??
+        documentSourcePath(
+          item,
+          root,
+          (paths ??= data.inventory?.body.files.map((file) => file.path) ?? []),
+        );
+      resolved.set(item, path);
+    }
+    return resolved.get(item) ?? null;
+  };
+}
+
+/** All layouts share one ordering and exclude superseded or archived cards. */
+export function workingDocuments(data: ProjectHome) {
+  const primary = currentManuscript(data).paper?.paper.id;
+  return data.papers
+    .filter((item) => item.revision && !item.paper.archived)
+    .sort(
+      (a, b) =>
+        Number(b.paper.id === primary) - Number(a.paper.id === primary) ||
+        Number(Boolean(b.paper.pinned)) - Number(Boolean(a.paper.pinned)) ||
+        b.paper.updatedAt.localeCompare(a.paper.updatedAt),
+    );
+}
 
 /** Documents in this project: every imported paper with its role, once there is more than one. */
 export function documentsBlock(data: ProjectHome): OverviewBlock | null {

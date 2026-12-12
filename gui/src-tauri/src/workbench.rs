@@ -27,6 +27,8 @@ pub(crate) mod tasks;
 pub mod titles;
 mod transcript_text;
 mod turn_loop;
+#[cfg(target_os = "macos")]
+pub(crate) mod voice;
 pub(crate) mod web;
 
 pub mod acquisition;

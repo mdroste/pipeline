@@ -161,7 +161,15 @@ fn submitted_turn(
     session: &str,
     operation: &str,
 ) -> WorkbenchResult<Option<SubmittedTurn>> {
-    store.connection()?.query_row("SELECT t.id,t.state,b.provider_thread_id,t.provider_turn_id,t.error_json FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE b.session_id=?1 AND t.client_submission_id=?2 ORDER BY b.incarnation DESC LIMIT 1",params![session,operation],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(error)
+    let c = store.pooled_connection()?;
+    submitted_turn_on(&c, session, operation)
+}
+fn submitted_turn_on(
+    c: &rusqlite::Connection,
+    session: &str,
+    operation: &str,
+) -> WorkbenchResult<Option<SubmittedTurn>> {
+    c.query_row("SELECT t.id,t.state,b.provider_thread_id,t.provider_turn_id,t.error_json FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE b.session_id=?1 AND t.client_submission_id=?2 ORDER BY b.incarnation DESC LIMIT 1",params![session,operation],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(error)
 }
 fn ended(state: &str) -> bool {
     matches!(
@@ -219,12 +227,35 @@ pub fn own_newest_turn(
     }))
 }
 pub fn outcome(store: &Store, session: &str, operation: &str) -> WorkbenchResult<Option<Value>> {
-    let c = store.connection()?;
-    let Some((id, state, thread, turn, failure)) = submitted_turn(store, session, operation)?
+    read_outcome(store, session, operation, false)
+}
+
+/// Pollers only need the reply after the turn has ended.
+pub fn terminal_outcome(
+    store: &Store,
+    session: &str,
+    operation: &str,
+) -> WorkbenchResult<Option<Value>> {
+    read_outcome(store, session, operation, true)
+}
+fn read_outcome(
+    store: &Store,
+    session: &str,
+    operation: &str,
+    terminal_only: bool,
+) -> WorkbenchResult<Option<Value>> {
+    let mut c = store.pooled_connection()?;
+    let tx = c.transaction().map_err(error)?;
+    let Some((id, state, thread, turn, failure)) = submitted_turn_on(&tx, session, operation)?
     else {
         return Ok(None);
     };
-    let (items, older) = reply_items(&c, &id)?;
+    if terminal_only && !ended(&state) {
+        return Ok(None);
+    }
+    let (items, older) = reply_items(&tx, &id)?;
+    tx.commit().map_err(error)?;
+    drop(c);
     let reply = turn_text(items)?;
     let answer = reply.final_text.as_deref().unwrap_or(&reply.text);
     let state = canonical_state(&state);

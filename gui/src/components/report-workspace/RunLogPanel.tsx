@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import IconButton from "../../ui/IconButton";
 import SegmentedControl from "../../ui/SegmentedControl";
@@ -239,7 +238,7 @@ export default function RunLogPanel({
   }, []);
   const reveal = () => {
     if (!runId) return;
-    invoke("reveal_run_artifact", { runId, relPath: RUN_LOG_PATH }).then(
+    artifactClient.reveal(runId, RUN_LOG_PATH).then(
       () => setProblem(null),
       (error) => setProblem(`Couldn't show the log file. ${String(error)}`),
     );

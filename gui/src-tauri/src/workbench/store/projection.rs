@@ -35,9 +35,11 @@ fn ensure_projected_turn(
     provider_turn_id: &str,
     timestamp: &str,
 ) -> WorkbenchResult<String> {
+    // Preserve the old submission-key order on duplicate provider IDs.
+    // Unary + prevents choosing the submission index just to avoid sorting.
     if let Some(id) = connection
         .query_row(
-            "SELECT id FROM turns WHERE binding_id = ?1 AND provider_turn_id = ?2",
+            "SELECT id FROM turns WHERE binding_id = ?1 AND provider_turn_id = ?2 ORDER BY +client_submission_id LIMIT 1",
             params![binding_id, provider_turn_id],
             |row| row.get(0),
         )
@@ -48,9 +50,25 @@ fn ensure_projected_turn(
     }
     let id = new_id("turn")?;
     let provisional_submission_id = format!("provider:{provider_turn_id}");
+    // Reconnecting gives the thread a new binding. The same native turn
+    // still belongs to its original submission and immutable snapshots.
+    // An unrelated thread can reuse a turn id, even in the same session.
     connection
         .execute(
-            "INSERT INTO turns (id, binding_id, client_submission_id, provider_turn_id, state, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'inProgress', ?5, ?5)",
+            "INSERT INTO turns (id, binding_id, client_submission_id, provider_turn_id,
+                                instruction_snapshot_id, config_snapshot_id, context_snapshot_id,
+                                state, created_at, updated_at)
+             SELECT ?1, ?2, COALESCE(prior.client_submission_id, ?3), ?4,
+                    prior.instruction_snapshot_id, prior.config_snapshot_id, prior.context_snapshot_id,
+                    'inProgress', ?5, ?5
+             FROM session_bindings current
+             LEFT JOIN turns prior ON prior.id = (
+                SELECT t.id FROM session_bindings b JOIN turns t ON t.binding_id = b.id
+                WHERE b.session_id = current.session_id
+                  AND b.provider_thread_id = current.provider_thread_id
+                  AND b.incarnation < current.incarnation AND t.provider_turn_id = ?4
+                ORDER BY b.incarnation DESC, +t.client_submission_id LIMIT 1)
+             WHERE current.id = ?2",
             params![id, binding_id, provisional_submission_id, provider_turn_id, timestamp],
         )
         .map_err(|error| map_constraint("Failed to create projected turn", error))?;

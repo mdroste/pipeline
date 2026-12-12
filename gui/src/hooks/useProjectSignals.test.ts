@@ -70,6 +70,10 @@ it("loads all four linked collections and reports a failed subset without claimi
     expect(result.current.signals.sources?.reviews?.state).toBe("ready"),
   );
   expect(result.current.signals.ledgers).toHaveLength(3);
+  expect(invoke).toHaveBeenCalledWith("sync_project_issue_ledger", {
+    projectId: "one",
+    overview: true,
+  });
   expect(result.current.signals.sources?.reviews).toMatchObject({
     complete: false,
     error: expect.stringContaining("3 of 4"),
@@ -85,6 +89,10 @@ it("loads all four linked collections and reports a failed subset without claimi
     expect(result.current.signals.sources?.reviews?.state).toBe("error"),
   );
   expect(result.current.signals.ledgers).toHaveLength(3);
+  expect(invoke).toHaveBeenCalledWith("sync_project_issue_ledger", {
+    projectId: "one",
+    overview: true,
+  });
   expect(result.current.signals.sources?.reviews?.fetchedAt).toBeTruthy();
 });
 

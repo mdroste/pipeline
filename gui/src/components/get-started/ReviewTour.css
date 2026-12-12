@@ -180,11 +180,25 @@
   outline: 2px solid var(--ui-running);
   outline-offset: 3px;
 }
-.review-tutorial-coach.is-complete {
-  width: min(320px, calc(100vw - 32px));
+/* Free exploration has no spotlight. Reserve space for the exit controls
+   so the last finding and the end of the report remain interactive. */
+.review-tutorial:has(> .review-tutorial-completion) {
+  display: flex;
+  flex-direction: column;
 }
-.review-tutorial-coach.is-complete h2 {
-  margin-top: 0.75rem;
+.review-tutorial:has(> .review-tutorial-completion) > .review-tutorial-screen {
+  flex: 1;
+  min-height: 0;
+}
+.review-tutorial-completion {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-page-gutter);
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-surface);
 }
 @keyframes tutorial-fade {
   from {

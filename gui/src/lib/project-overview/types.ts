@@ -3,7 +3,7 @@ import type {
   BuildRecord,
   ResponseRecord,
 } from "../studioClient";
-import type { ProjectIssueLedger } from "../reviewCollectionTypes";
+import type { OverviewLedger } from "../reviewCollectionTypes";
 import type { ProjectRecord } from "../projectClient";
 import type { RepositoryStatus } from "../repositoryClient";
 import type { RunSummary } from "../reviewTypes";
@@ -24,7 +24,7 @@ export interface ProjectSignals {
   sources?: Partial<Record<SignalSource, SignalState>>;
   reviewLinks?: import("./projectPaths").ProjectReviewLink[];
   runs: RunSummary[] | null;
-  ledgers: ProjectIssueLedger[] | null;
+  ledgers: OverviewLedger[] | null;
   builds: ProjectRecord<BuildRecord | BuildReceipt>[] | null;
   responses: ProjectRecord<ResponseRecord>[] | null;
   automations: TaskSummary[] | null;

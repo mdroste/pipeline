@@ -90,7 +90,12 @@ impl Times<'_> {
         };
         let mut compared = false;
         let mut from_git = false;
-        for producer in producers {
+        let mut pending = producers.to_vec();
+        let mut visited = HashSet::new();
+        while let Some(producer) = pending.pop() {
+            if !visited.insert(producer) {
+                continue;
+            }
             let Some(script) = self.scripts.get(producer) else {
                 continue;
             };
@@ -103,6 +108,7 @@ impl Times<'_> {
             }
             // Code the script runs is part of it.
             for helper in &script.calls {
+                pending.push(helper.as_str());
                 let state = self
                     .at(helper)
                     .and_then(|time| self.behind("behind_script", helper, time, written));
@@ -337,6 +343,12 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                 if !visited.insert(&script.path) {
                     continue;
                 }
+                pending.extend(
+                    script
+                        .calls
+                        .iter()
+                        .filter_map(|path| times.scripts.get(path.as_str()).copied()),
+                );
                 for input in &script.reads {
                     for &builder in stale.get(input.path.as_str()).into_iter().flatten() {
                         if builder.path == script.path {

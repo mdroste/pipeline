@@ -9,6 +9,8 @@ import type {
 export const artifactClient = {
   open: (args: { runId: string; relPath?: string }) =>
     invoke<void>("open_run_artifact", args),
+  reveal: (runId: string, relPath: string) =>
+    invoke<void>("reveal_run_artifact", { runId, relPath }),
   manifest: (runId: string) =>
     invoke<RunManifest>("get_run_manifest", { runId }),
   read: (runId: string, relPath: string) =>

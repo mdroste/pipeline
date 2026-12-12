@@ -78,6 +78,7 @@ pub fn open_artifact_stream(run_id: &str, rel_path: &str) -> Result<String, Stri
         std::sync::Arc::new(source),
         mime,
         opened.stamp,
+        opened.size,
         crate::file_stream::Presentation::Bytes,
     )
 }

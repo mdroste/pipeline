@@ -53,7 +53,7 @@ pub(super) fn complete_run(
         status: status.clone(),
         duration_secs: elapsed.as_secs(),
         usage: crate::pipeline::logging::run_usage(),
-        step_count: report.all_outputs().len() as u32,
+        step_count: report.output_count() as u32,
         failed_steps: report
             .failed_steps
             .iter()

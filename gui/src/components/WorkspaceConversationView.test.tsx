@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FileNavigationContext } from "./file-workspace/FileNavigation";
 import { useContext, createRef, type ComponentProps } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { preloadTranscript } from "./transcriptPreload";
+import { beforeAll, afterEach, expect, it, vi } from "vitest";
 import WorkspaceConversationView from "./WorkspaceConversationView";
 import { createStreamStore } from "../hooks/workspace/streamStore";
 import type { TranscriptItem } from "../lib/workbench/sessionTypes";
 import { appEvents } from "../lib/appEvents";
+
+beforeAll(preloadTranscript);
 
 const readers = vi.hoisted(() => ({ chat: vi.fn(), inline: vi.fn() }));
 vi.mock("../lib/fileWorkspaceClient", () => ({
@@ -435,7 +438,10 @@ it("does not send the Enter that confirms an input-method candidate", () => {
 });
 
 it("does not parse saved messages again while the researcher types or a response streams", () => {
-  const items = Array.from({ length: 20 }, (_, index) => message(index));
+  const items = Array.from({ length: 20 }, (_, index) => ({
+    ...message(index),
+    payload: { text: `Message **${index}**` },
+  }));
   const streamStore = createStreamStore();
   const props = {
     snapshot,
@@ -444,16 +450,21 @@ it("does not parse saved messages again while the researcher types or a response
     totalItems: 20,
     transcriptEnd: 20,
   };
+  markdown.rendered = [];
   const page = render(view(props));
+  expect(markdown.rendered).toHaveLength(20);
   markdown.rendered = [];
   page.rerender(view({ ...props, draft: "a" }));
   act(() => streamStore.set("Partial"));
+  expect(screen.getByText("Partial")).toBeVisible();
+  expect(markdown.rendered).toEqual([]);
+  act(() => streamStore.set("Partial *answer*"));
   page.rerender(view({ ...props, draft: "ab" }));
   // Only the streaming bubble renders Markdown again.
   expect(
     markdown.rendered.filter((text) => text.startsWith("Message")),
   ).toEqual([]);
-  expect(markdown.rendered).toContain("Partial");
+  expect(markdown.rendered).toContain("Partial *answer*");
   expect(screen.getAllByRole("article")).toHaveLength(21);
 });
 

@@ -2,6 +2,19 @@ use super::*;
 use crate::workbench::store::{CreateWorkspaceRequest, Store};
 use serde_json::json;
 
+// The command is fingerprinted but never run. Keep it independent of the
+// test runner, which another build can replace between preview and start.
+fn unstarted_command(dir: &std::path::Path) -> String {
+    let path = dir.join(format!("unstarted{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&path, b"unstarted test command").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    path.to_string_lossy().into_owned()
+}
+
 #[test]
 fn unstarted_executions_do_not_adopt_or_attribute_existing_outputs() {
     let temp = tempfile::tempdir().unwrap();
@@ -25,10 +38,7 @@ fn unstarted_executions_do_not_adopt_or_attribute_existing_outputs() {
             workspace_id: ws.clone(),
             name: "Never launched".into(),
             adapter: "command".into(),
-            argv: vec![std::env::current_exe()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()],
+            argv: vec![unstarted_command(temp.path())],
             cwd: root.to_string_lossy().into_owned(),
             environment: json!({}),
             inputs: vec![],
@@ -136,10 +146,7 @@ fn queued_run_records_the_authorized_inputs_and_refuses_later_changes() {
             workspace_id: ws,
             name: "Reads data".into(),
             adapter: "command".into(),
-            argv: vec![std::env::current_exe()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()],
+            argv: vec![unstarted_command(temp.path())],
             cwd: root.to_string_lossy().into_owned(),
             environment: json!({}),
             inputs: vec!["data.csv".into()],
@@ -201,10 +208,7 @@ fn prepared_test_run(
             workspace_id: ws.clone(),
             name: "Tested".into(),
             adapter: "command".into(),
-            argv: vec![std::env::current_exe()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()],
+            argv: vec![unstarted_command(temp.path())],
             cwd: root.to_string_lossy().into_owned(),
             environment: json!({}),
             inputs: vec![],

@@ -69,12 +69,12 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
             let Ok(source) = String::from_utf8(raw) else {
                 continue;
             };
-            let mapped = |name: &str| -> Option<String> {
+            let mapped = |kind: staged::Resource, name: &str| -> Option<String> {
                 let name = latex::tex_file_name(name);
                 let captured = captured
-                    .reference(root, &original_dir, &name)
+                    .reference(kind, root, &original_dir, &name)
                     .flatten()
-                    .or_else(|| captured.reference(root, root, &name).flatten())?;
+                    .or_else(|| captured.reference(kind, root, root, &name).flatten())?;
                 let relative = captured.strip_prefix(&canonical_root).ok()?;
                 let text = relative.to_str()?.replace('\\', "/");
                 // Do not introduce TeX syntax through a source filename.
@@ -90,7 +90,18 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
                     .or_else(|| capture.get(2))
                     .or_else(|| capture.get(3))
                     .unwrap();
-                if let Some(mut target) = mapped(value.as_str().trim()) {
+                let kind = if capture.get(1).is_some() {
+                    staged::Resource::Graphic
+                } else if capture[0].starts_with(r"\addbibresource") {
+                    staged::Resource::Bibliography
+                } else if capture[0].starts_with(r"\lstinputlisting")
+                    || capture[0].starts_with(r"\verbatiminput")
+                {
+                    staged::Resource::Listing
+                } else {
+                    staged::Resource::Source
+                };
+                if let Some(mut target) = mapped(kind, value.as_str().trim()) {
                     if capture[0]
                         .strip_prefix(r"\include")
                         .is_some_and(|tail| tail.trim_start().starts_with('{'))
@@ -106,7 +117,7 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
                     latex::tex_file_name(&capture[1]).trim_end_matches('/'),
                     latex::tex_file_name(&capture[2]).trim_start_matches('/')
                 );
-                if let Some(target) = mapped(&name) {
+                if let Some(target) = mapped(staged::Resource::Source, &name) {
                     let found = capture.get(0).unwrap();
                     edits.push((found.start(), found.end(), format!("\\input{{{target}}}")));
                 }

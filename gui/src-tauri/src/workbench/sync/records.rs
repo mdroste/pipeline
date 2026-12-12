@@ -309,6 +309,20 @@ fn read_value(row: &rusqlite::Row<'_>, names: &[&str]) -> WorkbenchResult<Value>
 /// later keeps them. Capture then finds them remembered, and reports any that
 /// couldn't be copied, for its record.
 pub fn export_files(exporter: &mut Exporter, connection: &Connection) -> WorkbenchResult<()> {
+    // Resume at the first file deferred by the budget. A damaged earlier
+    // file still costs its verification bytes on every pass. Rotation gives
+    // later files a full budget even across restarts. The position is only
+    // an ordering hint: a changed list never skips a record.
+    let cursor: i64 = connection
+        .query_row(
+            "SELECT export_cursor FROM sync_config WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .unwrap_or_default();
+    let mut paths = Vec::new();
     for spec in SPECS {
         let (kind, filter) = (spec.kind, spec.filter);
         for column in REFERENCE_COLUMNS {
@@ -320,15 +334,31 @@ pub fn export_files(exporter: &mut Exporter, connection: &Connection) -> Workben
             let mut statement = connection
                 .prepare(&format!("SELECT {column} FROM {kind}{filter} ORDER BY id"))
                 .map_err(err)?;
-            let paths = statement
+            let rows = statement
                 .query_map([], |r| Ok(r.get::<_, String>(0).ok()))
-                .map_err(err)?
-                .collect::<Result<Vec<_>, _>>()
                 .map_err(err)?;
-            for path in paths.into_iter().flatten() {
-                exporter.prefetch(connection, &path);
+            for row in rows {
+                if let Some(path) = row.map_err(err)? {
+                    paths.push(path);
+                }
             }
         }
+    }
+    let start = usize::try_from(cursor).unwrap_or_default().min(paths.len());
+    let mut deferred = None;
+    for index in (start..paths.len()).chain(0..start) {
+        if exporter.prefetch_deferred(connection, &paths[index]) && deferred.is_none() {
+            deferred = Some(index);
+        }
+    }
+    let next = i64::try_from(deferred.unwrap_or_default()).map_err(err)?;
+    if next != cursor {
+        connection
+            .execute(
+                "UPDATE sync_config SET export_cursor=?1 WHERE singleton=1",
+                [next],
+            )
+            .map_err(err)?;
     }
     Ok(())
 }
@@ -367,12 +397,9 @@ pub fn capture(
             )
         })
         .collect::<Vec<_>>();
-    queries.push(("turns", super::transcripts::turns(), TURN_COLUMNS.to_vec()));
-    queries.push((
-        "transcript_items",
-        super::transcripts::messages(),
-        MESSAGE_COLUMNS.to_vec(),
-    ));
+    let (turns, messages) = super::transcripts::queries(connection)?;
+    queries.push(("turns", turns, TURN_COLUMNS.to_vec()));
+    queries.push(("transcript_items", messages, MESSAGE_COLUMNS.to_vec()));
     for (kind, query, names) in queries {
         let mut statement = connection.prepare(&query).map_err(err)?;
         let mut rows = statement.query([]).map_err(err)?;
@@ -592,6 +619,25 @@ pub fn apply(
                 params_from_iter(values),
             )
             .map_err(err)?;
+        // Use the local revision id after content deduplication. If its
+        // contents have yet to arrive, the incoming-apply savepoint rolls
+        // the selection and its evidence changes back together.
+        if kind == "papers" {
+            if let (Some(workspace), Some(paper), Some(selected)) = (
+                value["workspace_id"].as_str(),
+                value["id"].as_str(),
+                value["current_revision_id"].as_str(),
+            ) {
+                crate::workbench::research::invalidate_superseded_evidence(
+                    connection,
+                    workspace,
+                    paper,
+                    selected,
+                    &now,
+                    "Another paper revision was selected",
+                )?;
+            }
+        }
     } else {
         let session = value["session_id"].as_str().unwrap_or("");
         let exists = |sql: &str, id: Option<&str>| -> WorkbenchResult<bool> {

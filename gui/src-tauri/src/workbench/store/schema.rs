@@ -198,6 +198,18 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/039_agent_file_locks.sql"),
         "Failed to add project assistant file locks",
     ),
+    (
+        include_str!("../migrations/040_provider_turns.sql"),
+        "Failed to index conversation provider turns",
+    ),
+    (
+        include_str!("../migrations/041_latest_snapshots.sql"),
+        "Failed to index latest conversation snapshots",
+    ),
+    (
+        include_str!("../migrations/042_sync_export_cursor.sql"),
+        "Failed to add Dropbox upload progress",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

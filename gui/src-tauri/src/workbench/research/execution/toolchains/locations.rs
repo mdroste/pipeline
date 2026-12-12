@@ -54,7 +54,7 @@ pub(in crate::workbench::research::execution) struct Host {
     pub program_files: Vec<PathBuf>,
     /// Windows per-user program folders (`%LOCALAPPDATA%\Programs`).
     pub user_programs: Vec<PathBuf>,
-    /// Linux install prefixes (`/usr/local`, `/opt`).
+    /// Unix install prefixes (`/usr/local`, `/opt`).
     pub prefixes: Vec<PathBuf>,
     pub probe_versions: bool,
 }
@@ -78,6 +78,7 @@ impl Host {
         match platform {
             Platform::MacOs => {
                 host.applications.push(PathBuf::from("/Applications"));
+                host.prefixes.push(PathBuf::from("/opt"));
                 host.applications
                     .extend(home.map(|home| home.join("Applications")));
                 host.frameworks.push(PathBuf::from("/Library/Frameworks"));
@@ -256,6 +257,25 @@ pub(in crate::workbench::research::execution) fn candidates(host: &Host) -> Vec<
     }
     tex::standard_locations(&mut found);
     on_path(&mut found);
+    // Include common base environments even when the desktop app did not
+    // inherit a shell's activation. Don't enumerate arbitrary environments.
+    for base in host.prefixes.iter().chain(host.home.iter()) {
+        for name in ["anaconda3", "miniconda3", "miniforge3"] {
+            let folder = base.join(name);
+            let executable = if host.platform.windows() {
+                folder.join("python.exe")
+            } else {
+                folder.join("bin").join("python")
+            };
+            found.push(
+                "python",
+                executable,
+                "standardLocation",
+                format!("Python ({name})"),
+                None,
+            );
+        }
+    }
     found.items
 }
 

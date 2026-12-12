@@ -39,9 +39,9 @@ pub use lifecycle::cancel_pass;
 
 pub use maintenance::{
     cancel_engine_install, check_for_update, get_storage_settings, install_engine, list_engines,
-    open_pipeline_dir, set_storage_directory, uninstall_engine, update_install_cancel,
-    update_install_restart, update_install_start, update_install_state, update_running_automations,
-    update_set_automatic, update_status,
+    open_pipeline_dir, set_storage_directory, uninstall_engine, update_has_local_jobs,
+    update_install_cancel, update_install_restart, update_install_start, update_install_state,
+    update_running_automations, update_set_automatic, update_status,
 };
 pub use profiles::{
     create_profile, delete_profile, duplicate_profile, export_bundle, export_item, export_profile,

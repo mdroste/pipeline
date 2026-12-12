@@ -31,6 +31,10 @@ pub async fn workbench_codex_interrupt_turn(
 pub async fn workbench_codex_reconcile_session(
     app: tauri::AppHandle,
     session_id: String,
+    opening: Option<bool>,
 ) -> Result<bool, RuntimeCommandError> {
+    if opening.unwrap_or(false) {
+        return crate::workbench::runtime::codex::reconcile_on_open(app, session_id).await;
+    }
     crate::workbench::runtime::codex::codex_reconcile_session(app, session_id).await
 }

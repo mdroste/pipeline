@@ -76,3 +76,13 @@ export function shownMessages(
 export function roleFor(item: TranscriptItem): string {
   return fromResearcher(item) ? "You" : assistantLabel(item.payload?.runtime);
 }
+
+/** Markdown quoted for a reply, with a blank line after it. */
+export function quotedReply(text: string) {
+  const quote = text
+    .trim()
+    .split("\n")
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .join("\n");
+  return `${quote}\n\n`;
+}

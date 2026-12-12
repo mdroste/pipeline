@@ -2,7 +2,6 @@
 //! runs off the async worker. The combined preview lives in the caller's private
 //! read view; no model receives write access to the source or preview.
 use super::{Candidates, Verification};
-use crate::models::StepOutput;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -10,7 +9,7 @@ use std::io::Read;
 pub(crate) struct Inputs {
     pub paper_path: String,
     pub orientation_path: String,
-    pub prior_outputs: Vec<StepOutput>,
+    pub prior_outputs: crate::pipeline::executor::SelectedOutputs,
     pub view_dir: std::path::PathBuf,
 }
 

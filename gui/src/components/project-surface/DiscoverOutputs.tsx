@@ -241,7 +241,7 @@ export default function DiscoverOutputs({
           Choose the papers and presentations to add to Documents. You can
           change their titles and types here.
         </p>
-        <div className="my-3 min-h-0 overflow-y-auto">
+        <div className="my-3 min-h-0 overflow-y-auto -mr-4 pr-4">
           {!scan && !error && (
             <p role="status">Looking through the project folder…</p>
           )}

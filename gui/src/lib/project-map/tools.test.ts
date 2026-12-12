@@ -27,6 +27,7 @@ import { sessionNote } from "./sessionNote";
 import { deckReports } from "./slides";
 import { mentionPrompt, mentions, suggestions } from "./suggest";
 import {
+  dependencyChains,
   rereadPrompt,
   statementName,
   theoryRows,
@@ -220,6 +221,28 @@ describe("theory", () => {
       changes: [{ path, hunks: [{ line, added: 1, removed: 1 }] }],
     }) as unknown as HistorySince;
 
+  it("traces indirect citations once even in a cycle", () => {
+    const [assumption, lemma, proposition] = map.statements!;
+    const rows = theoryRows(
+      {
+        ...map,
+        statements: [
+          assumption,
+          { ...lemma, number: "2", uses: [assumption.id, proposition.id] },
+          { ...proposition, number: "3", uses: [lemma.id] },
+        ],
+      },
+      history("paper/strategy.tex", 25),
+    );
+    expect(
+      dependencyChains(rows, assumption).map((item) => item.chain),
+    ).toEqual([
+      "Assumption 1 → Lemma 2",
+      "Assumption 1 → Lemma 2 → Proposition 3",
+    ]);
+    expect(rows[2].reread).toEqual([assumption]);
+  });
+
   it("names statements and finds the proofs to reread", () => {
     const rows = theoryRows(map, history("paper/strategy.tex", 25));
     expect(rows.map((row) => row.name)).toEqual([
@@ -240,7 +263,7 @@ describe("theory", () => {
     );
   });
 
-  it("does not ask to reread a proof that was edited too", () => {
+  it("keeps a reread suggestion when the proof was edited too", () => {
     const rows = theoryRows(map, {
       changes: [
         {
@@ -254,7 +277,9 @@ describe("theory", () => {
       ],
     } as unknown as HistorySince);
     expect(rows[1].reread).toHaveLength(1);
-    expect(rows[2].reread).toEqual([]);
+    expect(rows[2].reread.map(statementName)).toEqual(["Assumption 1"]);
+    expect(rows[2].proofEdited).toBe(true);
+    expect(rereadPrompt(rows[2])).toContain("The proof was edited too.");
     expect(theoryRows(map, null).every((row) => !row.reread.length)).toBe(true);
     expect(statementName({ ...map.statements![1], number: null })).toBe(
       "Lemma “lem:exposure”",

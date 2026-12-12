@@ -47,7 +47,13 @@ it("searches the scope for the phrase and reads older messages on request", asyn
     useMessageSearch("  clustered ", "All types", "trade"),
   );
   await waitFor(() => expect(result.current.entries).toHaveLength(1));
-  expect(mocks.search).toHaveBeenCalledWith("clustered", "trade", null);
+  expect(mocks.search).toHaveBeenCalledWith(
+    "clustered",
+    "trade",
+    null,
+    20,
+    expect.any(AbortSignal),
+  );
   expect(result.current.conversations).toBe(50);
   expect(result.current.more).toBe(true);
   expect(result.current.entries[0]).toMatchObject({
@@ -59,7 +65,13 @@ it("searches the scope for the phrase and reads older messages on request", asyn
   act(() => result.current.loadMore());
   expect(result.current.loading).toBe(true);
   await waitFor(() => expect(result.current.entries).toHaveLength(2));
-  expect(mocks.search).toHaveBeenLastCalledWith("clustered", "trade", cursor);
+  expect(mocks.search).toHaveBeenLastCalledWith(
+    "clustered",
+    "trade",
+    cursor,
+    20,
+    expect.any(AbortSignal),
+  );
   expect(result.current.entries.map((entry) => entry.messageId)).toEqual([
     "newest",
     "older",
@@ -101,12 +113,19 @@ it("drops the results of a phrase that has since changed", async () => {
   await act(() => vi.advanceTimersByTimeAsync(300));
   expect(mocks.search).toHaveBeenCalledTimes(1);
   rerender({ query: "second" });
+  expect(mocks.search.mock.calls[0][4].aborted).toBe(true);
   expect(result.current.entries).toEqual([]);
   expect(result.current.loading).toBe(true);
   await act(async () => finish(page(["first"], false)));
   await act(() => vi.advanceTimersByTimeAsync(300));
   expect(mocks.search).toHaveBeenCalledTimes(2);
-  expect(mocks.search).toHaveBeenLastCalledWith("second", null, null);
+  expect(mocks.search).toHaveBeenLastCalledWith(
+    "second",
+    null,
+    null,
+    20,
+    expect.any(AbortSignal),
+  );
   expect(result.current.entries.map((entry) => entry.messageId)).toEqual([
     "second",
   ]);

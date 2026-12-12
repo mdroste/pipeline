@@ -62,7 +62,17 @@ pub struct TaskRun {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SummaryScope {
+    pub workspace_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Summary {
+    /// Populated for validated search rows. Older hosts and damaged records
+    /// omit this field so consumers can fall back to the detail command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_scope: Option<SummaryScope>,
     pub id: String,
     pub revision: i64,
     pub name: String,

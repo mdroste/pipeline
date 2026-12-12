@@ -1,6 +1,10 @@
 use super::model::Summary;
 use super::{
-    super::{definition::Chain, state::Progress, store::*},
+    super::{
+        definition::{Action, Binding, Chain},
+        state::Progress,
+        store::*,
+    },
     model::*,
 };
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
@@ -198,11 +202,24 @@ pub fn admit(s: &Store, p: &mut Portfolio, mut chain: Chain, scope: Scope) -> Re
         return Err("Portfolio is not ready or its budget is exhausted".into());
     }
     let mut inputs = json!({});
-    if let super::super::definition::Action::Workspace { prompt, .. } = &mut chain.steps[0].action {
-        inputs["discoveryPrompt"] = json!(std::mem::replace(
-            prompt,
-            "{{input:discoveryPrompt}}".into()
-        ));
+    // Generated content has its own limits and need not fit in a portable
+    // chain definition. Save it with the child in the same transaction.
+    match &mut chain.steps[0].action {
+        Action::Workspace { prompt, .. } => {
+            inputs["discoveryPrompt"] = json!(std::mem::replace(
+                prompt,
+                "{{input:discoveryPrompt}}".into()
+            ));
+        }
+        Action::Deliver { input } => {
+            if let Binding::Literal { value } = input {
+                inputs["discoveryDelivery"] = value.take();
+                *input = Binding::Input {
+                    key: "discoveryDelivery".into(),
+                };
+            }
+        }
+        _ => {}
     }
     super::super::definition::validate(&chain)?;
     let time = now();

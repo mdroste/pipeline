@@ -11,6 +11,21 @@ use serde_json::Value;
 pub(super) const RUN_DEADLINE: &str =
     "(CASE WHEN json_valid(body) THEN json_extract(body,'$.deadlineAt') ELSE 0 END)";
 
+fn validated_run(id: &str, body: &str) -> Result<TaskRun> {
+    let run: TaskRun = serde_json::from_str(body).map_err(|error| error.to_string())?;
+    if run.id != id
+        || run.chain.schema_version != crate::orchestration::definition::VERSION
+        || !run
+            .progress
+            .receipts
+            .values()
+            .all(|r| super::is_operation(&r.operation))
+    {
+        return Err("Invalid run or receipt identity, or unsupported definition version".into());
+    }
+    Ok(run)
+}
+
 impl Store {
     pub fn create(
         &self,
@@ -83,28 +98,10 @@ impl Store {
     }
 
     fn decode_run(&self, id: &str, body: &str) -> Result<Option<TaskRun>> {
-        match serde_json::from_str::<TaskRun>(body) {
-            Ok(run)
-                if run.id == id
-                    && run.chain.schema_version == crate::orchestration::definition::VERSION
-                    && run
-                        .progress
-                        .receipts
-                        .values()
-                        .all(|r| super::is_operation(&r.operation)) =>
-            {
-                Ok(Some(run))
-            }
-            Ok(_) => {
-                self.quarantine(
-                    "run",
-                    id,
-                    "Invalid run or receipt identity, or unsupported definition version",
-                )?;
-                Ok(None)
-            }
-            Err(error) => {
-                self.quarantine("run", id, &error.to_string())?;
+        match validated_run(id, body) {
+            Ok(run) => Ok(Some(run)),
+            Err(message) => {
+                self.quarantine("run", id, &message)?;
                 Ok(None)
             }
         }
@@ -185,12 +182,30 @@ impl Store {
             .transpose()
             .map_err(err)?;
         let c = self.connection()?;
-        let sql = summaries_sql(view, session.is_some());
+        let search = view == "session" && session.is_none() && limit == 51;
+        let sql = summaries_query(view, session.is_some(), search);
+        let mut position = 0;
         let mut s = c.prepare(&sql).map_err(err)?;
         let result = s
             .query_map(params![session, offset, sessions, limit], |r| {
+                position += 1;
+                let id: String = r.get(0)?;
+                // Decode only the displayed search page. An invalid record
+                // still follows the normal detail/quarantine path on demand.
+                let project_scope = if search && position <= 50 {
+                    r.get_ref(10)?
+                        .as_str()
+                        .ok()
+                        .and_then(|body| validated_run(&id, body).ok())
+                        .map(|run| super::records::SummaryScope {
+                            workspace_id: run.scope.workspace_id,
+                        })
+                } else {
+                    None
+                };
                 Ok(Summary {
-                    id: r.get(0)?,
+                    project_scope,
+                    id,
                     revision: r.get(1)?,
                     name: r.get(2)?,
                     state: r.get(3)?,
@@ -340,7 +355,13 @@ pub(crate) fn insert_run(
 }
 
 /// The page of task summaries for one view, newest first.
+#[cfg(test)]
 pub(super) fn summaries_sql(view: &str, session: bool) -> String {
+    summaries_query(view, session, false)
+}
+
+fn summaries_query(view: &str, session: bool, search: bool) -> String {
+    let scope_body = if search { ",r.body" } else { "" };
     // Finished runs accumulate, so their views read newest first and stop
     // at the page: `+state` keeps the planner off the state index, which
     // would validate and sort every finished run before applying LIMIT.
@@ -363,7 +384,7 @@ pub(super) fn summaries_sql(view: &str, session: bool) -> String {
     format!(
         "SELECT r.id,r.revision,json_extract(r.body,'$.name'),r.state,
         json_extract(r.body,'$.reason'),json_extract(r.body,'$.createdAt'),
-        r.updated_at,r.due_at,r.session_id,r.schedule_id FROM (
+        r.updated_at,r.due_at,r.session_id,r.schedule_id{scope_body} FROM (
             SELECT id FROM runs WHERE {predicate} AND state<>'unreadable' AND json_valid(body)
             AND NOT EXISTS (SELECT 1 FROM mission_children mc WHERE mc.task_id=runs.id)
             AND NOT EXISTS (SELECT 1 FROM discovery_children dc WHERE dc.task_id=runs.id)
@@ -388,6 +409,59 @@ mod deadline_index_tests {
             .collect::<std::result::Result<Vec<_>, _>>()
             .unwrap();
         rows.join("\n")
+    }
+
+    #[test]
+    fn only_valid_search_rows_get_a_project_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let chain = Chain {
+            schema_version: 1,
+            name: "Scope".into(),
+            description: String::new(),
+            limits: Default::default(),
+            steps: vec![crate::orchestration::definition::Step {
+                id: "wait".into(),
+                label: "Wait".into(),
+                action: crate::orchestration::definition::Action::Delay { seconds: 30 },
+            }],
+        };
+        let run = store
+            .create(
+                "search-test",
+                chain,
+                Scope {
+                    workspace_id: Some("project".into()),
+                    ..Default::default()
+                },
+                serde_json::json!({}),
+                now() + 60,
+                true,
+            )
+            .unwrap();
+        let page = || {
+            store
+                .list_with_lookahead("session", None, 0)
+                .unwrap()
+                .remove(0)
+        };
+        assert_eq!(
+            page().project_scope.unwrap().workspace_id,
+            run.scope.workspace_id
+        );
+        assert!(store.list("session", None, 0).unwrap()[0]
+            .project_scope
+            .is_none());
+        store
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET body=json_set(body,'$.id','wrong') WHERE id=?1",
+                [&run.id],
+            )
+            .unwrap();
+        assert!(page().project_scope.is_none());
+        assert!(store.get(&run.id).is_err());
     }
 
     #[test]

@@ -612,16 +612,48 @@ pub(super) const MAX_STAGED_PDF_BYTES: u64 = 256 * 1024 * 1024;
 /// original path needs its own TCC folder permission and can be silently
 /// denied.
 pub(super) fn stage_pdf_input(source: &Path, root: &Path) -> Result<PathBuf, String> {
+    copy_pdf(source, root, None)
+}
+
+/// Return exactly the existing short SHA-256 representation, computed over
+/// the bytes delivered to the private parser workspace.
+pub(super) fn stage_hashed_pdf(source: &Path, root: &Path) -> Result<(PathBuf, String), String> {
+    let mut hash = Sha256::new();
+    let path = copy_pdf(source, root, Some(&mut hash))?;
+    Ok((path, format!("{:x}", hash.finalize())[..16].to_string()))
+}
+
+fn same_pdf(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (
+            before.dev(),
+            before.ino(),
+            before.ctime(),
+            before.ctime_nsec(),
+        ) != (after.dev(), after.ino(), after.ctime(), after.ctime_nsec())
+        {
+            return false;
+        }
+    }
+    after.is_file()
+        && before.len() == after.len()
+        && before
+            .modified()
+            .is_ok_and(|time| after.modified().ok() == Some(time))
+}
+
+fn copy_pdf(source: &Path, root: &Path, hash: Option<&mut Sha256>) -> Result<PathBuf, String> {
+    use std::io::{Read as _, Write as _};
     let mut file = open_regular_file(source)?;
-    let len = file
-        .metadata()
-        .map_err(|error| {
-            format!(
-                "Failed to inspect {}: {error}",
-                crate::file_viewer::display_path(source)
-            )
-        })?
-        .len();
+    let before = file.metadata().map_err(|error| {
+        format!(
+            "Failed to inspect {}: {error}",
+            crate::file_viewer::display_path(source)
+        )
+    })?;
+    let len = before.len();
     if len > MAX_STAGED_PDF_BYTES {
         // Every extraction method (pdftotext included) stages through this
         // cap, so the message must not recommend one as a way around it.
@@ -636,29 +668,63 @@ pub(super) fn stage_pdf_input(source: &Path, root: &Path) -> Result<PathBuf, Str
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| std::ffi::OsStr::new("document.pdf"));
     let destination = root.join(name);
-    let mut out = fs::File::create(&destination).map_err(|error| {
-        format!(
-            "Failed to stage {}: {error}",
-            crate::file_viewer::display_path(&destination)
-        )
-    })?;
-    let copied = std::io::copy(
-        &mut std::io::Read::take(&mut file, MAX_STAGED_PDF_BYTES + 1),
-        &mut out,
-    )
-    .map_err(|error| {
+    let error = |error: std::io::Error| {
         format!(
             "Failed to stage {}: {error}",
             crate::file_viewer::display_path(source)
         )
-    })?;
+    };
+    let mut out = tempfile::NamedTempFile::new_in(root).map_err(error)?;
+    let mut limited = (&mut file).take(MAX_STAGED_PDF_BYTES + 1);
+    let copied = if let Some(hash) = hash {
+        let mut chunk = [0u8; 64 * 1024];
+        let mut copied = 0;
+        loop {
+            let count = limited.read(&mut chunk).map_err(error)?;
+            if count == 0 {
+                break;
+            }
+            if crate::cancellation::is_cancelled() {
+                return Err("Pipeline cancelled".to_string());
+            }
+            out.write_all(&chunk[..count]).map_err(error)?;
+            hash.update(&chunk[..count]);
+            copied += count as u64;
+        }
+        copied
+    } else {
+        std::io::copy(&mut limited, &mut out).map_err(error)?
+    };
     if copied > MAX_STAGED_PDF_BYTES {
         return Err(format!(
             "PDF grew past the {} MB staging limit while being copied",
             MAX_STAGED_PDF_BYTES / 1024 / 1024
         ));
     }
+    if copied != len
+        || !same_pdf(&before, &file.metadata().map_err(error)?)
+        || !same_pdf(&before, &fs::symlink_metadata(source).map_err(error)?)
+    {
+        return Err("PDF changed while it was being copied. Retry after the file settles.".into());
+    }
+    out.persist(&destination).map_err(|e| error(e.error))?;
     Ok(destination)
+}
+
+#[test]
+fn staged_pdf_identity_matches_every_copied_byte() {
+    let src = tempfile::tempdir().unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    let input = src.path().join("paper.pdf");
+    let data = vec![123; 64 * 1024 * 3 + 7];
+    fs::write(&input, &data).unwrap();
+    let (staged, hash) = stage_hashed_pdf(&input, dest.path()).unwrap();
+    assert_eq!(fs::read(&staged).unwrap(), data);
+    assert_eq!(hash, compute_hash(&input).unwrap());
+    assert_eq!(hash, compute_hash(&staged).unwrap());
+    let before = fs::metadata(&input).unwrap();
+    fs::write(&input, b"replaced").unwrap();
+    assert!(!same_pdf(&before, &fs::metadata(&input).unwrap()));
 }
 
 /// Find the main .tex file in a directory by looking for \documentclass.

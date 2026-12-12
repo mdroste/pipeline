@@ -189,7 +189,7 @@ pub(super) fn finalize_run(
     markdown: &str,
     meta: crate::runs::RunFinishMeta,
 ) -> Result<String, String> {
-    let outputs = report.all_outputs();
+    let outputs = report.outputs();
     for (i, output) in outputs.iter().enumerate() {
         let slug = output
             .step_id
@@ -204,7 +204,7 @@ pub(super) fn finalize_run(
             })
             .collect::<String>();
         let (extension, contents) = if output.structured_json {
-            ("json", output.raw_text.clone())
+            ("json", std::borrow::Cow::Borrowed(output.raw_text.as_str()))
         } else {
             let header = format!(
                 "# {}\n\n**Phase**: {} · **Agent**: {}\n\n---\n\n",
@@ -216,7 +216,10 @@ pub(super) fn finalize_run(
                     &output.agent
                 },
             );
-            ("md", format!("{}{}", header, output.raw_text))
+            (
+                "md",
+                std::borrow::Cow::Owned(format!("{}{}", header, output.raw_text)),
+            )
         };
         let rel = format!("artifacts/{:02}_{}.{}", i + 1, slug, extension);
         w.add_text(&rel, &output.step_label, "step", &contents)

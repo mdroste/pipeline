@@ -177,3 +177,63 @@ fn a_build_in_a_working_copy_subfolder_can_be_saved() {
     escape.directory = "..".into();
     assert!(save_build(&f.store, &f.ws, None, 0, escape).is_err());
 }
+
+#[test]
+fn direct_and_inherited_assistant_locks_allow_researcher_saves() {
+    for locked in ["paper/main.tex", "paper"] {
+        let f = fixture();
+        let path = "paper/main.tex";
+        fs::create_dir(f.root.join("paper")).unwrap();
+        fs::write(f.root.join(path), "old").unwrap();
+        agent_locks::set(&f.store, &f.ws, locked, true).unwrap();
+        let saved = act(
+            &f,
+            StudioAction::SaveText {
+                checkpoint_id: None,
+                path: path.into(),
+                expected_hash: hash(b"old"),
+                content: "new".into(),
+            },
+        );
+        assert_eq!(fs::read_to_string(f.root.join(path)).unwrap(), "new");
+        assert!(agent_locks::admit(&f.store, &f.ws, &f.root, path).is_err());
+        assert!(task_pages::page(&f.store, &f.ws, None, true)
+            .unwrap()
+            .records
+            .is_empty());
+        tasks::undo(
+            &f.store,
+            &f.ws,
+            saved["application"]["id"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(f.root.join(path)).unwrap(), "old");
+    }
+}
+
+#[test]
+fn a_save_racing_an_external_edit_retires_its_copy_and_can_be_retried() {
+    let f = fixture();
+    let path = f.root.join("main.tex");
+    fs::write(&path, "old").unwrap();
+    let external = path.clone();
+    // The project changes while the private copy's new contents are captured.
+    inventory::AFTER_LISTING.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || fs::write(&external, "external").unwrap()));
+    });
+    let saved = save_text(&f.store, &f.ws, None, "main.tex", &hash(b"old"), "new");
+    inventory::AFTER_LISTING.with(|hook| *hook.borrow_mut() = None);
+    assert!(saved.unwrap_err().message.contains("External change"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+    assert!(task_pages::page(&f.store, &f.ws, None, true)
+        .unwrap()
+        .records
+        .is_empty());
+    let checkpoints = records(&f.store, &f.ws, "checkpoint").unwrap();
+    assert_eq!(checkpoints.len(), 1);
+    let checkpoint: Checkpoint = decode(&checkpoints[0]).unwrap();
+    assert_eq!(checkpoint.state, "rejected");
+    assert!(!Path::new(&checkpoint.task_root).exists());
+    save_text(&f.store, &f.ws, None, "main.tex", &hash(b"external"), "new").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+}

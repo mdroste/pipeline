@@ -584,3 +584,211 @@ fn a_legacy_library_acquires_one_stable_identity_from_its_published_history() {
     device.run();
     assert_eq!(fs::read_to_string(marker).unwrap(), migrated);
 }
+
+#[test]
+fn reconnecting_competing_migration_markers_requires_confirmation_and_shared_history() {
+    let first = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let a = Device::new(first.path(), "Laptop");
+    seed(&a);
+    a.run();
+    let b = Device::new(other.path(), "Desktop");
+    for e in fs::read_dir(root(&a).join("revisions")).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), root(&b).join("revisions").join(e.file_name())).unwrap();
+    }
+    b.run();
+    assert_eq!(b.title(), "Analysis");
+    for d in [&a, &b] {
+        fs::remove_file(root(d).join("library-id")).unwrap();
+        d.sql("UPDATE sync_config SET library_id=NULL");
+        d.run();
+    }
+    let ma = root(&a).join("library-id");
+    let mb = root(&b).join("library-id");
+    assert_ne!(fs::read(&ma).unwrap(), fs::read(&mb).unwrap());
+    b.sql("UPDATE sessions SET title='Pending local edit' WHERE id='chat'");
+    fs::copy(&ma, &mb).unwrap();
+    assert!(cycle(&b.store, json!({}), None).is_err());
+    let refused = configure(
+        &b.store,
+        ConfigureRequest {
+            folder: Some(other.path().to_string_lossy().into_owned()),
+            device_name: "Desktop".into(),
+            enabled: true,
+            join_existing: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, EXISTING_LIBRARY);
+    assert!(cycle(&b.store, json!({}), None).is_err());
+    let reconnect = configure(
+        &b.store,
+        ConfigureRequest {
+            folder: Some(other.path().to_string_lossy().into_owned()),
+            device_name: "Desktop".into(),
+            enabled: true,
+            join_existing: true,
+        },
+    );
+    assert!(
+        reconnect.is_ok(),
+        "reconnect: {:?}",
+        reconnect.err().map(|e| e.message)
+    );
+    b.run();
+    assert_eq!(b.title(), "Pending local edit");
+}
+
+#[test]
+fn a_synced_revision_invalidates_only_the_evidence_it_supersedes() {
+    use crate::workbench::research::*;
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let path = folder.path().join("paper.md");
+    fs::write(&path, "# Results\n\nOutput rises.").unwrap();
+    let first = import(&a, &path, "manuscript", None);
+    a.run();
+    b.run();
+    let paper = text(&b, "SELECT id FROM papers");
+    let support = |device: &Device, statement: &str, revisions: &[&str]| {
+        let claim = propose_claim(
+            &device.store,
+            ProposeClaimRequest {
+                workspace_id: "project".into(),
+                paper_id: Some(paper.clone()),
+                claim: statement.into(),
+                kind: "mechanism".into(),
+                origin: "user".into(),
+                operation_id: "test-claim".into(),
+            },
+            false,
+        )
+        .unwrap();
+        for (index, revision) in revisions.iter().enumerate() {
+            let link = propose_evidence(
+                &device.store,
+                ProposeEvidenceRequest {
+                    workspace_id: "project".into(),
+                    claim_version_id: claim.version_id.clone(),
+                    target_type: "paper_revision".into(),
+                    target_id: (*revision).into(),
+                    locator: None,
+                    relation: "supports".into(),
+                    assessor: "user".into(),
+                    operation_id: format!("test-evidence-{index}"),
+                },
+                false,
+            )
+            .unwrap();
+            confirm_evidence(
+                &device.store,
+                ConfirmEvidenceRequest {
+                    evidence_id: link.id,
+                    operation_id: format!("test-confirm-{index}"),
+                },
+            )
+            .unwrap();
+        }
+        set_claim_state(
+            &device.store,
+            SetClaimStateRequest {
+                claim_id: claim.id.clone(),
+                state: "accepted".into(),
+                operation_id: "test-accept".into(),
+            },
+        )
+        .unwrap();
+        claim.id
+    };
+    let claim_b = support(&b, "Output rises.", &[&first]);
+    fs::write(&path, "# Results\n\nOutput falls.").unwrap();
+    let next = import_paper(
+        &a.store,
+        ImportPaperRequest {
+            workspace_id: "project".into(),
+            paper_id: Some(paper.clone()),
+            title: "Main paper".into(),
+            role: "manuscript".into(),
+            document_type: None,
+            path: path.to_string_lossy().into(),
+            operation_id: "new-version".into(),
+        },
+    )
+    .unwrap()
+    .revision
+    .unwrap()
+    .id;
+    a.run();
+
+    // Metadata was delivered, but the file is still on its way. The old
+    // selection and the local assessment must survive the same rollback.
+    let remote = root(&a).join("blobs");
+    let aside = folder.path().join("aside");
+    fs::rename(&remote, &aside).unwrap();
+    fs::create_dir(&remote).unwrap();
+    assert!(!b.run().pending.is_empty());
+    assert_eq!(text(&b, "SELECT current_revision_id FROM papers"), first);
+    let ledger = research_ledger(&b.store, "project").unwrap();
+    assert_eq!(ledger.evidence[0].freshness, "current");
+    assert!(ledger.unsupported_accepted_claims.is_empty());
+    assert!(ledger.stale_claims.is_empty());
+    a.run();
+    assert_eq!(b.run().conflict_count, 0);
+    assert_eq!(text(&b, "SELECT current_revision_id FROM papers"), next);
+    let ledger = research_ledger(&b.store, "project").unwrap();
+    assert_eq!(ledger.evidence[0].freshness, "stale");
+    assert_eq!(
+        ledger.stale_claims.as_slice(),
+        std::slice::from_ref(&claim_b)
+    );
+    assert_eq!(ledger.unsupported_accepted_claims, [claim_b]);
+
+    // B selects the earlier revision again. On A this invalidates the second
+    // revision, while independent support from another paper remains valid.
+    let appendix = folder.path().join("appendix.md");
+    fs::write(
+        &appendix,
+        "The alternative estimator also gives a decrease.",
+    )
+    .unwrap();
+    let other = import(&a, &appendix, "appendix", None);
+    let claim_a = support(&a, "Output falls.", &[&next, &other]);
+    update_document(
+        &b.store,
+        UpdateDocumentRequest {
+            workspace_id: "project".into(),
+            paper_id: paper,
+            expected_updated_at: text(&b, "SELECT updated_at FROM papers"),
+            title: "Main paper".into(),
+            document_type: "paper".into(),
+            pinned: false,
+            archived: false,
+            current_revision_id: Some(first.clone()),
+            operation_id: "reselect".into(),
+        },
+    )
+    .unwrap();
+    b.run();
+    assert_eq!(a.run().conflict_count, 0);
+    assert_eq!(
+        text(
+            &a,
+            "SELECT current_revision_id FROM papers WHERE role='manuscript'"
+        ),
+        first
+    );
+    let ledger = research_ledger(&a.store, "project").unwrap();
+    assert_eq!(ledger.stale_claims, [claim_a]);
+    assert!(ledger.unsupported_accepted_claims.is_empty());
+    assert!(ledger
+        .evidence
+        .iter()
+        .any(|e| e.target_id == other && e.freshness == "current"));
+    assert!(ledger
+        .evidence
+        .iter()
+        .any(|e| e.target_id == next && e.freshness == "stale"));
+}

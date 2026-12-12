@@ -177,7 +177,8 @@ fn emit_unstarted_waves(
 /// `budget::counted_from` sets around this call, or from this call.
 /// Scheduling progress is distinct from immutable inputs and provider policy.
 struct RunState {
-    all_outputs: Vec<StepOutput>,
+    // Blocking staging and parallel waves share the same immutable prefix.
+    all_outputs: Arc<Vec<StepOutput>>,
     failed_steps: Vec<StepFailure>,
     done: std::collections::HashSet<String>,
     successful: std::collections::HashSet<String>,
@@ -187,7 +188,7 @@ struct RunState {
 impl RunState {
     fn new(steps: usize) -> Self {
         Self {
-            all_outputs: vec![],
+            all_outputs: Arc::default(),
             failed_steps: vec![],
             done: Default::default(),
             successful: Default::default(),
@@ -449,7 +450,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                         completed,
                     )
                     .await?;
-                    state.all_outputs.extend(completed);
+                    Arc::make_mut(&mut state.all_outputs).extend(completed);
                     state.done.insert(step.id.clone());
                     if !cached.is_empty() {
                         state.successful.insert(step.id.clone());
@@ -471,7 +472,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                             [skipped],
                         )
                         .await?;
-                        state.all_outputs.push(skipped);
+                        Arc::make_mut(&mut state.all_outputs).push(skipped);
                         state.done.insert(step.id.clone());
                         continue;
                     }
@@ -518,7 +519,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 }
                 Ok::<_, String>(results)
             };
-            let prior_outputs = &state.all_outputs;
+            let prior_outputs = Arc::clone(&state.all_outputs);
             let wave = async {
                 if to_run.is_empty() {
                     return Ok(None);
@@ -555,7 +556,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 match result {
                     Ok(output) => {
                         state.successful.insert(step.id.clone());
-                        state.all_outputs.push(output);
+                        Arc::make_mut(&mut state.all_outputs).push(output);
                     }
                     Err(failure) => state.failed_steps.push(failure),
                 }
@@ -708,7 +709,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 .await?;
                 ledger.record(&wave_outputs, settings);
                 ledger.record_failed_calls(&failed_calls, settings);
-                state.all_outputs.extend(wave_outputs);
+                Arc::make_mut(&mut state.all_outputs).extend(wave_outputs);
             } else if planned_merge {
                 app.emit_event(
                     "pipeline:stage",
@@ -791,7 +792,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 completed,
             )
             .await?;
-            state.all_outputs.extend(completed);
+            Arc::make_mut(&mut state.all_outputs).extend(completed);
             state.done.insert(step.id.clone());
             if !cached.is_empty() {
                 state.successful.insert(step.id.clone());
@@ -814,7 +815,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     [skipped],
                 )
                 .await?;
-                state.all_outputs.push(skipped);
+                Arc::make_mut(&mut state.all_outputs).push(skipped);
                 state.done.insert(step.id.clone());
                 continue;
             }
@@ -839,7 +840,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                         [output],
                     )
                     .await?;
-                    state.all_outputs.push(output);
+                    Arc::make_mut(&mut state.all_outputs).push(output);
                     continue;
                 }
                 Err(failure) => {
@@ -879,16 +880,13 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         .prepare(app, step)
         .await;
         let outcome = match prepared {
-            Ok((resolved, shared_context)) => {
+            Ok((mut resolved, shared_context)) => {
+                let includes_survey = resolved.includes_survey;
                 run_sequential_step(
                     app,
                     step,
-                    &resolved,
-                    if resolved.includes_survey {
-                        survey_hint
-                    } else {
-                        ""
-                    },
+                    &mut resolved,
+                    if includes_survey { survey_hint } else { "" },
                     variables,
                     write_dir,
                     settings,
@@ -921,7 +919,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 )
                 .await?;
                 ledger.record(std::slice::from_ref(&output), settings);
-                state.all_outputs.push(output);
+                Arc::make_mut(&mut state.all_outputs).push(output);
             }
             Err(e) => {
                 let _ = app.emit_event(
@@ -956,7 +954,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
     }
 
     Ok(ExecutionResult {
-        outputs: state.all_outputs,
+        outputs: Arc::unwrap_or_clone(state.all_outputs),
         failed_steps: state.failed_steps,
         budget_stop: state.budget_stop,
     })

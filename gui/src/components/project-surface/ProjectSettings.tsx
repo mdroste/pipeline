@@ -101,6 +101,7 @@ export default function ProjectSettings({
   // The view stays mounted while the user selects a remote in Version
   // control, so Git status reloads each time it is shown again, and after a
   // failed connection.
+  const repositoryVisible = active && show("repository");
   const reopened = useReopenCount(active);
   const [repositoryReload, setRepositoryReload] = useState(0);
   const repositoryFor = useRef<string | null>(null);
@@ -111,7 +112,7 @@ export default function ProjectSettings({
       repositoryFor.current = key;
       setRepository(null);
     }
-    if (root)
+    if (root && repositoryVisible)
       void Promise.resolve()
         .then(() => repositoryClient.status(workspaceId))
         .then((status) => {
@@ -121,7 +122,7 @@ export default function ProjectSettings({
     return () => {
       stale = true;
     };
-  }, [workspaceId, root, reopened, repositoryReload]);
+  }, [workspaceId, root, repositoryReload, repositoryVisible]);
   const checkRemote = async () => {
     setChecking(true);
     try {

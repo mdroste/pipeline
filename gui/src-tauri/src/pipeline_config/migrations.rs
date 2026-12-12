@@ -174,6 +174,14 @@ pub(super) fn migrate_legacy_files(
     Ok(())
 }
 
+pub(super) fn initialize_catalog(
+    profiles: &Path,
+    switch: &impl Fn(&str, &str) -> Result<bool, String>,
+) -> Result<(), String> {
+    read_only::migrate(profiles, switch)?;
+    record_fresh_install_markers(profiles)
+}
+
 /// Migrate from old single-file formats to profiles directory. Idempotent.
 pub(super) fn ensure_migrated() -> Result<(), String> {
     let _lock = lock_profile_mutations()?;
@@ -198,7 +206,9 @@ pub(super) fn ensure_migrated() -> Result<(), String> {
         // catalog migration as already applied so their upgrade bodies can
         // never rewrite them (the v6 refresh in particular is destructive
         // when replayed against a current stock Auto profile).
-        record_fresh_install_markers(&profiles)?;
+        // A selective restore can include current profile files without
+        // hidden markers. Preserve edits before declaring that step complete.
+        initialize_catalog(&profiles, &crate::settings::replace_active_profile_if)?;
     }
     migrate_builtin_catalog(&profiles, &crate::settings::replace_active_profile_if)?;
     refresh_builtins_once(&profiles)?;

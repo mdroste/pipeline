@@ -43,6 +43,7 @@ export type IconName =
   | "image"
   | "table"
   | "media"
+  | "microphone"
   | "link"
   | "copy"
   | "export"
@@ -75,6 +76,13 @@ export function Icon({
   };
 
   switch (name) {
+    case "microphone":
+      return (
+        <svg {...common} strokeLinecap="round">
+          <rect x="9" y="2" width="6" height="13" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6" />
+        </svg>
+      );
     case "info":
       return (
         <svg {...common}>

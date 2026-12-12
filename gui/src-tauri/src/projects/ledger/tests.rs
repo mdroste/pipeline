@@ -1,6 +1,6 @@
 use super::*;
 
-fn occurrence(
+pub(super) fn occurrence(
     key: &str,
     run_id: &str,
     title: &str,
@@ -404,4 +404,23 @@ fn invalid_evidence_is_dropped_instead_of_failing_the_ledger() {
         &HashSet::new(),
     );
     validate_ledger(&ledger, "project").unwrap();
+}
+
+#[test]
+fn oversized_merge_preserves_both_records_and_notes() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let project = crate::projects::create_project_in(dir, "Notes", "").unwrap();
+    let id = &project.id;
+    let a = occurrence("occ-a", "run1", "First problem", "text", "document");
+    let mut b = occurrence("occ-b", "run2", "Other problem", "code", "document");
+    b.issue_id = "other-finding".into();
+    let mut ledger = sync_ledger(empty_ledger(id), id, vec![a, b], vec![], &HashSet::new());
+    ledger.issues[0].note = "critical source note".into();
+    ledger.issues[1].note = "é".repeat(MAX_NOTE_BYTES / 2);
+    write_ledger_to(dir, &ledger).unwrap();
+    let error =
+        merge_project_issues_in(dir, id, &ledger.issues[0].id, &ledger.issues[1].id).unwrap_err();
+    assert!(error.contains("combined note"));
+    assert_eq!(load_ledger_from(dir, id).unwrap().issues, ledger.issues);
 }

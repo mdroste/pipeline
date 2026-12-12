@@ -26,12 +26,14 @@ describe("Workbench DTO boundary", () => {
     invoke.mockResolvedValue({ sessions: [], sequence: 4 });
     await conversationClient.listSessions("workspace_fixture", true);
     expect(invoke).toHaveBeenCalledWith("workbench_list_sessions", {
+      summary: true,
       workspaceId: "workspace_fixture",
       includeArchived: true,
     });
     const cursor = { updatedAt: "2026-01-01", id: "session_fixture" };
     await conversationClient.listSessions("workspace_fixture", false, cursor);
     expect(invoke).toHaveBeenLastCalledWith("workbench_list_sessions", {
+      summary: true,
       workspaceId: "workspace_fixture",
       includeArchived: false,
       cursor,
@@ -116,6 +118,11 @@ describe("Workbench DTO boundary", () => {
       {
         sessionId: "session_fixture",
       },
+    );
+    await runtimeClient.reconcileSession("session_fixture", { opening: true });
+    expect(invoke).toHaveBeenLastCalledWith(
+      "workbench_codex_reconcile_session",
+      { sessionId: "session_fixture", opening: true },
     );
     await conversationClient.exportConversation(
       "session_fixture",
@@ -211,6 +218,7 @@ describe("Workbench DTO boundary", () => {
   it("preserves default, null, and omitted values in boundary payloads", async () => {
     await conversationClient.listSessions(null);
     expect(invoke).toHaveBeenLastCalledWith("workbench_list_sessions", {
+      summary: true,
       workspaceId: null,
       includeArchived: false,
     });

@@ -90,6 +90,7 @@ export interface PendingEvent {
   count: number;
 }
 export interface TaskSummary {
+  projectScope?: { workspaceId: string | null };
   id: string;
   revision: number;
   name: string;

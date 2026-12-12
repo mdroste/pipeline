@@ -110,9 +110,16 @@ where
     T: Send + 'static,
     F: FnOnce() -> WorkbenchResult<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(operation)
-        .await
-        .map_err(|error| WorkbenchError::worker(format!("Folder reader stopped: {error}"), true))?
+    // Waiting for a large folder should occupy neither a database worker
+    // nor a blocking thread. The worker owns the permit through cancellation.
+    static SCANS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = SCANS.acquire().await.expect("the folder reader stays open");
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        operation()
+    })
+    .await
+    .map_err(|error| WorkbenchError::worker(format!("Folder reader stopped: {error}"), true))?
 }
 /// The project's folder, checked as `history::since` checks it, for Git to
 /// read outside the store.

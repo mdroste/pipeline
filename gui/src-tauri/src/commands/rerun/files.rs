@@ -78,11 +78,12 @@ pub(in crate::commands) fn read_run_file_in(
 /// Check a recorded text artifact when the parent manifest supplies its
 /// identity. Early and recovered runs may have only the bounded file itself.
 pub(super) fn read_captured_text(
+    parent_dir: &std::path::Path,
     parent: &crate::runs::RunManifest,
     rel: &str,
 ) -> Result<String, String> {
     use sha2::{Digest, Sha256};
-    let text = read_run_file(&parent.run_id, rel)?;
+    let text = read_run_file_in(parent_dir, rel)?;
     if let Some(entry) = parent.artifacts.iter().find(|e| e.rel_path == rel) {
         let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
         if entry.bytes != text.len() as u64

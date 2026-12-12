@@ -54,6 +54,24 @@ pub(crate) fn latex_without_comments(content: &str) -> String {
     visible
 }
 
+/// Bibliographies in uncommented source. Both staging and the reference
+/// check need the same names, even when a declared file cannot be read.
+pub(crate) fn bibliography_targets(visible: &str) -> Vec<String> {
+    let declarations = crate::regex_cache::regex(
+        r"\\(?:bibliography\s*\{([^}]+)\}|addbibresource(?:\s*\[[^\]]*\])?\s*\{([^}]+)\})",
+    );
+    let mut names = Vec::new();
+    for declaration in declarations.captures_iter(visible) {
+        if let Some(list) = declaration.get(1) {
+            names.extend(list.as_str().split(',').map(tex_file_name));
+        } else {
+            names.push(tex_file_name(&declaration[2]));
+        }
+    }
+    names.retain(|name| !name.is_empty() && !name.contains('#'));
+    names
+}
+
 pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
     fn collect(
         output: &mut Vec<LatexReference>,
@@ -180,24 +198,16 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
             alias: None,
         });
     }
-    collect(
-        &mut references,
-        &visible,
-        r"\\bibliography\s*\{([^}]+)\}",
-        1,
-        &["bib"],
-        false,
-        true,
-    );
-    collect(
-        &mut references,
-        &visible,
-        r"\\addbibresource(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}",
-        1,
-        &["bib"],
-        false,
-        false,
-    );
+    for target in bibliography_targets(&visible) {
+        if !target.contains('\\') && !target.contains("://") {
+            references.push(LatexReference {
+                target,
+                default_extensions: &["bib"],
+                recursive: false,
+                alias: None,
+            });
+        }
+    }
     collect(
         &mut references,
         &visible,
@@ -527,6 +537,7 @@ pub(super) fn stage_latex_project(
                         }
                     };
                     source_map.insert(
+                        staged::Resource::for_extensions(reference.default_extensions),
                         destination
                             .parent()
                             .unwrap()
@@ -540,6 +551,7 @@ pub(super) fn stage_latex_project(
                         // project root; when two files reuse a bare name the
                         // last staged wins, which matches tex_graphic_names.
                         source_map.insert(
+                            staged::Resource::Graphic,
                             Path::new(""),
                             alias,
                             mapped.strip_prefix(destination_root).unwrap().into(),
@@ -844,7 +856,12 @@ fn expand_latex_includes(
         // document explicitly references, which keeps traversal like
         // \input{../../../../etc/passwd} blocked while sibling-output layouts
         // (\input{../output/estimates/numbers.tex}) still resolve.
-        let canonical = match context.captured.reference(root_dir, parent, include_name) {
+        let canonical = match context.captured.reference(
+            staged::Resource::Source,
+            root_dir,
+            parent,
+            include_name,
+        ) {
             Some(captured) => captured,
             None => include_path.canonicalize().ok(),
         };

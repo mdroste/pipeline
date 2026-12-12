@@ -1,3 +1,4 @@
+import { startTiming } from "../lib/performanceTrace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { messageSearchEntries } from "../lib/messageSearch";
 import {
@@ -7,7 +8,7 @@ import {
   type MessageSearchPage,
 } from "../lib/workbench/messageSearchClient";
 
-// A native read cannot be aborted. One search runs at a time, and a search
+// Cancellation is cooperative. One search runs at a time, and a search
 // whose phrase has since changed is dropped before it reaches native code.
 let lastSearch: Promise<unknown> = Promise.resolve();
 function searchInTurn(
@@ -54,6 +55,7 @@ export default function useMessageSearch(
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([phrase, workspaceId, attempt]);
   const [result, setResult] = useState<Results>(() => empty(key));
+  const controller = useRef<AbortController | null>(null);
   const live = useRef<() => boolean>(() => false);
   useEffect(() => {
     let current = true;
@@ -63,12 +65,23 @@ export default function useMessageSearch(
       return () => {
         current = false;
       };
+    const stop = new AbortController();
+    controller.current = stop;
+    const finishTiming = startTiming("search");
     const timer = setTimeout(() => {
       searchInTurn(
         () => current,
-        () => messageSearchClient.search(phrase, workspaceId, null),
+        () =>
+          messageSearchClient.search(
+            phrase,
+            workspaceId,
+            null,
+            20,
+            stop.signal,
+          ),
       )
         .then((page) => {
+          if (current && page) finishTiming?.();
           if (current && page)
             setResult({
               key,
@@ -85,6 +98,7 @@ export default function useMessageSearch(
     }, 300);
     return () => {
       current = false;
+      stop.abort();
       clearTimeout(timer);
     };
   }, [key, enabled, valid, phrase, workspaceId]);
@@ -101,7 +115,13 @@ export default function useMessageSearch(
       setResult((old) => (old.key === key && current() ? change(old) : old));
     update((old) => ({ ...old, loading: true }));
     searchInTurn(current, () =>
-      messageSearchClient.search(phrase, workspaceId, cursor),
+      messageSearchClient.search(
+        phrase,
+        workspaceId,
+        cursor,
+        20,
+        controller.current?.signal,
+      ),
     )
       .then((page) => {
         if (page)

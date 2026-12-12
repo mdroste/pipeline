@@ -71,7 +71,7 @@ export function RepositorySetup({
               Start tracking this folder
             </Button>
             <details>
-              <summary>Clone GitHub or Overleaf into this empty folder</summary>
+              <summary>Clone from GitHub or Overleaf</summary>
               <label className="block text-ui-label">
                 Clone address
                 <input

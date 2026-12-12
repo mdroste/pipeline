@@ -240,7 +240,7 @@ export default function WorkspaceProjectDialog({
           <span className="block">
             Folder <span className="text-ink-muted">(required)</span>
           </span>
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             <button
               type="button"
               className={secondary}
@@ -254,8 +254,9 @@ export default function WorkspaceProjectDialog({
               Choose folder…
             </button>
             <span
-              className="min-w-0 flex-1 truncate text-gray-600 dark:text-neutral-300"
+              className={`min-w-0 text-gray-600 dark:text-neutral-300 ${folder ? "flex-1 truncate focus:whitespace-normal focus:break-all" : "basis-full"}`}
               title={folder ?? undefined}
+              tabIndex={folder && !busy ? 0 : undefined}
             >
               {folder ?? "Research folder or an existing local Git repository."}
             </span>
@@ -284,13 +285,13 @@ export default function WorkspaceProjectDialog({
           open={embeddedDialogs || undefined}
           className="text-ui-label border-t border-line pt-3"
         >
-          <summary className="cursor-pointer">
+          <summary className="cursor-pointer break-words">
             {paper
               ? `Document · ${basename(paper)}`
               : "Add a document (optional)"}
           </summary>
           <div>
-            <div className="mt-1 flex items-center gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className={secondary}
@@ -304,8 +305,9 @@ export default function WorkspaceProjectDialog({
                 Choose file…
               </button>
               <span
-                className="min-w-0 flex-1 truncate text-gray-600 dark:text-neutral-300"
+                className={`min-w-0 text-gray-600 dark:text-neutral-300 ${paper ? "flex-1 truncate focus:whitespace-normal focus:break-all" : "basis-full"}`}
                 title={paper ?? undefined}
+                tabIndex={paper && !busy ? 0 : undefined}
               >
                 {paper
                   ? basename(paper)

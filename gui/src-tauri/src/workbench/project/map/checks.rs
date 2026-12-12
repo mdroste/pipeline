@@ -101,6 +101,21 @@ fn marker_text(marker: &super::Marker) -> String {
 pub fn from_map(map: &ProjectMap) -> Vec<Check> {
     let mut checks = Vec::new();
     let Some(paper) = &map.paper else {
+        let skipped: Vec<_> = map
+            .coverage
+            .skipped
+            .iter()
+            .filter(|entry| super::supported_paper_root(&entry.path))
+            .map(|entry| Evidence {
+                path: Some(entry.path.clone()),
+                text: entry.reason.clone(),
+                ..Evidence::default()
+            })
+            .collect();
+        if !skipped.is_empty() {
+            checks.push(check("manuscript", "manuscript_unread", "No manuscript could be read",
+                "attention", "Pipeline skipped possible manuscripts. Check the files below or choose a readable main file.".into(), skipped));
+        }
         return checks;
     };
     let word = paper.format == "word";

@@ -1,7 +1,9 @@
 .project-document-reader {
-  container: document-reader / inline-size;
+  container: document-reader / size;
+  overflow: auto;
 }
 .document-toolbar {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -19,7 +21,7 @@
 }
 .project-document-panes {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 0;
   min-width: 0;
   gap: 0.75rem;
@@ -29,6 +31,9 @@
   min-width: 0;
   min-height: 0;
   flex: 1;
+}
+.project-document-panes > [data-reader] {
+  min-height: 22rem;
 }
 @container document-reader (min-width: 42rem) {
   .project-document-panes[data-layout="side-by-side"] {
@@ -80,8 +85,9 @@
   border-inline-start: 1px solid var(--ui-border);
   padding-inline-start: var(--ui-space-3);
 }
-@container document-reader (width < 42rem) {
+@container document-reader (width < 42rem) or (height < 28rem) {
   .compare-switch {
+    flex: none;
     display: flex;
     gap: 0.5rem;
     border-bottom: 1px solid var(--ui-border);

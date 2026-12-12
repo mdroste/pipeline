@@ -662,3 +662,39 @@ fn recovery_keeps_large_published_partial_reports() {
         MAX_REPORT_BYTES as u64 + 1
     );
 }
+
+#[test]
+fn incomplete_extraction_cannot_restart_but_an_input_free_review_can() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(temp.path(), "empty_extraction").unwrap();
+    writer
+        .add_text(DOCUMENT_TEXT_PATH, "Readable document", "document", "")
+        .unwrap();
+    let dir = writer.dir().to_owned();
+    let mut report = empty_report();
+    report.quality.status = "partial".into();
+    report.quality.extraction_method = "incomplete".into();
+    fs::write(
+        dir.join("report.json"),
+        serde_json::to_vec(&report).unwrap(),
+    )
+    .unwrap();
+    let mut manifest = writer.current_manifest();
+    manifest.status = "partial".into();
+    manifest.input_mode = "paper".into();
+    write_manifest(&dir, &manifest).unwrap();
+    assert!(!run_has_resume_files(&dir, &manifest));
+    assert!(captured_document_rel_path(&dir, &manifest).is_err());
+    manifest.input_mode = "none".into();
+    report.quality.extraction_method = "none".into();
+    fs::write(
+        dir.join("report.json"),
+        serde_json::to_vec(&report).unwrap(),
+    )
+    .unwrap();
+    assert!(run_has_resume_files(&dir, &manifest));
+    assert_eq!(
+        captured_document_rel_path(&dir, &manifest).unwrap(),
+        DOCUMENT_TEXT_PATH
+    );
+}

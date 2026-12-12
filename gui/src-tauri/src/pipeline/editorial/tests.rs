@@ -312,7 +312,8 @@ async fn host_prepares_combined_preview_and_retains_missing_editor_warning() {
                     raw_text: serde_json::to_string(&set).unwrap(),
                     ..Default::default()
                 },
-            ],
+            ]
+            .into(),
         },
     )
     .await

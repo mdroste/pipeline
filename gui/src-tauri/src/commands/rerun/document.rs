@@ -8,146 +8,140 @@ pub(super) struct RestoredDocument {
     pub(super) rerun_document_text: String,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Copy the immutable material before submitting any request. A stopped
+/// planning attempt can itself be resumed from this child run.
+pub(super) fn restore_base_document(
+    parent_dir: &std::path::Path,
+    parent: &crate::runs::RunManifest,
+    extraction: &crate::models::ExtractionResult,
+    scoped_source: &crate::pipeline::extract::ScopedSourceContext,
+    w: &mut crate::runs::RunWriter,
+) -> Result<crate::document_bundle::DocumentBundle, String> {
+    w.add_text(
+        crate::runs::DOCUMENT_TEXT_PATH,
+        "Readable document",
+        "document",
+        &extraction.text,
+    )
+    .map_err(|error| format!("Could not save the restored document: {error}"))?;
+
+    let raw_path = crate::commands::run_contract::BASE_BUNDLE;
+    let mut bundle = if parent
+        .artifacts
+        .iter()
+        .any(|entry| entry.rel_path == raw_path)
+        || crate::runs::run_file_exists(parent_dir, raw_path)
+    {
+        let json = read_captured_text(parent_dir, parent, raw_path)?;
+        let mut base: crate::document_bundle::DocumentBundle = serde_json::from_str(&json)
+            .map_err(|e| format!("Invalid captured document base: {e}"))?;
+        base.validate()?;
+        w.restore_visuals(parent_dir, parent, &mut base)?;
+        base
+    } else if crate::runs::run_file_exists(parent_dir, "context/document_bundle.json") {
+        // Older bundles lack the extraction-only file. Keep extractor nodes
+        // even when the original parser is no longer installed.
+        let json = read_captured_text(parent_dir, parent, "context/document_bundle.json")?;
+        let mut legacy: crate::document_bundle::DocumentBundle = serde_json::from_str(&json)
+            .map_err(|e| format!("Invalid captured document bundle: {e}"))?;
+        legacy.validate()?;
+        clear_legacy_orientation(&mut legacy);
+        w.restore_visuals(parent_dir, parent, &mut legacy)?;
+        legacy
+    } else {
+        let build = crate::commands::reuse_artifacts::build_bundle(
+            extraction,
+            scoped_source.source_path.as_deref(),
+            w.dir(),
+        )?;
+        for (rel_path, label, group) in &build.added_artifacts {
+            w.register_existing(rel_path, label, group)?;
+        }
+        build.bundle
+    };
+    w.bind_visual_identities(&mut bundle);
+    crate::commands::run_contract::save_base_bundle(w, &bundle)?;
+    Ok(bundle)
+}
+
 pub(super) fn restore_document_context(
     app: &crate::emit::EventBus,
-    parent: &crate::runs::RunManifest,
     document_text: &str,
     orientation_value: &serde_json::Value,
     orientation_sampling: &crate::pipeline::orient::OrientationSample,
-    resumed_extraction: &crate::models::ExtractionResult,
-    scoped_source: &crate::pipeline::extract::ScopedSourceContext,
-    run_writer: &mut Option<crate::runs::RunWriter>,
+    mut bundle: crate::document_bundle::DocumentBundle,
+    w: &mut crate::runs::RunWriter,
 ) -> Result<RestoredDocument, String> {
-    let parent_run_id = &parent.run_id;
     let mut rerun_bundle_json = None;
     let mut report_bundle = None;
     let mut rerun_document_text = document_text.to_owned();
-    if let Some(w) = run_writer.as_mut() {
-        w.add_text(
-            crate::runs::DOCUMENT_TEXT_PATH,
-            "Readable document",
-            "document",
-            document_text,
-        )
-        .map_err(|error| format!("Could not save the restored document: {error}"))?;
-        let orient_json = serde_json::to_string_pretty(orientation_value)
-            .map_err(|error| format!("Could not serialize the document overview: {error}"))?;
-        w.add_text(
-            "context/orientation.json",
-            "Document overview",
-            "context",
-            &orient_json,
-        )
-        .map_err(|error| format!("Could not save the document overview: {error}"))?;
-        let sampling_json = serde_json::to_string_pretty(orientation_sampling)
-            .map_err(|error| format!("Could not serialize orientation coverage: {error}"))?;
-        w.add_text(
-            crate::pipeline::orient::ORIENTATION_SAMPLING_PATH,
-            "Document reading coverage",
-            "context",
-            &sampling_json,
-        )
-        .map_err(|error| format!("Could not save orientation sampling coverage: {error}"))?;
+    let orient_json = serde_json::to_string_pretty(orientation_value)
+        .map_err(|error| format!("Could not serialize the document overview: {error}"))?;
+    w.add_text(
+        "context/orientation.json",
+        "Document overview",
+        "context",
+        &orient_json,
+    )
+    .map_err(|error| format!("Could not save the document overview: {error}"))?;
+    let sampling_json = serde_json::to_string_pretty(orientation_sampling)
+        .map_err(|error| format!("Could not serialize orientation coverage: {error}"))?;
+    w.add_text(
+        crate::pipeline::orient::ORIENTATION_SAMPLING_PATH,
+        "Document reading coverage",
+        "context",
+        &sampling_json,
+    )
+    .map_err(|error| format!("Could not save orientation sampling coverage: {error}"))?;
 
-        let parent_dir = crate::runs::runs_dir()?.join(parent_run_id);
-        let raw_path = crate::commands::run_contract::BASE_BUNDLE;
-        let mut bundle = if parent
-            .artifacts
-            .iter()
-            .any(|entry| entry.rel_path == raw_path)
-            || crate::runs::run_file_exists(&parent_dir, raw_path)
+    // Preserve legacy enriched bundles, but new preparation is
+    // independent of review planning and must remain unchanged.
+    if orientation_value.get("document_preparation").is_none() {
+        bundle.enrich_from_orientation(orientation_value);
+    }
+    if let Err(error) = bundle.validate() {
+        let _ = app.emit_event(
+            "pipeline:log",
+            serde_json::json!({
+                "line": format!("WARNING: document bundle validation failed: {error}")
+            }),
+        );
+    } else {
+        rerun_document_text = bundle.to_markdown_with_text(document_text);
+        match bundle
+            .to_json_pretty()
+            .and_then(|json| bundle.to_jsonl().map(|jsonl| (json, jsonl)))
         {
-            let json = read_captured_text(parent, raw_path)?;
-            let base: crate::document_bundle::DocumentBundle = serde_json::from_str(&json)
-                .map_err(|e| format!("Invalid captured document base: {e}"))?;
-            base.validate()?;
-            Some(base)
-        } else {
-            None
-        };
-        if let Some(base) = bundle.as_mut() {
-            w.restore_visuals(&parent_dir, parent, base)?;
-        } else {
-            // Preserve the original extractor's nodes even when the parser is
-            // no longer installed. Older bundles lack the extraction-only file.
-            // A finished parent may keep the bundle compressed.
-            if crate::runs::run_file_exists(&parent_dir, "context/document_bundle.json") {
-                let json = read_captured_text(parent, "context/document_bundle.json")?;
-                let mut legacy: crate::document_bundle::DocumentBundle =
-                    serde_json::from_str(&json)
-                        .map_err(|e| format!("Invalid captured document bundle: {e}"))?;
-                legacy.validate()?;
-                clear_legacy_orientation(&mut legacy);
-                w.restore_visuals(&parent_dir, parent, &mut legacy)?;
-                bundle = Some(legacy);
-            } else {
-                let build = crate::commands::reuse_artifacts::build_bundle(
-                    resumed_extraction,
-                    scoped_source.source_path.as_deref(),
-                    w.dir(),
-                )?;
-                for (rel_path, label, group) in &build.added_artifacts {
-                    w.register_existing(rel_path, label, group)?;
-                }
-                bundle = Some(build.bundle);
+            Ok((json, jsonl)) => {
+                w.add_text(
+                    "context/document_bundle.json",
+                    "Document bundle",
+                    "document",
+                    &json,
+                )
+                .map_err(|error| format!("Could not save the document bundle: {error}"))?;
+                w.add_text(
+                    "context/blocks.jsonl",
+                    "Document blocks",
+                    "document",
+                    &jsonl,
+                )
+                .map_err(|error| format!("Could not save document blocks: {error}"))?;
+                rerun_bundle_json = Some(json);
+                report_bundle = Some(bundle);
             }
-        }
-        if let Some(bundle) = bundle.as_mut() {
-            w.bind_visual_identities(bundle);
-            crate::commands::run_contract::save_base_bundle(w, bundle)?;
-            // Preserve legacy enriched bundles, but new preparation is
-            // independent of review planning and must remain unchanged.
-            if orientation_value.get("document_preparation").is_none() {
-                bundle.enrich_from_orientation(orientation_value);
-            }
-            if let Err(error) = bundle.validate() {
+            Err(error) => {
                 let _ = app.emit_event(
                     "pipeline:log",
                     serde_json::json!({
-                        "line": format!("WARNING: document bundle validation failed: {error}")
+                        "line": format!(
+                            "WARNING: structured document context was omitted: {error}"
+                        )
                     }),
                 );
-            } else {
-                let markdown = bundle.to_markdown_with_text(document_text);
-                rerun_document_text = markdown.clone();
-                match bundle
-                    .to_json_pretty()
-                    .and_then(|json| bundle.to_jsonl().map(|jsonl| (json, jsonl)))
-                {
-                    Ok((json, jsonl)) => {
-                        w.add_text(
-                            "context/document_bundle.json",
-                            "Document bundle",
-                            "document",
-                            &json,
-                        )
-                        .map_err(|error| format!("Could not save the document bundle: {error}"))?;
-                        w.add_text(
-                            "context/blocks.jsonl",
-                            "Document blocks",
-                            "document",
-                            &jsonl,
-                        )
-                        .map_err(|error| format!("Could not save document blocks: {error}"))?;
-                        rerun_bundle_json = Some(json);
-                        report_bundle = Some(bundle.clone());
-                    }
-                    Err(error) => {
-                        let _ = app.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({
-                                "line": format!(
-                                    "WARNING: structured document context was omitted: {error}"
-                                )
-                            }),
-                        );
-                    }
-                }
             }
         }
     }
-
     Ok(RestoredDocument {
         rerun_bundle_json,
         report_bundle,

@@ -267,6 +267,10 @@ fn a_paper_outside_the_code_folder_is_listed_beside_it() {
     assert_eq!(item(&map, "table-1")["script"]["path"], "code/analysis.do");
     let notes = map["coverage"]["notes"].to_string();
     assert!(notes.contains("not in the code folder"), "{notes}");
+    // A second code-side output makes a name-only link ambiguous.
+    write(package.path(), &[("pilot/tables/table2.tex", "other")]);
+    let map = run_map(paper.path(), Some(package.path())).unwrap();
+    assert!(item(&map, "table-1")["script"].is_null());
 }
 
 #[test]
@@ -377,7 +381,7 @@ fn the_report_leads_with_coverage_and_quotes_both_sides() {
         .unwrap();
     assert!(markdown.starts_with("## Coverage"), "{markdown}");
     assert!(
-        markdown.contains("| Table 1: Minimum wages and earnings | `code/analysis.do:4` | Pipeline, by path | Checked: 1 thing could not be checked |"),
+        markdown.contains("| Table 1: Minimum wages and earnings | `code/analysis.do:4` | Pipeline, by path | Partly checked: 1 thing could not be checked |"),
         "{markdown}"
     );
     assert!(
@@ -387,7 +391,7 @@ fn the_report_leads_with_coverage_and_quotes_both_sides() {
     assert!(markdown.contains("| Table 2: Summary statistics | — | — | Typed in the paper |"));
     assert!(markdown.contains("Not checked: This review compares at most 2"));
     assert!(
-        markdown.contains("1 of 4 tables and figures checked"),
+        markdown.contains("0 of 4 tables and figures checked; 1 partly checked"),
         "{markdown}"
     );
     assert!(markdown.contains("1 link made by the model"));
@@ -624,4 +628,21 @@ fn an_identical_main_file_does_not_substitute_the_replication_manuscript() {
         "Selected version"
     );
     assert_eq!(map["orientation_needed"], true);
+}
+
+#[test]
+fn an_empty_comparison_cannot_pass_as_checked() {
+    let rows = [super::plan::Row {
+        id: "table-1".into(),
+        name: "Table 1".into(),
+        outcome: "compare".into(),
+        ..Default::default()
+    }];
+    let comparisons = [
+        serde_json::json!({"item_id":"table-1","checked":[],"could_not_check":[{"what":"Sample","why":"No source"}],"findings":[]}),
+    ];
+    let coverage = super::report::covered(&rows, &comparisons);
+    let text = super::report::markdown(&rows, &coverage, &comparisons, Some(&[]), &[]);
+    assert_eq!(coverage[0].status, "not_checked");
+    assert!(text.contains("0 of 1") && text.contains("inconclusive") && text.contains("No source"));
 }

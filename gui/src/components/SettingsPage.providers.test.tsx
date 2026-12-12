@@ -83,7 +83,6 @@ describe("SettingsPage providers", () => {
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: expect.objectContaining({
           codex_backend: "app_server",
-          codex_backend_preference_version: 1,
         }),
       }),
     );

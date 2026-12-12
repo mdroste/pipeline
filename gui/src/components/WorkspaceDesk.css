@@ -127,7 +127,7 @@
 }
 .workspace-desk-assistant {
   position: relative;
-  container-type: inline-size;
+  container: conversation / size;
 }
 .workspace-desk-panes[data-layout="split"] > .workspace-desk-assistant {
   flex: 0 0 auto;
@@ -172,7 +172,9 @@
   height: 40%;
 }
 .workspace-assistant {
-  overflow: hidden;
+  /* When the combined controls exceed the available height, keep the
+     whole stack reachable, including Stop and permission decisions. */
+  overflow-y: auto;
 }
 .workspace-artifacts-pane {
   position: relative;

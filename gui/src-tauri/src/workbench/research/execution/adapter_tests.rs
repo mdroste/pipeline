@@ -650,6 +650,7 @@ fn stata_output_validation_records_log_errors_for_direct_profiles() {
     let temp = tempfile::tempdir().unwrap();
     std::fs::write(temp.path().join("main.log"), "no observations\nr(2000);\n").unwrap();
     let profile = ExecutionProfile {
+        is_build: false,
         entrypoint: None,
         id: "stata".into(),
         workspace_id: "workspace".into(),

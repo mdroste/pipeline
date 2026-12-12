@@ -89,6 +89,16 @@ pub async fn workbench_project_home(
     )
     .await
 }
+/// A display change requires no project mutation, folder check or home refresh.
+#[tauri::command]
+pub async fn workbench_set_overview_layout(
+    workspace_id: String,
+    layout: crate::workbench::project::overview::OverviewLayout,
+) -> WorkbenchResult<()> {
+    run_store(move |store| crate::workbench::project::overview::save(&store, &workspace_id, layout))
+        .await
+}
+
 /// The assistant-only layout needs just the brief of a project without a
 /// folder or captured paper. Leave inventory, tasks and ledgers unopened.
 #[tauri::command]
@@ -669,6 +679,82 @@ pub async fn workbench_list_jobs(
 ) -> WorkbenchResult<Vec<crate::workbench::research::jobs::JobStatus>> {
     run_store(move |store| crate::workbench::research::jobs::list_jobs(&store, &workspace_id)).await
 }
+use crate::workbench::research::console as script_console;
+
+#[tauri::command]
+pub async fn workbench_script_command(
+    request: script_console::Command,
+) -> WorkbenchResult<script_console::Response> {
+    let pending = run_store_exclusive(move |store| {
+        let _hold = hold_turns_or(
+            TurnScope::Project(request.workspace_id.clone()),
+            "Wait for the project's responses to finish before running code.",
+        )?;
+        script_console::submit(&store, request)
+    })
+    .await?;
+    tokio::task::spawn_blocking(move || script_console::finish(pending))
+        .await
+        .map_err(|e| WorkbenchError::worker(e.to_string(), true))?
+}
+
+#[tauri::command]
+pub async fn workbench_script_status(
+    workspace_id: String,
+) -> WorkbenchResult<Option<script_console::Status>> {
+    tokio::task::spawn_blocking(move || script_console::progress(&workspace_id))
+        .await
+        .map_err(|e| WorkbenchError::worker(e.to_string(), true))
+}
+
+#[tauri::command]
+pub async fn workbench_script_stop(
+    workspace_id: String,
+    session_id: String,
+) -> WorkbenchResult<()> {
+    tokio::task::spawn_blocking(move || script_console::stop(&workspace_id, &session_id))
+        .await
+        .map_err(|e| WorkbenchError::worker(e.to_string(), true))?
+}
+
+#[tauri::command]
+pub async fn workbench_execution_preview(
+    workspace_id: String,
+    execution_id: String,
+    artifact_id: String,
+) -> WorkbenchResult<String> {
+    run_store(move |store| {
+        crate::workbench::project::execution_preview(
+            &store,
+            &workspace_id,
+            &execution_id,
+            &artifact_id,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workbench_export_figure(
+    app: tauri::AppHandle,
+    name: String,
+    data: String,
+) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    let extension = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(
+        extension.as_str(),
+        "png" | "jpeg" | "jpg" | "webp" | "pdf" | "gif"
+    ) || data.len() > 45 * 1024 * 1024
+    {
+        return Err("Choose a supported figure up to 32 MiB.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| e.to_string())?;
+    crate::commands::save_via_dialog(&app, &name, "Figure", &extension, bytes).await
+}
+
 #[tauri::command]
 pub async fn workbench_execution_output(
     workspace_id: String,

@@ -80,3 +80,18 @@ it("keeps names when project associations fail and retries the missing scope", a
   await waitFor(() => expect(result.current.tasks[0].projectId).toBe("p"));
   expect(result.current.taskNotices).toEqual([]);
 });
+
+it("uses validated project associations without fetching complete runs", async () => {
+  mocks.tasks.mockResolvedValue(
+    Array.from({ length: 50 }, (_, i) => ({
+      id: String(i),
+      name: "Review",
+      projectScope: { workspaceId: i ? "p" : null },
+    })),
+  );
+  const { result } = renderHook(useSearchSources);
+  await waitFor(() => expect(result.current.states.Automations).toBe("ready"));
+  expect(mocks.task).not.toHaveBeenCalled();
+  expect(result.current.tasks[0].projectId).toBeNull();
+  expect(result.current.tasks[49].projectId).toBe("p");
+});

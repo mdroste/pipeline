@@ -476,8 +476,7 @@ fn apply(connection: &mut Connection, plan: &Plan, root: &Path) -> WorkbenchResu
 impl Store {
     /// Runs on every real open, under the initialization lock. It writes only
     /// when something changes, after the same backup a migration takes.
-    pub(super) fn rebase_references(&self) -> WorkbenchResult<()> {
-        let mut connection = self.connection()?;
+    pub(super) fn rebase_references(&self, connection: &mut Connection) -> WorkbenchResult<()> {
         let recorded: Option<String> = connection
             .query_row("SELECT root FROM store_location WHERE id=1", [], |row| {
                 row.get(0)
@@ -485,10 +484,10 @@ impl Store {
             .optional()
             .map_err(|error| WorkbenchError::storage("Failed to read the data folder", error))?;
         let mut plan = Plan::default();
-        plan_references(&connection, recorded.as_deref(), &self.root, &mut plan)?;
-        plan_trash(&connection, &self.root, &mut plan)?;
-        plan_handoffs(&connection, &self.root, &mut plan)?;
-        plan_copies(&connection, &self.root, &mut plan)?;
+        plan_references(connection, recorded.as_deref(), &self.root, &mut plan)?;
+        plan_trash(connection, &self.root, &mut plan)?;
+        plan_handoffs(connection, &self.root, &mut plan)?;
+        plan_copies(connection, &self.root, &mut plan)?;
         let rewrites =
             !plan.references.is_empty() || !plan.trash.is_empty() || !plan.copies.is_empty();
         let current = self.root.to_string_lossy();
@@ -496,9 +495,9 @@ impl Store {
             return Ok(());
         }
         if rewrites {
-            self.backup(&connection, CURRENT_SCHEMA_VERSION)?;
+            self.backup(connection, CURRENT_SCHEMA_VERSION)?;
         }
-        apply(&mut connection, &plan, &self.root)
+        apply(connection, &plan, &self.root)
     }
 }
 

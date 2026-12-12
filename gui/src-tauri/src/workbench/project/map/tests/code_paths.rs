@@ -228,3 +228,60 @@ writeLines(lines, paste0(home_dir, "t2.tex"))
         ]
     );
 }
+
+#[test]
+fn stata_estimate_exports() {
+    for &(source, line) in crate::stata::EXPORT_CASES {
+        let scan = scanned(&[("tables.do", source)]);
+        let expected: Vec<_> = line
+            .into_iter()
+            .map(|n| (n, code::Shape::Path("table.tex".into())))
+            .collect();
+        assert_eq!(written_by(&scan, "tables.do"), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_unrelated_script_with_the_same_output_suffix_does_not_date_a_table() {
+    let inputs = memory(&[
+        (
+            "main.tex",
+            r"\documentclass{article}\begin{document}
+\begin{table}
+\caption{Main estimates}\label{tab:test}\input{final/tables/t.tex}
+\end{table}
+\end{document}",
+        ),
+        ("final/tables/t.tex", TABLE),
+        ("pilot/tables/t.tex", TABLE),
+        ("fit.R", r#"writeLines(x,"final/tables/t.tex")"#),
+        ("pilot.R", r#"writeLines(x,"pilot/tables/t.tex")"#),
+    ]);
+    let (map, _) = read_with(
+        &inputs,
+        &times(&[("fit.R", 10), ("final/tables/t.tex", 20), ("pilot.R", 30)]),
+    );
+    let table = exhibit(&map, "tab:test");
+    assert_eq!(table.files[0].producers.len(), 1);
+    assert_eq!(table.files[0].producers[0].script, "fit.R");
+    assert_eq!(table.state.state, "current");
+}
+
+#[test]
+fn ambiguous_output_suffixes_name_neither_table() {
+    let map = map_of(&[
+        (
+            "main.tex",
+            r"\documentclass{article}\begin{document}
+\begin{table}\caption{Main estimates}\label{tab:test}\input{final/tables/t.tex}\end{table}
+\end{document}",
+        ),
+        ("final/tables/t.tex", TABLE),
+        ("pilot/tables/t.tex", TABLE),
+        ("fit.R", r#"writeLines(x,"tables/t.tex")"#),
+    ]);
+    let table = exhibit(&map, "tab:test");
+    assert!(table.files[0].producers.is_empty());
+    assert!(map.scripts[0].writes.is_empty());
+    assert_eq!(table.state.state, "not_in_code");
+}

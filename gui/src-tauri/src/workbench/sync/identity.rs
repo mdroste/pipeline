@@ -44,12 +44,19 @@ fn marker(root: &Path) -> WorkbenchResult<Option<String>> {
 }
 
 fn initialize(root: &Path) -> WorkbenchResult<String> {
-    let mut tmp = tempfile::NamedTempFile::new_in(root).map_err(err)?;
-    tmp.write_all(operation_suffix()?.as_bytes()).map_err(err)?;
-    tmp.as_file().sync_all().map_err(err)?;
-    match tmp.persist_noclobber(root.join(MARKER)) {
-        Ok(_) => (),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => (),
+    // The marker is a one-time claim. Exclusive creation works even on
+    // volumes without exclusive rename. Never truncate a competing claim.
+    let id = operation_suffix()?;
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root.join(MARKER))
+    {
+        Ok(mut file) => {
+            file.write_all(id.as_bytes()).map_err(err)?;
+            crate::safety::sync_file(&file).map_err(err)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
         Err(e) => return Err(err(e)),
     }
     marker(root)?.ok_or_else(mismatch)
@@ -67,6 +74,25 @@ fn continuity(db: &Connection, root: &Path) -> WorkbenchResult<bool> {
     Ok(transport::same_library(root, &ids))
 }
 
+fn shared_revision(db: &Connection, root: &Path) -> WorkbenchResult<bool> {
+    let mut stmt = db
+        .prepare("SELECT id FROM sync_versions WHERE published=1 AND kind <> 'layout' ORDER BY id")
+        .map_err(err)?;
+    let mut ids = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(err)?;
+    for row in &mut ids {
+        let id = row.map_err(err)?;
+        if !super::protocol::hash_id(&id) {
+            continue;
+        }
+        let name = format!("{id}.json");
+        let path = root.join("revisions").join(&name);
+        if path.exists() {
+            return Ok(transport::read_version(&path, &name)?.id == id);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn select(
     db: &Connection,
     root: &Path,
@@ -76,7 +102,24 @@ pub(super) fn select(
 ) -> WorkbenchResult<String> {
     let found = marker(root)?;
     if let Some(expected) = bound {
-        return found.filter(|id| id == expected).ok_or_else(mismatch);
+        let id = found.ok_or_else(mismatch)?;
+        if id == expected {
+            return Ok(id);
+        }
+        // Two offline upgrades can each have created a different marker.
+        // Never auto-rebind. Require both substantial overlap and a verified
+        // shared non-layout revision, not just copied file names.
+        if !continuity(db, root)? || !shared_revision(db, root)? {
+            return Err(mismatch());
+        }
+        if !join {
+            return Err(WorkbenchError {
+                code: EXISTING_LIBRARY.into(),
+                message: "This library has a different identity but shares verified revisions with this computer. Reconnect only if your other computer upgraded this same library.".into(),
+                retryable:false,recovery:None,transient:false,
+            });
+        }
+        return Ok(id);
     }
     let history: bool = db
         .query_row("SELECT EXISTS(SELECT 1 FROM sync_versions)", [], |r| {

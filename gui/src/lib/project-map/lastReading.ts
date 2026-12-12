@@ -52,14 +52,17 @@ export function storeReading(
     "map" in reading
       ? (["map", reading.map] as const)
       : (["checks", reading.checks] as const);
+  let size = Infinity;
   try {
     const text = JSON.stringify({ root, value } satisfies Stored<unknown>);
+    size = text.length;
     if (text.length > MAX_CHARS)
       localStorage.removeItem(key(part, workspaceId));
     else localStorage.setItem(key(part, workspaceId), text);
   } catch {
     /* The reading is a convenience; a full or blocked store drops it. */
   }
+  return size;
 }
 
 /** Forget every kept reading. Tests start from nothing. */

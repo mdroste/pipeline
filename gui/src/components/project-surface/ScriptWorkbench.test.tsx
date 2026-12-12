@@ -1,0 +1,187 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { currentCompletions } from "@codemirror/autocomplete";
+import { beforeAll, expect, it, vi } from "vitest";
+import { scriptClient } from "../../lib/scriptClient";
+import SourceEditor from "../file-workspace/SourceEditor";
+import ScriptWorkbench from "./ScriptWorkbench";
+import Figures, { figures } from "./Figures";
+import type { ResearchExecution } from "../../lib/workbench/executionTypes";
+vi.mock("../../lib/scriptClient", () => ({
+  scriptClient: {
+    status: vi.fn(async () => null),
+    submit: vi.fn(),
+    stop: vi.fn(),
+    preview: vi.fn(),
+    export: vi.fn(),
+  },
+}));
+vi.mock("../../lib/workbench/executionClient", () => ({
+  executionClient: { detectToolchains: async () => ({ tools: [] }) },
+}));
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
+});
+it("reviews the first cell, continues only in the returned session, and resets it for a clean run", async () => {
+  const session = {
+    language: "python",
+    id: "python-a",
+    interpreter: "python",
+    busy: false,
+    stopping: false,
+  };
+  const result = {
+    session,
+    success: true,
+    output: "ready",
+    plots: [],
+    truncated: false,
+  };
+  vi.mocked(scriptClient.submit).mockImplementation(async (req) => {
+    vi.mocked(scriptClient.status).mockResolvedValue(
+      req.persistent ? session : null,
+    );
+    return { ...result, session: req.persistent ? session : null };
+  });
+  const code = "# %%\nx=5\n# %%\nprint(x)";
+  render(
+    <ScriptWorkbench
+      workspaceId="ws"
+      paths={["a.py"]}
+      root="/project"
+      showProfile={false}
+      onRun={() => {}}
+    >
+      <SourceEditor path="ws/a.py" scriptPath="a.py" value={code} />
+    </ScriptWorkbench>,
+  );
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Source editor" }), {
+    key: "Enter",
+    shiftKey: true,
+  });
+  expect(scriptClient.submit).not.toHaveBeenCalled();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Start session and run" }),
+  );
+  await screen.findByText("ready");
+  expect(scriptClient.submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: "a.py",
+      line: 2,
+      code: "x=5",
+      sessionId: null,
+      persistent: true,
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Run cell" }));
+  await waitFor(() =>
+    expect(scriptClient.submit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: "python-a" }),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Run clean" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Run clean",
+    }),
+  );
+  await waitFor(() =>
+    expect(scriptClient.stop).toHaveBeenCalledWith("ws", "python-a"),
+  );
+  expect(scriptClient.submit).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      persistent: false,
+      code,
+      line: 1,
+      sessionId: null,
+    }),
+  );
+});
+it("compares saved outputs by run ID and exports only the selected bytes", async () => {
+  const run = (id: string) =>
+    ({
+      id,
+      createdAt: "2026-12-12",
+      validation: {},
+      outcome: "completed",
+      outputManifest: { artifacts: [{ path: "plot.png", artifactId: "art" }] },
+    }) as unknown as ResearchExecution;
+  vi.mocked(scriptClient.preview).mockImplementation(async (_, id) =>
+    id === "a" ? "YWJj" : "YQ==",
+  );
+  vi.mocked(scriptClient.export).mockResolvedValue(null);
+  render(
+    <Figures
+      items={figures("ws", run("a"))}
+      history={figures("ws", run("b"))}
+    />,
+  );
+  await screen.findByRole("img", { name: "plot.png" });
+  fireEvent.change(screen.getByLabelText("Compare plots"), {
+    target: { value: "b/art/plot.png" },
+  });
+  await waitFor(() =>
+    expect(screen.getAllByRole("img", { name: "plot.png" })).toHaveLength(2),
+  );
+  fireEvent.click(screen.getAllByRole("button", { name: "Export copy…" })[1]);
+  expect(scriptClient.export).toHaveBeenCalledWith("plot.png", "YQ==");
+  expect(scriptClient.preview).toHaveBeenCalledWith("ws", "a", "art");
+  expect(scriptClient.preview).toHaveBeenCalledWith("ws", "b", "art");
+});
+
+it("loads the chosen data dictionary and offers the variables in CodeMirror", async () => {
+  const files = await import("../../lib/fileWorkspaceClient");
+  const dictionary = vi.fn(async () => ({
+    format: "stata" as const,
+    rows: 12,
+    variableCount: 1,
+    variables: [
+      { name: "real_wage", label: "Real wage", storageType: "double" },
+    ],
+    valueLabels: [],
+    notes: [],
+    rowsReadable: true,
+  }));
+  const adapter = files.workspaceFileAdapter({ workspaceId: "ws" });
+  const mock = vi
+    .spyOn(files, "workspaceFileAdapter")
+    .mockReturnValue({ ...adapter, dictionary });
+  try {
+    render(
+      <ScriptWorkbench
+        workspaceId="ws"
+        paths={["data/income.dta", "test.do"]}
+        root="/project"
+        showProfile={false}
+        onRun={() => {}}
+      >
+        <SourceEditor path="ws/test.do" scriptPath="test.do" value="" />
+      </ScriptWorkbench>,
+    );
+    fireEvent.change(screen.getByLabelText("Variable dictionary"), {
+      target: { value: "data/income.dta" },
+    });
+    await waitFor(() =>
+      expect(dictionary).toHaveBeenCalledWith("data/income.dta"),
+    );
+    await screen.findByText(/1 variable/);
+    const editor = EditorView.findFromDOM(
+      screen.getByRole("textbox", { name: "Source editor" }),
+    )!;
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+    await waitFor(() =>
+      expect(
+        currentCompletions(editor.state).map((completion) => completion.label),
+      ).toContain("real_wage"),
+    );
+  } finally {
+    mock.mockRestore();
+  }
+});

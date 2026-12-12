@@ -58,6 +58,7 @@
     ],
     "copyright": "Copyright © 2026 Michael Droste",
     "macOS": {
+      "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "15.0",
       "dmg": {
         "background": "installer/dmg-background.tiff",

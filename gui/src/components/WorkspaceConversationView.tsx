@@ -1,3 +1,4 @@
+import { startTiming } from "../lib/performanceTrace";
 import ConversationReadingArea from "./workspace/ConversationReadingArea";
 import { useWorkspacePaneVisible } from "./workspacePaneVisibility";
 import { useAppPreferences, shouldSendMessage } from "../lib/appPreferences";
@@ -6,6 +7,7 @@ import {
   fromResearcher,
   payloadText,
   roleFor,
+  quotedReply,
   TRANSCRIPT_WINDOW,
 } from "../lib/workspaceTranscript";
 import {
@@ -27,6 +29,8 @@ import {
 import PassageOpinion from "./workspace/PassageOpinion";
 import {
   Fragment,
+  Suspense,
+  useEffect,
   useCallback,
   useDeferredValue,
   useLayoutEffect,
@@ -41,13 +45,13 @@ import { conversationClient } from "../lib/workbench/conversationClient";
 import type { FileLocation } from "../lib/fileLinks";
 import { turnFailures } from "../lib/workspaceTurnLabels";
 import type { MutableRefObject, ReactNode, RefObject } from "react";
-import TranscriptMessage, {
+import {
+  TranscriptMessage,
+  MessageMenuItems,
   TranscriptMarkdown,
-} from "./WorkspaceTranscriptMessage";
-import MessageMenuItems, {
-  quotedReply,
-  type MessageMenuTarget,
-} from "./MessageMenuItems";
+  preloadTranscript,
+} from "./transcriptPreload";
+import type { MessageMenuTarget } from "./MessageMenuItems";
 import { ContextMenu, useContextMenu, type ContextMenuController } from "../ui";
 import useTranscriptFollow from "../hooks/workspace/useTranscriptFollow";
 import type { StreamStore } from "../hooks/workspace/streamStore";
@@ -74,6 +78,7 @@ interface Props {
   onCloseInspector?: () => void;
   composerControls?: ReactNode;
   composerSetup?: ReactNode;
+  voiceChat?: ReactNode;
   /** A file drag is over the conversation, or dropped files are importing. */
   dropState?: FileDropState;
   header: ReactNode;
@@ -147,6 +152,19 @@ function LiveMessage({
   const stream = useSyncExternalStore(store.subscribe, store.get);
   // Streamed Markdown may lag a frame behind so typing stays responsive.
   const deferredStream = useDeferredValue(stream);
+  const paint = useRef<ReturnType<typeof startTiming>>(undefined);
+  useLayoutEffect(() => {
+    if (!stream) paint.current = undefined;
+    else paint.current ??= startTiming("stream-paint");
+  }, [stream]);
+  useLayoutEffect(() => {
+    if (!paint.current || !deferredStream) return;
+    const frame = requestAnimationFrame(() => {
+      paint.current?.();
+      paint.current = undefined;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [deferredStream]);
   if (!stream) return null;
   return (
     <article
@@ -166,7 +184,13 @@ function LiveMessage({
         )}
       </div>
       <div className="workspace-message-body">
-        <TranscriptMarkdown text={deferredStream} />
+        <Suspense
+          fallback={
+            <span className="whitespace-pre-wrap">{deferredStream}</span>
+          }
+        >
+          <TranscriptMarkdown text={deferredStream} />
+        </Suspense>
       </div>
     </article>
   );
@@ -182,6 +206,7 @@ export default function WorkspaceConversationView({
   onCloseInspector,
   composerControls,
   composerSetup,
+  voiceChat,
   dropState = "idle",
   header,
   onOpenFile,
@@ -210,8 +235,8 @@ export default function WorkspaceConversationView({
   submitting,
   contextBusy,
   onDraft,
-  onSend,
-  onStop,
+  onSend: sendMessage,
+  onStop: stopMessage,
   stopping = false,
   onNewConversation,
   onLatest,
@@ -220,9 +245,48 @@ export default function WorkspaceConversationView({
   followLatestRef,
 }: Props) {
   const visible = useWorkspacePaneVisible();
+  const sendTiming = useRef<ReturnType<typeof startTiming>>(undefined);
+  const stopTiming = useRef<ReturnType<typeof startTiming>>(undefined);
+  const onSend = () => {
+    sendTiming.current = startTiming("send-pending");
+    sendMessage();
+  };
+  const onStop = () => {
+    stopTiming.current = startTiming("stop-pending");
+    stopMessage();
+  };
+  // Measure local acknowledgement separately from any model wait.
+  useLayoutEffect(() => {
+    const send = (pendingUser || submitting || active) && sendTiming.current;
+    const stop = (stopping || !active) && stopTiming.current;
+    if (!send && !stop) return;
+    const frame = requestAnimationFrame(() => {
+      if (send && send === sendTiming.current) {
+        send();
+        sendTiming.current = undefined;
+      }
+      if (stop && stop === stopTiming.current) {
+        stop();
+        stopTiming.current = undefined;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingUser, submitting, active, stopping]);
+  useEffect(
+    () => () => {
+      sendTiming.current = stopTiming.current = undefined;
+    },
+    [snapshot?.session.id],
+  );
   const streaming = useSyncExternalStore(streamStore.subscribe, () =>
     Boolean(streamStore.get()),
   );
+  const showMessages = Boolean(
+    renderedItems.length || pendingUser || streaming,
+  );
+  useEffect(() => {
+    if (visible && showMessages) void preloadTranscript();
+  }, [visible, showMessages]);
   const { following, follow, beforePaging, scrollHandlers } =
     useTranscriptFollow({
       transcriptRef,
@@ -454,84 +518,92 @@ export default function WorkspaceConversationView({
                   : "Show earlier messages"}
               </button>
             )}
-            {renderedItems.map((item) => {
-              const text = payloadText(item);
-              const failure = failures.afterItem.get(item.id);
-              const kind = item.turnId ? secondKinds.get(item.turnId) : null;
-              const mine = fromResearcher(item);
-              const last = item.id === newest?.id;
-              return (
-                <Fragment key={item.id}>
-                  {text && (
-                    <TranscriptMessage
-                      id={item.id}
-                      text={text}
-                      role={roleFor(item)}
-                      note={
-                        !kind
-                          ? null
-                          : mine
-                            ? `to ${assistantLabel(item.payload?.runtime)}`
-                            : secondNote(kind)
-                      }
-                      second={Boolean(kind) && !mine}
-                      selected={selectedMessage === item.id}
-                      workspaceId={snapshot?.session.workspaceId ?? undefined}
-                      conversationId={snapshot?.session.id}
-                      onMenu={messageMenu.onContextMenu}
-                      onMenuKey={messageMenu.onMenuKey}
-                      onSecondOpinion={
-                        second?.name && idle && !mine && !kind
-                          ? opinionFromMenu
-                          : undefined
-                      }
-                      actions={
-                        !second || mine ? undefined : kind ? (
-                          second.name && (
-                            <>
-                              <button
-                                type="button"
-                                className="workspace-copy-button"
-                                disabled={!canEditDraft}
-                                title={`Write to ${second.name}`}
-                                onClick={() => {
-                                  second.setRecipient("second");
-                                  messageRef.current?.focus();
-                                }}
-                              >
-                                Reply
-                              </button>
-                              {kind === "opinion" && last && (
+            <Suspense
+              fallback={
+                <span role="status" className="text-ui-label text-ink-muted">
+                  Loading messages…
+                </span>
+              }
+            >
+              {renderedItems.map((item) => {
+                const text = payloadText(item);
+                const failure = failures.afterItem.get(item.id);
+                const kind = item.turnId ? secondKinds.get(item.turnId) : null;
+                const mine = fromResearcher(item);
+                const last = item.id === newest?.id;
+                return (
+                  <Fragment key={item.id}>
+                    {text && (
+                      <TranscriptMessage
+                        id={item.id}
+                        text={text}
+                        role={roleFor(item)}
+                        note={
+                          !kind
+                            ? null
+                            : mine
+                              ? `to ${assistantLabel(item.payload?.runtime)}`
+                              : secondNote(kind)
+                        }
+                        second={Boolean(kind) && !mine}
+                        selected={selectedMessage === item.id}
+                        workspaceId={snapshot?.session.workspaceId ?? undefined}
+                        conversationId={snapshot?.session.id}
+                        onMenu={messageMenu.onContextMenu}
+                        onMenuKey={messageMenu.onMenuKey}
+                        onSecondOpinion={
+                          second?.name && idle && !mine && !kind
+                            ? opinionFromMenu
+                            : undefined
+                        }
+                        actions={
+                          !second || mine ? undefined : kind ? (
+                            second.name && (
+                              <>
                                 <button
                                   type="button"
                                   className="workspace-copy-button"
-                                  disabled={!idle}
-                                  title={`Ask ${firstName} to answer these points`}
-                                  onClick={second.respond}
+                                  disabled={!canEditDraft}
+                                  title={`Write to ${second.name}`}
+                                  onClick={() => {
+                                    second.setRecipient("second");
+                                    messageRef.current?.focus();
+                                  }}
                                 >
-                                  Have {firstName} respond
+                                  Reply
                                 </button>
-                              )}
-                            </>
-                          )
-                        ) : last && !streaming && !pendingUser ? (
-                          <SecondOpinionButton
-                            second={second}
-                            disabled={!idle}
-                          />
-                        ) : undefined
-                      }
-                    />
-                  )}
-                  {failure && (
-                    <TurnFailure
-                      text={failure}
-                      onMenu={messageMenu.onContextMenu}
-                    />
-                  )}
-                </Fragment>
-              );
-            })}
+                                {kind === "opinion" && last && (
+                                  <button
+                                    type="button"
+                                    className="workspace-copy-button"
+                                    disabled={!idle}
+                                    title={`Ask ${firstName} to answer these points`}
+                                    onClick={second.respond}
+                                  >
+                                    Have {firstName} respond
+                                  </button>
+                                )}
+                              </>
+                            )
+                          ) : last && !streaming && !pendingUser ? (
+                            <SecondOpinionButton
+                              second={second}
+                              disabled={!idle}
+                            />
+                          ) : undefined
+                        }
+                      />
+                    )}
+                    {failure && (
+                      <TurnFailure
+                        text={failure}
+                        onMenu={messageMenu.onContextMenu}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
+            </Suspense>
             {failures.atEnd && transcriptEnd >= totalItems && (
               <TurnFailure
                 text={failures.atEnd}
@@ -561,15 +633,17 @@ export default function WorkspaceConversationView({
                 onMenu={messageMenu.onContextMenu}
               />
             )}
-            <ContextMenu menu={messageMenu} label="Message actions">
-              {messageMenu.target && (
-                <MessageMenuItems
-                  target={messageMenu.target}
-                  quote={quote}
-                  stop={active ? { run: onStop, stopping } : undefined}
-                />
-              )}
-            </ContextMenu>
+            <Suspense fallback={null}>
+              <ContextMenu menu={messageMenu} label="Message actions">
+                {messageMenu.target && (
+                  <MessageMenuItems
+                    target={messageMenu.target}
+                    quote={quote}
+                    stop={active ? { run: onStop, stopping } : undefined}
+                  />
+                )}
+              </ContextMenu>
+            </Suspense>
             {taskCards}
             {transcriptEnd < totalItems && (
               <button
@@ -766,6 +840,12 @@ export default function WorkspaceConversationView({
                   <AddressButton second={second} disabled={!canEditDraft} />
                 )}
               </div>
+              {visible &&
+                !contextBusy &&
+                !draft &&
+                !second?.recipient &&
+                dropState === "idle" &&
+                voiceChat}
               {/* One control in one place: Send when idle, Stop while working. */}
               <Tooltip
                 label={

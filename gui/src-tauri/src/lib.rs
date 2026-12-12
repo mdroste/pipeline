@@ -36,6 +36,7 @@ pub mod run_scope;
 pub mod runs;
 pub mod safety;
 pub mod settings;
+mod stata;
 pub mod storage;
 pub mod updates;
 mod usage_allowance;
@@ -87,6 +88,8 @@ pub fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 file_stream::release_captures();
+                #[cfg(target_os = "macos")]
+                workbench::voice::reset();
                 // A reload skips React cleanup, so drop the old page's guards.
                 app_close::reset_guards(webview.app_handle());
             }
@@ -94,7 +97,6 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(
             file_stream::SCHEME,
             |context, request, responder| {
-                static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
                 let is_main = context.webview_label() == "main";
                 // Honor the configured dev server without allowing arbitrary local origins.
                 let dev_origin = context
@@ -105,17 +107,19 @@ pub fn run() {
                     .as_ref()
                     .map(|url| url.origin().ascii_serialization());
                 tauri::async_runtime::spawn(async move {
-                    let permit = READERS.acquire().await;
-                    let response = tokio::task::spawn_blocking(move || {
-                        file_stream::handle(&request, is_main, dev_origin.as_deref())
+                    let permit = file_stream::admit(&request, is_main).await;
+                    let (response, _permit) = tokio::task::spawn_blocking(move || {
+                        (
+                            file_stream::handle(&request, is_main, dev_origin.as_deref()),
+                            Some(permit),
+                        )
                     })
                     .await
                     .unwrap_or_else(|_| {
                         let mut response = tauri::http::Response::new(Vec::new());
                         *response.status_mut() = tauri::http::StatusCode::INTERNAL_SERVER_ERROR;
-                        response
+                        (response, None)
                     });
-                    drop(permit);
                     responder.respond(response);
                 });
             },
@@ -300,6 +304,7 @@ pub fn run() {
             workbench::commands::workbench_passage_build,
             workbench::commands::workbench_conversation_index,
             workbench::commands::workbench_message_search,
+            workbench::commands::workbench_cancel_message_search,
             workbench::commands::workbench_list_sessions,
             workbench::commands::workbench_session_snapshot,
             workbench::commands::workbench_conversation_snapshot,
@@ -320,6 +325,7 @@ pub fn run() {
             workbench::commands::workbench_update_document,
             workbench::commands::workbench_document_versions,
             workbench::commands::workbench_project_home,
+            workbench::commands::workbench_set_overview_layout,
             workbench::commands::workbench_agent_locks,
             workbench::commands::workbench_set_agent_lock,
             workbench::commands::workbench_output_index,
@@ -408,6 +414,11 @@ pub fn run() {
             workbench::commands::workbench_detect_toolchains,
             workbench::commands::workbench_run_execution,
             workbench::commands::workbench_list_jobs,
+            workbench::commands::workbench_script_command,
+            workbench::commands::workbench_script_status,
+            workbench::commands::workbench_script_stop,
+            workbench::commands::workbench_execution_preview,
+            workbench::commands::workbench_export_figure,
             workbench::commands::workbench_execution_output,
             workbench::commands::workbench_job_log,
             workbench::commands::workbench_reconcile_job,
@@ -468,6 +479,10 @@ pub fn run() {
             workbench::commands::workbench_clear_chat_approvals,
             workbench::commands::codex::requests::workbench_codex_pending_requests,
             workbench::commands::workbench_active_turns,
+            #[cfg(target_os = "macos")]
+            workbench::voice::workbench_voice_start,
+            #[cfg(target_os = "macos")]
+            workbench::voice::workbench_voice_stop,
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::settings::discard_undecryptable_secret,
@@ -512,6 +527,7 @@ pub fn run() {
             commands::maintenance::update_install_cancel,
             commands::maintenance::update_install_restart,
             commands::maintenance::update_running_automations,
+            commands::maintenance::update_has_local_jobs,
             commands::maintenance::open_pipeline_dir,
             commands::maintenance::get_storage_settings,
             commands::maintenance::set_storage_directory,

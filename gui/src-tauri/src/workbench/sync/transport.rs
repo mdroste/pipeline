@@ -269,7 +269,7 @@ pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<D
     }
     Ok(delivery)
 }
-fn read_version(path: &Path, name: &str) -> WorkbenchResult<Version> {
+pub(super) fn read_version(path: &Path, name: &str) -> WorkbenchResult<Version> {
     let bytes = read_bounded(path, MAX_RECORD_BYTES as u64)?;
     let version: Version = serde_json::from_slice(&bytes).map_err(|_| {
         WorkbenchError::invalid(

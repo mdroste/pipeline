@@ -90,7 +90,12 @@ const MARKDOWN_COMPONENTS: Components = {
   ...fileMarkdownComponents,
   a: SafeMarkdownLink,
   table: ({ node: _node, ...props }) => (
-    <div className="max-w-full overflow-x-auto">
+    <div
+      className="report-table max-w-full overflow-x-auto"
+      tabIndex={0}
+      role="region"
+      aria-label="Report table"
+    >
       <table {...props} />
     </div>
   ),

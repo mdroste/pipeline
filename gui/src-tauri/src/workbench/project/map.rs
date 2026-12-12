@@ -76,6 +76,8 @@ pub struct Context {
     /// The paper's main file, when the project's settings or a build
     /// configuration name one: a TeX, Quarto, R Markdown or Word file.
     pub root: Option<String>,
+    /// Virtual folder for a paper supplied separately to Paper and Code Check.
+    pub separate_paper: Option<String>,
     /// Folders where LaTeX may have left its `.aux`, besides the root's own.
     pub aux_folders: Vec<String>,
     /// When each file last changed. Only the files `timed_paths` names are
@@ -453,6 +455,24 @@ pub struct Coverage {
 }
 
 impl Coverage {
+    fn skip_candidate(&mut self, path: &str, reason: &str) {
+        self.complete = false;
+        if self.skipped.len() < MAX_SKIPPED {
+            self.skipped.push(Skipped {
+                path: path.to_owned(),
+                reason: reason.to_owned(),
+            });
+        }
+    }
+
+    fn candidate_fits(&mut self, file: &SourceFile) -> bool {
+        if file.size <= MAX_SOURCE_BYTES {
+            return true;
+        }
+        self.skip_candidate(&file.path, "Manuscript source exceeds the 2 MiB limit");
+        false
+    }
+
     /// Add what another part of the same reading covered, as if it had been
     /// read after this one. Each part lists at most `MAX_SKIPPED` files, and
     /// so does the whole.
@@ -562,7 +582,8 @@ fn read_outputs(
                 }
             }
             map.markers = document.markers.clone();
-            map.exhibits = join::exhibits(&document, &scan);
+            map.exhibits =
+                join::exhibits(&document, &scan, &index, context.separate_paper.as_deref());
             grids = tables::read_all(folder, &map.exhibits);
             let typed = join::typed_tables(&document, &map.exhibits, &mut grids);
             map.numbers = numbers::notes(&document, &map.exhibits, &grids, &typed, context);

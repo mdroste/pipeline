@@ -151,3 +151,49 @@ fn earlier_assessment_does_not_gain_support_acceptance_or_a_delivery_timestamp()
     );
     assert!(export::report(&p).contains("Earlier assessment"));
 }
+
+#[test]
+fn a_repeated_investigation_and_negative_challenge_count_as_one_stagnant_round() {
+    let mut p = fixture(Mode::Unsupervised, 50);
+    p.run.definition.paper_count = 1;
+    p.run.definition.challenge_research = true;
+    p.run.definition.research_rounds = 6;
+    until_selection(&mut p);
+    for made_progress in [true, false] {
+        assert!(matches!(p.run.phase, Phase::Research { .. }));
+        let mut v = response(&p);
+        v["next"] = json!("continue");
+        send(&mut p, v, BTreeMap::new(), BTreeMap::new());
+        assert!(matches!(p.run.phase, Phase::Challenge { .. }));
+        let mut challenge = response(&p);
+        challenge["next"] = json!("continue");
+        challenge["progress"] = json!(made_progress);
+        send(&mut p, challenge, BTreeMap::new(), BTreeMap::new());
+    }
+    assert_eq!(p.papers[0].stagnant_rounds, 1);
+    assert_eq!(p.run.phase, Phase::Research { paper: 0 });
+}
+
+#[test]
+fn new_results_reset_the_streak_even_without_challenges() {
+    let mut p = fixture(Mode::Unsupervised, 50);
+    p.run.definition.paper_count = 1;
+    p.run.definition.challenge_research = false;
+    p.run.definition.research_rounds = 6;
+    until_selection(&mut p);
+    for (summary, streak) in [
+        ("first", 0),
+        ("first", 1),
+        ("new", 0),
+        ("new", 1),
+        ("new", 2),
+    ] {
+        assert_eq!(p.run.phase, Phase::Research { paper: 0 });
+        let mut investigation = response(&p);
+        investigation["summary"] = json!(summary);
+        investigation["next"] = json!("continue");
+        send(&mut p, investigation, BTreeMap::new(), BTreeMap::new());
+        assert_eq!(p.papers[0].stagnant_rounds, streak);
+    }
+    assert_eq!(p.run.phase, Phase::Draft { paper: 0 });
+}

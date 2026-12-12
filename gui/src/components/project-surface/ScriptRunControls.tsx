@@ -5,7 +5,8 @@ import CommandReview, { rememberApproval } from "../CommandReview";
 // has changed since it was last authorized, Play shows the exact command and
 // runs it only once the researcher authorizes it. Run… opens the full setup.
 
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { ScriptContext } from "./scriptContext";
 import { executionClient } from "../../lib/workbench/executionClient";
 import { projectClient } from "../../lib/projectClient";
 import { scriptAdapter } from "../../lib/analysisSetup";
@@ -55,6 +56,7 @@ export default function ScriptRunControls({
   workspaceId,
   path,
   dirty,
+  save,
   onSetup,
   onShowRun,
 }: {
@@ -62,11 +64,13 @@ export default function ScriptRunControls({
   path: string;
   /** The script has unsaved changes, so neither Play nor Run… is offered. */
   dirty: boolean;
+  save?: () => Promise<boolean | undefined>;
   /** Opens the run setup for this script. */
   onSetup: (path: string) => void;
   /** Opens a run's output. */
   onShowRun: (path: string, runId: string) => void;
 }) {
+  const scripts = useContext(ScriptContext);
   const runnable = Boolean(scriptAdapter(path));
   const name = path.split("/").pop() ?? path;
   const [run, setRun] = useState<ResearchExecution | null>(null);
@@ -135,6 +139,7 @@ export default function ScriptRunControls({
     }
   };
   const launch = async (profile: ExecutionProfile) => {
+    if (scripts && !(await scripts.beforeProfile())) return;
     const testOnly = profile.testStatus !== "passed";
     setTest(testOnly);
     const started = await executionClient.runExecution({
@@ -148,6 +153,7 @@ export default function ScriptRunControls({
   };
   const play = () =>
     attempt(async () => {
+      if (dirty && !(await save?.())) return;
       const profile = profileFor(
         await executionClient.listExecutionProfiles(workspaceId),
         path,
@@ -199,12 +205,28 @@ export default function ScriptRunControls({
         <button
           type="button"
           className="file-play"
+          data-play-script={dirty ? undefined : ""}
           aria-label={`Run ${name}`}
-          title={dirty ? "Save the script before running it" : `Run ${name}`}
+          title={
+            dirty
+              ? "Save the script before running it"
+              : `Run ${name} (Ctrl/⌘ Shift Enter)`
+          }
           disabled={busy || dirty}
           onClick={() => void play()}
         >
           <Icon name="play" className="h-4 w-4" />
+        </button>
+      )}
+      {dirty && save && !running && (
+        <button
+          className="file-action"
+          data-play-script=""
+          disabled={busy}
+          title="Save and run (Ctrl/⌘ Shift Enter)"
+          onClick={() => void play()}
+        >
+          Save and run
         </button>
       )}
       {run && (

@@ -43,6 +43,7 @@ import FileWorkspaceLayout from "./FileWorkspaceLayout";
 import useFileExplorer from "./useFileExplorer";
 import FileIcon from "./FileIcon";
 import { isDirty, unsavedDraftPaths, useFileBuffers } from "./useFileBuffers";
+import { useFileReferences, type FileVisit } from "./useFileReferences";
 import useFileChanges from "./useFileChanges";
 import useTabReorder, { type TabDock } from "./useTabReorder";
 import {
@@ -85,6 +86,7 @@ interface Props {
     path: string;
     dirty: boolean;
     beamer: boolean;
+    save: () => Promise<boolean | undefined>;
   }) => ReactNode;
   onOpenInFiles?: (location: FileLocation) => void;
   onSaved?: () => void;
@@ -153,8 +155,8 @@ export default function FileWorkspace({
   const split = groups.length > 1;
   /** The file in the pane that files from the list or a link open into. */
   const active = groups[focus]?.active ?? null;
-  const [history, setHistory] = useState<FileLocation[]>([]);
-  const [forward, setForward] = useState<FileLocation[]>([]);
+  const [history, setHistory] = useState<FileVisit[]>([]);
+  const [forward, setForward] = useState<FileVisit[]>([]);
   const explorer = useFileExplorer(initialFileListOpen ?? layout.browser);
   const {
     root: workspaceRoot,
@@ -251,7 +253,7 @@ export default function FileWorkspace({
   );
   const navigationSequence = useRef(0);
   const open = useCallback(
-    async (location: FileLocation, group?: number) => {
+    async (location: FileVisit, group?: number, origin?: FileVisit) => {
       const sequence = ++navigationSequence.current;
       setError("");
       try {
@@ -265,10 +267,10 @@ export default function FileWorkspace({
       if (location.line) setMode(location.path, "source");
       else if (location.fragment) setMode(location.path, "preview");
       const before = shown.current;
-      const old = before.groups[group ?? before.focus]?.active;
+      const old = origin ?? before.groups[group ?? before.focus]?.active;
       // Showing the location already shown, such as the first file, is not a
       // step Back can return from.
-      if (old && !sameLocation(old, location))
+      if (old && (origin || !sameLocation(old, location)))
         setHistory((h) => [...h.slice(-99), old]);
       setFiles((layout) => showIn(layout, location, group ?? layout.focus));
       setForward([]);
@@ -304,18 +306,21 @@ export default function FileWorkspace({
       /* Layout is optional. */
     }
   }, [files, explorer.preferred, adapter.id]);
+  const showFileList = useCallback(() => {
+    setBrowserOpen(true);
+    requestAnimationFrame(() => search.current?.focus());
+  }, [setBrowserOpen]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
         if (workspaceRoot.current?.closest("[hidden]")) return;
         e.preventDefault();
-        setBrowserOpen(true);
-        requestAnimationFrame(() => search.current?.focus());
+        showFileList();
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [setBrowserOpen]);
+  }, [showFileList]);
   // Each pane's scope supplies its own path, so changing panes keeps this, and
   // the images in a preview are not read again.
   const navigation = useMemo(
@@ -366,7 +371,9 @@ export default function FileWorkspace({
     if (!next) return;
     navigationSequence.current++;
     // A new object, so going back to a heading scrolls to it again.
-    setFiles((layout) => showIn(layout, { ...next }));
+    setFiles((layout) =>
+      showIn(layout, { ...next }, next.group ?? layout.focus),
+    );
     if (back) {
       setHistory(source.slice(0, -1));
       if (active) setForward((old) => [...old, active]);
@@ -628,7 +635,15 @@ export default function FileWorkspace({
     (path: string) => browserActions.current.followTrash(path),
     [],
   );
-  const renderPane = (location: FileLocation) => {
+  const references = useFileReferences(
+    adapter,
+    paths,
+    buffers,
+    open,
+    loadFailed,
+    history.length ? () => moveHistory(true) : undefined,
+  );
+  const renderPane = (location: FileLocation, group: number) => {
     const buffer = buffers[location.path];
     if (!buffer)
       return (
@@ -659,6 +674,7 @@ export default function FileWorkspace({
             setMode={(mode) => setMode(location.path, mode)}
             saving={saving}
             editOnDemand={editOnDemand}
+            references={references(buffer, group)}
             completionTexts={completionTexts}
             onDraft={(draft) =>
               update(location.path, (old) =>
@@ -705,6 +721,24 @@ export default function FileWorkspace({
     return (
       <div
         className="file-group"
+        onKeyDownCapture={(event) => {
+          if (
+            event.key !== "Enter" ||
+            !event.shiftKey ||
+            !(event.metaKey || event.ctrlKey) ||
+            event.altKey ||
+            event.nativeEvent.isComposing
+          )
+            return;
+          const button =
+            event.currentTarget.querySelector<HTMLButtonElement>(
+              "[data-play-script]",
+            );
+          if (!button) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) button.click();
+        }}
         data-focused={split && index === focus}
         onPointerDownCapture={() => focusGroup(index)}
         onFocusCapture={() => focusGroup(index)}
@@ -715,7 +749,9 @@ export default function FileWorkspace({
               size="sm"
               label={browserOpen ? "Hide file list" : "Show file list"}
               tooltipSide="bottom"
-              onClick={() => setBrowserOpen(!browserOpen)}
+              onClick={() =>
+                browserOpen ? setBrowserOpen(false) : showFileList()
+              }
             >
               <Icon name="sidebar" className="h-4 w-4" />
             </IconButton>
@@ -819,6 +855,7 @@ export default function FileWorkspace({
             {shownFile &&
               runControls?.({
                 path: shownFile.path,
+                save: () => save(shownFile.path),
                 beamer:
                   /\.tex$/i.test(shownFile.path) &&
                   isBeamer(buffers[shownFile.path]?.file.text ?? ""),
@@ -884,7 +921,7 @@ export default function FileWorkspace({
               {...tabList.panelProps(shownFile.path)}
               className="file-tab-panel"
             >
-              {renderPane(shownFile)}
+              {renderPane(shownFile, index)}
             </div>
           ) : (
             <div className="file-empty">
@@ -892,7 +929,21 @@ export default function FileWorkspace({
                 icon={<Icon name="file" className="h-8 w-8" />}
                 title="No file open"
                 description={
-                  hasBrowser ? "Choose a file from the list." : undefined
+                  hasBrowser && browserOpen
+                    ? "Choose a file from the list."
+                    : undefined
+                }
+                action={
+                  hasBrowser &&
+                  !browserOpen && (
+                    <button
+                      type="button"
+                      className="ui-button"
+                      onClick={showFileList}
+                    >
+                      Show file list
+                    </button>
+                  )
                 }
               />
             </div>

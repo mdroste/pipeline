@@ -5,6 +5,7 @@ import SegmentedControl from "../ui/SegmentedControl";
 import {
   createContext,
   useContext,
+  useMemo,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -119,10 +120,12 @@ export default function WorkspaceChatList({
     unfiled: !project,
     workspaceId: project,
   });
+  const byId = useMemo(
+    () => new Map(sessions.map((s) => [s.id, s])),
+    [sessions],
+  );
   const listed = searching
-    ? index.conversations.map(
-        ({ session }) => sessions.find((s) => s.id === session.id) ?? session,
-      )
+    ? index.conversations.map(({ session }) => byId.get(session.id) ?? session)
     : sessions.filter((s) => Boolean(s.archivedAt) === showArchived);
   return (
     <section aria-label="Conversations" className="workspace-chat-page">
@@ -165,7 +168,7 @@ export default function WorkspaceChatList({
       {listed.length > 0 && (
         <ul className="workspace-chat-list">
           {listed.map((session) => {
-            const loaded = sessions.find((s) => s.id === session.id);
+            const loaded = byId.get(session.id);
             const current = session.id === sessionId;
             return (
               <li

@@ -105,6 +105,11 @@ async fn run_router(mut events: broadcast::Receiver<NormalizedEvent>, routes: Ro
         match events.recv().await {
             Ok(NormalizedEvent::ConnectionClosed { .. }) => break,
             Ok(event) => {
+                // Deltas still reach the independent display stream. Avoid storing
+                // them behind a busy projection worker only to discard them there.
+                if turns::event_turn_id(&event).is_none() {
+                    continue;
+                }
                 let Some(thread_id) = event_thread_id(&event) else {
                     continue;
                 };
@@ -197,13 +202,12 @@ pub(super) async fn project_thread(
 mod tests {
     use super::*;
 
-    fn delta(thread_id: &str) -> NormalizedEvent {
-        NormalizedEvent::AgentMessageDelta {
+    fn started(thread_id: &str) -> NormalizedEvent {
+        NormalizedEvent::TurnStarted {
             epoch: 1,
-            thread_id: thread_id.to_string(),
-            turn_id: "turn".to_string(),
-            item_id: "item".to_string(),
-            delta: "text".to_string(),
+            thread_id: thread_id.into(),
+            turn_id: "turn".into(),
+            turn: serde_json::json!({}),
         }
     }
 
@@ -229,14 +233,14 @@ mod tests {
             b_tx,
             None,
         );
-        events.send(delta("b")).unwrap();
-        events.send(delta("unbound")).unwrap();
-        events.send(delta("a")).unwrap();
+        events.send(started("b")).unwrap();
+        events.send(started("unbound")).unwrap();
+        events.send(started("a")).unwrap();
         let received = tokio::time::timeout(Duration::from_secs(2), a_rx.recv())
             .await
             .unwrap();
         assert!(
-            matches!(received, Some(Work::Event(NormalizedEvent::AgentMessageDelta { thread_id, .. })) if thread_id == "a")
+            matches!(received, Some(Work::Event(NormalizedEvent::TurnStarted { thread_id, .. })) if thread_id == "a")
         );
         assert!(matches!(b_rx.recv().await, Some(Work::Event(_))));
         assert!(a_rx.try_recv().is_err());
@@ -282,5 +286,47 @@ mod tests {
         assert!(old_rx.recv().await.is_none());
         projector.shutdown();
         assert!(projector.routed_threads().is_empty());
+    }
+
+    #[tokio::test]
+    async fn router_does_not_queue_text_behind_projection_writes() {
+        let routes = Routes::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        lock(&routes).insert(
+            "thread".to_string(),
+            Route {
+                session_id: "s".into(),
+                binding_id: "b".into(),
+                tx,
+                worker: None,
+            },
+        );
+        let (events, receiver) = broadcast::channel(64);
+        for _ in 0..50 {
+            events
+                .send(NormalizedEvent::AgentMessageDelta {
+                    epoch: 1,
+                    thread_id: "thread".into(),
+                    turn_id: "t".into(),
+                    item_id: "i".into(),
+                    delta: "text".into(),
+                })
+                .unwrap();
+        }
+        events
+            .send(NormalizedEvent::TurnStarted {
+                epoch: 1,
+                thread_id: "thread".into(),
+                turn_id: "t".into(),
+                turn: serde_json::json!({}),
+            })
+            .unwrap();
+        drop(events);
+        run_router(receiver, routes).await;
+        assert!(matches!(
+            rx.recv().await,
+            Some(Work::Event(NormalizedEvent::TurnStarted { .. }))
+        ));
+        assert!(rx.recv().await.is_none());
     }
 }

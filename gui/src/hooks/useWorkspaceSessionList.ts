@@ -1,3 +1,4 @@
+import { startTiming } from "../lib/performanceTrace";
 import {
   useCallback,
   useRef,
@@ -98,6 +99,7 @@ export default function useWorkspaceSessionList(
       archived = showArchived,
       keepSelection = false,
     ) => {
+      const finishTiming = startTiming("session-list");
       const request = ++sequence.current;
       const stale = () =>
         request !== sequence.current || selectedWorkspace !== workspace.current;
@@ -108,16 +110,19 @@ export default function useWorkspaceSessionList(
       let read = 0;
       try {
         sessions = [];
+        const listed = new Set<string>();
         do {
           const page: SessionList = await conversationClient.listSessions(
             selectedWorkspace,
             archived,
             next,
           );
-          const listed = new Set(sessions.map((session) => session.id));
-          sessions.push(
-            ...page.sessions.filter((session) => !listed.has(session.id)),
-          );
+          if (stale()) return;
+          for (const session of page.sessions) {
+            if (listed.has(session.id)) continue;
+            listed.add(session.id);
+            sessions.push(session);
+          }
           next = page.nextCursor ?? null;
           read += 1;
         } while (next && read < pages);
@@ -131,6 +136,7 @@ export default function useWorkspaceSessionList(
         return;
       }
       if (stale()) return;
+      finishTiming?.();
       let remembered: string | null = null;
       try {
         remembered = localStorage.getItem(

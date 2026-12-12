@@ -1,3 +1,4 @@
+import { startTiming } from "../lib/performanceTrace";
 import { appEvents } from "../lib/appEvents";
 import { providerName } from "../lib/workspaceProviders";
 import useSecondModel from "../hooks/workspace/useSecondModel";
@@ -5,6 +6,8 @@ import type { AppRoute } from "../lib/router";
 import { useWorkspacePageController } from "../hooks/useWorkspacePageController";
 import WorkspaceMenu from "./WorkspaceMenu";
 import WorkspaceComposerToolbar from "./workspace/WorkspaceComposerToolbar";
+import VoiceChat from "./workspace/VoiceChat";
+import { isMac } from "../lib/platform";
 import WorkspaceRailNavigation from "./WorkspaceRailNavigation";
 import WorkspaceChatList, { ProjectChatsContext } from "./WorkspaceChatList";
 import { useWorkspaceRail } from "./workspace/useWorkspaceRail";
@@ -164,6 +167,7 @@ function WorkspacePage({
       setSubmitting,
     },
     persistence: {
+      destination: draftDestination,
       draft,
       editDraft,
       saveCurrentDraft,
@@ -208,6 +212,7 @@ function WorkspacePage({
     onNewProjectRequestHandled,
   });
   const secondModel = useSecondModel({
+    destination: draftDestination,
     sessionId,
     snapshot,
     runtime,
@@ -270,6 +275,12 @@ function WorkspacePage({
   });
   const [projectBrief, setProjectBrief] = useState<string | null>(null);
 
+  const [entryTiming] = useState(() => startTiming("workspace-entry"));
+  useEffect(() => {
+    if (!entryTiming) return;
+    const frame = requestAnimationFrame(entryTiming);
+    return () => cancelAnimationFrame(frame);
+  }, [entryTiming]);
   useEffect(() => {
     onSaveHandlerChange?.(async () => {
       if (contextBusy || harnessEditor) {
@@ -866,6 +877,24 @@ function WorkspacePage({
             )}
             <WorkspaceConversationView
               assistantName={providerName(runtime)}
+              voiceChat={
+                isMac &&
+                snapshot &&
+                snapshot.session.id === sessionId &&
+                !harnessEditor &&
+                !inspector &&
+                !stopping && (
+                  <VoiceChat
+                    key={JSON.stringify([sessionId, runtime, model, effort])}
+                    snapshot={snapshot}
+                    assistant={providerName(runtime)}
+                    busy={Boolean(active || submitting || pendingUser)}
+                    onSend={(spokenText, clientSubmissionId) =>
+                      send({ spokenText, clientSubmissionId })
+                    }
+                  />
+                )
+              }
               second={secondModel.view}
               header={null}
               onOpenFile={openArtifacts}

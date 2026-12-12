@@ -70,6 +70,12 @@ export default function ProjectsPage({
   const selectionSequence = useRef(0);
   const detailsTimer = useRef<number | null>(null);
   const [savingDetails, setSavingDetails] = useState(false);
+  const [notes, setNotes] = useState<"clean" | "dirty" | "saving">("clean");
+  const notesRef = useRef(notes);
+  const onNotesChange = useCallback((state: typeof notes) => {
+    notesRef.current = state;
+    setNotes(state);
+  }, []);
   const [addRunId, setAddRunId] = useState("");
   const [detailsStatus, setDetailsStatus] = useState<
     "saved" | "saving" | "unsaved" | "failed"
@@ -143,7 +149,7 @@ export default function ProjectsPage({
 
   // Autosave, explicit Save, collection switching, and route leaving share one
   // write. Edits made during a write are drained in order before leaving.
-  const saveProject = useCallback((): Promise<boolean> => {
+  const saveDetails = useCallback((): Promise<boolean> => {
     if (detailsTimer.current !== null)
       window.clearTimeout(detailsTimer.current);
     detailsTimer.current = null;
@@ -224,18 +230,36 @@ export default function ProjectsPage({
     if (draftProjectId.current !== selected?.id || !detailsDirty) return;
     setDetailsStatus("unsaved");
     detailsTimer.current = window.setTimeout(() => {
-      void saveProject();
+      void saveDetails();
     }, 700);
     return () => {
       if (detailsTimer.current !== null)
         window.clearTimeout(detailsTimer.current);
     };
     // A failed save waits for an edit or explicit retry, not an automatic loop.
-  }, [editName, editDescription, selected?.id, saveProject]);
+  }, [editName, editDescription, selected?.id, saveDetails]);
+
+  const saveProject = useCallback(async () => {
+    if (!(await saveDetails())) return false;
+    if (notesRef.current === "saving") {
+      setError(
+        "Wait for the collection changes to finish saving before leaving.",
+      );
+      return false;
+    }
+    if (notesRef.current === "clean") return true;
+    return confirmDialog(
+      "Leave this collection and discard unsaved finding notes?",
+      {
+        confirmLabel: "Discard and leave",
+        destructive: true,
+      },
+    );
+  }, [saveDetails]);
 
   useEffect(() => {
-    onDirtyChange?.(detailsDirty || savingDetails);
-  }, [detailsDirty, savingDetails, onDirtyChange]);
+    onDirtyChange?.(detailsDirty || savingDetails || notes !== "clean");
+  }, [detailsDirty, savingDetails, notes, onDirtyChange]);
   useEffect(() => {
     onSaveHandlerChange?.(saveProject);
     return () => {
@@ -245,13 +269,13 @@ export default function ProjectsPage({
   }, [onSaveHandlerChange, onDirtyChange, saveProject]);
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => {
-      if (!detailsDirty && !savingDetails) return;
+      if (!detailsDirty && !savingDetails && notes === "clean") return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [detailsDirty, savingDetails]);
+  }, [detailsDirty, savingDetails, notes]);
 
   const runsById = useMemo(
     () => new Map(runs.map((run) => [run.run_id, run])),
@@ -305,15 +329,16 @@ export default function ProjectsPage({
   };
 
   const openRun = async (id: string, source?: ArtifactSelectionTarget) => {
-    if (await saveProject()) {
-      if (source) onOpenRun(id, source);
-      else onOpenRun(id);
-    }
+    // When the router owns the leave guard it will invoke saveProject.
+    // A second check here would ask twice about the same unsaved note.
+    if (!onSaveHandlerChange && !(await saveProject())) return;
+    if (source) onOpenRun(id, source);
+    else onOpenRun(id);
   };
 
   const setRunMembership = async (runId: string, included: boolean) => {
     if (!selected || pending) return;
-    if (!(await saveProject())) return;
+    if (!(await saveDetails())) return;
     setPending(true);
     setError(null);
     try {
@@ -339,7 +364,7 @@ export default function ProjectsPage({
       members.some((member) => sameInputLineage(member, run)),
     );
     if (related.length === 0) return;
-    if (!(await saveProject())) return;
+    if (!(await saveDetails())) return;
     setPending(true);
     setError(null);
     let updated = selected;
@@ -420,7 +445,7 @@ export default function ProjectsPage({
       ))
     )
       return;
-    if (!(await saveProject())) return;
+    if (!(await saveDetails())) return;
     setPending(true);
     setError(null);
     try {
@@ -438,9 +463,9 @@ export default function ProjectsPage({
 
   return (
     <div className="ui-layout-workspace flex h-full min-h-0 bg-surface">
-      <aside className="flex w-[clamp(12rem,30%,18rem)] shrink-0 flex-col border-r border-line bg-sunken">
-        <div className="ui-workspace-header flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
+      <aside className="flex w-[clamp(12rem,30%,18rem)] shrink-0 flex-col overflow-y-auto border-r border-line bg-sunken">
+        <div className="ui-workspace-header flex flex-wrap items-center gap-3 !px-4">
+          <div className="min-w-0 flex-[1_1_10rem]">
             <h1 className="ui-workspace-title">Review collections</h1>
             <p className="mt-0.5 text-xs text-ink-muted">
               Track reports and findings over time.
@@ -491,7 +516,7 @@ export default function ProjectsPage({
             </div>
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-auto p-2">
+        <div className="min-h-24 flex-1 overflow-auto p-2">
           {projects.map((project) => (
             <button
               type="button"
@@ -606,9 +631,9 @@ export default function ProjectsPage({
             Loading review collections…
           </div>
         ) : selected ? (
-          <div className="mx-auto max-w-5xl p-8">
-            <div className="flex items-start gap-4">
-              <div className="min-w-0 flex-1">
+          <div className="mx-auto max-w-5xl p-[clamp(1rem,4%,2rem)]">
+            <div className="flex flex-wrap items-start gap-4">
+              <div className="min-w-0 flex-[1_1_19rem]">
                 <label
                   className="text-ui-label font-medium text-ink-muted"
                   htmlFor="project-name"
@@ -645,7 +670,7 @@ export default function ProjectsPage({
                         : "Saved"}
                 </p>
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={
@@ -655,7 +680,7 @@ export default function ProjectsPage({
                     (editName === selected.name &&
                       editDescription === selected.description)
                   }
-                  onClick={() => void saveProject()}
+                  onClick={() => void saveDetails()}
                   className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300"
                 >
                   Save details
@@ -673,6 +698,8 @@ export default function ProjectsPage({
 
             <div className="mt-10 border-t border-gray-200 pt-8 dark:border-gray-800">
               <ProjectIssueLedgerPanel
+                onNotesChange={onNotesChange}
+                readOnly={pending}
                 project={selected}
                 runs={runs}
                 onOpenRun={(id, source) => {
@@ -682,7 +709,7 @@ export default function ProjectsPage({
             </div>
 
             <section className="mt-10 border-t border-gray-200 pt-8 dark:border-gray-800">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-col gap-3">
                 <div>
                   <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                     Reports
@@ -692,7 +719,7 @@ export default function ProjectsPage({
                     to several collections.
                   </p>
                 </div>
-                <div className="ml-auto flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {projectRuns.some(({ run }) => run) && (
                     <button
                       type="button"
@@ -710,27 +737,29 @@ export default function ProjectsPage({
                       Add reports for same input
                     </button>
                   )}
-                  <select
-                    aria-label="Report to add"
-                    value={addRunId}
-                    onChange={(event) => setAddRunId(event.target.value)}
-                    className="max-w-xs rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-ui-label dark:border-gray-700 dark:bg-gray-900"
-                  >
-                    <option value="">Add an existing report…</option>
-                    {availableRuns.map((run) => (
-                      <option key={run.run_id} value={run.run_id}>
-                        {runLabel(run)} · {formatDate(run.created)}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!addRunId || pending}
-                    onClick={() => void setRunMembership(addRunId, true)}
-                    className="ui-button ui-button--primary ui-button--sm"
-                  >
-                    Add
-                  </button>
+                  <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+                    <select
+                      aria-label="Report to add"
+                      value={addRunId}
+                      onChange={(event) => setAddRunId(event.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-ui-label dark:border-gray-700 dark:bg-gray-900"
+                    >
+                      <option value="">Add an existing report…</option>
+                      {availableRuns.map((run) => (
+                        <option key={run.run_id} value={run.run_id}>
+                          {runLabel(run)} · {formatDate(run.created)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!addRunId || pending}
+                      onClick={() => void setRunMembership(addRunId, true)}
+                      className="ui-button ui-button--primary ui-button--sm"
+                    >
+                      Add
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -739,9 +768,9 @@ export default function ProjectsPage({
                   <div
                     key={runId}
                     onContextMenu={reportMenu.onContextMenu({ runId, run })}
-                    className={`flex items-center gap-4 px-4 py-3 ${index ? "border-t border-gray-200 dark:border-gray-800" : ""}`}
+                    className={`flex flex-wrap items-center gap-2 px-4 py-3 ${index ? "border-t border-gray-200 dark:border-gray-800" : ""}`}
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-[1_1_10rem]">
                       <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
                         {run ? runLabel(run) : runId}
                       </p>

@@ -29,6 +29,8 @@ use tokio::sync::{oneshot, Mutex, OwnedRwLockReadGuard, RwLock};
 static ACCOUNT: OnceLock<Mutex<Option<Arc<ChatgptAccount>>>> = OnceLock::new();
 static EPOCH: AtomicU64 = AtomicU64::new(1);
 const BUSY: &str = "Wait for active Conversations, Reviews, or the current sign-in to finish before changing the ChatGPT account";
+pub(crate) const ACCOUNT_IN_USE: &str =
+    "The Pipeline ChatGPT account is in use by another Pipeline process";
 
 pub(crate) struct ChatgptAccount {
     native: Mutex<NativeSession>,
@@ -108,8 +110,7 @@ impl ChatgptAccount {
         let lock = options
             .open(root.join("account.lock"))
             .map_err(|_| "Cannot open ChatGPT account lock")?;
-        lock.try_lock()
-            .map_err(|_| "The Pipeline ChatGPT account is in use by another Pipeline process")?;
+        lock.try_lock().map_err(|_| ACCOUNT_IN_USE)?;
         for name in ["codex", "empty"] {
             private_directory(&root.join(name))?;
         }

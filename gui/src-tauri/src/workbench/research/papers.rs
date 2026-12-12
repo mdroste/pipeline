@@ -708,7 +708,14 @@ pub(crate) fn import_paper_with_source(
                 params![paper_id, title, role, existing, timestamp, document_type],
             )
             .map_err(|error| WorkbenchError::storage("Failed to select paper revision", error))?;
-        transaction.execute("UPDATE evidence_links SET freshness = 'stale', stale_reason = 'Another paper revision was selected', updated_at = ?2 WHERE workspace_id = ?1 AND target_type = 'paper_revision' AND target_id IN (SELECT id FROM paper_revisions WHERE paper_id = ?3 AND id <> ?4) AND freshness = 'current'", params![request.workspace_id, timestamp, paper_id, existing]).map_err(|error| WorkbenchError::storage("Failed to propagate paper evidence freshness", error))?;
+        invalidate_superseded_evidence(
+            &transaction,
+            &request.workspace_id,
+            &paper_id,
+            &existing,
+            &timestamp,
+            "Another paper revision was selected",
+        )?;
         append_change(
             &transaction,
             &request.operation_id,
@@ -732,7 +739,14 @@ pub(crate) fn import_paper_with_source(
             params![paper_id, revision_id, timestamp],
         )
         .map_err(|error| WorkbenchError::storage("Failed to select paper revision", error))?;
-    transaction.execute("UPDATE evidence_links SET freshness = 'stale', stale_reason = 'A newer paper revision was captured', updated_at = ?2 WHERE workspace_id = ?1 AND target_type = 'paper_revision' AND target_id IN (SELECT id FROM paper_revisions WHERE paper_id = ?3 AND id <> ?4) AND freshness = 'current'", params![request.workspace_id, timestamp, paper_id, revision_id]).map_err(|error| WorkbenchError::storage("Failed to propagate paper evidence freshness", error))?;
+    invalidate_superseded_evidence(
+        &transaction,
+        &request.workspace_id,
+        &paper_id,
+        &revision_id,
+        &timestamp,
+        "A newer paper revision was captured",
+    )?;
     append_change(
         &transaction,
         &request.operation_id,

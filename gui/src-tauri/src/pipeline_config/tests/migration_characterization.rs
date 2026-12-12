@@ -113,3 +113,34 @@ fn partial_catalog_migration_preserves_complete_custom_tree_and_is_idempotent() 
     migrate_builtin_catalog(root, &|_, _| Ok(false)).unwrap();
     assert_eq!(migration_directory_bytes(root), expected);
 }
+
+#[test]
+fn restoring_only_the_profile_files_preserves_edits_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let mut paper = auto_review_profile();
+    paper.name = "Edited paper review".into();
+    paper.steps[0]
+        .prompt
+        .push_str("\nWatch for calendar-year errors.");
+    fs::write(
+        root.join("auto-paper-review.json"),
+        serde_json::to_vec(&paper).unwrap(),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        crate::pipeline_config::migrations::initialize_catalog(root, &|_, _| Ok(false)).unwrap();
+        let bytes = fs::read(root.join("edited-paper-review.json")).unwrap();
+        assert!(String::from_utf8(bytes)
+            .unwrap()
+            .contains("Watch for calendar-year errors."));
+    }
+    assert_eq!(
+        fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+            .count(),
+        2
+    );
+}

@@ -61,26 +61,6 @@
   text-decoration: underline;
 }
 
-/* Two columns once the folder holds a paper: the paper and its exhibits beside
-   what needs the researcher. */
-.overview-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--ui-space-2);
-}
-.overview-columns > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-2);
-  min-width: 0;
-}
-@container overview-host (max-width: 58rem) {
-  .overview-columns {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* Paper card. */
 .map-paper-front {
   padding-bottom: var(--ui-space-2);
@@ -252,6 +232,24 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.overview-dialog .map-sheet {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.overview-dialog .map-thumb {
+  aspect-ratio: auto;
+  height: 4.5rem;
+}
+.overview-dialog .map-glyph {
+  width: auto;
+  height: 75%;
+}
+.overview-dialog .map-tile-head {
+  flex-wrap: wrap;
+  row-gap: var(--ui-space-1);
+}
+.overview-dialog .map-tile-head .ui-status {
+  white-space: normal;
 }
 .map-tile-caption,
 .map-tile-source {

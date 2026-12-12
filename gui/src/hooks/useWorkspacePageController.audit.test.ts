@@ -329,7 +329,9 @@ it("a slow reconcile of a conversation the user left neither blanks nor reports 
     id === "B" ? snapshotB.promise : Promise.resolve(make(id)),
   );
   const { result, unmount } = renderHook(() => useWorkspacePageController({}));
-  await waitFor(() => expect(mocks.reconcileSession).toHaveBeenCalledWith("A"));
+  await waitFor(() =>
+    expect(mocks.reconcileSession).toHaveBeenCalledWith("A", { opening: true }),
+  );
   await act(async () => await result.current.navigation.selectSession("B"));
   await waitFor(() =>
     expect(mocks.conversationSnapshot).toHaveBeenCalledWith("B"),

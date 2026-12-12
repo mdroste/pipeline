@@ -213,7 +213,7 @@ export default function BulkOutputLocks({
               </label>
             )}
         </div>
-        <div className="min-h-0 overflow-y-auto border-y border-[var(--ui-border)]">
+        <div className="min-h-0 overflow-y-auto -mr-4 pr-4 border-y border-[var(--ui-border)]">
           {matches.slice(0, limit).map(({ row, id, files, eligible }) => (
             <label
               key={id}

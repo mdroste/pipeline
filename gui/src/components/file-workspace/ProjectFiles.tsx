@@ -97,7 +97,7 @@ export default function ProjectFiles({
         onRunFile={onRunFile && onShowRun ? onRunFile : undefined}
         runControls={
           onRunFile && onShowRun
-            ? ({ path, dirty, beamer }) =>
+            ? ({ path, dirty, beamer, save }) =>
                 beamer ? (
                   <button
                     className="file-action"
@@ -122,6 +122,7 @@ export default function ProjectFiles({
                     workspaceId={workspaceId}
                     path={path}
                     dirty={dirty}
+                    save={save}
                     onSetup={onRunFile}
                     onShowRun={onShowRun}
                   />

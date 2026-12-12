@@ -215,13 +215,18 @@ Before you publish, test the candidate by hand:
 - On Windows, confirm the installer and installed application show **Michael
   Droste** as the verified publisher. Signing doesn't guarantee that every
   SmartScreen reputation warning disappears immediately.
-- On Windows, check the window with the sidebar full and folded to icons: drag it from the
-  top of the window, double-click there to maximize, snap it to a screen edge,
-  resize it from every edge, and use the minimize, maximize, and close buttons.
+- On Windows, test with the sidebar both open and folded to icons. Drag the
+  window from the top and double-click there to maximize. Snap it to a screen
+  edge, resize it from every edge, and use the minimize, maximize, and close
+  buttons.
 - Set up ChatGPT, Claude Code, OpenAI API, Anthropic API, Gemini API, and a
   local/custom server. Run real conversations and reviews through each,
   including supported tool calls, image inputs, and approvals. Check model
   selection, thinking controls, provider switching, and API key errors.
+- On macOS, try **Voice chat** with microphone and speech recognition access
+  denied, then granted. Ask two questions in one conversation. Check that
+  the microphone turns off during replies and when you switch conversations.
+  Try **Mute mic**, **Skip reply**, and **End voice chat**.
 - Run review steps with **Web search** on OpenAI API and a tool-capable
   local/custom server. Check search results, page reads, citations, and usage.
   Turn search off and confirm web calls are denied. Cancel an active search,

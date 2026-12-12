@@ -62,7 +62,6 @@ describe("SettingsPage workflow", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
-          ...makeSettings(),
           default_merge_agent: "codex",
           default_merge_model_overrides: {},
           default_merge_effort_overrides: {},
@@ -101,7 +100,6 @@ describe("SettingsPage workflow", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
-          ...settings,
           default_sequential_agent: "",
           default_sequential_model_overrides: {},
           default_sequential_effort_overrides: {},
@@ -213,7 +211,7 @@ describe("SettingsPage workflow", () => {
     await user.selectOptions(timeLimit, "7200");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
-        settings: { ...makeSettings(), step_timeout_secs: 7200 },
+        settings: { step_timeout_secs: 7200 },
       }),
     );
     expect(screen.getByLabelText("Step retries")).toHaveValue("1");
@@ -226,8 +224,6 @@ describe("SettingsPage workflow", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
-          ...makeSettings(),
-          step_timeout_secs: 7200,
           pdf_extraction_timeout_secs: 3600,
         },
       }),
@@ -356,7 +352,7 @@ describe("SettingsPage workflow", () => {
     await user.click(screen.getByRole("radio", { name: /^Selected model/ }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
-        settings: { ...makeSettings(), pdf_extractor: "llm" },
+        settings: { pdf_extractor: "llm" },
       }),
     );
   });
@@ -405,7 +401,6 @@ describe("SettingsPage workflow", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
-          ...makeSettings(),
           pdf_extractor: "paddleocr-vl-full",
           paddle_page_concurrency: 2,
           paddle_mtmd_batch_tokens: 2048,
@@ -455,7 +450,6 @@ describe("SettingsPage workflow", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
-          ...makeSettings(),
           pdf_extractor: "paddleocr-vl-full",
           paddle_full_layout_threshold: 0.7,
           paddle_full_layout_threshold_version: 1,
@@ -490,7 +484,6 @@ describe("SettingsPage workflow", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
-          ...makeSettings(),
           auto_revision_reconciliation: true,
         },
       }),

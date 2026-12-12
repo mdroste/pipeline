@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef, type ComponentProps } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceConversationView from "./WorkspaceConversationView";
+import { preloadTranscript } from "./transcriptPreload";
 import WorkspaceComposerControls from "./WorkspaceComposerControls";
 import type { SecondModelView } from "./workspace/SecondModelControls";
 import { createStreamStore } from "../hooks/workspace/streamStore";
@@ -456,3 +457,5 @@ it("asks for a second opinion on a passage selected in an answer", async () => {
     screen.queryByTitle("Ask Claude to check the selected passage"),
   ).toBeNull();
 });
+
+beforeAll(preloadTranscript);

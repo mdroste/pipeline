@@ -4,6 +4,9 @@ use super::expr::{self, Layered, Scope, Vars, WILD};
 use super::paths;
 use super::tex::{clip, regex};
 use super::{Coverage, Folder, Marker, Skipped, MAX_CODE_FILES, MAX_SOURCE_BYTES};
+use crate::stata::{
+    estimate_export, stata_prefix, stata_statements, stata_without_comments, TOKEN,
+};
 use regex::Regex;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -360,137 +363,6 @@ fn scan_calls(text: &str, vars: &dyn Scope, scan: &mut ScriptScan) {
 
 // ----- Stata -----
 
-/// Marks a `///` continuation in blanked Stata text.
-const CONTINUES: char = '\u{2}';
-
-/// Stata text with comments blanked, keeping offsets. A `///` continuation
-/// becomes `CONTINUES` so that statements can be joined.
-fn stata_without_comments(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    let mut block = 0usize;
-    let mut quoted = false;
-    let mut line_start = true;
-    while at < bytes.len() {
-        let byte = bytes[at];
-        if byte == b'\n' {
-            quoted = false;
-            line_start = true;
-            out.push(byte);
-            at += 1;
-            continue;
-        }
-        if block > 0 {
-            if bytes[at..].starts_with(b"*/") {
-                block -= 1;
-                out.extend_from_slice(b"  ");
-                at += 2;
-            } else if bytes[at..].starts_with(b"/*") {
-                block += 1;
-                out.extend_from_slice(b"  ");
-                at += 2;
-            } else {
-                out.push(b' ');
-                at += 1;
-            }
-            continue;
-        }
-        if quoted {
-            quoted = byte != b'"';
-            out.push(byte);
-            at += 1;
-            continue;
-        }
-        let rest_of_line = |from: usize| {
-            bytes[from..]
-                .iter()
-                .position(|&b| b == b'\n')
-                .map_or(bytes.len(), |i| from + i)
-        };
-        let after_space = at == 0 || bytes[at - 1].is_ascii_whitespace();
-        if bytes[at..].starts_with(b"/*") {
-            block = 1;
-            out.extend_from_slice(b"  ");
-            at += 2;
-        } else if bytes[at..].starts_with(b"///") && after_space {
-            let end = rest_of_line(at);
-            out.push(CONTINUES as u8);
-            out.resize(out.len() + (end - at - 1), b' ');
-            at = end;
-        } else if (bytes[at..].starts_with(b"//") && after_space) || (byte == b'*' && line_start) {
-            let end = rest_of_line(at);
-            out.resize(out.len() + (end - at), b' ');
-            at = end;
-        } else {
-            if byte == b'"' {
-                quoted = true;
-            }
-            if !byte.is_ascii_whitespace() {
-                line_start = false;
-            }
-            out.push(byte);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
-}
-
-/// Each statement with the offset it starts at. Continuations are joined,
-/// and under `#delimit ;` a statement runs to its semicolon.
-fn stata_statements(text: &str) -> Vec<(usize, String)> {
-    let mut statements = Vec::new();
-    let mut pending: Option<(usize, String)> = None;
-    let mut semicolons = false;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let start = offset;
-        offset += line.len();
-        let trimmed = line.trim();
-        if let Some(mode) = trimmed.strip_prefix("#delimit") {
-            semicolons = mode.trim().starts_with(';');
-            continue;
-        }
-        let continues = line.contains(CONTINUES);
-        // A statement is one line to the patterns, whose `.` stops at a line
-        // break. Each byte keeps its place, so offsets into it still hold.
-        let piece = line.replace([CONTINUES, '\n'], " ");
-        let (at, mut joined) = pending.take().unwrap_or((start, String::new()));
-        joined.push_str(&piece);
-        if continues {
-            pending = Some((at, joined));
-        } else if semicolons {
-            let mut parts: Vec<&str> = joined.split(';').collect();
-            let last = parts.pop().unwrap_or("");
-            // Each statement starts where its own text does, not where its
-            // group began.
-            let mut from = at;
-            for part in parts {
-                statements.push((from, part.to_owned()));
-                from += part.len() + 1;
-            }
-            if !last.trim().is_empty() {
-                pending = Some((from, last.to_owned()));
-            }
-        } else {
-            statements.push((at, joined));
-        }
-    }
-    statements.extend(pending);
-    statements
-}
-
-/// A file name in a Stata command: quoted, compound-quoted, or bare.
-const TOKEN: &str = r#"(`"[^"\n]*"'|"[^"\n]*"|[^\s,"()]+)"#;
-
-fn stata_prefix() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    regex(
-        &PATTERN,
-        r"^\s*(?:(?:quietly|qui|noisily|noi|capture|cap|eststo\s*\w*\s*:|xi\s*:|bysort[^:]*:|by[^:]*:)\s*)*",
-    )
-}
-
 struct StataForms {
     write_using: Regex,
     write_direct: Regex,
@@ -507,7 +379,7 @@ fn stata_forms() -> &'static StataForms {
         let make = |pattern: String| Regex::new(&pattern).expect("map pattern");
         StataForms {
             write_using: make(format!(
-                r"^(?:esttab|estout|outreg2?|texsave|tabout|outsheet|outfile|log|cmdlog|postfile|regsave|frmttable|listtex|dataout|xml_tab|outtable|texdoc\s+init|asdoc|putexcel\s+set|collect\s+export|etable)\b.*?\busing\s+{TOKEN}"
+                r"^(?:outreg2?|texsave|tabout|outsheet|outfile|log|cmdlog|postfile|regsave|frmttable|listtex|dataout|xml_tab|outtable|texdoc\s+init|asdoc|putexcel\s+set|collect\s+export|etable)\b.*?\busing\s+{TOKEN}"
             )),
             write_direct: make(format!(
                 r"^(?:save|saveold|sa|graph\s+export|gr\s+export|graph\s+save|gr\s+save|export\s+delimited|export\s+excel|export\s+sasxport\w*|estimates\s+save|est\s+save|collect\s+export|putexcel\s+set|putdocx\s+save|putpdf\s+save|texdoc\s+init|log\s+using|translate\s+\S+)\s+(?:using\s+)?{TOKEN}"
@@ -679,7 +551,7 @@ fn scan_stata(text: &str, statements: &[(usize, String)], vars: &dyn Scope, scan
             continue;
         }
         let mut wrote = false;
-        for form in [&forms.write_direct, &forms.write_using] {
+        for form in [estimate_export(), &forms.write_direct, &forms.write_using] {
             if let Some(found) = form.captures(command) {
                 scan.writes.extend(make(&found[1]));
                 wrote = true;

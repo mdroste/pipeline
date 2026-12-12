@@ -25,6 +25,7 @@ mod step_call;
 mod units;
 
 pub(crate) use analyzer_step::fan_out_limit;
+pub(crate) use artifact_context::SelectedOutputs;
 pub use contracts::{ExecutionRequest, ExecutionSources};
 pub(crate) use parallel::UNIT_STOP_GRACE;
 pub(crate) use paths::step_slug;

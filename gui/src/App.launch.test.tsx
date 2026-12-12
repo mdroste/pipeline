@@ -689,6 +689,7 @@ describe("App launch", () => {
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("get_execution_plan", {
+        readinessOnly: true,
         variables: null,
         extraInputs: null,
         expectedProfileConfigSnapshotId: null,

@@ -122,7 +122,7 @@ fn selected_by_a_later_step(artifacts: &str, glob: &str) -> ResolvedArtifactCont
             source_path: "",
             extra_inputs: &Default::default(),
             extra_input_sources: &Default::default(),
-            outputs: &[],
+            outputs: &Default::default(),
             run_artifact_dir: Some(artifacts),
             context_pool: &Default::default(),
         },

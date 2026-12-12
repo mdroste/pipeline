@@ -26,7 +26,7 @@ fn work_json(work: &crossref::Work) -> Value {
 /// Classifies a reference against its best Crossref candidate.
 pub(super) fn classify(reference: &mut Reference, work: &crossref::Work, by_doi: bool) {
     let coverage = crossref::title_coverage(&work.title, &reference.text);
-    let author = crossref::author_present(work, &reference.text);
+    let author = crossref::author_match(work, reference.first_author.as_deref());
     let year_gap = match (reference.year, work.year) {
         (Some(cited), Some(found)) => cited.abs_diff(found),
         _ => 0,
@@ -51,7 +51,7 @@ pub(super) fn classify(reference: &mut Reference, work: &crossref::Work, by_doi:
             "ambiguous",
             "The closest Crossref record matched only part of the title.",
         )
-    } else if !author {
+    } else if author == Some(false) {
         (
             "metadata_mismatch",
             "The matching Crossref record lists different authors.",
@@ -128,6 +128,20 @@ pub(super) fn notice_flag(notices: &[crossref::Notice]) -> Option<&'static str> 
     }
 }
 
+/// A short title can occur verbatim inside a different paper's title. Score
+/// agreement in both directions when the cited title can be isolated.
+fn cited_title(reference: &Reference) -> Option<&str> {
+    if reference.origin == "bibtex" {
+        reference.bibtex_title.as_deref()
+    } else {
+        super::bibliography::author_year_title(&reference.text)
+    }
+}
+
+fn title_agreement(cited: &str, found: &str) -> f64 {
+    crossref::title_coverage(cited, found).min(crossref::title_coverage(found, cited))
+}
+
 /// The closest of Crossref's candidates: title coverage first, then the named
 /// author, the nearest year, and the kind of record the reference describes.
 /// Crossref's own order settles anything still equal.
@@ -136,6 +150,7 @@ pub(super) fn best_candidate<'a>(
     reference: &Reference,
 ) -> Option<&'a crossref::Work> {
     let unpublished = crossref::looks_unpublished(&reference.text);
+    let title = cited_title(reference);
     let rank = |work: &crossref::Work| {
         let year_gap = match (reference.year, work.year) {
             (None, _) => 0,
@@ -143,7 +158,7 @@ pub(super) fn best_candidate<'a>(
             (Some(_), None) => u16::MAX,
         };
         (
-            crossref::author_present(work, &reference.text),
+            crossref::author_match(work, reference.first_author.as_deref()) == Some(true),
             std::cmp::Reverse(year_gap),
             (work.kind == "journal-article") != unpublished,
         )
@@ -151,22 +166,27 @@ pub(super) fn best_candidate<'a>(
     works.iter().rev().max_by(|left, right| {
         crossref::title_coverage(&left.title, &reference.text)
             .total_cmp(&crossref::title_coverage(&right.title, &reference.text))
+            .then_with(|| {
+                title.map_or(std::cmp::Ordering::Equal, |cited| {
+                    title_agreement(cited, &left.title)
+                        .total_cmp(&title_agreement(cited, &right.title))
+                })
+            })
             .then_with(|| rank(left).cmp(&rank(right)))
     })
 }
 
-/// Whether a classified record is the cited work itself, so that a notice on
-/// the record is a notice on the citation. A search result must name authors
-/// and have a title long enough to identify a work; another version found by
-/// search may not share its notices.
+/// A notice on a search result requires a strong title and an independent
+/// author match. A DOI can identify an earlier version directly.
 fn confirmed_work(reference: &Reference, work: &crossref::Work, by_doi: bool) -> bool {
-    match reference.status {
-        "matched" => {
-            by_doi || (!work.families.is_empty() && crossref::title_words(&work.title) >= 3)
-        }
-        "other_version" => by_doi,
-        _ => false,
+    if by_doi {
+        return matches!(reference.status, "matched" | "other_version");
     }
+    reference.status == "matched"
+        && crossref::author_match(work, reference.first_author.as_deref()) == Some(true)
+        && crossref::title_words(&work.title) >= 3
+        && cited_title(reference)
+            .is_some_and(|cited| title_agreement(cited, &work.title) >= STRONG_TITLE)
 }
 
 /// What to say about a notice on a record that may not be the cited work. It

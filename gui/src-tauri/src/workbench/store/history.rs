@@ -56,6 +56,7 @@ impl Store {
     pub(crate) fn visit_messages_newest_first(
         &self,
         session_id: &str,
+        before: Option<TranscriptCursor>,
         mut visit: impl FnMut(&str, &str) -> bool,
     ) -> WorkbenchResult<()> {
         validate_id("session id", session_id)?;
@@ -65,7 +66,7 @@ impl Store {
         load_session(&tx, session_id)?;
         let mut first = tx.prepare(&message_page_query(false)).map_err(error)?;
         let mut older = tx.prepare(&message_page_query(true)).map_err(error)?;
-        let mut cursor: Option<TranscriptCursor> = None;
+        let mut cursor = before;
         loop {
             let statement = if cursor.is_some() {
                 &mut older
@@ -131,6 +132,74 @@ fn select_page(columns: &str, comparison: &str, direction: &str, has_cursor: boo
     format!("WITH page(item) AS (SELECT i.rowid FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id WHERE b.session_id=?1 {cursor} AND NOT EXISTS (SELECT 1 FROM transcript_items newer JOIN session_bindings nb ON nb.id=newer.binding_id WHERE nb.session_id=b.session_id AND nb.provider_thread_id=b.provider_thread_id AND newer.provider_item_id=i.provider_item_id AND nb.incarnation>b.incarnation) ORDER BY i.created_at {direction}, i.id {direction} LIMIT ?4) SELECT {columns} FROM page JOIN transcript_items i ON i.rowid=page.item ORDER BY i.created_at {direction}, i.id {direction}")
 }
 
+// The window plan scans all keys. Reserve it for initial hydration where
+// repeated same-thread probes dominate. Exports and cursors stay incremental.
+pub(super) const RANK_THRESHOLD: i64 = 32;
+pub(super) fn fragmented(c: &Connection, session: &str) -> WorkbenchResult<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM session_bindings WHERE session_id=?1
+         GROUP BY provider_thread_id HAVING count(*) >= ?2)",
+        params![session, RANK_THRESHOLD],
+        |r| r.get(0),
+    )
+    .map_err(|e| WorkbenchError::storage("Failed to inspect conversation bindings", e))
+}
+
+/// Decide once inside the snapshot transaction. Even a single retired
+/// binding can hold history. The active incarnation alone cannot prove
+/// that no other binding exists.
+pub(super) enum History<'a> {
+    Empty,
+    One(String),
+    Several(&'a str),
+    Ranked(&'a str),
+}
+
+pub(super) fn history_for<'a>(
+    c: &Connection,
+    session: &'a str,
+    active: Option<&SessionBinding>,
+) -> WorkbenchResult<History<'a>> {
+    let error = |e| WorkbenchError::storage("Failed to inspect conversation bindings", e);
+    let mut statement = c
+        .prepare("SELECT id FROM session_bindings WHERE session_id=?1 LIMIT 2")
+        .map_err(error)?;
+    let mut rows = statement.query([session]).map_err(error)?;
+    let Some(first) = rows.next().map_err(error)? else {
+        return Ok(History::Empty);
+    };
+    let id: String = first.get(0).map_err(error)?;
+    if rows.next().map_err(error)?.is_none() {
+        return Ok(History::One(id));
+    }
+    if active.is_none_or(|binding| binding.incarnation >= RANK_THRESHOLD) && fragmented(c, session)?
+    {
+        Ok(History::Ranked(session))
+    } else {
+        Ok(History::Several(session))
+    }
+}
+
+pub(super) fn first_page(c: &Connection, history: &History<'_>) -> WorkbenchResult<TranscriptPage> {
+    let session = match history {
+        History::Empty => return Ok(TranscriptPage {items: vec![], next_cursor: None}),
+        History::One(binding) => return decode_page(c, binding, None, false,
+            "SELECT id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at
+             FROM transcript_items WHERE binding_id=?1 ORDER BY created_at DESC,id DESC LIMIT ?4"),
+        History::Several(session) => return read_page(c, session, None, false),
+        History::Ranked(session) => session,
+    };
+    // Keep only keys in the sorter and preserve all ties in the winning binding.
+    let sql = "WITH candidates AS (
+        SELECT i.rowid AS item,i.id,i.created_at,b.incarnation,
+        MAX(b.incarnation) OVER (PARTITION BY b.provider_thread_id,i.provider_item_id) AS newest
+        FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id WHERE b.session_id=?1),
+        page(item) AS (SELECT item FROM candidates WHERE incarnation=newest ORDER BY created_at DESC,id DESC LIMIT ?4)
+        SELECT i.id,i.turn_id,i.provider_item_id,i.item_kind,i.payload_json,i.is_final,i.created_at,i.updated_at
+        FROM page JOIN transcript_items i ON i.rowid=page.item ORDER BY i.created_at DESC,i.id DESC";
+    decode_page(c, session, None, false, sql)
+}
+
 pub(super) fn read_page(
     connection: &Connection,
     session: &str,
@@ -149,8 +218,18 @@ pub(super) fn read_page(
         ("<", "DESC")
     };
     let sql = page_query(comparison, direction, cursor.is_some());
+    decode_page(connection, session, cursor, ascending, &sql)
+}
+
+fn decode_page(
+    connection: &Connection,
+    session: &str,
+    cursor: Option<&TranscriptCursor>,
+    ascending: bool,
+    sql: &str,
+) -> WorkbenchResult<TranscriptPage> {
     let error = |e| WorkbenchError::storage("Failed to read transcript page", e);
-    let mut statement = connection.prepare(&sql).map_err(error)?;
+    let mut statement = connection.prepare(sql).map_err(error)?;
     let mut rows = statement
         .query(params![
             session,

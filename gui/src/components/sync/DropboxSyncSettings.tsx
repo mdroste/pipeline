@@ -73,10 +73,16 @@ export default function DropboxSyncSettings() {
         if (!isExistingLibrary(cause)) throw cause;
         if (
           !(await confirmDialog(
-            "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer's projects and conversations will merge with everything in it, and the other computers will see them. To share a project with a coauthor, use Git or Share project in the project's settings.",
+            reconnect
+              ? "This folder has a different library identity but shares verified revisions with this computer. If two computers upgraded the same library separately, confirm that this is your own library to reconnect and merge your changes."
+              : "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer's projects and conversations will merge with everything in it, and the other computers will see them. To share a project with a coauthor, use Git or Share project in the project's settings.",
             {
-              title: "Join this sync library?",
-              confirmLabel: "Join my library",
+              title: reconnect
+                ? "Reconnect this sync library?"
+                : "Join this sync library?",
+              confirmLabel: reconnect
+                ? "Reconnect my library"
+                : "Join my library",
             },
           ))
         )

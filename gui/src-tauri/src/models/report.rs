@@ -137,8 +137,21 @@ pub struct PipelineReport {
 impl PipelineReport {
     /// Get all step outputs, normalizing from legacy format if needed.
     pub fn all_outputs(&self) -> Vec<StepOutput> {
+        self.outputs().into_owned()
+    }
+
+    pub(crate) fn output_count(&self) -> usize {
+        if self.step_outputs.is_empty() {
+            self.referee_reports.len() + usize::from(self.editor.is_some())
+        } else {
+            self.step_outputs.len()
+        }
+    }
+
+    /// Current reports are already normalized. Only legacy reports need a conversion.
+    pub(crate) fn outputs(&self) -> std::borrow::Cow<'_, [StepOutput]> {
         if !self.step_outputs.is_empty() {
-            return self.step_outputs.clone();
+            return std::borrow::Cow::Borrowed(&self.step_outputs);
         }
         // Convert legacy format
         let mut outputs: Vec<StepOutput> = self
@@ -163,7 +176,7 @@ impl PipelineReport {
                 ..Default::default()
             });
         }
-        outputs
+        std::borrow::Cow::Owned(outputs)
     }
 
     /// Get the final usable output text. A successful sequential step remains

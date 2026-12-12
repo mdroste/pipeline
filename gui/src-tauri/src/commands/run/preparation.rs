@@ -47,7 +47,7 @@ fn stopped_report(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn finish(
+pub(in crate::commands) fn finish(
     app: &crate::emit::EventBus,
     writer: Option<crate::runs::RunWriter>,
     config: &crate::pipeline_config::PipelineConfig,

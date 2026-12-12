@@ -86,12 +86,21 @@ export interface SendTurnRequest {
   clientSubmissionId: string;
   model?: string | null;
   effort?: string | null;
+  /** The primary shown at send time, checked against the saved conversation. */
+  expectedPrimary?: {
+    runtime: string;
+    revision: number;
+    generatedReply?: boolean;
+  };
   /** Set when the conversation's second model takes this turn. */
   second?: SecondTurnRequest | null;
 }
 
 /** One read-only turn by the second model. The submission ID names the kind too. */
 export interface SecondTurnRequest {
+  /** The completed primary submission for an independent answer. */
+  firstSubmissionId?: string;
+  expected?: { runtime: string; model?: string; effort?: string } | null;
   kind: "opinion" | "independent" | "reply";
   /** The answer an opinion is about. The latest answer when absent. */
   subjectItemId?: string | null;

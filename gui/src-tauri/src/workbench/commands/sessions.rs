@@ -102,9 +102,15 @@ pub async fn workbench_list_sessions(
     workspace_id: Option<String>,
     include_archived: bool,
     cursor: Option<SessionCursor>,
+    summary: Option<bool>,
 ) -> WorkbenchResult<SessionList> {
     run_store(move |store| {
-        store.list_sessions_page(workspace_id.as_deref(), include_archived, cursor.as_ref())
+        store.session_page(
+            workspace_id.as_deref(),
+            include_archived,
+            cursor.as_ref(),
+            summary.unwrap_or(false),
+        )
     })
     .await
 }

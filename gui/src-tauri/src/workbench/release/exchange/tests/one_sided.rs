@@ -206,3 +206,206 @@ fn a_note_taken_back_from_a_coauthor_is_marked_once() {
         .unwrap();
     assert_eq!(import_into(&store, &back, &ws, "import-4").conflicts, 0);
 }
+
+#[test]
+fn an_older_package_requires_a_decision_but_a_newer_reversion_can_advance() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    edit_note(&store, &ws, "Use percent", None, "sender-note");
+    let second = temp.path().join("second.pwex");
+    export_to(&store, &ws, &second, selection());
+    import_into(&store, &second, &copy, "import-2");
+    assert_eq!(only_note(&store, &copy).body, "Use percent");
+    let r = import_into(&store, &temp.path().join("first.pwex"), &copy, "import-3");
+    assert_eq!((r.updated, r.conflicts), (0, 1));
+    edit_note(&store, &ws, "Use log points", None, "revert");
+    let third = temp.path().join("third.pwex");
+    export_to(&store, &ws, &third, selection());
+    let r = import_into(&store, &third, &copy, "import-4");
+    assert_eq!((r.updated, r.conflicts), (1, 0));
+    assert_eq!(only_note(&store, &copy).body, "Use log points");
+}
+#[test]
+fn convergence_retires_the_outstanding_question() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    edit_note(&store, &copy, "Use basis points", None, "recipient-note");
+    for (op, body) in [
+        ("first-change", "Use percent"),
+        ("second-change", "Use basis points"),
+    ] {
+        edit_note(&store, &ws, body, None, op);
+        let path = temp.path().join(format!("{op}.pwex"));
+        export_to(&store, &ws, &path, selection());
+        let r = import_into(&store, &path, &copy, &format!("import-{op}"));
+        assert_eq!(r.conflicts, usize::from(op == "first-change"));
+    }
+    let open = list_conflicts(&store, &copy)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.state == "open");
+    assert!(open.is_none());
+    assert_eq!(only_note(&store, &copy).body, "Use basis points");
+}
+#[test]
+fn resolution_does_not_overwrite_a_racing_edit() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    edit_note(&store, &copy, "Use basis points", None, "recipient-note");
+    edit_note(&store, &ws, "Use percent", None, "sender-note");
+    let second = temp.path().join("second.pwex");
+    export_to(&store, &ws, &second, selection());
+    import_into(&store, &second, &copy, "import-2");
+    let c = list_conflicts(&store, &copy).unwrap().remove(0);
+    let mut db = store.connection().unwrap();
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    tx.execute("UPDATE research_notes SET body='Concurrent edit',revision=revision+1 WHERE workspace_id=?1",[&copy]).unwrap();
+    let (started, wait) = std::sync::mpsc::sync_channel(0);
+    std::thread::scope(|s| {
+        let worker = s.spawn(|| {
+            started.send(()).unwrap();
+            resolve_conflict(&store, &copy, &c.id, true)
+        });
+        wait.recv().unwrap();
+        tx.commit().unwrap();
+        assert!(worker.join().unwrap().is_err());
+    });
+    assert_eq!(only_note(&store, &copy).body, "Concurrent edit");
+}
+
+#[test]
+fn replacing_a_previewed_file_requires_a_fresh_preview() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    let path = temp.path().join("first.pwex");
+    let target = ExchangeTarget::ExistingWorkspace {
+        workspace_id: copy.clone(),
+    };
+    let preview = preview_import(&store, &path.to_string_lossy(), &target).unwrap();
+    assert_eq!(preview.updated, 0);
+    edit_note(&store, &ws, "Unreviewed replacement", None, "sender-note");
+    let replacement = temp.path().join("later.pwex");
+    export_to(&store, &ws, &replacement, selection());
+    std::fs::copy(replacement, &path).unwrap();
+    let request = ImportExchangeRequest {
+        path: path.to_string_lossy().into_owned(),
+        target,
+        operation_id: "apply-after-swap".into(),
+    };
+    assert!(import_reviewed(&store, request.clone(), &preview.preview_token).is_err());
+    let next = preview_import(&store, &request.path, &request.target).unwrap();
+    assert_eq!(next.updated, 1);
+    assert_eq!(only_note(&store, &copy).body, "Use log points");
+    assert_eq!(
+        import_reviewed(&store, request, &next.preview_token)
+            .unwrap()
+            .updated,
+        1
+    );
+}
+
+#[test]
+fn a_new_proposal_refuses_the_previous_decision_id() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    edit_note(&store, &copy, "Use basis points", None, "recipient-note");
+    let mut viewed = None;
+    for (op, body) in [
+        ("first-change", "Use percent"),
+        ("second-change", "Third value"),
+    ] {
+        edit_note(&store, &ws, body, None, op);
+        let path = temp.path().join(format!("{op}.pwex"));
+        export_to(&store, &ws, &path, selection());
+        import_into(&store, &path, &copy, &format!("import-{op}"));
+        let c = list_conflicts(&store, &copy)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.state == "open")
+            .unwrap();
+        viewed.get_or_insert(c.id);
+    }
+    let answer = resolve_conflict(&store, &copy, &viewed.unwrap(), true);
+    assert!(answer.is_err());
+    assert_eq!(only_note(&store, &copy).body, "Use basis points");
+}
+
+#[test]
+fn opposing_decisions_close_a_question_only_once() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    edit_note(&store, &copy, "Local", None, "recipient-note");
+    edit_note(&store, &ws, "Remote", None, "sender-note");
+    let path = temp.path().join("proposal.pwex");
+    export_to(&store, &ws, &path, selection());
+    import_into(&store, &path, &copy, "proposal");
+    let c = list_conflicts(&store, &copy).unwrap().remove(0);
+    let start = std::sync::Barrier::new(2);
+    let decide = |take| {
+        start.wait();
+        resolve_conflict(&store, &copy, &c.id, take)
+    };
+    std::thread::scope(|s| {
+        let keep = s.spawn(|| decide(false));
+        let took = decide(true).is_ok();
+        assert_ne!(keep.join().unwrap().is_ok(), took);
+        assert_eq!(
+            only_note(&store, &copy).body,
+            if took { "Remote" } else { "Local" }
+        );
+    });
+}
+
+#[test]
+fn a_reviewed_import_rejects_an_intervening_target_edit() {
+    let (temp, store, ws, root) = fixture();
+    let copy = sent_and_copied(&temp, &store, &ws, &root);
+    let path = temp
+        .path()
+        .join("first.pwex")
+        .to_string_lossy()
+        .into_owned();
+    let target = ExchangeTarget::ExistingWorkspace {
+        workspace_id: copy.clone(),
+    };
+    let preview = preview_import(&store, &path, &target).unwrap();
+    edit_note(&store, &copy, "Edited after preview", None, "local-edit");
+    let request = ImportExchangeRequest {
+        path,
+        target,
+        operation_id: "preview-stale".into(),
+    };
+    assert!(import_reviewed(&store, request, &preview.preview_token).is_err());
+    assert!(list_conflicts(&store, &copy).unwrap().is_empty());
+    assert_eq!(only_note(&store, &copy).body, "Edited after preview");
+}
+
+#[test]
+fn new_project_preview_accepts_generated_ids_and_rejects_a_different_destination() {
+    let (temp, store, ws, root) = fixture();
+    populate(&store, &ws, &root);
+    let file = temp.path().join("package.pwex");
+    export_to(&store, &ws, &file, selection());
+    let path = file.to_string_lossy().into_owned();
+    let target = |name: &str| ExchangeTarget::NewWorkspace {
+        name: name.into(),
+        root: import_folder(&file),
+    };
+    let preview = preview_import(&store, &path, &target("Chosen")).unwrap();
+    let request = |name: &str| ImportExchangeRequest {
+        path: path.clone(),
+        target: target(name),
+        operation_id: "reviewed-copy".into(),
+    };
+    assert!(import_reviewed(&store, request("Changed"), &preview.preview_token).is_err());
+    let count: i64 = store
+        .connection()
+        .unwrap()
+        .query_row("SELECT count(*) FROM workspaces", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+    let copy = import_reviewed(&store, request("Chosen"), &preview.preview_token).unwrap();
+    assert_eq!(only_note(&store, &copy.workspace_id).body, "Use log points");
+}

@@ -310,6 +310,7 @@ export interface QueuedRun {
   partial: boolean;
   /** The full result is still held by the queue (recent runs only). */
   resultAvailable: boolean;
+  resultRetained?: boolean;
 }
 
 export interface RunQueueSnapshot {

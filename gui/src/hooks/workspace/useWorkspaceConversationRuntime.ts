@@ -1,3 +1,4 @@
+import { startTiming } from "../../lib/performanceTrace";
 import { createSubmissionIntents } from "./submissionIntents";
 import {
   conversationProvider,
@@ -148,6 +149,7 @@ function useConversationState(
       // invalidate the load of the conversation now on screen.
       if (selectedSession !== sessionRef.current) return;
       if (reloadDraft) draftOwedRef.current = selectedSession;
+      const finishTiming = startTiming("hydrate");
       const generation = ++hydrationGeneration.current;
       const activeAtStart = activeRef.current;
       const ownerAtStart = submissionRef.current;
@@ -187,6 +189,7 @@ function useConversationState(
       next = keepNewerSession(snapshotRef.current, next);
       const loaded = next;
       setSnapshot((old) => keepNewerSession(old, loaded));
+      finishTiming?.();
       let recoveredDraft: string | null = null;
       try {
         recoveredDraft = localStorage.getItem(
@@ -294,10 +297,14 @@ function useConversationState(
         : mergeSessionSnapshot(old, next),
     );
   }, []);
+  // Route navigation already starts a read while the project pane changes.
+  const routedRead = useRef<string | null>(null);
   const reconcileSelection = useCallback(
     (onSelected: () => void) => {
       // Errors speak for the conversation that was on screen, and warnings too.
       // One this conversation raised while it was left waits here.
+      const alreadyReading = routedRead.current === sessionId;
+      routedRead.current = null;
       const missed = sessionId
         ? missedProblemsRef.current.get(sessionId)
         : null;
@@ -323,15 +330,18 @@ function useConversationState(
       let cancelled = false;
       const current = () => !cancelled && sessionRef.current === sessionId;
       void runtimeClient
-        .reconcileSession(sessionId)
+        .reconcileSession(sessionId, { opening: true })
         .catch((cause) => {
           if (current())
             setError(
               `Could not refresh the conversation. Showing the saved transcript: ${workbenchErrorMessage(cause)}`,
             );
         })
-        .finally(() => {
-          if (current()) void hydrate(sessionId);
+        .then((changed) => {
+          // An error may follow a partial recovery. Only an explicit no-op
+          // can reuse the read already started by the route.
+          if (current() && (!alreadyReading || changed !== false))
+            void hydrate(sessionId);
         });
       return () => {
         cancelled = true;
@@ -345,6 +355,8 @@ function useConversationState(
     snapshotRef.current = null;
     setDraft("");
     sessionRef.current = selected;
+    routedRead.current = selected;
+    if (selected) void hydrate(selected);
   };
   const state = {
     reconcileSelection,

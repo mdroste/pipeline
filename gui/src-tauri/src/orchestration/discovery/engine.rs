@@ -60,8 +60,19 @@ fn after_screen(p: &mut Portfolio) {
     }
 }
 fn after_research(p: &mut Portfolio, index: usize, next: ResearchNext) -> Result<()> {
+    // Count rounds, not signals. Rebuild the streak from the saved history
+    // so an interrupted challenge cannot count its investigation twice.
+    let paper = &mut p.papers[index];
+    paper.stagnant_rounds = (0..paper.rounds.len())
+        .rev()
+        .take_while(|&i| {
+            let repeated = i > 0
+                && paper.rounds[i].summary == paper.rounds[i - 1].summary
+                && paper.rounds[i].claims == paper.rounds[i - 1].claims;
+            repeated || paper.challenges.get(i).is_some_and(|c| !c.progress)
+        })
+        .count();
     if next == ResearchNext::Abandon {
-        let paper = &mut p.papers[index];
         let round = paper.rounds.last().ok_or("Investigation missing")?;
         let challenged = matches!(p.run.phase, Phase::Challenge { .. });
         let reason = if challenged {
@@ -402,13 +413,6 @@ pub fn consume(
         Phase::Research { paper } => {
             let v: Investigation = validate::response(output)?;
             validate::investigation(&v)?;
-            if p.papers[paper]
-                .rounds
-                .last()
-                .is_some_and(|old| old.summary == v.summary && old.claims == v.claims)
-            {
-                p.papers[paper].stagnant_rounds += 1;
-            }
             let next = v.next;
             p.papers[paper].rounds.push(v);
             p.papers[paper].evidence.extend(evidence);
@@ -425,15 +429,6 @@ pub fn consume(
         Phase::Challenge { paper } => {
             let v: Challenge = validate::response(output)?;
             validate::challenge(&v)?;
-            let rounds = &p.papers[paper].rounds;
-            let repeated = rounds.len() > 1
-                && rounds[rounds.len() - 1].summary == rounds[rounds.len() - 2].summary
-                && rounds[rounds.len() - 1].claims == rounds[rounds.len() - 2].claims;
-            if v.progress && !repeated {
-                p.papers[paper].stagnant_rounds = 0;
-            } else if !v.progress {
-                p.papers[paper].stagnant_rounds += 1;
-            }
             let next = v.next;
             p.papers[paper].challenges.push(v);
             after_research(p, paper, next)?;

@@ -12,50 +12,96 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 /** A reading this recent is shared by the views that open one after another. */
 const FRESH_MS = 15_000;
 
-interface Held<T> {
-  at: number;
-  /** The state of the project this reading was made for. */
-  stamp: unknown;
-  value: Promise<T>;
-}
-const maps = new Map<string, Held<ProjectMap>>();
-const checks = new Map<string, Held<ProjectChecks>>();
-/**
- * The last reading that arrived for each folder. A view that opens again shows
- * it at once and reads the folder behind it, instead of starting empty. After
- * the app starts, the reading kept on this computer stands in for it.
- */
-const lastMaps = new Map<string, ProjectMap>();
-const lastChecks = new Map<string, ProjectChecks>();
+// Only pending work owns a promise. Completed readings have one bounded
+// cache per part. Visible views retain their own state across evictions.
+class Readings<T> {
+  pending = new Map<string, { stamp: unknown; value: Promise<T> }>();
+  recent = new Map<
+    string,
+    { at: number; stamp: unknown; value: T; cost: number }
+  >();
+  clear() {
+    this.pending.clear();
+    this.recent.clear();
+  }
+  get(key: string) {
+    const item = this.recent.get(key);
+    if (item) {
+      this.recent.delete(key);
+      this.recent.set(key, item);
+    }
+    return item;
+  }
+  keep(key: string, value: T, stamp?: unknown, size?: number) {
+    const cost =
+      (size ?? JSON.stringify(value).length) +
+      key.length +
+      (typeof stamp === "string" ? stamp.length : 0);
+    this.recent.delete(key);
+    // Four million serialized UTF-16 code units per part. This measures
+    // encoded size, not the JS engine's internal object overhead.
+    if (cost > 4_000_000) return;
+    let total = cost;
+    for (const item of this.recent.values()) total += item.cost;
+    for (const [name, item] of this.recent) {
+      if (total <= 4_000_000 && this.recent.size < 16) break;
+      this.recent.delete(name);
+      total -= item.cost;
+    }
+    this.recent.set(key, {
+      at: size === undefined ? -Infinity : Date.now(),
+      stamp,
+      value,
+      cost,
+    });
+  }
 
-function shared<T>(
-  held: Map<string, Held<T>>,
-  key: string,
-  force: "asked" | "changed" | null,
-  stamp: unknown,
-  read: () => Promise<T>,
-): Promise<T> {
-  const current = held.get(key);
-  // Two views that saw the same change share the one reading made for it.
-  const reuse =
-    force === null || (force === "changed" && Object.is(current?.stamp, stamp));
-  if (current && reuse && Date.now() - current.at < FRESH_MS)
-    return current.value;
-  const value = read();
-  held.set(key, { at: Date.now(), stamp, value });
-  // A failed reading is not kept, so the next view asks again.
-  value.catch(() => {
-    if (held.get(key)?.value === value) held.delete(key);
-  });
-  return value;
+  read(
+    key: string,
+    force: boolean,
+    stamp: unknown,
+    live: () => boolean,
+    read: () => Promise<T>,
+    save: (value: T) => number,
+  ) {
+    const current = this.pending.get(key);
+    const recent = this.get(key);
+    if (
+      !force &&
+      !current &&
+      recent &&
+      Object.is(recent.stamp, stamp) &&
+      Date.now() - recent.at < FRESH_MS
+    )
+      return Promise.resolve(recent.value);
+    let request = current;
+    if (force || !request || !Object.is(request.stamp, stamp)) {
+      if (recent) recent.at = -Infinity;
+      request = { stamp, value: read() };
+      this.pending.set(key, request);
+    }
+    const flight = request;
+    return flight.value
+      .then((value) => {
+        if (live() && value && this.pending.get(key) === flight) {
+          this.pending.delete(key);
+          this.keep(key, value, stamp, save(value));
+        }
+        return value;
+      })
+      .finally(() => {
+        // All subscribers have had a chance to publish, even if the first left.
+        if (this.pending.get(key) === flight) this.pending.delete(key);
+      });
+  }
 }
+const maps = new Readings<ProjectMap>();
+const checks = new Readings<ProjectChecks>();
 
 /** Forget every held reading. Tests start from nothing. */
 export function resetProjectMaps() {
   maps.clear();
   checks.clear();
-  lastMaps.clear();
-  lastChecks.clear();
   forgetStoredReadings();
 }
 
@@ -86,17 +132,16 @@ interface Reading {
 
 /** What a view opening on `key` starts from: the last reading, if any. */
 function remembered(key: string, workspaceId: string, root: string): Reading {
-  if (!lastMaps.has(key) && root) {
+  if (!maps.get(key) && root) {
     const stored = storedReading(workspaceId, root);
-    if (stored.map) lastMaps.set(key, stored.map);
-    if (stored.checks && !lastChecks.has(key))
-      lastChecks.set(key, stored.checks);
+    if (stored.map) maps.keep(key, stored.map);
+    if (stored.checks && !checks.get(key)) checks.keep(key, stored.checks);
   }
-  const map = lastMaps.get(key) ?? null;
+  const map = maps.get(key)?.value ?? null;
   return {
     key,
     map,
-    checks: lastChecks.get(key) ?? null,
+    checks: checks.get(key)?.value ?? null,
     loading: false,
     settled: map !== null,
     error: null,
@@ -170,33 +215,42 @@ export default function useProjectMap({
             error,
           }));
         };
-        shared(maps, key, force, stamp, () =>
-          output
-            ? projectMapClient.read(workspaceId, output)
-            : projectMapClient.read(workspaceId),
-        ).then(
-          (map) => {
-            if (map) {
-              lastMaps.set(key, map);
-              if (root && !output) storeReading(workspaceId, root, { map });
-            }
-            settle({ map: map ?? null, settled: true });
-          },
-          (cause: unknown) => settle({ settled: true }, cause),
-        );
-        if (withChecks)
-          shared(checks, workspaceId, force, stamp, () =>
-            projectMapClient.checks(workspaceId),
-          ).then(
-            (found) => {
-              if (found) {
-                lastChecks.set(key, found);
-                if (root) storeReading(workspaceId, root, { checks: found });
-              }
-              settle(found ? { checks: found } : {});
-            },
-            (cause: unknown) => settle({}, cause),
+        maps
+          .read(
+            key,
+            force === "asked",
+            stamp,
+            () => live,
+            () =>
+              output
+                ? projectMapClient.read(workspaceId, output)
+                : projectMapClient.read(workspaceId),
+            (map) =>
+              root && !output
+                ? storeReading(workspaceId, root, { map })
+                : JSON.stringify(map).length,
+          )
+          .then(
+            (map) => settle({ map: map ?? null, settled: true }),
+            (cause: unknown) => settle({ settled: true }, cause),
           );
+        if (withChecks)
+          checks
+            .read(
+              key,
+              force === "asked",
+              stamp,
+              () => live,
+              () => projectMapClient.checks(workspaceId),
+              (checks) =>
+                root && !output
+                  ? storeReading(workspaceId, root, { checks })
+                  : JSON.stringify(checks).length,
+            )
+            .then(
+              (found) => settle(found ? { checks: found } : {}),
+              (cause: unknown) => settle({}, cause),
+            );
       },
       force ? 250 : 0,
     );

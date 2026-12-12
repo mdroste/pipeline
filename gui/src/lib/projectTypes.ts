@@ -118,7 +118,12 @@ export interface Application {
   error: string | null;
   checksValid: boolean;
 }
+export type OverviewLayout =
+  "compactDesk" | "actionInbox" | "workingSet" | "quickJump";
+
 export interface ProjectHome {
+  /** Display preference only. Older snapshots use Compact desk. */
+  overviewLayout?: OverviewLayout;
   checks?: ProjectRecord<{
     sourcePath: string;
     signature: string;

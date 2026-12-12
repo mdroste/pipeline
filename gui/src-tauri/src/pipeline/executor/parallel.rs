@@ -70,7 +70,7 @@ pub(super) async fn run_parallel_wave(
     variables: &std::collections::HashMap<String, String>,
     extra_inputs: &std::collections::HashMap<String, String>,
     extra_input_sources: &std::collections::HashMap<String, String>,
-    prior_outputs: &[StepOutput],
+    prior_outputs: Arc<Vec<StepOutput>>,
     write_dir: Option<&str>,
     output_budget: &Arc<OutputBudget>,
     context_cache_enabled: bool,
@@ -90,7 +90,7 @@ pub(super) async fn run_parallel_wave(
         variables: variables.clone(),
         extra_inputs: extra_inputs.clone(),
         extra_input_sources: extra_input_sources.clone(),
-        prior_outputs: prior_outputs.to_vec(),
+        prior_outputs: Arc::clone(&prior_outputs),
         write_dir: write_dir.map(str::to_string),
         context_cache_enabled,
         shared_context_pool: shared_context_pool.clone(),
@@ -114,7 +114,7 @@ pub(super) async fn run_parallel_wave(
             .for_each
             .as_ref()
             .and_then(|for_each| for_each.artifact.as_ref())
-            .map(|source| super::units::source_artifacts(prior_outputs, &source.step))
+            .map(|source| super::units::source_artifacts(&prior_outputs, &source.step))
             .unwrap_or_default();
         let discovery = crate::cancellation::await_or_cancel(
             crate::run_scope::spawn_blocking(move || {

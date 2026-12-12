@@ -111,7 +111,8 @@ it("puts the cursor in the composer when a conversation opens", async () => {
     { wrapper: RailHost },
   );
   await screen.findByRole("heading", { name: "Policy discussion" });
-  fireEvent.click(screen.getByRole("button", { name: "Second chat" }));
+  // The conversation and the sidebar page can arrive in either order.
+  fireEvent.click(await screen.findByRole("button", { name: "Second chat" }));
   await screen.findByRole("heading", { name: "Second chat" });
   await waitFor(() => expect(screen.getByLabelText("Message")).toHaveFocus());
 });

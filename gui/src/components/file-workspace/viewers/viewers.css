@@ -235,3 +235,23 @@
   line-height: 1.65;
   white-space: pre-wrap;
 }
+
+.file-data-search input {
+  min-width: 0;
+  flex: 1 1 16rem;
+  max-width: 28rem;
+  padding: 4px 8px;
+}
+.file-data-copy {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: copy;
+}
+.file-table td.file-data-hits,
+.file-data-hits {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

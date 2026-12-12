@@ -1,5 +1,6 @@
 // Paged spreadsheet rows, or the loaded start of a CSV, TSV or Stata file. There
-// is no sorting or filtering: acting on loaded rows would misrepresent the file.
+// is an explicit exploration mode scoped to the rows currently loaded.
+import { useExplore } from "./ExploreTable";
 import { useEffect, useRef, useState } from "react";
 import type { FileAdapter, FileTable } from "../../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
@@ -87,6 +88,7 @@ export default function TableViewer(props: Props) {
 
 function TablePages({ adapter, path, version }: Props) {
   const [table, setTable] = useState<FileTable | null>(null);
+  const exploration = useExplore(table);
   const cursor = useRef<{ sheet: string | null; start: number }>({
     sheet: null,
     start: 0,
@@ -241,6 +243,7 @@ function TablePages({ adapter, path, version }: Props) {
   return (
     <div className="file-table">
       <div className="file-toolbar" role="toolbar" aria-label="Table view">
+        {exploration.button}
         {table.sheets.length > 1 && (
           <select
             aria-label="Worksheet"
@@ -310,6 +313,7 @@ function TablePages({ adapter, path, version }: Props) {
           </>
         )}
       </div>
+      {exploration.panel}
       {notice && (
         <p role="status" className="file-table-note">
           {notice}
@@ -341,10 +345,10 @@ function TablePages({ adapter, path, version }: Props) {
             </tr>
           </thead>
           <tbody>
-            {table.rows.map((row, index) => (
+            {exploration.rows.map((index) => (
               <tr key={table.start + index}>
                 <th scope="row">{table.start + index + 1}</th>
-                {shown(row).map((value, column) => {
+                {shown(table.rows[index]).map((value, column) => {
                   const { text, title } = cell(value, index, column);
                   return (
                     <td

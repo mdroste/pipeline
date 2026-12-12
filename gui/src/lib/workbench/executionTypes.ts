@@ -3,6 +3,7 @@ import type { ExecutionAdapter } from "./toolchains";
 /** App-owned Workspace records. */
 
 export interface ExecutionProfile {
+  isBuild?: boolean;
   id: string;
   workspaceId: string;
   name: string;

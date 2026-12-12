@@ -1,10 +1,7 @@
 //! Durable per-turn configuration and context snapshots.
 
 use super::harness::{resolve_harness, resolve_harness_as};
-use super::{
-    hash_bytes, new_id, now, open_connection, EffectiveHarness, PreparedHarness,
-    HARNESS_SCHEMA_VERSION,
-};
+use super::{hash_bytes, new_id, now, EffectiveHarness, PreparedHarness, HARNESS_SCHEMA_VERSION};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::json;
@@ -46,7 +43,7 @@ pub(crate) fn prepare_turn_as(
             Some(path.to_string_lossy().into_owned())
         }
     };
-    let mut connection = open_connection(store)?;
+    let mut connection = store.pooled_connection()?;
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| WorkbenchError::storage("Failed to start turn snapshot", error))?;

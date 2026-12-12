@@ -127,6 +127,11 @@ describe("the one-row report header", () => {
     expect(header).not.toHaveTextContent("gpt-5.6-sol");
     const tabRow = screen.getByRole("tablist", { name: "Report workspace" });
     expect(tabRow).toHaveTextContent("gpt-5.6-sol");
+    for (const name of ["Find in report", "Reading settings"]) {
+      const action = screen.getByRole("button", { name });
+      expect(tabRow).not.toContainElement(action);
+      expect(tabRow.parentElement).toContainElement(action);
+    }
   });
 
   it("offers Automate follow-up from the more actions menu", async () => {

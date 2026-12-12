@@ -38,15 +38,28 @@ pub(crate) fn captured_document_rel_path(
     dir: &Path,
     manifest: &RunManifest,
 ) -> Result<&'static str, String> {
-    if manifest.artifact_schema_version >= CURRENT_ARTIFACT_SCHEMA_VERSION {
-        crate::safety::open_regular_file(&dir.join(DOCUMENT_TEXT_PATH))
-            .map_err(|_| "Incomplete run has no canonical document to resume from".to_string())?;
-        return Ok(DOCUMENT_TEXT_PATH);
+    let (path, missing) = if manifest.artifact_schema_version >= CURRENT_ARTIFACT_SCHEMA_VERSION {
+        (
+            DOCUMENT_TEXT_PATH,
+            "Incomplete run has no canonical document to resume from",
+        )
+    } else {
+        (
+            LEGACY_EXTRACTED_TEXT_PATH,
+            "Legacy run has no exact captured extraction to resume from",
+        )
+    };
+    let file =
+        crate::safety::open_regular_file(&dir.join(path)).map_err(|_| missing.to_string())?;
+    // A budget stop during extraction writes a partial report and an empty
+    // placeholder. Only an input-free review can restart without any text.
+    if manifest.input_mode != "none"
+        && manifest.input_interpretation != "none"
+        && file.metadata().map_err(|e| e.to_string())?.len() == 0
+    {
+        return Err("The review stopped before the document was extracted. Start a new review from the original document.".into());
     }
-    if crate::safety::open_regular_file(&dir.join(LEGACY_EXTRACTED_TEXT_PATH)).is_ok() {
-        return Ok(LEGACY_EXTRACTED_TEXT_PATH);
-    }
-    Err("Legacy run has no exact captured extraction to resume from".to_string())
+    Ok(path)
 }
 
 /// Listing and retention ask this of every run, so it looks at the report file

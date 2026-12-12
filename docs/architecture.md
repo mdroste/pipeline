@@ -159,7 +159,10 @@ Each module's header comment has the details.
 | `workbench/capabilities.rs`, `conversation_tools.rs`, `web.rs` | Conversation access, receipts, and web transport error mapping |
 | `workbench/shell.rs`, `shell/`, `shell_policy.rs` | Native API commands and proxy; separate stateless sandbox policy for Claude Code |
 | `workbench/research/` | Harness, sources, notes, evidence, tools, local jobs |
+| `workbench/research/execution/console.rs`, `gui/src/components/project-surface/ScriptWorkbench.tsx` | Files owns one temporary interpreter per project. It holds a local job slot, checks the project and live session on each command, and keeps interactive results separate from execution receipts. |
+| `stata.rs` | The project map and replication checks share the Stata statement reader and estimate export pattern. Each decides which files to read and what to report |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
+| `workbench/project/overview.rs` | Local layout preference per project. The project home snapshot includes the choice. Saving it leaves research records and document settings unchanged. |
 | `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
@@ -169,7 +172,9 @@ Each module's header comment has the details.
 | `orchestration/` | Automations coordinator, missions, discovery |
 | `engines/`, `deps/` | Managed local engines and dependency checks |
 | `gui/src/lib/` | Feature clients, transport records, and pure helpers |
+| `gui/src/lib/manuscriptReferences.ts`, `gui/src/components/file-workspace/useReferenceNavigation.tsx` | Files and Editor share a bounded source index and preview. Each supplies its own file reader, draft scope, and navigation history |
 | `gui/src/lib/project-overview/` | Project source selection, changes since the last visit, and related work |
+| `gui/src/components/project-surface/overview/` | The four Overview layouts share one set of folder, status and history readers. Switching layouts preserves the readers, navigation handlers and open drafts. |
 | `gui/src/hooks/workspace/` | Conversation runtime in the UI |
 | `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections. WorkspacePage supplies project navigation through a slot and owns the save and busy checks. TasksPage reports its open tab there so the Automations section can mark it |
 | `gui/src/components/pipeline-editor/` | **Review designer** |
@@ -337,12 +342,18 @@ through the same submission path, permit, and transcript. `secondModel` in the
 conversation's settings names the connection, and optionally its model and
 thinking level. The turn resolves its harness
 from those settings overlaid with that connection and Read only access, and
-nothing is saved back. The renderer sends only the kind (`opinion`,
+nothing is saved back. The host checks the expected connection, model and
+thinking level against the saved choice before dispatch. The renderer also
+sends the kind (`opinion`,
 `independent`, or `reply`), the answer an opinion is about, and any passage
 selected in it, which the instructions quote. The kind is also the submission
 ID's prefix, which is how synced devices label the turn.
 Instructions for the turn travel with its history and are never stored as the
-message. An independent answer's history stops before the message it answers.
+message. The renderer identifies the first submission for an independent
+answer. The host checks the completed turn and its saved question, then
+stops the history before the first item of that turn. If the host cannot
+verify the question, it stops the second send. An opinion names the author
+of the selected answer from the saved message and its connection.
 History names the model that wrote each assistant message. The turn binds the
 conversation to its connection as a provider switch does, so a native Codex
 thread is not resumed afterward. `secondModel` is left out of the harness
@@ -446,6 +457,10 @@ account considers all of them.
 The renderer reads every running turn from `workbench_active_turns`, on mount
 and after `activeTurnChanged`, so they survive page changes. Each conversation
 follows its own send, stream, and Stop. Drafts are saved before sending.
+A file lock identifies the instance that owns a conversation during a turn.
+Recovery skips turns while another instance owns the lock. A normal send
+checks the selected connection and the saved draft revision before submission.
+A request for the primary model to respond leaves the composer draft alone.
 Pipeline never retries an ambiguous send.
 
 **Database gate.** Every production store operation goes through the helpers
@@ -460,6 +475,11 @@ between short database phases. The storage gate stays held across these phases;
 scans also retain the project lock and revalidate captured revisions before
 publishing their results. Overlapping review-history reads share a native scan.
 Manifest publication, Trash, and restore invalidate scans started before the change.
+
+Review decisions carry the reader's original snapshot. Under a file lock,
+the host merges edits to different findings and rejects conflicting
+changes to the same finding. Settings saves likewise apply only the changed
+fields to the latest settings under the device settings lock.
 
 **Journal and projection.** Turn and item events are projected into the store
 by `workbench/store/projection.rs`. Each gets a deterministic operation ID in
@@ -637,7 +657,9 @@ It excludes external project folders, review and automation
 stores, Trash, the Codex home, and credentials. Restore requires an empty store
 and a remap-or-detach choice for every root. Every schema object must match what
 that schema version creates, and older archive databases then migrate on an
-extracted copy. Native bindings are retired, and imported tools never run. The
+extracted copy. Before installing the copy, restore reserves the destination
+for writing and checks again that it is empty. Native bindings are retired,
+and imported tools never run. The
 manifest can list references the researcher chose to leave out because their
 files were lost; restore clears those and reports them. Limits are 2 GiB, 20,000
 entries, and 512 MiB per entry.
@@ -649,8 +671,11 @@ nonempty store:
 - An unknown ID is inserted as is.
 - An ID in the target project is compared by content fingerprint. Each import
   records the version taken or matched in `exchange_bases`, per sender
-  namespace. If the local copy still matches that base, a note or project
-  record that only the sender changed is updated in place under a new revision.
+  namespace. An update requires the local copy to match that base and the
+  incoming sender revision to be strictly newer. Preview binds the package,
+  destination, outcomes and local observations to the import. A replaced
+  conflict gets a fresh ID. Taking a proposal requires an open question and
+  the matching local revision in the same transaction.
   Any other difference becomes a conflict, and the local version stays.
 - An ID in another project is remapped deterministically from the source
   namespace, so reimporting is idempotent.

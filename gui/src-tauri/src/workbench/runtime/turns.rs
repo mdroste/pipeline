@@ -31,6 +31,8 @@ pub(crate) struct ActiveTurnState {
     pub(crate) completion_during_setup: Option<(String, String)>,
     pub(crate) connection_closed_during_setup: bool,
     pub(crate) account_lease: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+    /// Other processes must leave this native turn open until it ends.
+    pub(crate) session_lease: Option<std::fs::File>,
     pub(crate) owner: Option<TurnOwner>,
     pub(crate) project: TurnProject,
     /// Admission order. It tells one admission of a conversation from the next,

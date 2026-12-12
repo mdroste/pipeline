@@ -574,6 +574,26 @@ mark.search-hit.current {
   font-size: calc(var(--report-unit, 1px) * 13);
 }
 
+/* Scroll wide tables locally. Prose may break anywhere, but cell contents
+   need room for complete words and signed estimates. */
+.report-table {
+  container: report-table / inline-size;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+.report-table:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.report-content .report-table :is(th, td) {
+  min-width: 7em;
+  word-break: normal;
+}
+@container report-table (max-width: 34rem) {
+  .report-content .report-table :is(th, td) {
+    padding-inline: 0.5em;
+  }
+}
 .report-content table {
   width: 100%;
   border-collapse: collapse;

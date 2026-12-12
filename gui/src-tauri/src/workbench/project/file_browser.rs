@@ -31,6 +31,9 @@ pub struct FileListEntry {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileListing {
+    /// Only present when the folder was stable throughout enumeration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
     pub directory: String,
     pub entries: Vec<FileListEntry>,
     pub truncated: bool,
@@ -136,8 +139,27 @@ fn list_directory(folder: &Path, directory: String) -> WorkbenchResult<FileListi
     if !directory.is_empty() {
         files::relative(&directory)?;
     }
-    let (entries, truncated) = SafeRoot::open(folder)?.list(&directory, MAX_LISTED)?;
+    let safe = SafeRoot::open(folder)?;
+    let stamp = || {
+        let stat = if directory.is_empty() {
+            safe.root_stat().ok()
+        } else {
+            safe.stat(&directory).ok().flatten()
+        };
+        stat.as_ref().map(EntryStat::stamp)
+    };
+    let before = stamp();
+    let mut listing = safe.list(&directory, MAX_LISTED)?;
+    let after = stamp();
+    let verified = if before == after {
+        after
+    } else {
+        listing = safe.list(&directory, MAX_LISTED)?;
+        after.filter(|s| stamp().as_ref() == Some(s))
+    };
+    let (entries, truncated) = listing;
     Ok(FileListing {
+        stamp: verified,
         entries: entries
             .into_iter()
             .map(|(name, stat)| {
@@ -435,6 +457,7 @@ mod tests {
             },
         )
         .unwrap();
+        assert_eq!(listing.stamp, stamps[0].stamp);
         assert!(stamps[0].stamp.is_some() && stamps[1].stamp.is_some());
         assert_eq!(stamps[2].stamp, None);
     }

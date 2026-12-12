@@ -47,14 +47,41 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 
 /// "2", "Table 2", and "2." name the same table.
 fn number_key(number: &str) -> String {
-    number
-        .split_whitespace()
-        .last()
-        .unwrap_or("")
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_lowercase()
+    let number = number.trim().to_ascii_lowercase();
+    let bare = ["table ", "figure ", "fig. ", "fig "]
+        .iter()
+        .find_map(|prefix| number.strip_prefix(prefix))
+        .unwrap_or(&number);
+    bare.trim().trim_end_matches(['.', ':', ',']).to_owned()
+}
+
+fn matching_item(items: &[Item], link: &Value, kind: &str, number: Option<&str>) -> Option<usize> {
+    let wanted = text(link, "item_id");
+    let appendix = link.get("appendix").and_then(Value::as_bool);
+    let compatible =
+        |item: &Item| item.kind == kind && appendix.is_none_or(|flag| item.appendix == flag);
+    if !wanted.is_empty() {
+        return items
+            .iter()
+            .position(|item| item.id == wanted && compatible(item));
+    }
+    let key = number.map(number_key).filter(|key| !key.is_empty())?;
+    let mut candidates = items.iter().enumerate().filter(|(_, item)| {
+        compatible(item) && item.number.as_deref().is_some_and(|n| number_key(n) == key)
+    });
+    let (index, item) = candidates.next()?;
+    let caption = text(link, "caption");
+    // A repeated number alone cannot disambiguate different exhibits.
+    if candidates.next().is_some()
+        || (!caption.is_empty()
+            && item
+                .caption
+                .as_deref()
+                .is_some_and(|c| !c.trim().is_empty() && !c.trim().eq_ignore_ascii_case(caption)))
+    {
+        return None;
+    }
+    Some(index)
 }
 
 fn kind_of(link: &Value) -> &'static str {
@@ -87,13 +114,16 @@ fn model_link(link: &Value, tree: &Tree) -> Result<ScriptLink, String> {
     let line = link
         .get("line")
         .and_then(Value::as_u64)
-        .map_or(1, |line| line as usize)
-        .clamp(1, lines.len().max(1));
+        .and_then(|line| usize::try_from(line).ok())
+        .filter(|line| (1..=lines.len()).contains(line))
+        .ok_or_else(|| {
+            format!(
+                "The model named {path} without a valid line number. The file has {} lines.",
+                lines.len()
+            )
+        })?;
     Ok(ScriptLink {
-        statement: lines
-            .get(line - 1)
-            .map(|line| line.trim().chars().take(300).collect())
-            .unwrap_or_default(),
+        statement: lines[line - 1].trim().chars().take(300).collect(),
         path,
         line,
         output: text(link, "output_file").to_owned(),
@@ -130,17 +160,7 @@ pub(super) fn plan(
     for link in &links {
         let kind = kind_of(link);
         let number = Some(text(link, "number")).filter(|number| !number.is_empty());
-        let wanted = text(link, "item_id");
-        let position = items
-            .iter()
-            .position(|item| !wanted.is_empty() && item.id == wanted)
-            .or_else(|| {
-                let key = number.map(number_key).filter(|key| !key.is_empty())?;
-                items.iter().position(|item| {
-                    item.kind == kind
-                        && item.number.as_deref().map(number_key).as_deref() == Some(key.as_str())
-                })
-            });
+        let position = matching_item(&items, link, kind, number);
         let proposed = model_link(link, tree);
         match position {
             Some(position) => {
@@ -280,5 +300,56 @@ pub(super) fn plan(
         items: compared,
         rows,
         notes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn model_lines_must_exist_in_the_named_script() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("main.R"), "x <- 1\nprint(x)\n").unwrap();
+        std::fs::write(dir.path().join("empty.R"), "").unwrap();
+        let mut tree = Tree::default();
+        tree.add(dir.path(), "");
+        for n in [0, -1, 3, 900] {
+            assert!(model_link(&json!({"script":"main.R","line":n}), &tree).is_err());
+        }
+        assert!(model_link(&json!({"script":"main.R"}), &tree).is_err());
+        assert!(model_link(&json!({"script":"empty.R","line":1}), &tree).is_err());
+        for n in [1, 2] {
+            assert_eq!(
+                model_link(&json!({"script":"main.R","line":n}), &tree)
+                    .unwrap()
+                    .line,
+                n
+            );
+        }
+    }
+
+    #[test]
+    fn exhibit_matching_preserves_separators_and_ambiguous_numbers() {
+        let links = json!({"links":[
+            {"kind":"table","number":"1.2","caption":"Nested"},
+            {"kind":"table","number":"12","caption":"Twelve"},
+            {"kind":"table","number":"1-2","caption":"Range"},
+            {"kind":"table","number":"Table 2","caption":"Original"},
+            {"kind":"table","number":"2.","caption":"Original"},
+            {"kind":"table","number":"2","caption":"Other"},
+            {"kind":"table","number":"2","appendix":true,"caption":"Original"},
+            {"kind":"figure","number":"2"},
+        ]});
+        let planned = plan(
+            vec![],
+            &CodeIndex::default(),
+            Some(&links),
+            &Tree::default(),
+            20,
+        );
+        assert_eq!(planned.rows.len(), 7, "{:?}", planned.rows);
+        assert_eq!(planned.rows.iter().filter(|r| r.appendix).count(), 1);
     }
 }

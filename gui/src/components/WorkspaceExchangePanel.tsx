@@ -488,6 +488,7 @@ export default function WorkspaceExchangePanel({
                       importPreview.path,
                       importPreview.target,
                       `exchange-${crypto.randomUUID()}`,
+                      importPreview.previewToken,
                     );
                     setNotice(
                       `Imported ${report.new + report.remapped} new object(s); ${report.updated} updated; ${report.identical} identical; ${report.conflicts} conflict(s) recorded for review; ${report.blobs} file contents saved.`,

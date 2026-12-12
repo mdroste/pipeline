@@ -1,7 +1,7 @@
 # Pipeline
 
 [![CI](https://github.com/mdroste/pipeline/actions/workflows/build.yml/badge.svg)](https://github.com/mdroste/pipeline/actions/workflows/build.yml)
-[![Version 1.7.1](https://img.shields.io/badge/version-1.7.1-blue)](CHANGELOG.md)
+[![Version 1.8.0](https://img.shields.io/badge/version-1.8.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/mdroste/pipeline)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#install)
 [![Windows](https://img.shields.io/badge/Windows-0078D4)](#install)
@@ -30,10 +30,9 @@ Check the model and extraction settings, then choose **Start review** to inspect
 the plan. Choose **Start review** to run it.
 
 You can review papers or slides in PDF, Microsoft Word, or LaTeX source format.
-Pipeline can use your selected AI model to read PDFs, or (optionally) you can
-install a really good PDF parser (PaddleOCR) from **Settings → Reviews** that
-typically does a better job extracting equations and tables from PDFs than
-Claude, ChatGPT, or Gemini do.
+Pipeline can use your selected AI model to read PDFs. You can also install
+PaddleOCR from **Settings → Reviews**. It typically extracts equations and
+tables more accurately than Claude, ChatGPT, or Gemini.
 
 **Slide Review** and **Grant Proposal Review** cover presentations and
 proposals, and **Deslopify** edits formulaic prose.

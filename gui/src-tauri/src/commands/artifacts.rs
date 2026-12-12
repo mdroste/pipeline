@@ -408,8 +408,13 @@ async fn draft_calibration_text(
 
 /// Save a run's per-issue annotations (validated JSON).
 #[tauri::command]
-pub async fn save_annotations(run_id: String, content: String) -> Result<(), String> {
-    crate::run_scope::blocking(move || crate::runs::write_annotations(&run_id, &content)).await
+pub async fn save_annotations(
+    run_id: String,
+    content: String,
+    baseline: String,
+) -> Result<(), String> {
+    crate::run_scope::blocking(move || crate::runs::write_annotations(&run_id, &content, &baseline))
+        .await
 }
 
 /// Cancel one review (`run_key`), or, without a key, every queued and running

@@ -1,3 +1,7 @@
+import {
+  useReferenceNavigation,
+  type ReferenceNavigation,
+} from "./useReferenceNavigation";
 import { useSourceSelectionMenu } from "./SourceSelectionMenu";
 import type { PassageRequest } from "./PassageReview";
 import type { SourceAnchor } from "../../lib/passageReview";
@@ -114,11 +118,16 @@ export interface SourceEditorHandle {
  * action that should focus the editor uses the handle's goToLine instead.
  */
 export interface SourceLineRequest {
+  scroll?: { top: number; left: number };
+  focusEditor?: boolean;
   start?: number;
   end?: number;
   line?: number;
 }
+import { useScriptTools } from "./useScriptTools";
 interface Props {
+  scriptPath?: string;
+  references?: ReferenceNavigation;
   onReviewSelection?: (request: PassageRequest<SourceAnchor>) => void;
   value: string;
   path: string;
@@ -143,6 +152,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
     const { value, path, readOnly = false, label = "Source editor" } = props;
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
+    const references = useReferenceNavigation(view, props.references, value);
     const selectionMenu = useSourceSelectionMenu(
       view,
       readOnly,
@@ -428,14 +438,40 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
           to = offset(req.end);
         v.dispatch({
           selection: { anchor: from, head: to },
-          effects: EditorView.scrollIntoView(from, { y: "center" }),
+          effects: req.scroll
+            ? []
+            : EditorView.scrollIntoView(from, { y: "center" }),
         });
+        if (req.focusEditor) v.focus();
+        if (req.scroll) {
+          const { top, left } = req.scroll;
+          const restore = () => {
+            v.scrollDOM.scrollTop = top;
+            v.scrollDOM.scrollLeft = left;
+          };
+          restore();
+          v.requestMeasure({ read: () => null, write: restore });
+        }
         return;
       }
       if (props.reveal?.line) goToLine(props.reveal.line, { focus: false });
     }, [props.reveal]);
+    const tools = useScriptTools(
+      view,
+      props.scriptPath,
+      value,
+      readOnly,
+      goToLine,
+    );
     return (
-      <div className="file-source-editor">
+      <div
+        className="file-source-editor"
+        onKeyDownCapture={(e) => {
+          tools.key(e);
+          if (!e.defaultPrevented) references?.onKeyDown(e);
+        }}
+      >
+        {tools.controls}
         {languageError && <p role="status">{languageError}</p>}
         <div
           className="file-editor-host"
@@ -444,6 +480,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
           onKeyDownCapture={selectionMenu.onKeyDownCapture}
         />
         {selectionMenu.menu}
+        {references?.controls}
         <div className="file-statusbar">
           <label>
             <input

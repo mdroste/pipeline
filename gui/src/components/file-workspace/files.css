@@ -660,7 +660,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 18.75rem;
+  min-height: 5.5rem;
   height: 100%;
   overflow: hidden;
 }
@@ -876,7 +876,8 @@
 .file-empty {
   display: flex;
   flex: 1;
-  align-items: center;
+  overflow: auto;
+  align-items: safe center;
   justify-content: center;
   min-height: 0;
 }

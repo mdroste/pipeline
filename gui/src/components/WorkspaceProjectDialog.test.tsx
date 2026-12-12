@@ -341,6 +341,17 @@ it("keeps the busy dialog open and focusable when all controls are disabled", as
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "false"),
   );
 });
+it("shows the folder and supported document hints without truncation", () => {
+  render(<WorkspaceProjectDialog onClose={vi.fn()} onCreated={vi.fn()} />);
+  fireEvent.click(screen.getByText("Add a document (optional)"));
+  for (const hint of [
+    screen.getByText(/Research folder or an existing local Git repository/),
+    screen.getByText(/LaTeX or Typst source, or text file/),
+  ]) {
+    expect(hint).toBeVisible();
+    expect(hint).not.toHaveClass("truncate");
+  }
+});
 it.each(["pdf", "pptx"])(
   "imports a %s slide deck with its document type",
   async (extension) => {

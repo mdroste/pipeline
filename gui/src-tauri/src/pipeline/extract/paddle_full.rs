@@ -54,7 +54,6 @@ fn recognition_failure(
 pub(crate) async fn extract_paddle_full(
     app: &crate::emit::EventBus,
     path: &Path,
-    hash: &str,
     settings: &crate::settings::Settings,
     automatic: bool,
 ) -> Result<ExtractionResult, String> {
@@ -68,8 +67,8 @@ pub(crate) async fn extract_paddle_full(
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let source = path.to_path_buf();
     let input_root = staging_input.path().to_path_buf();
-    let staged_pdf =
-        crate::run_scope::spawn_blocking(move || stage_pdf_input(&source, &input_root))
+    let (staged_pdf, hash) =
+        crate::run_scope::spawn_blocking(move || stage_hashed_pdf(&source, &input_root))
             .await
             .map_err(|error| format!("PDF staging task failed: {error}"))??;
     // The baseline both verifies parser completeness and enforces the page
@@ -126,7 +125,7 @@ pub(crate) async fn extract_paddle_full(
     );
     let total_timeout = std::time::Duration::from_secs(budget_secs);
     let mut baseline = Some(baseline);
-    let root = paddle_full_cache_root(hash)
+    let root = paddle_full_cache_root(&hash)
         .ok_or_else(|| "Could not create PaddleOCR-VL full-parser cache path".to_string())?;
     fs::create_dir_all(&root)
         .map_err(|error| format!("Failed to create full-parser cache: {error}"))?;

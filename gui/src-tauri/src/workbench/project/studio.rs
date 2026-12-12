@@ -493,6 +493,19 @@ fn execution_with_logs(
     }
     Ok(e)
 }
+pub(crate) fn execution_preview(
+    store: &Store,
+    ws: &str,
+    id: &str,
+    artifact_id: &str,
+) -> WorkbenchResult<String> {
+    use base64::Engine as _;
+    scope(store, ws)?;
+    let run = execution(store, ws, id)?;
+    let (bytes, _) = artifact_bytes(store, ws, &run, artifact_id)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 fn artifact_bytes(
     store: &Store,
     ws: &str,

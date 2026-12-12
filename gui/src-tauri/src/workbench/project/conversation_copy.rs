@@ -135,15 +135,32 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     Ok(())
 }
 
-/// Conversation tasks from before they closed themselves, and any left by a
-/// copy that failed, stay open with nothing left to do. Close each one whose
-/// edit has settled or that never got a copy. Runs under the project lock, so
-/// no copy is being created for one of them meanwhile. Best effort.
+/// Close automatic tasks whose edit settled or whose copy failed. Older tasks
+/// lack the automatic flag. Only a conversation still bound to its automatic
+/// copy proves ownership in that case. A manual task can have any title.
+/// Runs under the project lock, so no copy is being created meanwhile.
 fn close_settled_conversation_tasks(store: &Store, ws: &str) {
     let _ = (|| -> WorkbenchResult<()> {
         let stale: Vec<String> = {
             let conn = store.connection()?;
-            let mut statement = conn.prepare("SELECT t.id FROM project_records t WHERE t.workspace_id=?1 AND t.kind='task' AND json_extract(t.body_json,'$.status')='open' AND json_extract(t.body_json,'$.objective') LIKE 'Conversation: %' AND NOT EXISTS (SELECT 1 FROM project_records c WHERE c.workspace_id=?1 AND c.kind='checkpoint' AND json_extract(c.body_json,'$.taskId')=t.id AND json_extract(c.body_json,'$.state') IN ('isolated','review'))").map_err(err)?;
+            let mut statement = conn.prepare(
+                "SELECT t.id FROM project_records t
+                 WHERE t.workspace_id=?1 AND t.kind='task' AND json_extract(t.body_json,'$.status')='open'
+                   AND (json_extract(t.body_json,'$.automatic')=1 OR (
+                       json_type(t.body_json,'$.automatic') IS NULL AND t.id IN (
+                           SELECT json_extract(c.body_json,'$.taskId') FROM sessions s
+                           JOIN project_records c ON c.workspace_id=s.workspace_id
+                             AND c.id=json_extract(s.overrides_json,'$.projectCheckpointId')
+                           WHERE s.workspace_id=?1 AND c.kind='checkpoint'
+                             AND json_extract(s.overrides_json,'$.automaticWorkingCopy')=1
+                       )
+                   ))
+                   AND NOT EXISTS (
+                       SELECT 1 FROM project_records c WHERE c.workspace_id=?1 AND c.kind='checkpoint'
+                         AND json_extract(c.body_json,'$.taskId')=t.id
+                         AND json_extract(c.body_json,'$.state') IN ('isolated','review')
+                   )"
+            ).map_err(err)?;
             let ids = statement
                 .query_map([ws], |row| row.get(0))
                 .map_err(err)?
@@ -543,40 +560,35 @@ mod tests {
         assert_eq!(open_tasks(&f), ["Conversation: Paper chat", "Draft intro"]);
     }
     #[test]
-    fn conversation_tasks_left_open_by_earlier_builds_are_closed() {
+    fn only_confirmed_conversation_tasks_are_closed_on_send() {
         let f = fixture();
         fs::write(f.root.join("paper.md"), "original").unwrap();
-        let orphan = tasks::create_task(
+        // A legacy edit still belongs to the session, but its task predates
+        // the automatic flag and won't be settled by reject().
+        let (cp, _) = working_copy(&f, &session(&f, "edit"));
+        let checkpoint = record(&f.store, &f.ws, &cp, "checkpoint").unwrap();
+        let task_id = checkpoint.body["taskId"].as_str().unwrap();
+        let mut legacy = record(&f.store, &f.ws, task_id, "task").unwrap();
+        legacy.body.as_object_mut().unwrap().remove("automatic");
+        put(
             &f.store,
             &f.ws,
-            "Conversation: Old chat".into(),
-            None,
-            vec![],
-            vec![],
+            task_id,
+            "task",
+            legacy.revision,
+            &legacy.body,
         )
         .unwrap();
-        let settled = tasks::create_task(
-            &f.store,
-            &f.ws,
-            "Conversation: Other chat".into(),
-            None,
-            vec![],
-            vec![],
-        )
-        .unwrap();
-        let cp = tasks::checkpoint(
-            &f.store,
-            &f.ws,
-            &settled.id,
-            vec!["paper.md".into()],
-            "copy",
-        )
-        .unwrap();
-        tasks::reject(&f.store, &f.ws, &cp.id).unwrap();
-        tasks::create_task(&f.store, &f.ws, "Draft intro".into(), None, vec![], vec![]).unwrap();
+        tasks::reject(&f.store, &f.ws, &cp).unwrap();
+        let orphan =
+            tasks::create_conversation_task(&f.store, &f.ws, "Conversation: Old chat".into())
+                .unwrap();
+        let title = "Conversation: discuss robustness with coauthor";
+        tasks::create_task(&f.store, &f.ws, title.into(), None, vec![], vec![]).unwrap();
         assert_eq!(open_tasks(&f).len(), 3);
         prepare(&f.store, &session(&f, "inspect")).unwrap();
-        assert_eq!(open_tasks(&f), ["Draft intro"]);
+        assert_eq!(open_tasks(&f), [title]);
+        assert_eq!(task_status(&f, &cp), "rejected");
         assert_eq!(
             record(&f.store, &f.ws, &orphan.id, "task").unwrap().body["status"],
             "rejected"

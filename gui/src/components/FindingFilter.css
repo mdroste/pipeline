@@ -1,0 +1,36 @@
+/* Project Reviews and Collections have different amounts of space beside
+   their navigation. Size both grids to the findings panel. */
+.finding-ledger {
+  container: findings / inline-size;
+}
+.finding-filters > input {
+  grid-column: 1 / -1;
+}
+@container findings (min-width: 16rem) {
+  .finding-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container findings (min-width: 20rem) {
+  .finding-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container findings (min-width: 32rem) {
+  .finding-counts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container findings (min-width: 42rem) {
+  .finding-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container findings (min-width: 55rem) {
+  .finding-filters {
+    grid-template-columns: minmax(12rem, 1.5fr) repeat(4, minmax(0, 1fr));
+  }
+  .finding-filters > input {
+    grid-column: auto;
+  }
+}

@@ -107,6 +107,8 @@ export const conversationClient = {
     return invoke<SessionList>("workbench_list_sessions", {
       workspaceId,
       includeArchived,
+      // The rail uses the preview only. All mutations read a fresh snapshot.
+      summary: true,
       ...(cursor ? { cursor } : {}),
     });
   },

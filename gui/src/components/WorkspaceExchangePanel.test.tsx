@@ -121,6 +121,7 @@ function mockPackage(importedInto: string[] = []) {
 it("defaults an import to a new separate project and records conflicts for review", async () => {
   mockPackage();
   mocks.previewProjectExchangeImport.mockResolvedValue({
+    previewToken: "reviewed",
     targetWorkspaceId: null,
     new: 2,
     identical: 0,
@@ -173,6 +174,7 @@ it("defaults an import to a new separate project and records conflicts for revie
 it("merges by default a package from a sender this project imported before", async () => {
   mockPackage(["ws"]);
   mocks.previewProjectExchangeImport.mockResolvedValue({
+    previewToken: "reviewed",
     targetWorkspaceId: "ws",
     new: 0,
     identical: 1,
@@ -216,6 +218,7 @@ it("merges by default a package from a sender this project imported before", asy
       "/tmp/coauthor.pwex",
       { kind: "existingWorkspace", workspaceId: "ws" },
       expect.any(String),
+      "reviewed",
     ),
   );
   expect(await screen.findByRole("status")).toHaveTextContent("1 updated");
@@ -466,6 +469,7 @@ it("ignores a pending prune preview after its category selection changes", async
 it("imports only into the target that was previewed", async () => {
   mockPackage();
   mocks.previewProjectExchangeImport.mockResolvedValue({
+    previewToken: "reviewed",
     targetWorkspaceId: null,
     new: 2,
     identical: 0,

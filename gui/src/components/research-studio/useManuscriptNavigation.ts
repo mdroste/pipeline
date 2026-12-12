@@ -110,6 +110,7 @@ export function useManuscriptNavigation({
     sourcePassage,
     setSourcePassage,
     sourceRequest,
+    setSourceRequest,
     pdfPage,
     setPdfPage,
     pdfPosition,

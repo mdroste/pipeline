@@ -26,18 +26,19 @@ mod home;
 mod inventory;
 pub mod map;
 mod operations;
+pub mod overview;
 pub(crate) use operations::compact as compact_operations;
 mod records;
 pub mod submissions;
 
 use blobs::{blob, blob_on, blob_read};
 pub(super) use home::home_record;
-pub(crate) use home::prepare_home;
 use home::save_home;
 pub use home::{
     chat_brief, excluded_notes, home, project_context, selected_manuscript, ProjectHome,
     ProjectHomeSettings,
 };
+pub(crate) use home::{prepare_home, project_context_on, selected_revision_on};
 pub(crate) use inventory::InventoryScan;
 // Only the Unix-only tests still scan with the time limit directly.
 #[cfg(all(test, unix))]
@@ -168,7 +169,7 @@ fn scope(store: &Store, workspace_id: &str) -> WorkbenchResult<()> {
     Ok(())
 }
 /// `scope`'s checks, then the registered folder, from one read of the Workspace.
-fn root(store: &Store, workspace_id: &str) -> WorkbenchResult<PathBuf> {
+pub(crate) fn root(store: &Store, workspace_id: &str) -> WorkbenchResult<PathBuf> {
     valid_id(workspace_id)?;
     let workspace = store.workspace(workspace_id)?;
     if workspace.archived_at.is_some() {

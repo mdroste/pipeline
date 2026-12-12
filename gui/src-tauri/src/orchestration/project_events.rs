@@ -82,7 +82,7 @@ pub(super) async fn check_trigger(trigger: &Trigger, scope: &Scope, inputs: &Val
             Ok(
                 crate::workbench::research::list_execution_profiles(&s, &workspace)?
                     .iter()
-                    .any(|p| p.id == profile && p.adapter != "latex"),
+                    .any(|p| p.id == profile && !p.is_build),
             )
         })
         .await

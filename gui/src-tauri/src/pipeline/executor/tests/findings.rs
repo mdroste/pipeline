@@ -74,7 +74,8 @@ fn specialist_artifacts_render_for_sequential_context() {
         ..Default::default()
     };
     let synthesis = findings_output("auto_synthesis", r#"{"findings":[]}"#);
-    let rendered = specialist_context_outputs(&[specialist, synthesis.clone()], &specialist_steps);
+    let upstream = [specialist, synthesis.clone()];
+    let rendered = specialist_context_outputs(&upstream, &specialist_steps);
     assert!(rendered[0]
         .raw_text
         .starts_with("Report id: auto_exposition"));

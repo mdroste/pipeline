@@ -64,17 +64,11 @@ pub async fn extract(
             None
         };
         if let Some(pdf) = pdf_path {
-            let hash = {
-                let pdf_for_hash = pdf.clone();
-                crate::run_scope::spawn_blocking(move || compute_hash(&pdf_for_hash))
-                    .await
-                    .map_err(|error| format!("Hash computation failed: {error}"))??
-            };
             // The sidecar's bounded subprocess runner owns the wall-clock
             // timeout. Avoid dropping its blocking task one instant earlier
             // than its process-tree cleanup.
             let automatic = configured_method == "auto";
-            return extract_paddle_full(app, &pdf, &hash, &settings, automatic).await;
+            return extract_paddle_full(app, &pdf, &settings, automatic).await;
         }
     }
 
@@ -94,15 +88,9 @@ pub async fn extract(
         };
 
         if let Some(pdf) = pdf_path {
-            let hash = {
-                let p = pdf.clone();
-                crate::run_scope::spawn_blocking(move || compute_hash(&p))
-                    .await
-                    .map_err(|e| format!("Hash computation failed: {e}"))??
-            };
             let deadline = tokio::time::Instant::now()
                 + std::time::Duration::from_secs(settings.pdf_extraction_timeout_secs);
-            return tokio::time::timeout_at(deadline, extract_llm(app, &pdf, &hash, deadline))
+            return tokio::time::timeout_at(deadline, extract_llm(app, &pdf, deadline))
                 .await
                 .map_err(|_| {
                     format!(

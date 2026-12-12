@@ -513,3 +513,57 @@ async fn a_key_missing_from_a_complete_bibliography_is_still_reported() {
     let output = prepared.run().await;
     assert_eq!(finding_ids(&output), [UNDEFINED]);
 }
+
+#[tokio::test]
+async fn multiple_bibliographies_accept_spaces_and_options() {
+    let source = project(&[
+        (
+            "paper.tex",
+            br"\documentclass{article}
+\usepackage{biblatex}
+\addbibresource{first.bib}
+\addbibresource {second.bib}
+\addbibresource [datatype=bibtex]
+    {third.bib}
+\begin{document}
+\cite{first,second,third}
+\printbibliography
+\end{document}",
+        ),
+        (
+            "first.bib",
+            br"@book{first,title={First work},author={A. Author},year={2000}}",
+        ),
+        (
+            "second.bib",
+            br"@book{second,title={Second work},author={B. Writer},year={2001}}",
+        ),
+        (
+            "third.bib",
+            br"@book{third,title={Third work},author={C. Researcher},year={2002}}",
+        ),
+    ]);
+    let prepared = prepare(&source.path().join("paper.tex")).await;
+    let (refs, checks) = prepared.collect();
+    assert_eq!(refs.len(), 3);
+    assert!(checks.skipped_bib_files.is_empty());
+    assert!(checks.undefined_citations.is_empty());
+}
+
+#[tokio::test]
+async fn a_missing_biblatex_resource_with_options_limits_the_check() {
+    let body = r"\addbibresource{first.bib}
+\addbibresource [datatype=bibtex] {second.bib}
+\cite{first,second}";
+    let source = project(&[
+        ("paper.tex", &tex(body)),
+        ("first.bib", br"@book{first,title={First work}}"),
+        ("paper.bbl", br"\bibitem{first} First work."),
+    ]);
+    let prepared = prepare(&source.path().join("paper.tex")).await;
+    let (refs, checks) = prepared.collect();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(checks.skipped_bib_files[0].file, "second.bib");
+    assert!(checks.undefined_citations.is_empty());
+    assert!(checks.limitations[0].contains("second.bib"));
+}

@@ -30,7 +30,9 @@ mod types;
 
 pub use conflicts::{list_conflicts, resolve_conflict};
 pub use export::{export_exchange, preview_exchange};
-pub use import_apply::import_exchange;
+#[cfg(test)]
+use import_apply::import_exchange;
+pub use import_apply::import_reviewed;
 pub use import_plan::preview_import;
 pub use package::inspect_exchange;
 pub use types::{

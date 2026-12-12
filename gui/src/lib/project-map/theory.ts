@@ -11,7 +11,8 @@ export interface StatementRow {
   usedBy: MapStatement[];
   /** Its text changed since the last visit. */
   edited: boolean;
-  /** Statements it relies on whose text changed, while its proof did not. */
+  proofEdited: boolean;
+  /** Direct or indirect dependencies that changed, even if the proof changed too. */
   reread: MapStatement[];
 }
 
@@ -57,7 +58,14 @@ export function theoryRows(
       .filter((item) => touches(history, item.path, item.line, item.to))
       .map((item) => item.id),
   );
-  return statements.map((statement) => {
+  const dependents = new Map<string, MapStatement[]>();
+  for (const item of statements) {
+    for (const id of new Set(item.uses)) {
+      if (!dependents.has(id)) dependents.set(id, []);
+      dependents.get(id)!.push(item);
+    }
+  }
+  const rows = statements.map((statement): StatementRow => {
     const proofEdited = statement.proof
       ? touches(
           history,
@@ -73,11 +81,54 @@ export function theoryRows(
       statement,
       name: statementName(statement),
       uses,
-      usedBy: statements.filter((other) => other.uses.includes(statement.id)),
+      usedBy: dependents.get(statement.id) ?? [],
       edited: edited.has(statement.id),
-      reread: proofEdited ? [] : uses.filter((item) => edited.has(item.id)),
+      proofEdited,
+      reread: [],
     };
   });
+  const byStatement = new Map(rows.map((row) => [row.statement, row]));
+  for (const row of rows) {
+    if (!row.edited) continue;
+    walkDependents(row.statement, byStatement, (dependent) => {
+      if (isResult(dependent.statement) && dependent.statement.proof)
+        dependent.reread.push(row.statement);
+    });
+  }
+  return rows;
+}
+
+// Breadth first gives one shortest citation path to each dependent result.
+// Keep parent pointers instead of expanding every path through a dense graph.
+function walkDependents(
+  start: MapStatement,
+  rows: Map<MapStatement, StatementRow>,
+  visit: (row: StatementRow, parent: MapStatement) => void,
+) {
+  const queue = [start];
+  const seen = new Set(queue);
+  for (const parent of queue) {
+    for (const next of rows.get(parent)?.usedBy ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(next);
+      visit(rows.get(next)!, parent);
+    }
+  }
+}
+
+export function dependencyChains(rows: StatementRow[], start: MapStatement) {
+  const byStatement = new Map(rows.map((row) => [row.statement, row]));
+  const parents = new Map<MapStatement, MapStatement>();
+  const results: { row: StatementRow; chain: string }[] = [];
+  walkDependents(start, byStatement, (row, parent) => {
+    parents.set(row.statement, parent);
+    if (!isResult(row.statement)) return;
+    const path = [row.statement];
+    while (parents.has(path[0])) path.unshift(parents.get(path[0])!);
+    results.push({ row, chain: path.map(statementName).join(" → ") });
+  });
+  return results;
 }
 
 /** The statements that need the reader's eye first. */
@@ -98,5 +149,5 @@ const plural = (kind: string) =>
 /** A draft question for the assistant about what to reread. */
 export function rereadPrompt(row: StatementRow): string {
   const proof = row.statement.proof;
-  return `${row.reread.map(statementName).join(" and ")} changed since I last looked, and the proof of ${row.name}${proof ? ` (${proof.path}, lines ${proof.line}–${proof.to})` : ""} relies on ${row.reread.length === 1 ? "it" : "them"}. Read the edited statement${row.reread.length === 1 ? "" : "s"} and the proof, and tell me which steps of the proof depend on what changed. Quote the lines you rely on, and do not say whether the proof is correct.`;
+  return `${row.reread.map(statementName).join(" and ")} changed since I last looked, and the proof of ${row.name}${proof ? ` (${proof.path}, lines ${proof.line}–${proof.to})` : ""} depends directly or indirectly on ${row.reread.length === 1 ? "it" : "them"}.${row.proofEdited ? " The proof was edited too." : ""} Read the edited statement${row.reread.length === 1 ? "" : "s"} and the proof, and tell me which steps of the proof depend on what changed. Quote the lines you rely on, and do not say whether the proof is correct.`;
 }

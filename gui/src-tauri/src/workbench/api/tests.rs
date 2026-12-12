@@ -611,11 +611,11 @@ async fn a_slow_model_keeps_going_while_its_reply_keeps_arriving() {
     conn.endpoint = trickling_server(chunks, pause, Duration::ZERO).await;
     let client = wire::client_with_silence(Duration::from_millis(500)).unwrap();
     let mut text = String::new();
-    let body = wire::body(&conn, "instructions", &[], &[]);
+    let mut body = wire::body(&conn, "instructions", &[], &[]);
     wire::exchange(
         &client,
         &conn,
-        &body,
+        &mut body,
         Some(&mut |delta: &str| text.push_str(delta)),
     )
     .await
@@ -631,8 +631,8 @@ async fn a_silent_model_is_reported_as_silent_and_not_as_a_dropped_connection() 
     let pause = Duration::from_millis(50);
     conn.endpoint = trickling_server(vec![first], pause, Duration::from_secs(5)).await;
     let client = wire::client_with_silence(Duration::from_millis(300)).unwrap();
-    let body = wire::body(&conn, "instructions", &[], &[]);
-    let error = wire::exchange(&client, &conn, &body, Some(&mut |_: &str| ()))
+    let mut body = wire::body(&conn, "instructions", &[], &[]);
+    let error = wire::exchange(&client, &conn, &mut body, Some(&mut |_: &str| ()))
         .await
         .unwrap_err();
     assert!(error.contains("sent nothing for 10 minutes"), "{error}");
@@ -1102,7 +1102,7 @@ async fn streaming_http_requests_and_json_fallback_use_one_exchange() {
         wire::exchange(
             &wire::client().unwrap(),
             &conn,
-            &json!({}),
+            &mut json!({}),
             Some(&mut |_| {}),
         )
         .await
@@ -1122,7 +1122,7 @@ async fn streaming_http_requests_and_json_fallback_use_one_exchange() {
     let value = wire::exchange(
         &wire::client().unwrap(),
         &conn,
-        &json!({}),
+        &mut json!({}),
         Some(&mut |_| {}),
     )
     .await

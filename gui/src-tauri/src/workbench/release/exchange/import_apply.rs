@@ -14,9 +14,26 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+pub fn import_reviewed(
+    store: &Store,
+    request: ImportExchangeRequest,
+    preview_token: &str,
+) -> WorkbenchResult<ImportReport> {
+    apply(store, request, Some(preview_token))
+}
+
+#[cfg(test)]
 pub fn import_exchange(
     store: &Store,
     request: ImportExchangeRequest,
+) -> WorkbenchResult<ImportReport> {
+    apply(store, request, None)
+}
+
+fn apply(
+    store: &Store,
+    request: ImportExchangeRequest,
+    expected: Option<&str>,
 ) -> WorkbenchResult<ImportReport> {
     let blob_dir = store.root_path().join("blobs");
     std::fs::create_dir_all(&blob_dir).map_err(err)?;
@@ -42,12 +59,21 @@ pub fn import_exchange(
         }
     };
     let created = new_workspace.is_some();
+    let planned = plan(store, &x, Some(&workspace_id))?;
+    if let Some(token) = expected {
+        if planned.receipt(&x, &request.target)? != token {
+            return Err(WorkbenchError::conflict(
+                "The package or target changed. Preview the import again.",
+            ));
+        }
+    }
     let Plan {
         decisions,
         mut map,
         mut conflict_locals,
         update_revisions,
-    } = plan(store, &x, Some(&workspace_id))?;
+        ..
+    } = planned;
     let mut blob_paths: HashMap<String, (PathBuf, String, u64)> = HashMap::new();
     for b in &x.manifest.blobs {
         let name = stored_name(b);
@@ -147,9 +173,18 @@ pub fn import_exchange(
             // Older packages name no artifact IDs; match those by hash.
             remap_artifacts_by_hash(&tx, &workspace_id, &mut value)?;
             let id = d.new_id.clone().unwrap_or_else(|| d.id.clone());
+            // An open question belongs to one exact pair of values. Retire
+            // obsolete proposals, leaving completed decisions and import history.
+            if matches!(d.outcome.as_str(), "updated" | "identical" | "conflict") {
+                let local = conflict_locals
+                    .get(&(d.kind.clone(), id.clone()))
+                    .map(Value::to_string);
+                tx.execute("DELETE FROM exchange_conflicts WHERE workspace_id=?1 AND object_kind=?2 AND object_id=?3 AND state='open' AND import_id IN (SELECT id FROM exchange_imports WHERE workspace_id=?1 AND source_namespace=?4) AND (?5 IS NULL OR local_json<>?5 OR imported_json<>?6)",
+                    params![workspace_id,d.kind,id,x.manifest.source_namespace,local,value.to_string()]).map_err(err)?;
+            }
             match d.outcome.as_str() {
                 "identical" => {
-                    tx.execute("INSERT INTO exchange_bases(workspace_id,source_namespace,kind,source_id,local_id,value_json) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(workspace_id,source_namespace,kind,source_id) DO UPDATE SET value_json=excluded.value_json,local_id=excluded.local_id",params![workspace_id,x.manifest.source_namespace,d.kind,d.id,id,value.to_string()]).map_err(err)?;
+                    tx.execute("INSERT INTO exchange_bases(workspace_id,source_namespace,kind,source_id,local_id,value_json) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(workspace_id,source_namespace,kind,source_id) DO UPDATE SET value_json=excluded.value_json,local_id=excluded.local_id WHERE COALESCE(json_extract(excluded.value_json,'$.revision'),-1) >= COALESCE(json_extract(exchange_bases.value_json,'$.revision'),-1)",params![workspace_id,x.manifest.source_namespace,d.kind,d.id,id,value.to_string()]).map_err(err)?;
                     continue;
                 }
                 "updated" => {
@@ -157,8 +192,11 @@ pub fn import_exchange(
                     // shared. A local edit since planning stops the import
                     // rather than being overwritten.
                     let taken = taken(&d.kind, &value, &x.manifest.source_namespace)?;
-                    let revision = update_revisions.get(&(d.kind.clone(), id.clone()));
-                    if !write_taken(&tx, &workspace_id, &id, &taken, revision.copied())? {
+                    let revision = update_revisions
+                        .get(&(d.kind.clone(), id.clone()))
+                        .copied()
+                        .ok_or_else(|| WorkbenchError::conflict("Preview the import again."))?;
+                    if !write_taken(&tx, &workspace_id, &id, &taken, revision)? {
                         return Err(WorkbenchError::conflict(
                             "This project changed during the import. Import the package again.",
                         ));
@@ -172,7 +210,7 @@ pub fn import_exchange(
                         .unwrap_or(Value::Null);
                     // Already decided: the researcher kept this local value
                     // against this imported one.
-                    let decided: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM exchange_conflicts WHERE workspace_id=?1 AND object_kind=?2 AND object_id=?3 AND state='kept_local' AND local_json=?4 AND imported_json=?5)", params![workspace_id, d.kind, id, local.to_string(), value.to_string()], |r| r.get(0)).map_err(err)?;
+                    let decided: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM exchange_conflicts WHERE workspace_id=?1 AND object_kind=?2 AND object_id=?3 AND state='kept_local' AND local_json=?4 AND imported_json=?5 AND import_id IN (SELECT id FROM exchange_imports WHERE source_namespace=?6))", params![workspace_id, d.kind, id, local.to_string(), value.to_string(),x.manifest.source_namespace], |r| r.get(0)).map_err(err)?;
                     if decided {
                         continue;
                     }
@@ -180,22 +218,8 @@ pub fn import_exchange(
                     conflicts += 1;
                     // One open question per object and sender: a package
                     // imported again updates it rather than asking twice.
-                    let open: Option<(String, String, String)> = tx.query_row("SELECT c.id,c.local_json,c.imported_json FROM exchange_conflicts c JOIN exchange_imports i ON i.id=c.import_id WHERE c.workspace_id=?1 AND c.object_kind=?2 AND c.object_id=?3 AND c.state='open' AND i.source_namespace=?4 ORDER BY c.recorded_at DESC LIMIT 1", params![workspace_id, d.kind, id, x.manifest.source_namespace], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(err)?;
-                    let (local, value) = (local.to_string(), value.to_string());
-                    match open {
-                        Some((_, open_local, open_imported))
-                            if open_local == local && open_imported == value => {}
-                        Some((open_id, ..)) => {
-                            tx.execute("UPDATE exchange_conflicts SET import_id=?2,local_json=?3,imported_json=?4,base_json=?5,recorded_at=?6 WHERE id=?1", params![open_id, import_id, local, value, base, timestamp]).map_err(err)?;
-                        }
-                        None => {
-                            tx.execute(
-                                "INSERT INTO exchange_conflicts(id,import_id,workspace_id,object_kind,object_id,local_json,imported_json,state,recorded_at,base_json) VALUES(?1,?2,?3,?4,?5,?6,?7,'open',?8,?9)",
-                                params![random_id("conflict")?, import_id, workspace_id, d.kind, id, local, value, timestamp, base],
-                            )
-                            .map_err(err)?;
-                        }
-                    }
+                    tx.execute("INSERT INTO exchange_conflicts(id,import_id,workspace_id,object_kind,object_id,local_json,imported_json,state,recorded_at,base_json) SELECT ?1,?2,?3,?4,?5,?6,?7,'open',?8,?9 WHERE NOT EXISTS (SELECT 1 FROM exchange_conflicts c JOIN exchange_imports i ON i.id=c.import_id WHERE c.workspace_id=?3 AND c.object_kind=?4 AND c.object_id=?5 AND c.state='open' AND i.source_namespace=?10)",
+                        params![random_id("conflict")?, import_id, workspace_id, d.kind, id, local.to_string(), value.to_string(), timestamp, base,x.manifest.source_namespace]).map_err(err)?;
                     continue;
                 }
                 _ => {}

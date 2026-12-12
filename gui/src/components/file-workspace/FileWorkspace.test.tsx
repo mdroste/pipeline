@@ -517,7 +517,13 @@ it("hides the file list, remembers that, and brings it back to find a file", asy
   expect(screen.getByLabelText("Find a file")).not.toBeVisible();
   view.unmount();
   render(<FileWorkspace adapter={adapter} paths={["a.py", "b.py"]} />);
-  expect(screen.getByRole("button", { name: "Show file list" })).toBeVisible();
+  expect(screen.queryByText("Choose a file from the list.")).toBeNull();
+  fireEvent.click(screen.getByText("Show file list", { selector: "button" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Find a file")).toHaveFocus(),
+  );
+  expect(screen.getByText("Choose a file from the list.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide file list" }));
   fireEvent.keyDown(window, { key: "p", metaKey: true });
   await waitFor(() =>
     expect(screen.getByLabelText("Find a file")).toHaveFocus(),

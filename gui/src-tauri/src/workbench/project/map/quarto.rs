@@ -173,20 +173,25 @@ pub(super) fn candidates(
     let mut sources: Vec<&SourceFile> = folder
         .files
         .iter()
-        .filter(|file| is_source(&file.path) && file.size <= MAX_SOURCE_BYTES)
+        .filter(|file| is_source(&file.path))
         .filter(|file| {
             let name = paths::file_name(&file.path).to_ascii_lowercase();
             !name.starts_with('_') && !name.starts_with("readme.") && !code::vendored(&file.path)
         })
+        .filter(|file| coverage.candidate_fits(file))
         .collect();
     sources.sort_by_key(|file| (file.path.matches('/').count(), file.path.as_str()));
     if sources.len() > MAX_CANDIDATES {
-        coverage.complete = false;
+        coverage.skip_candidate(
+            &sources[MAX_CANDIDATES].path,
+            "The manuscript search reached its file limit",
+        );
         sources.truncate(MAX_CANDIDATES);
     }
     let mut found = Vec::new();
     for file in sources {
         let Some(text) = (folder.read)(&file.path) else {
+            coverage.skip_candidate(&file.path, "Could not read the manuscript source as text");
             continue;
         };
         let header = yaml::read(&split_header(&text).0);

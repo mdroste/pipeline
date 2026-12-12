@@ -48,110 +48,86 @@ fn parts(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// How many trailing parts two paths share.
-fn shared_tail(a: &[String], b: &[String]) -> usize {
-    a.iter()
-        .rev()
-        .zip(b.iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count()
+/// Both the script list and the paper use the same file identity. Only a
+/// unique suffix may stand in for a path outside the project. Exact matches
+/// outrank those suffixes even though both display as path matches.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Match {
+    Pattern,
+    FileName,
+    Suffix,
+    Exact,
 }
 
-/// How a script's target names `file`, when it does: `path`, `file_name` or
-/// `pattern`, strongest first.
-fn matched(shape: &Shape, script: &str, file: &str) -> Option<&'static str> {
-    let file_parts = parts(file);
-    let tail = |written: &str| {
-        let written = parts(written);
-        match shared_tail(&written, &file_parts) {
-            0 => None,
-            // The file name alone agrees, though the script named a folder.
-            1 if written.len() > 1 || file_parts.len() > 1 => Some("file_name"),
-            _ => Some("path"),
+impl Match {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Pattern => "pattern",
+            Self::FileName => "file_name",
+            Self::Suffix | Self::Exact => "path",
         }
-    };
-    match shape {
+    }
+}
+
+fn candidates(script: &str, written: &str) -> impl Iterator<Item = String> {
+    let from_top = written.trim_start_matches("./").trim_start_matches("../");
+    [
+        paths::join(paths::folder(script), written),
+        paths::normalize(from_top),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Resolve a single file. Patterns can name many files and are handled separately.
+fn resolved<'a>(shape: &Shape, script: &str, index: &Index<'a>) -> Option<(&'a str, Match)> {
+    let written = match shape {
         Shape::Path(written) => {
-            let same = |candidate: Option<String>| {
-                candidate.is_some_and(|candidate| candidate.eq_ignore_ascii_case(file))
-            };
-            let from_top = written.trim_start_matches("./").trim_start_matches("../");
-            if same(paths::normalize(from_top)) || same(paths::join(paths::folder(script), written))
-            {
-                return Some("path");
+            if let Some(path) = candidates(script, written).find_map(|path| index.exact(&path)) {
+                return Some((path, Match::Exact));
             }
-            tail(written)
+            written
         }
-        Shape::Tail(written) => tail(written),
-        Shape::Pattern(pattern) => paths::glob(
-            &pattern.to_ascii_lowercase(),
-            &paths::file_name(file).to_ascii_lowercase(),
-        )
-        .then_some("pattern"),
-    }
-}
-
-fn rank(level: &str) -> u8 {
-    match level {
-        "path" => 3,
-        "file_name" => 2,
-        _ => 1,
-    }
-}
-
-/// The project files a target names. An ambiguous file name names none: a
-/// wrong link is worse than a missing one.
-fn resolved(target: &Target, script: &str, index: &Index<'_>) -> Vec<(String, &'static str)> {
-    let tail = |written: &str| -> Vec<(String, &'static str)> {
-        let written = parts(written);
-        for keep in (2..=written.len()).rev() {
-            let found = index.ending(&written[written.len() - keep..].join("/"));
-            if !found.is_empty() {
-                return found
-                    .into_iter()
-                    .map(|path| (path.to_owned(), "path"))
-                    .collect();
-            }
-        }
-        match written.last().map(|name| index.named(name)) {
-            Some([only]) => {
-                let level = if written.len() == 1 && !only.contains('/') {
-                    "path"
-                } else {
-                    "file_name"
-                };
-                vec![((*only).to_owned(), level)]
-            }
-            _ => Vec::new(),
-        }
+        Shape::Tail(written) => written,
+        Shape::Pattern(_) => return None,
     };
-    match &target.shape {
-        Shape::Path(written) => {
-            let from_top = written.trim_start_matches("./").trim_start_matches("../");
-            let exact = [
-                paths::join(paths::folder(script), written),
-                paths::normalize(from_top),
-            ]
-            .into_iter()
-            .flatten()
-            .find_map(|candidate| index.exact(&candidate));
-            match exact {
-                Some(found) => vec![(found.to_owned(), "path")],
-                None => tail(written),
-            }
+    let parts = parts(written);
+    for keep in (2..=parts.len()).rev() {
+        match index
+            .ending(&parts[parts.len() - keep..].join("/"))
+            .as_slice()
+        {
+            [] => continue,
+            [only] => return Some((*only, Match::Suffix)),
+            _ => return None,
         }
-        Shape::Tail(written) => tail(written),
-        Shape::Pattern(pattern) => index
-            .matching(pattern)
-            .into_iter()
-            .take(40)
-            .map(|path| (path.to_owned(), "pattern"))
-            .collect(),
     }
+    let [only] = index.named(parts.last()?) else {
+        return None;
+    };
+    let level = if parts.len() == 1 && !only.contains('/') {
+        Match::Suffix
+    } else {
+        Match::FileName
+    };
+    Some((*only, level))
 }
 
 /// Each float as an exhibit, with the scripts that write its files.
-pub(super) fn exhibits(document: &Document, scan: &Scan) -> Vec<Exhibit> {
+pub(super) fn exhibits(
+    document: &Document,
+    scan: &Scan,
+    index: &Index<'_>,
+    separate_paper: Option<&str>,
+) -> Vec<Exhibit> {
+    // Resolve against the whole folder once per target. Matching each exhibit
+    // in isolation would let one script claim two different tables by suffix.
+    let mut writes = Vec::new();
+    for script in &scan.scripts {
+        for target in &script.writes {
+            writes.push((script, target, resolved(&target.shape, &script.path, index)));
+        }
+    }
     document
         .floats
         .iter()
@@ -161,26 +137,63 @@ pub(super) fn exhibits(document: &Document, scan: &Scan) -> Vec<Exhibit> {
                 .files
                 .iter()
                 .map(|(path, exists)| {
-                    let mut producers: Vec<(u8, Producer)> = Vec::new();
-                    for script in &scan.scripts {
-                        for target in &script.writes {
-                            if let Some(level) = matched(&target.shape, &script.path, path) {
-                                producers.push((
-                                    rank(level),
-                                    Producer {
-                                        script: script.path.clone(),
-                                        line: target.line,
-                                        statement: target.statement.clone(),
-                                        matched: level.to_owned(),
-                                    },
-                                ));
-                            }
+                    // Paper and Code Check can receive the paper and package
+                    // separately. Pair their copies by name only when there is
+                    // exactly one on each side. Never alias two project outputs.
+                    let counterpart = separate_paper.and_then(|prefix| {
+                        if !path.starts_with(prefix) {
+                            return None;
                         }
+                        match index.named(paths::file_name(path)) {
+                            [a, b] if *a == path && !b.starts_with(prefix) => Some(*b),
+                            [a, b] if *b == path && !a.starts_with(prefix) => Some(*a),
+                            _ => None,
+                        }
+                    });
+                    let mut producers = Vec::new();
+                    for &(script, target, file) in &writes {
+                        let level = match &target.shape {
+                            Shape::Pattern(pattern)
+                                if paths::glob(
+                                    &pattern.to_ascii_lowercase(),
+                                    &paths::file_name(path).to_ascii_lowercase(),
+                                ) =>
+                            {
+                                Match::Pattern
+                            }
+                            // A missing output isn't in the folder index, but
+                            // a script can still name its exact path.
+                            Shape::Path(written)
+                                if !*exists
+                                    && candidates(&script.path, written)
+                                        .any(|p| p.eq_ignore_ascii_case(path)) =>
+                            {
+                                Match::Exact
+                            }
+                            _ => match file {
+                                Some((found, level)) if found.eq_ignore_ascii_case(path) => level,
+                                Some((found, _)) if counterpart == Some(found) => Match::FileName,
+                                _ => continue,
+                            },
+                        };
+                        producers.push((
+                            level,
+                            Producer {
+                                script: script.path.clone(),
+                                line: target.line,
+                                statement: target.statement.clone(),
+                                matched: level.label().to_owned(),
+                            },
+                        ));
                     }
                     // Only the strongest evidence is shown: a file name that
                     // also appears in an old script says little once another
                     // script names the whole path.
-                    let best = producers.iter().map(|(rank, _)| *rank).max().unwrap_or(0);
+                    let best = producers
+                        .iter()
+                        .map(|(rank, _)| *rank)
+                        .max()
+                        .unwrap_or(Match::Pattern);
                     let mut producers: Vec<Producer> = producers
                         .into_iter()
                         .filter(|(rank, _)| *rank == best)
@@ -329,14 +342,21 @@ pub(super) fn typed_tables(
 fn links(targets: &[Target], script: &ScriptScan, index: &Index<'_>) -> Vec<Link> {
     let mut links: Vec<Link> = Vec::new();
     for target in targets {
-        for (path, level) in resolved(target, &script.path, index) {
+        let mut add = |path: &str, level: Match| {
             if path != script.path && !links.iter().any(|link| link.path == path) {
                 links.push(Link {
-                    path,
+                    path: path.to_owned(),
                     line: target.line,
-                    matched: level.to_owned(),
+                    matched: level.label().to_owned(),
                 });
             }
+        };
+        if let Shape::Pattern(pattern) = &target.shape {
+            for path in index.matching(pattern).into_iter().take(40) {
+                add(path, Match::Pattern);
+            }
+        } else if let Some((path, level)) = resolved(&target.shape, &script.path, index) {
+            add(path, level);
         }
     }
     links

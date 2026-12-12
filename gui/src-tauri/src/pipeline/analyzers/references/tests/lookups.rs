@@ -51,6 +51,7 @@ fn listed(text: &str, doi: Option<&str>) -> Reference {
     Reference {
         index: 1,
         text: text.into(),
+        first_author: bibliography::first_family(text),
         year: bibliography::year(text),
         doi: doi.map(str::to_string),
         origin: "bibliography",
@@ -385,6 +386,16 @@ fn candidate(doi: &str, year: u16, kind: &str) -> crossref::Work {
 }
 
 #[test]
+fn a_full_title_beats_a_prefix_from_the_same_author_and_year() {
+    let full = candidate("10.1/full", 2013, "journal-article");
+    let mut short = candidate("10.1/short", 2013, "journal-article");
+    short.title = "Wage Effects of the Regional Minimum".into();
+    let works = [short, full];
+    let picked = best_candidate(&works, &listed(CITED, None)).unwrap();
+    assert_eq!(picked.doi, "10.1/full");
+}
+
+#[test]
 fn candidate_ties_break_on_year_kind_and_then_crossrefs_order() {
     let journal = candidate("10.1/journal", 2013, "journal-article");
     let report_record = candidate("10.3386/w1", 2010, "report");
@@ -676,4 +687,37 @@ async fn text_that_is_not_an_entry_never_reaches_a_search() {
         "{text}"
     );
     assert!(!text.contains("lookups failed"), "{text}");
+}
+
+#[tokio::test]
+async fn an_author_in_the_title_or_a_partial_title_cannot_confirm_a_retraction() {
+    let full = "Taylor Rules and Monetary Policy in Emerging Markets";
+    let short = "Taylor Rules and Monetary Policy";
+    let cited = format!("Rivera, Ana. 2013. {full}. American Economic Review.");
+    for (title, author, expected) in [
+        (short, "Taylor", "metadata_mismatch"),
+        (full, "Taylor", "metadata_mismatch"),
+        (short, "Rivera", "ambiguous"),
+    ] {
+        let api = fake_crossref(move |target| {
+            if target.contains("filter=updates") {
+                (200, retraction_of("10.1/other"))
+            } else {
+                let other = record("10.1/other", title, author, 2013, "journal-article");
+                (200, json!({"message": {"items": [other]}}))
+            }
+        });
+        let output = report(
+            vec![listed(&cited, None)],
+            LocalChecks::default(),
+            &options(10),
+            &api,
+        )
+        .await
+        .unwrap();
+        assert_eq!(output["references"][0]["status"], expected);
+        assert!(output["references"][0].get("notices").is_none());
+        assert!(whole_report(&output).contains("could not be confirmed"));
+        assert!(!whole_report(&output).contains("has been retracted"));
+    }
 }

@@ -31,6 +31,7 @@ fn notice(kind: EventKind, summary: &str, at: i64) -> ProjectNotice {
         summary: summary.into(),
         paths: Vec::new(),
         modified_ms: BTreeMap::new(),
+        scan_from_ms: None,
         ids: vec![format!("id-{at}")],
         succeeded: matches!(kind, EventKind::Build | EventKind::Run).then_some(true),
         profile_id: Some("profile_a".into()),
@@ -410,4 +411,72 @@ async fn pausing_or_new_timing_lets_go_of_a_waiting_event() {
     commands::update_schedule_timing(&mut schedule, true, Some(same), 150).unwrap();
     assert!(schedule.pending_event.is_some());
     assert_eq!(schedule.next_due_at, Some(190));
+}
+
+#[test]
+fn the_first_scan_does_not_replay_closed_time_edits() {
+    let temp = tempfile::tempdir().unwrap();
+    let t = chrono::Utc::now().timestamp();
+    {
+        let s = Store::open(temp.path()).unwrap();
+        s.save_schedule(
+            event_schedule(
+                "outputs",
+                EventMatch::Files {
+                    pattern: "output/**".into(),
+                },
+            ),
+            None,
+        )
+        .unwrap();
+    }
+    let s = Store::open(temp.path()).unwrap();
+    // The persisted inventory supplies a hash difference at the first refresh.
+    // Simulate the resulting notice, including a pre-launch modification time.
+    let mut changed = notice(EventKind::Files, "", t);
+    changed.paths = vec!["output/t.tex".into(), "output/deleted.tex".into()];
+    changed.scan_from_ms = Some(((t - 180) as u64) * 1000);
+    changed
+        .modified_ms
+        .insert("output/t.tex".into(), ((t - 120) as u64) * 1000);
+    let taken = s.take_project_event(&changed, t).unwrap();
+    s.fire_schedules(t + 61).unwrap();
+    assert_eq!(taken, 0);
+    assert!(runs_of(&s, "outputs").is_empty());
+    changed
+        .modified_ms
+        .insert("output/t.tex".into(), ((t + 1) as u64) * 1000);
+    assert_eq!(s.take_project_event(&changed, t + 62).unwrap(), 1);
+    assert_eq!(
+        saved(&s, "outputs").pending_event.unwrap().paths,
+        ["output/t.tex"]
+    );
+}
+#[test]
+fn deletion_during_own_run_does_not_trigger_another_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = Store::open(temp.path()).unwrap();
+    s.save_schedule(
+        event_schedule(
+            "outputs",
+            EventMatch::Files {
+                pattern: "output/**".into(),
+            },
+        ),
+        None,
+    )
+    .unwrap();
+    let mut changed = notice(EventKind::Files, "", 100);
+    changed.paths = vec!["output/a.tex".into()];
+    s.take_project_event(&changed, 100).unwrap();
+    s.fire_schedules(1_000).unwrap();
+    let files_run = runs_of(&s, "outputs").remove(0);
+    // A file removed by that run is reported with no stored mtime.
+    let mut gone = notice(EventKind::Files, "", 1_020);
+    gone.paths = vec!["output/b.tex".into()];
+    let taken = s.take_project_event(&gone, 1_020).unwrap();
+    end(&s, &files_run, 1_030);
+    s.fire_schedules(1_081).unwrap();
+    assert_eq!(taken, 0);
+    assert_eq!(runs_of(&s, "outputs").len(), 1);
 }

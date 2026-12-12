@@ -30,11 +30,42 @@ pub fn phase_name(p: &Phase) -> &'static str {
     }
 }
 pub fn delivery(p: &Portfolio) -> Value {
-    json!({"kind":"selfDiscovery","id":p.run.id,"mode":p.run.definition.mode,"requestedPapers":p.run.definition.paper_count,
+    let mut value = json!({"kind":"selfDiscovery","id":p.run.id,"mode":p.run.definition.mode,"requestedPapers":p.run.definition.paper_count,
         "ranking":p.run.ranking,"papers":p.papers.iter().map(|p|json!({"candidateId":p.candidate_id,"state":p.state,"reason":p.reason,
             "title":p.versions.last().map(|v|&v.manuscript.title),"abstract":p.versions.last().map(|v|&v.manuscript.abstract_text),
             "claimRecord":p.versions.last().and_then(|v|v.claim_record.as_ref()).or(p.infeasibility.as_ref()),"draftIncluded":!p.versions.is_empty(),"versionHash":p.versions.last().map(|v|&v.hash),"reviewCount":p.versions.last().map(|v|v.reviews.len()),
-            "artifacts":p.versions.last().map(|v|&v.artifacts),"assessment":p.assessment})).collect::<Vec<_>>()})
+            "artifacts":p.versions.last().map(|v|&v.artifacts),"assessment":p.assessment})).collect::<Vec<_>>()});
+    // Leave room for the conversation wrapper within its 512 KiB limit.
+    // Keep the files and verdicts even when the full text stays in the portfolio.
+    if value.to_string().len() > 500 * 1024 {
+        value["summaryOnly"] = json!(true);
+        value["note"] = json!(
+            "Open the discovery portfolio for the full assessments and ranking explanations."
+        );
+        value["ranking"] = json!(p
+            .run
+            .ranking
+            .iter()
+            .map(|r| json!({
+                "candidateId": r.candidate_id, "rank": r.rank
+            }))
+            .collect::<Vec<_>>());
+        for paper in value["papers"].as_array_mut().into_iter().flatten() {
+            if let Some(fields) = paper.as_object_mut() {
+                fields.remove("reason");
+                fields.remove("abstract");
+                fields.remove("assessment");
+                if let Some(record) = fields.remove("claimRecord").filter(Value::is_object) {
+                    fields.insert(
+                        "evidenceRequirementsMet".into(),
+                        record["supported"].clone(),
+                    );
+                    fields.insert("acceptedAt".into(), record["acceptedAt"].clone());
+                }
+            }
+        }
+    }
+    value
 }
 pub fn view(p: &Portfolio) -> Value {
     json!({"id":p.run.id,"revision":p.run.revision,"definition":p.run.definition,"state":p.run.state,"reason":p.run.reason,"phase":p.run.phase,
@@ -153,8 +184,30 @@ pub fn bundle(s: &Store, p: &Portfolio) -> Result<Vec<u8>> {
     }
     for paper in &p.papers {
         let prefix = format!("project-{}", paper.candidate_id);
+        // A paper retains the original input handles alongside its own evidence.
+        // Map each id to the exact archived file, writing shared inputs only once.
+        let mut evidence_paths = std::collections::BTreeMap::new();
+        for (name, artifact) in &paper.evidence {
+            if artifact["kind"] != "artifact" {
+                continue;
+            }
+            let path = if p
+                .run
+                .input_artifacts
+                .get(name)
+                .is_some_and(|input| input["hash"] == artifact["hash"])
+            {
+                format!("inputs/{name}")
+            } else {
+                let file = adapters::export_file(s, artifact)?;
+                let path = format!("{prefix}/evidence/{name}-{}", file.name);
+                add(&path, &file.bytes)?;
+                path
+            };
+            evidence_paths.insert(name, path);
+        }
         // Do not export native credentials, local execution grants or role scope settings.
-        add(&format!("{prefix}/research.json"),&serde_json::to_vec_pretty(&json!({"rounds":paper.rounds,"infeasibility":paper.infeasibility,"challenges":paper.challenges,"assessment":paper.assessment,"state":paper.state,"evidence":paper.evidence,"versions":super::artifacts::full_versions(s,paper).iter().map(|v|json!({"version":v.version,"hash":v.hash,"draftDelivered":v.draft_delivered,"claimRecord":v.claim_record,"manuscript":v.manuscript,"artifacts":v.artifacts,"reviews":v.reviews,"externalReview":v.external_review,"responseToReview":v.manuscript.response_to_review})).collect::<Vec<_>>()})).map_err(err)?)?;
+        add(&format!("{prefix}/research.json"),&serde_json::to_vec_pretty(&json!({"rounds":paper.rounds,"infeasibility":paper.infeasibility,"challenges":paper.challenges,"assessment":paper.assessment,"state":paper.state,"evidence":paper.evidence,"evidencePaths":evidence_paths,"versions":super::artifacts::full_versions(s,paper).iter().map(|v|json!({"version":v.version,"hash":v.hash,"draftDelivered":v.draft_delivered,"claimRecord":v.claim_record,"manuscript":v.manuscript,"artifacts":v.artifacts,"reviews":v.reviews,"externalReview":v.external_review,"responseToReview":v.manuscript.response_to_review})).collect::<Vec<_>>()})).map_err(err)?)?;
         if let Some(v) = paper.versions.last() {
             for (key, name) in manuscript_export_names(v)? {
                 let artifact = &v.artifacts[&key];
@@ -169,19 +222,6 @@ pub fn bundle(s: &Store, p: &Portfolio) -> Result<Vec<u8>> {
                     .map_err(err)?;
                 add(&format!("{prefix}/{name}"), &bytes)?;
             }
-        }
-        for (name, artifact) in &paper.evidence {
-            if artifact["kind"] != "artifact" {
-                continue;
-            }
-            let path = adapters::artifact_path(s, artifact)?;
-            let mut bytes = Vec::new();
-            crate::safety::open_regular_file(std::path::Path::new(&path))?
-                .take(64 * 1024 * 1024 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(err)?;
-            let filename = artifact["filename"].as_str().unwrap_or("evidence");
-            add(&format!("{prefix}/evidence/{name}-{filename}"), &bytes)?;
         }
     }
     Ok(zip.finish().map_err(err)?.into_inner())

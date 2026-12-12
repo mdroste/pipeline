@@ -52,6 +52,9 @@ pub struct Reference {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub source_file: String,
     pub text: String,
+    /// The title as declared in BibTeX, before concatenation with the venue.
+    #[serde(skip)]
+    bibtex_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_author: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,23 +229,21 @@ fn bib_files(source_path: &str, latex: &str) -> BibliographySources {
     let mut sources = BibliographySources::default();
     let visible = crate::pipeline::extract::latex_without_comments(latex);
     let mut candidates = Vec::new();
-    for capture in regex::Regex::new(r"\\(?:bibliography|addbibresource)\{([^}]*)\}")
-        .expect("valid")
-        .captures_iter(&visible)
-    {
-        for name in capture[1].split(',').map(str::trim) {
-            if name.is_empty() || name.contains('#') {
-                continue;
-            }
-            let file = if name.ends_with(".bib") {
-                name.to_string()
-            } else {
-                format!("{name}.bib")
-            };
-            if !name.contains("..") {
-                candidates.push(root.join(file));
-                continue;
-            }
+    let declarations = crate::pipeline::extract::bibliography_targets(&visible);
+    for name in &declarations {
+        let file = if name.ends_with(".bib") {
+            name.clone()
+        } else {
+            format!("{name}.bib")
+        };
+        if name.contains('\\') || name.contains("://") || Path::new(name).is_absolute() {
+            sources.skipped.push(SkippedBibFile {
+                file,
+                reason: "not a local project file".into(),
+            });
+        } else if !name.contains("..") {
+            candidates.push(root.join(file));
+        } else {
             // A captured project keeps a nearby file under its own name.
             match crate::pipeline::extract::captured_reference(&root, &root, name) {
                 Some(Some(captured)) => candidates.push(captured),
@@ -254,7 +255,7 @@ fn bib_files(source_path: &str, latex: &str) -> BibliographySources {
         }
     }
     let (found_bib, found_bbl) = project_bibliography_files(&root);
-    if candidates.is_empty() {
+    if declarations.is_empty() {
         candidates = found_bib;
     }
     sources.bib = read_bibliography_files(candidates, &root, &mut sources.skipped);
@@ -340,14 +341,9 @@ fn from_bibtex(
             .find(|value| !value.is_empty())
             .unwrap_or_default();
             let year = field("year");
+            let title = field("title");
             let text = bounded(
-                &format!(
-                    "{}. {}. {}. {}",
-                    authors.join(", "),
-                    year,
-                    field("title"),
-                    venue
-                ),
+                &format!("{}. {}. {}. {}", authors.join(", "), year, title, venue),
                 600,
             );
             let raw_doi = field("doi");
@@ -368,6 +364,7 @@ fn from_bibtex(
                             .then(|| field("eprint"))
                             .filter(|eprint| !eprint.is_empty())
                     }),
+                bibtex_title: (!title.is_empty() && title.chars().count() <= 600).then_some(title),
                 text,
                 origin: "bibtex",
                 status: "not_checked",
@@ -389,7 +386,10 @@ fn from_bibtex(
     }
     checks.compiled_entries = compiled.len();
     let any_read = !known.is_empty() || !compiled.is_empty();
-    let complete = !compiled.is_empty() || (any_read && checks.skipped_bib_files.is_empty());
+    // A compiled bibliography can stand in for absent source files. It
+    // cannot establish that a partially read set of sources is complete.
+    let complete = (sources.bib.is_empty() && !compiled.is_empty())
+        || (any_read && checks.skipped_bib_files.is_empty());
     known.extend(compiled);
     if complete {
         let undefined: Vec<&String> = cited.iter().filter(|key| !known.contains(*key)).collect();

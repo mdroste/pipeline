@@ -7,6 +7,10 @@ import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 const mocks = vi.hoisted(() => ({
   listExecutions: vi.fn(),
   cancelExecution: vi.fn(),
+  executionOutput: vi.fn(async () => ({
+    stderr: 'File "/study/analysis.py", line 12, in plot\nValueError: no rows',
+    stdout: null,
+  })),
   log: vi.fn(),
 }));
 vi.mock("../../lib/workbench/executionClient", () => ({
@@ -157,4 +161,15 @@ it("links only a matching source line in a failed traceback", async () => {
     location: { path: "analysis.py", line: 57 },
   });
   emit.mockRestore();
+});
+
+it("loads a failed receipt's omitted stderr before linking its source", async () => {
+  mocks.listExecutions.mockResolvedValue([{ ...run("failed"), stderr: null }]);
+  render(<ProjectRunDock {...props} />);
+  await advance();
+  expect(mocks.executionOutput).toHaveBeenCalledWith("ws", "run");
+  expect(
+    screen.getByRole("button", { name: "Open analysis.py at line 12" }),
+  ).toBeVisible();
+  expect(screen.getByText("ValueError: no rows")).toBeVisible();
 });

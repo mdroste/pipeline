@@ -66,8 +66,8 @@ impl Control {
     }
 }
 
-/// Local API and Claude workers hold this lease from before submission is
-/// journaled until terminal projection finishes. A crash releases the OS lock.
+/// API and Claude workers and the Codex turn registry hold this lease for
+/// the lifetime of a submission. A crash releases the OS lock.
 pub(super) fn session_lease(
     store: &super::store::Store,
     session: &str,

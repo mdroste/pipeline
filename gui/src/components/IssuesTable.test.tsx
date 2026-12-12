@@ -770,3 +770,36 @@ it("recovers rejected decisions after leaving the report and retries the origina
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(JSON.parse(stored).i1.status).toBe("accept"));
 });
+
+it("keeps separate baselines for views opened together", async () => {
+  let stored = "{}";
+  const writes: string[] = [];
+  invoke.mockReset();
+  invoke.mockImplementation(
+    async (command: string, args: { content: string; baseline: string }) => {
+      if (command === "get_annotations") return stored;
+      if (command === "save_annotations") {
+        // Each view opened before either edit. The host merges these two
+        // insertions under its lock (covered in runs/tests/retention.rs).
+        expect(args.baseline).toBe("{}");
+        stored = JSON.stringify({
+          ...JSON.parse(stored),
+          ...JSON.parse(args.content),
+        });
+        writes.push(stored);
+      }
+    },
+  );
+  const rows = [issues[0], { ...issues[0], id: "i2", title: "Second issue" }];
+  render(<IssuesTable issues={rows} runId="two-readers" />);
+  render(<IssuesTable issues={rows} runId="two-readers" />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getAllByTitle("done")[3]).toBeEnabled());
+  await user.click(screen.getAllByTitle("done")[0]);
+  await waitFor(() => expect(writes).toHaveLength(1), { timeout: 3000 });
+  expect(JSON.parse(stored).i1?.status).toEqual("done");
+  await user.click(screen.getAllByTitle("accept")[3]);
+  await waitFor(() => expect(writes).toHaveLength(2), { timeout: 3000 });
+  expect(JSON.parse(stored).i2?.status).toEqual("accept");
+  expect(JSON.parse(stored).i1?.status).toEqual("done");
+});

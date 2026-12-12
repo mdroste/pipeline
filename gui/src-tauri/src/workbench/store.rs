@@ -7,7 +7,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 39;
+pub const CURRENT_SCHEMA_VERSION: u32 = 42;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -26,8 +26,7 @@ use journal::{change_sequence, current_sequence, ensure_operation_unused, insert
 pub(crate) use pool::PooledConnection;
 use projection::{required_json_string, upsert_projected_item, upsert_projected_turn};
 use records::{
-    load_active_binding, load_binding, load_session, load_workspace, read_session_row,
-    read_workspace_row,
+    load_active_binding, load_binding, load_session, load_workspace, read_workspace_row,
 };
 pub use records::{
     ClearWorkspaceRootRequest, ConversationSnapshot, ConversationTurn, CreateSessionRequest,
@@ -310,21 +309,29 @@ impl Store {
         if let Some(store) = OPENED.get().filter(|store| store.root == root) {
             return Ok(store.clone());
         }
+        // Several launch commands can arrive before the first migration and
+        // relocation check finish. The file lock alone would serialize them
+        // but still repeat that work for each waiting caller.
+        static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _first = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(store) = OPENED.get().filter(|store| store.root == root) {
+            return Ok(store.clone());
+        }
         if let Some(error) = recent_open_failure(&root) {
             return Err(error);
         }
-        let store = Self::open_default_at(&root).inspect_err(|error| {
+        let (store, keeper) = Self::open_default_at(&root).inspect_err(|error| {
             *OPEN_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some((root.clone(), std::time::Instant::now(), error.clone()));
         })?;
-        if OPENED.set(store.clone()).is_ok() {
-            let keeper = store.connection().ok();
-            if keeper.is_some() {
-                pool::enable(&store.database);
-            }
+        if OPENED.get().is_none() {
+            // Reuse the connection that verified the schema instead of
+            // reparsing it. Publish the store only once the pool is ready.
             *IDLE_CONNECTION
                 .lock()
-                .unwrap_or_else(|error| error.into_inner()) = keeper;
+                .unwrap_or_else(|error| error.into_inner()) = Some(keeper);
+            pool::enable(&store.database);
+            let _ = OPENED.set(store.clone());
         }
         Ok(store)
     }
@@ -352,15 +359,15 @@ impl Store {
             .take();
     }
 
-    fn open_default_at(root: &Path) -> WorkbenchResult<Self> {
+    fn open_default_at(root: &Path) -> WorkbenchResult<(Self, Connection)> {
         #[cfg(debug_assertions)]
         if std::env::var_os("PIPELINE_WORKBENCH_DEV_ROOT").is_some() {
-            return Self::open_at(root);
+            return Self::open_initialized(root, &root.join("codex"));
         }
         let codex_home = crate::storage::local_root()
             .map_err(|error| WorkbenchError::storage("Cannot locate Workspace sign-in", error))?
             .join("workbench/codex");
-        Self::open_with_codex_home(root, &codex_home)
+        Self::open_initialized(root, &codex_home)
     }
 
     pub fn open_at(root: &Path) -> WorkbenchResult<Self> {
@@ -368,6 +375,10 @@ impl Store {
     }
 
     fn open_with_codex_home(root: &Path, codex_home: &Path) -> WorkbenchResult<Self> {
+        Self::open_initialized(root, codex_home).map(|(store, _)| store)
+    }
+
+    fn open_initialized(root: &Path, codex_home: &Path) -> WorkbenchResult<(Self, Connection)> {
         secure_directory(root)?;
         let initialization_lock_path = root.join(".initialize.lock");
         let initialization_lock = OpenOptions::new()
@@ -393,8 +404,8 @@ impl Store {
             backups: root.join("backups"),
             codex_home: codex_home.to_path_buf(),
         };
-        store.initialize()?;
-        Ok(store)
+        let keeper = store.initialize()?;
+        Ok((store, keeper))
     }
 
     pub fn database_path(&self) -> &Path {
@@ -454,20 +465,20 @@ impl Store {
         &self.root
     }
 
-    fn initialize(&self) -> WorkbenchResult<()> {
-        self.initialize_with(migrate)?;
+    fn initialize(&self) -> WorkbenchResult<Connection> {
+        let mut connection = Self::checked(self.initialize_with(migrate)?)?;
         if let Err(error) = self.retry_session_cleanup() {
             eprintln!("{}", error.message);
         }
         // A store that can't be repaired must still open. Its references stay
         // as they were, and Disk use refuses cleanup while any lies elsewhere.
-        if let Err(error) = self.rebase_references() {
+        if let Err(error) = self.rebase_references(&mut connection) {
             eprintln!("Could not update stored file locations: {}", error.message);
         }
-        Ok(())
+        Ok(connection)
     }
 
-    fn initialize_with<F>(&self, migrator: F) -> WorkbenchResult<()>
+    fn initialize_with<F>(&self, migrator: F) -> WorkbenchResult<Connection>
     where
         F: FnOnce(&mut Connection, u32) -> WorkbenchResult<()>,
     {
@@ -498,7 +509,7 @@ impl Store {
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&key);
         }
-        Ok(())
+        Ok(connection)
     }
 
     fn backup(&self, source: &Connection, version: u32) -> WorkbenchResult<PathBuf> {

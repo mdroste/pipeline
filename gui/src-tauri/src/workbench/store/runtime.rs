@@ -99,7 +99,7 @@ impl Store {
             })?;
         let turn_id: Option<String> = transaction
             .query_row(
-                "SELECT id FROM turns WHERE binding_id = ?1 AND provider_turn_id = ?2",
+                "SELECT id FROM turns WHERE binding_id = ?1 AND provider_turn_id = ?2 ORDER BY +client_submission_id LIMIT 1",
                 params![binding_id, provider_turn_id],
                 |row| row.get(0),
             )
@@ -124,6 +124,21 @@ impl Store {
         transaction
             .commit()
             .map_err(|error| WorkbenchError::storage("Failed to commit turn reconciliation", error))
+    }
+
+    /// Reopening a settled conversation with no live provider cannot recover
+    /// anything. Include every binding, even a retired one. Start from the
+    /// sparse active-turn index instead of walking the session history.
+    pub(crate) fn has_unfinished_turn(&self, session_id: &str) -> WorkbenchResult<bool> {
+        validate_id("session id", session_id)?;
+        self.pooled_connection()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM turns t CROSS JOIN session_bindings b
+             ON b.id=t.binding_id WHERE t.terminal_at IS NULL AND b.session_id=?1)",
+                [session_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| WorkbenchError::storage("Failed to check unfinished turns", e))
     }
 
     /// Provider turns of this binding with no recorded ending.

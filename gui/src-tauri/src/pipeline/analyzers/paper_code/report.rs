@@ -15,7 +15,7 @@ pub(super) struct Covered {
     pub script: String,
     /// `check`, `model`, or empty.
     pub linked_by: String,
-    /// `checked`, `not_tied`, `typed`, or `not_checked`.
+    /// `checked`, `partial`, `not_tied`, `typed`, or `not_checked`.
     pub status: String,
     pub detail: String,
 }
@@ -80,9 +80,18 @@ pub(super) fn covered(rows: &[Row], comparisons: &[Value]) -> Vec<Covered> {
             let (status, detail) = match (row.outcome.as_str(), comparison) {
                 ("compare", Some(comparison)) => {
                     let open = strings(comparison.get("could_not_check")).len();
+                    let any = !strings(comparison.get("checked")).is_empty();
                     (
-                        "checked",
-                        if open == 0 {
+                        if !any {
+                            "not_checked"
+                        } else if open > 0 {
+                            "partial"
+                        } else {
+                            "checked"
+                        },
+                        if !any && open == 0 {
+                            "No comparison was reported.".to_owned()
+                        } else if open == 0 {
                             String::new()
                         } else {
                             format!(
@@ -112,6 +121,7 @@ pub(super) fn covered(rows: &[Row], comparisons: &[Value]) -> Vec<Covered> {
 fn status_words(covered: &Covered) -> String {
     let words = match covered.status.as_str() {
         "checked" => "Checked",
+        "partial" => "Partly checked",
         "typed" => "Typed in the paper",
         "not_checked" => "Not checked",
         _ => "Not tied to code",
@@ -128,8 +138,8 @@ fn count(total: usize, one: &str, many: &str) -> String {
 }
 
 fn evidence_line(evidence: &Value) -> Option<String> {
-    let quote = evidence.get("quote").and_then(Value::as_str)?.trim();
-    if quote.is_empty() {
+    let quote = evidence.get("quote").and_then(Value::as_str)?;
+    if quote.trim().is_empty() {
         return None;
     }
     let path = evidence
@@ -156,7 +166,23 @@ fn evidence_line(evidence: &Value) -> Option<String> {
             Some(line) => format!("`{path}`, line {line}"),
             None => format!("`{path}`"),
         };
-        format!("- Code ({place}): `{}`", quote.replace('`', "'"))
+        let width = quote.split(|c| c != '`').map(str::len).max().unwrap_or(0) + 1;
+        if quote.contains(['\n', '\r', '\t']) || quote.trim() != quote {
+            let fence = "`".repeat(width.max(3));
+            let body = quote
+                .replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .replace('\n', "\n  ");
+            format!("- Code ({place}):\n\n  {fence}\n  {body}\n  {fence}")
+        } else {
+            let fence = "`".repeat(width);
+            let pad = if quote.starts_with('`') || quote.ends_with('`') {
+                " "
+            } else {
+                ""
+            };
+            format!("- Code ({place}): {fence}{pad}{quote}{pad}{fence}")
+        }
     } else {
         let place = match (evidence.get("page").and_then(Value::as_u64), line) {
             (Some(page), _) => format!(" (page {page})"),
@@ -281,6 +307,7 @@ pub(super) fn markdown(
             count(covered.len(), "table or figure", "tables and figures")
         )];
         for (status, words) in [
+            ("partial", "partly checked"),
             ("not_tied", "not tied to code"),
             ("typed", "typed in the paper"),
             ("not_checked", "not checked"),
@@ -335,10 +362,39 @@ pub(super) fn markdown(
     out.push_str("## Findings\n\n");
     match findings {
         None => out.push_str("The findings were not available when this report was written.\n"),
+        Some([]) if !covered.iter().any(|c| matches!(c.status.as_str(),"checked"|"partial")) => out.push_str("No table or figure was compared. The check is inconclusive.\n"),
         Some([]) => out.push_str(
             "No mismatch between the paper and the code was found in what was compared. This covers only what each comparison lists as checked.\n",
         ),
         Some(findings) => out.push_str(&findings_markdown(findings)),
     }
     out.trim_end().to_owned()
+}
+
+#[test]
+fn quoted_code_survives_markdown_rendering() {
+    use pulldown_cmark::{Event, Parser};
+    for quote in [
+        "reg y x if year >= `start'",
+        "`odd name`",
+        "x `` y",
+        "  x\n```\n y  ",
+    ] {
+        let md =
+            evidence_line(&serde_json::json!({"source_path":"main.do","quote":quote})).unwrap();
+        let mut block = false;
+        let mut rendered = String::new();
+        for event in Parser::new(&md) {
+            match event {
+                Event::Start(pulldown_cmark::Tag::CodeBlock(_)) => {
+                    block = true;
+                    rendered.clear();
+                }
+                Event::Code(text) => rendered = text.to_string(),
+                Event::Text(text) if block => rendered.push_str(&text),
+                _ => {}
+            }
+        }
+        assert_eq!(rendered.trim_end_matches('\n'), quote, "{md}");
+    }
 }

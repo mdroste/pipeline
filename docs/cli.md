@@ -402,7 +402,10 @@ keeps for a project. When no project on this computer uses the folder, as on a
 CI runner, that check is left out and the output says so.
 
 `project checks` exits with status `3` when at least one check needs a look.
-Add `--no-fail` to exit with `0` whenever the folder could be read.
+This includes a folder where Pipeline skipped possible manuscripts and
+could not read any paper. The check lists the files and why it skipped them.
+Use `--root` to require a particular manuscript. Add `--no-fail` to exit
+with `0` whenever the folder and any required manuscript could be read.
 
 ### Fail a pull request when a check needs a look
 

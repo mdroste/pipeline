@@ -362,6 +362,26 @@ fn main() {
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set"));
     generate_catalog(&manifest_dir);
 
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let source = "src/workbench/voice/macos.m";
+        println!("cargo:rerun-if-changed={source}");
+        // Plain cargo builds otherwise target the build machine's SDK.
+        let config: serde_json::Value = serde_json::from_str(include_str!("tauri.conf.json"))
+            .expect("invalid Tauri configuration");
+        let minimum = config["bundle"]["macOS"]["minimumSystemVersion"]
+            .as_str()
+            .expect("missing minimum macOS version");
+        cc::Build::new()
+            .env("MACOSX_DEPLOYMENT_TARGET", minimum)
+            .file(source)
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("pipeline_voice");
+        for framework in ["AVFoundation", "Speech", "AppKit"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
+
     // Match Tauri's default Windows manifest (the Common-Controls dependency
     // that native dialogs need) and additionally opt the exe into long-path
     // awareness — still gated on the OS LongPathsEnabled policy — so deep

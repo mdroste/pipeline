@@ -360,8 +360,12 @@ pub async fn workbench_preview_project_exchange_import(
 #[tauri::command]
 pub async fn workbench_import_project_exchange(
     request: crate::workbench::release::ImportExchangeRequest,
+    preview_token: String,
 ) -> WorkbenchResult<crate::workbench::release::ImportReport> {
-    run_store(move |store| crate::workbench::release::import_exchange(&store, request)).await
+    run_store(move |store| {
+        crate::workbench::release::import_reviewed(&store, request, &preview_token)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn workbench_list_exchange_conflicts(
