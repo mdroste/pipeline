@@ -209,6 +209,14 @@ export default function PaperSelector({
                   : `${selection.paths.length} files selected`
                 : "Select files..."}
             </span>
+            {selection?.selectionKind === "file" && (
+              <span
+                className="ml-auto shrink-0 text-ui-label font-normal text-ink-muted underline underline-offset-4"
+                aria-hidden="true"
+              >
+                Change
+              </span>
+            )}
           </button>
         )}
         <button

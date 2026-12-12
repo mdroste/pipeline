@@ -11,6 +11,13 @@ vi.mock("../lib/workbench/workspaceClient", () => ({
   workspaceClient: client,
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: client.open }));
+vi.mock("../lib/projectRoots", () => ({
+  discoverOutputs: async () => ({
+    root: "/research/new",
+    partial: false,
+    rows: [],
+  }),
+}));
 beforeEach(() => {
   vi.clearAllMocks();
   client.open.mockResolvedValue("/research/new");

@@ -105,7 +105,7 @@ export default function OverviewAttention({
           </label>
         </div>
       )}
-      {(preview ? visible.slice(0, 3) : visible).map((row) => (
+      {(preview ? visible.slice(0, 1) : visible).map((row) => (
         <div
           className="overview-attention-item"
           key={row.id}

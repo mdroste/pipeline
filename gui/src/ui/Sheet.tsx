@@ -36,7 +36,7 @@ export default function Sheet({
     <div className="absolute inset-0 z-40 flex justify-end">
       <div
         data-testid="sheet-scrim"
-        className="absolute inset-0 bg-scrim"
+        className="ui-sheet-scrim absolute inset-0 bg-scrim"
         onPointerDown={onClose}
       />
       <section

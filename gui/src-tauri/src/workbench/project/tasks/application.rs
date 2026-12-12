@@ -113,6 +113,7 @@ pub(in crate::workbench::project) fn apply(
             "Select changed files from this review",
         ));
     }
+    super::super::agent_locks::check_paths(store, ws, selection.iter())?;
     let app_id = id("apply")?;
     let mut files = Vec::new();
     for (n, path) in selection.iter().enumerate() {

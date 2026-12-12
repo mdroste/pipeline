@@ -71,14 +71,23 @@ export default function ActivityTray({
   const queued = runs.filter((run) => run.status === "queued").length;
   const forYou =
     unseenRuns.size + (workspaceAttention ? 1 : 0) + (tasksAttention ? 1 : 0);
-  const live = running + queued + forYou > 0;
-  const summary = [
-    running > 0 && `${running} running`,
-    running === 0 && queued > 0 && `${queued} queued`,
-    forYou > 0 && `${forYou} for you`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const total = running + queued + forYou;
+  const live = total > 0;
+  const summary =
+    running && running === total
+      ? `${total} running`
+      : queued && queued === total
+        ? `${total} queued`
+        : total
+          ? `${total} ${total === 1 ? "update" : "updates"}`
+          : "";
+  const attention =
+    workspaceAttention ||
+    tasksAttention ||
+    runs.some(
+      (run) =>
+        unseenRuns.has(run.key) && (run.status === "failed" || run.partial),
+    );
   const close = () => setOpen(false);
   const choose = (action?: () => void) => () => {
     close();
@@ -100,8 +109,8 @@ export default function ActivityTray({
           {live && (
             <span className="nav-icon-mark">
               <Badge
-                kind={forYou > 0 ? "attention" : "running"}
-                label={forYou > 0 ? "needs attention" : "running"}
+                kind={attention ? "attention" : "running"}
+                label={attention ? "needs attention" : "running"}
               />
             </span>
           )}
@@ -159,7 +168,7 @@ export default function ActivityTray({
                   className="nav-activity-item"
                   onClick={choose(onOpenAutomations)}
                 >
-                  <Badge kind="attention" label="needs attention" />
+                  <Badge kind="attention" label="Automation update" />
                   An automation has an update
                 </button>
               )}

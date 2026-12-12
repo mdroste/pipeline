@@ -1,3 +1,4 @@
+import { isBehind, exhibitName } from "../../lib/project-map/derive";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
@@ -12,6 +13,7 @@ import {
   loadAttentionPreferences,
   saveAttentionPreferences,
   deferred,
+  orderAttention,
   type AttentionPreferences,
 } from "../../lib/project-overview/attention";
 import {
@@ -162,8 +164,8 @@ export default function ProjectOverview(props: Props) {
   const map = reading.map;
   // Until the folder's first reading arrives the page cannot tell whether the
   // project has a paper, so it draws neither layout.
-  const waiting = !thin && reading.pending;
-  const plain = !waiting && !map?.paper;
+  const waiting = !thin && reading.pending && !map;
+
   const watching = useWatchedChecks(workspaceId, reading.checks);
   const files = data.inventory?.body.files;
   const [visit, setVisit] = useState<Visit>(() =>
@@ -211,7 +213,28 @@ export default function ProjectOverview(props: Props) {
         roundBlock(signals),
         repositoryBlock(signals, new Date()),
       ].filter((block): block is OverviewBlock => Boolean(block));
-  const attention = attentionRows(data, derived);
+  const changed = (map?.exhibits ?? [])
+    .filter(isBehind)
+    .map((item): ReturnType<typeof attentionRows>[number] => ({
+      id: "output:" + item.id,
+      text: exhibitName(item),
+      category: "decision",
+      detail:
+        item.state.state === "behind_script"
+          ? "Older than its script"
+          : "Older than its data",
+      version: JSON.stringify(item.state),
+      action: {
+        kind: "tab",
+        tab: "exhibits",
+        label: "Inspect",
+        targetId: item.id,
+      },
+    }));
+  const attention = orderAttention(
+    [...changed, ...attentionRows(data, derived)],
+    preferences,
+  );
   const due = attention.filter((row) => !deferred(row, preferences));
   const since = thin ? null : sinceBlock(data, signals, visit);
   // What changed since the last visit, in the paper's terms and by who did it.
@@ -326,10 +349,33 @@ export default function ProjectOverview(props: Props) {
   const hasDocuments = data.papers.some(
     (item) => item.revision && !item.paper.archived,
   );
+  const watchNotice = (
+    <WatchNotice
+      fallen={watching.fallen}
+      onShow={(id) =>
+        act({
+          kind: "tab",
+          label: "Checks",
+          tab: "checks",
+          targetId: id,
+        })
+      }
+      onAcknowledge={watching.acknowledge}
+    />
+  );
   const workingSet = (
     <section className="overview-card overview-paper" aria-label="Working set">
       <div className="overview-card-heading">
         <h2>Working set</h2>
+        {(work.length > 0 || own.length > 0) && (
+          <button
+            type="button"
+            className="project-home-link"
+            onClick={() => setPanel("conversation")}
+          >
+            Recent work →
+          </button>
+        )}
         <button
           type="button"
           className="ui-button"
@@ -339,7 +385,90 @@ export default function ProjectOverview(props: Props) {
           Add
         </button>
       </div>
+      {tiles.length > 0 ? (
+        <section className="overview-pickup" aria-label="Resume work">
+          <div className="overview-pickup-tiles">
+            {tiles.map((tile) => (
+              <button
+                key={tile.id}
+                aria-label={
+                  tile.sessionId && tiles.length === 1
+                    ? "Resume conversation →"
+                    : undefined
+                }
+                type="button"
+                className="overview-pickup-tile"
+                title={tile.where}
+                onClick={() =>
+                  tile.sessionId
+                    ? onResume(tile.sessionId)
+                    : tile.work && props.onOpenWork?.(tile.work)
+                }
+              >
+                <span className="overview-pickup-label">
+                  {tile.label} · {projectDate(tile.at)}
+                </span>
+                <strong>{tile.title}</strong>
+                <span className="overview-pickup-where">
+                  {tile.draft ? "Unsent draft · " : ""}
+                  {tile.where}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : !hasDocuments || continuation || conversation ? (
+        <section className="overview-resume" aria-label="Resume work">
+          <h3 title={continuation?.title ?? conversation?.session.title}>
+            {continuation?.title ??
+              conversation?.session.title ??
+              "What would you like to work on?"}
+          </h3>
+          {(continuation || conversation) && (
+            <p className="overview-resume-excerpt">
+              {continuation
+                ? continuation.location
+                  ? `${continuation.location.path}${continuation.location.line ? ` · line ${continuation.location.line}` : ""}`
+                  : continuation.tab === "documents"
+                    ? "Saved document"
+                    : "Your working view"
+                : (conversation?.draft ?? conversation?.lastAsk)}
+            </p>
+          )}
+          <div className="overview-card-footer">
+            <span className="overview-meta">
+              {continuation
+                ? projectDate(continuation.at)
+                : conversation
+                  ? `${conversation.draft ? "Unsent draft · " : ""}${projectDate(conversation.session.updatedAt)}`
+                  : ""}
+            </span>
+            <button
+              type="button"
+              className="ui-button ui-button--primary"
+              onClick={() =>
+                continuation
+                  ? props.onOpenWork?.(continuation)
+                  : conversation
+                    ? onResume(conversation.session.id)
+                    : onStartConversation()
+              }
+            >
+              {continuation
+                ? "Continue work"
+                : conversation
+                  ? "Resume conversation"
+                  : "Start conversation"}{" "}
+              →
+            </button>
+          </div>
+        </section>
+      ) : null}
       <OverviewWorkingSet
+        limit={4 - (tiles.length || (continuation || conversation ? 1 : 0))}
+        recentRevisions={tiles.flatMap((t) =>
+          t.work?.revisionId ? [t.work.revisionId] : [],
+        )}
         data={data}
         workspace={workspace}
         onAction={act}
@@ -383,7 +512,7 @@ export default function ProjectOverview(props: Props) {
       aria-label="Attention"
     >
       <div className="overview-card-heading">
-        <h2>Attention</h2>
+        <h2>Attention · {due.length}</h2>
         <button
           type="button"
           className="project-home-link"
@@ -415,7 +544,7 @@ export default function ProjectOverview(props: Props) {
         aria-label="Recent changes"
       >
         <div className="overview-card-heading">
-          <h2>Recent changes</h2>
+          <h2>Since your last visit</h2>
           <button
             type="button"
             className="project-home-link"
@@ -482,6 +611,34 @@ export default function ProjectOverview(props: Props) {
           </button>
         </div>
       </header>
+      {due[0]?.category === "blocker" ? (
+        <>
+          {attentionCard}
+          {watchNotice}
+        </>
+      ) : (
+        <>
+          {watchNotice}
+          {attentionCard}
+        </>
+      )}
+      {reading.error ? (
+        <p role="alert" className="overview-meta">
+          {map ? "Showing the last scan. " : "Folder scan unavailable. "}
+          {reading.error}{" "}
+          <button
+            type="button"
+            className="project-home-link"
+            onClick={() => reading.reload()}
+          >
+            Retry scan
+          </button>
+        </p>
+      ) : map && reading.loading ? (
+        <p className="overview-meta" role="status">
+          Refreshing the saved map…
+        </p>
+      ) : null}
       {brief && (
         <button
           type="button"
@@ -496,114 +653,17 @@ export default function ProjectOverview(props: Props) {
         </button>
       )}
       {!inDesk && map?.paper && <OverviewStatus map={map} onAction={act} />}
-      <div className="overview-grid">
-        {tiles.length >= 2 ? (
-          <section
-            className="overview-card overview-pickup"
-            aria-label="Resume work"
-          >
-            <div className="overview-card-heading">
-              <h2>Pick up</h2>
-              <button
-                className="project-home-link"
-                type="button"
-                onClick={() => setPanel("conversation")}
-              >
-                Recent work →
-              </button>
-            </div>
-            <div className="overview-pickup-tiles">
-              {tiles.map((tile) => (
-                <button
-                  key={tile.id}
-                  type="button"
-                  className="overview-pickup-tile"
-                  title={tile.where}
-                  onClick={() =>
-                    tile.sessionId
-                      ? onResume(tile.sessionId)
-                      : tile.work && props.onOpenWork?.(tile.work)
-                  }
-                >
-                  <span className="overview-pickup-label">
-                    {tile.label} · {projectDate(tile.at)}
-                  </span>
-                  <strong>{tile.title}</strong>
-                  <span className="overview-pickup-where">
-                    {tile.draft ? "Unsent draft · " : ""}
-                    {tile.where}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        ) : (
-          <section
-            className="overview-card overview-resume"
-            aria-label="Resume work"
-          >
-            <div className="overview-card-heading">
-              <h2>Resume</h2>
-              {(work.length > 1 || own.length > 0) && (
-                <button
-                  className="project-home-link"
-                  type="button"
-                  onClick={() => setPanel("conversation")}
-                >
-                  Recent work →
-                </button>
-              )}
-            </div>
-            <h3 title={continuation?.title ?? conversation?.session.title}>
-              {continuation?.title ??
-                conversation?.session.title ??
-                "What would you like to work on?"}
-            </h3>
-            {(continuation || conversation) && (
-              <p className="overview-resume-excerpt">
-                {continuation
-                  ? continuation.location
-                    ? `${continuation.location.path}${continuation.location.line ? ` · line ${continuation.location.line}` : ""}`
-                    : continuation.tab === "documents"
-                      ? "Saved document"
-                      : "Your working view"
-                  : (conversation?.draft ?? conversation?.lastAsk)}
-              </p>
-            )}
-            <div className="overview-card-footer">
-              <span className="overview-meta">
-                {continuation
-                  ? projectDate(continuation.at)
-                  : conversation
-                    ? `${conversation.draft ? "Unsent draft · " : ""}${projectDate(conversation.session.updatedAt)}`
-                    : ""}
-              </span>
-              <button
-                type="button"
-                className="ui-button ui-button--primary"
-                onClick={() =>
-                  continuation
-                    ? props.onOpenWork?.(continuation)
-                    : conversation
-                      ? onResume(conversation.session.id)
-                      : onStartConversation()
-                }
-              >
-                {continuation
-                  ? "Continue work"
-                  : conversation
-                    ? "Resume conversation"
-                    : "Start conversation"}{" "}
-                →
-              </button>
-            </div>
-          </section>
-        )}
+      {!waiting && (
+        <div className="overview-columns overview-summary">
+          <div>{workingSet}</div>
+          {sinceCard && <div>{sinceCard}</div>}
+        </div>
+      )}
+      <div className="overview-inventory">
         {map && !map.paper && map.state !== "empty" && (
           <OverviewFolder map={map} onAction={act} onReload={reading.reload} />
         )}
-        {plain && workingSet}
-        {plain && attentionCard}
+
         {map && !map.paper && Boolean(reading.checks?.checks.length) && (
           <OverviewChecks
             checks={reading.checks}
@@ -611,7 +671,6 @@ export default function ProjectOverview(props: Props) {
             onAction={act}
           />
         )}
-        {plain && sinceCard}
       </div>
       {waiting && (
         <p className="overview-meta overview-reading" role="status">
@@ -628,22 +687,8 @@ export default function ProjectOverview(props: Props) {
             />
             <OverviewExhibits map={map} onAction={act} />
             <OverviewTheory rows={theory} onAction={act} />
-            {workingSet}
           </div>
           <div>
-            {attentionCard}
-            <WatchNotice
-              fallen={watching.fallen}
-              onShow={(id) =>
-                act({
-                  kind: "tab",
-                  label: "Checks",
-                  tab: "checks",
-                  targetId: id,
-                })
-              }
-              onAcknowledge={watching.acknowledge}
-            />
             <OverviewChecks
               checks={reading.checks}
               loading={reading.loading}
@@ -652,7 +697,6 @@ export default function ProjectOverview(props: Props) {
             {coverage && (
               <OverviewResponses coverage={coverage} onAction={act} />
             )}
-            {sinceCard}
           </div>
         </div>
       )}

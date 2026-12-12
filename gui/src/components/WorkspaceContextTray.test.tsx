@@ -59,8 +59,7 @@ const loaded = async (sessionId = "a") => {
   );
   await act(async () => {});
 };
-const sources = () =>
-  screen.queryByRole("group", { name: "Conversation sources" });
+const sources = () => screen.queryByRole("group", { name: "Selected sources" });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.context.mockResolvedValue({ revision: 0, items: [] });

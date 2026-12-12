@@ -204,7 +204,7 @@ it("explains that a folder is needed before an edit can start", async () => {
 it("opens a research conversation only when explicitly requested", async () => {
   const conversation = vi.fn().mockResolvedValue(undefined);
   await mount(conversation);
-  fireEvent.click(screen.getByRole("button", { name: "Start conversation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ask" }));
   await waitFor(() => expect(conversation).toHaveBeenCalledWith(""));
 });
 

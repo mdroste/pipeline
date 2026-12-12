@@ -36,6 +36,11 @@ export function suggestBuild(path: string): BuildConfig {
   const expectedPdf = rootDocument.replace(/\.[^.]*$/, "") + ".pdf";
   return {
     ...initialBuild,
+    ...(/\.typ$/i.test(path)
+      ? { engine: "typst", automaticDependencies: false }
+      : /\.(qmd|rmd)$/i.test(path)
+        ? { engine: "quarto", automaticDependencies: false }
+        : {}),
     directory,
     rootDocument,
     expectedPdf,
@@ -79,11 +84,12 @@ export default function ManuscriptBuildSheet({
   onQueued: () => void;
 }) {
   const chosen = configs.find((r) => r.id === configId);
+  const tex = !["typst", "quarto"].includes(config.engine);
   const settings = (
     <>
       <div className="grid grid-cols-2 gap-3">
         <Text
-          label="Root TeX document"
+          label={tex ? "Root TeX document" : "Root document"}
           value={config.rootDocument}
           onChange={(rootDocument) =>
             setConfig((c) => ({ ...c, rootDocument }))
@@ -93,38 +99,62 @@ export default function ManuscriptBuildSheet({
           label="Engine"
           value={config.engine}
           onChange={(engine) =>
-            setConfig((c) => ({ ...c, engine, executable: null }))
+            setConfig((c) => ({
+              ...c,
+              engine,
+              executable: null,
+              automaticDependencies: ["quarto", "typst"].includes(engine)
+                ? false
+                : c.automaticDependencies,
+            }))
           }
-          options={["pdflatex", "xelatex", "lualatex", "latexmk"].map((v) => ({
+          options={[
+            "pdflatex",
+            "xelatex",
+            "lualatex",
+            "latexmk",
+            "quarto",
+            "typst",
+          ].map((v) => ({
             value: v,
             label: v,
           }))}
         />
       </div>
-      <ManuscriptTexTools
-        workspaceId={workspaceId}
-        config={config}
-        setConfig={setConfig}
-        saved={Boolean(chosen)}
-      />
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={config.automaticDependencies ?? false}
-          onChange={(e) =>
-            setConfig((c) => ({
-              ...c,
-              automaticDependencies: e.target.checked,
-            }))
-          }
-        />
-        Track dependencies automatically
-      </label>
+      {tex && (
+        <>
+          <ManuscriptTexTools
+            workspaceId={workspaceId}
+            config={config}
+            setConfig={setConfig}
+            saved={Boolean(chosen)}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={config.automaticDependencies ?? false}
+              onChange={(e) =>
+                setConfig((c) => ({
+                  ...c,
+                  automaticDependencies: e.target.checked,
+                }))
+              }
+            />
+            Track dependencies automatically
+          </label>
+        </>
+      )}
       <p className="text-xs text-ink-muted">
         {config.automaticDependencies
           ? "Sources, bibliographies, and figures are tracked before each build."
           : "List every file used by this manuscript in More build settings."}
       </p>
+      {config.engine === "typst" && (
+        <p className="text-xs text-ink-muted">
+          Typst uses installed fonts and its package cache. The compiler can
+          fetch packages referenced by the source.
+        </p>
+      )}
       <Fold title="More build settings">
         <Text
           label="Additional inputs (one per line, relative to build directory)"

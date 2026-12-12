@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
+import DiscoverOutputs from "./project-surface/DiscoverOutputs";
 import Button from "../ui/Button";
 
 export default function AttachProjectPicker({
@@ -17,6 +18,7 @@ export default function AttachProjectPicker({
   moveError?: string | null;
 }) {
   const [projects, setProjects] = useState<Workspace[]>([]);
+  const [review, setReview] = useState<string | null>(null);
   const [target, setTarget] = useState("");
   const [name, setName] = useState("");
   const [folder, setFolder] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export default function AttachProjectPicker({
     onBusy(true);
     setError(null);
     try {
-      let id = target;
+      const id = target;
       if (create) {
         const { record } = await workspaceClient.createWorkspace({
           name: name.trim(),
@@ -72,7 +74,8 @@ export default function AttachProjectPicker({
         setTarget(record.id);
         setName("");
         onCreated(record);
-        id = record.id;
+        setReview(record.id);
+        return;
       }
       if (!(await onMove(id)))
         setError(
@@ -88,6 +91,17 @@ export default function AttachProjectPicker({
       }
     }
   };
+  if (review)
+    return (
+      <DiscoverOutputs
+        workspaceId={review}
+        connected
+        onDone={async () => {
+          setReview(null);
+          await proceed(false);
+        }}
+      />
+    );
   return (
     <div className="space-y-3 text-ui-meta">
       <p>

@@ -1,3 +1,5 @@
+import ReviewInputs from "./review-setup/ReviewInputs";
+import { useEffect } from "react";
 import type { ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import ReviewPdfOptions from "./ReviewPdfOptions";
 import AuthorNoteField from "./AuthorNoteField";
@@ -11,6 +13,7 @@ import { Icon } from "../ui/icons";
 import type { DepsReport } from "../lib/settingsTypes";
 import type {
   PipelineConfig,
+  InputSlot,
   PrimaryInputSelection,
 } from "../lib/workflowTypes";
 import type { RunModelOverrides } from "../lib/reviewModelTypes";
@@ -31,6 +34,10 @@ interface Props {
   dependenciesError: string | null;
   /** What readiness last saw, for labeling providers. */
   dependencies?: DepsReport | null;
+  inputSlots?: InputSlot[];
+  extraInputs?: Record<string, string>;
+  onExtraInput?: (key: string, value: string) => void;
+  onFocusHandled?: () => void;
   inputMode: string;
   /** The primary input App holds; the selector shows it across remounts. */
   inputSelection: PrimaryInputSelection | null;
@@ -48,6 +55,8 @@ interface Props {
   /** Reviews already queued or running, and how many may run at once. */
   runActivity?: { running: number; queued: number; limit: number };
   onConfigureWorkflow: (stageId?: string) => void;
+  onLimits?: () => void;
+  focusSection?: "models" | "document" | null;
   onConnectModel?: () => void;
   onGenerate: () => void;
   onPaperPathChange: (path: string | null) => void;
@@ -72,6 +81,10 @@ export default function RunSetupPanel({
   configLoading,
   dependenciesError,
   dependencies,
+  inputSlots = [],
+  extraInputs = {},
+  onExtraInput,
+  onFocusHandled,
   inputMode,
   inputSelection,
   launchError,
@@ -85,6 +98,8 @@ export default function RunSetupPanel({
   runActivity,
   onConfigureWorkflow,
   onConnectModel,
+  onLimits,
+  focusSection,
   onGenerate,
   onPaperPathChange,
   onInputSelectionChange,
@@ -97,6 +112,9 @@ export default function RunSetupPanel({
 }: Props) {
   const noteTooLong = authorNoteLength(authorNote) > AUTHOR_NOTE_MAX_CHARS;
   const missingInput = !paperPath && inputMode !== "none";
+  const required = inputSlots.filter((slot) => slot.required);
+  const optional = inputSlots.filter((slot) => !slot.required);
+  const missingSlot = required.find((slot) => !extraInputs[slot.key]?.trim());
   const reason = preparingRun
     ? "Preparing preview…"
     : configLoading
@@ -107,27 +125,46 @@ export default function RunSetupPanel({
           : "Reload the window to reconnect."
         : missingInput
           ? "Choose a document to preview this review."
-          : noteTooLong
-            ? "Shorten the author note to continue."
-            : !listenersReady
-              ? "Connecting to the review service…"
-              : null;
+          : missingSlot
+            ? `Choose ${missingSlot.label || missingSlot.key} to continue.`
+            : noteTooLong
+              ? "Shorten the author note to continue."
+              : !listenersReady
+                ? "Connecting to the review service…"
+                : null;
   const target = configError
     ? typeof configError === "string"
       ? "review-workflow"
       : undefined
     : missingInput
       ? "review-input"
-      : noteTooLong
-        ? "review-note"
-        : undefined;
+      : missingSlot
+        ? "review-required-inputs"
+        : noteTooLong
+          ? "review-note"
+          : undefined;
+  useEffect(() => {
+    if (focusSection) {
+      document
+        .getElementById(
+          focusSection === "models" ? "review-models" : "review-input",
+        )
+        ?.focus();
+      onFocusHandled?.();
+    }
+  }, [focusSection, onFocusHandled]);
   const focusTarget = () => {
     const section = target && document.getElementById(target);
     if (section) {
-      section.scrollIntoView({ block: "center", behavior: "smooth" });
-      section
-        .querySelector<HTMLElement>("button, input, select, textarea")
-        ?.focus();
+      section.scrollIntoView?.({ block: "center" });
+      if (target === "review-required-inputs")
+        Array.from(section.querySelectorAll("input"))
+          .find((input) => !input.value.trim())
+          ?.focus();
+      else
+        section
+          .querySelector<HTMLElement>("button, input, select, textarea")
+          ?.focus();
     }
   };
   return (
@@ -140,6 +177,7 @@ export default function RunSetupPanel({
         <div className="review-setup-column">
           <section
             id="review-input"
+            tabIndex={-1}
             className="review-setup-card"
             aria-label="Review document"
           >
@@ -166,6 +204,16 @@ export default function RunSetupPanel({
                   refreshKey={configVersion}
                 />
               )}
+            {required.length > 0 && onExtraInput && (
+              <div className="mt-4" id="review-required-inputs">
+                <ReviewInputs
+                  inputSlots={required}
+                  inputs={extraInputs}
+                  setInput={onExtraInput}
+                  disabled={configLoading || preparingRun}
+                />
+              </div>
+            )}
           </section>
           <section
             id="review-workflow"
@@ -178,6 +226,22 @@ export default function RunSetupPanel({
               onProfileChange={onProfileChange}
               refreshKey={configVersion}
             />
+            {optional.length > 0 && onExtraInput && (
+              <details
+                className="mt-4 text-ui-label"
+                open={optional.some((s) => extraInputs[s.key]) || undefined}
+              >
+                <summary className="cursor-pointer mb-2">
+                  Optional files and folders ({optional.length})
+                </summary>
+                <ReviewInputs
+                  inputSlots={optional}
+                  inputs={extraInputs}
+                  setInput={onExtraInput}
+                  disabled={configLoading || preparingRun}
+                />
+              </details>
+            )}
           </section>
           <section
             id="review-note"
@@ -217,8 +281,15 @@ export default function RunSetupPanel({
             )}
           </section>
         </div>
-        <div className="review-setup-column">
+        <div
+          className="review-setup-column"
+          role="region"
+          aria-label="Review settings"
+          tabIndex={-1}
+          id="review-models"
+        >
           <RunModelChoice
+            onLimits={onLimits}
             value={parallelOverrides}
             disabled={configLoading || preparingRun}
             dependencies={dependencies}
@@ -290,7 +361,7 @@ export default function RunSetupPanel({
             </p>
           ) : (
             <p className="text-ui-meta text-ink-muted" role="status">
-              Ready to preview
+              Preview shows what will be sent.
             </p>
           )}
           {runActivity && runActivity.running + runActivity.queued > 0 && (

@@ -1,10 +1,13 @@
+import { ContextMenu, type ContextMenuController } from "../../ui/ContextMenu";
+import type { PageAnchor } from "../../lib/passageReview";
+import type { PassageRequest } from "./PassageReview";
 // Right-click menus for the PDF reader: a page, a page thumbnail, and a link
 // on a page. They repeat the toolbar's controls and add copying.
 import { useEffect, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { copyText } from "../../lib/clipboard";
 import { isMac } from "../../lib/platform";
-import { MenuGroups, MenuItem, MenuLabel } from "../../ui";
+import { MenuGroups, MenuItem, MenuLabel, MenuSeparator } from "../../ui";
 
 /**
  * A page's text, read when its menu opens so that copying needs no wait
@@ -68,6 +71,7 @@ const PAGE_SIZES = [
 ] as const;
 
 export interface PdfPageMenuActions {
+  review?: () => void;
   find: () => void;
   /** Switches between selecting text and selecting a region. */
   region?: { active: boolean; toggle: () => void };
@@ -93,6 +97,9 @@ export function PdfPageMenuItems({
           <MenuItem shortcut={isMac ? "⌘F" : "Ctrl+F"} onSelect={find}>
             Find…
           </MenuItem>,
+          actions.review && (
+            <MenuItem onSelect={actions.review}>Review this location</MenuItem>
+          ),
           region && (
             <MenuItem
               onSelect={region.toggle}
@@ -147,5 +154,97 @@ export function PdfLinkMenuItems({
         ],
       ]}
     />
+  );
+}
+
+/** What a right-click on the pages is about. */
+export type PdfMenuTarget =
+  | {
+      kind: "page";
+      page: number;
+      point?: { x: number; y: number };
+      regionAnchor?: PageAnchor;
+    }
+  | { kind: "link"; href: string }
+  | { kind: "selection"; anchor: PageAnchor; text: string };
+export function PdfContextMenu({
+  menu,
+  page,
+  pdf,
+  readOnly,
+  onOpenLink,
+  onReview,
+  actions,
+}: {
+  menu: ContextMenuController<PdfMenuTarget>;
+  page: number;
+  pdf: PDFDocumentProxy | null;
+  readOnly?: boolean;
+  onOpenLink: (href: string) => void;
+  onReview?: (request: PassageRequest<PageAnchor>) => void;
+  actions: PdfPageMenuActions;
+}) {
+  const target = menu.target;
+  const text = usePageText(pdf, target?.kind === "page" ? target.page : null);
+  const label =
+    target?.kind === "selection"
+      ? "Selected PDF text"
+      : target?.kind === "link"
+        ? "Link actions"
+        : "Page " + (target?.page ?? page) + " actions";
+  const review = (intent: PassageRequest["intent"]) => {
+    if (target?.kind === "selection")
+      onReview?.({ anchor: target.anchor, intent });
+  };
+  return (
+    <ContextMenu menu={menu} label={label}>
+      {target?.kind === "selection" ? (
+        <>
+          <MenuItem onSelect={() => void copyText(target.text, "selection")}>
+            Copy
+          </MenuItem>
+          <MenuSeparator />
+          {readOnly ? (
+            <MenuItem onSelect={() => review("comment")}>
+              View comments
+            </MenuItem>
+          ) : (
+            <>
+              <MenuItem onSelect={() => review("comment")}>
+                Comment on selection…
+              </MenuItem>
+              <MenuItem onSelect={() => review("revise")}>
+                Propose wording…
+              </MenuItem>
+              <MenuItem onSelect={() => review("source")}>Find source</MenuItem>
+            </>
+          )}
+        </>
+      ) : target?.kind === "link" ? (
+        <PdfLinkMenuItems
+          href={target.href}
+          open={() => onOpenLink(target.href)}
+        />
+      ) : target?.kind === "page" ? (
+        <PdfPageMenuItems
+          text={text}
+          actions={{
+            ...actions,
+            review: onReview
+              ? () =>
+                  onReview({
+                    intent: "comment",
+                    anchor: target.regionAnchor ?? {
+                      page: target.page,
+                      region: null,
+                      quote: "",
+                      point: target.point,
+                    },
+                  })
+              : undefined,
+          }}
+        />
+      ) : null}
+    </ContextMenu>
   );
 }

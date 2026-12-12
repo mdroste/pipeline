@@ -337,3 +337,10 @@
 .pdf-reader-host .pdf-positioner {
   min-height: 0;
 }
+
+.pdf-passage-fragment {
+  position: absolute;
+  z-index: 6;
+  background: rgb(59 130 246 / 26%);
+  pointer-events: none;
+}

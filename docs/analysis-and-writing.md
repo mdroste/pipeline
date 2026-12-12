@@ -55,6 +55,21 @@ file. When a build ends, its result opens beside the source: the PDF, or its
 errors with file and line if there is no PDF. The PDF keeps your page and zoom
 when a new build opens. Double-click the PDF to find the source line.
 
+Select text in Files or Manuscript and choose **Review passage** to leave a
+comment or revise the selection. **Suggest wording** sends the selected passage
+and your guidance to your configured model. You can also type a replacement
+yourself. **Apply to editor** updates your draft. Save when you are ready.
+
+Right-click selected source text for **Comment on selection** or **Revise selection**.
+In a PDF, right-click highlighted text to comment, propose wording, or find its
+source. Use the region tool to mark a figure or table with a rectangle. Open
+**Comments** without a selection to see saved comments and jump to a passage.
+**Propose wording** keeps a suggestion with the PDF. **Find source** uses the
+build’s SyncTeX file when available, or searches its recorded inputs for the
+selected text. For an imported PDF, you can choose a source file to search.
+Inspect the matching line before applying wording to an open draft or staging
+it in **Edits**.
+
 The panel beside the source has two views. **PDF** shows the build. **Builds**
 lists past builds and the chosen build's messages, with **Find between source and
 PDF**, **Compare with another build**, and **Record a page check**. The button
@@ -65,9 +80,10 @@ at the end of the top bar hides or shows this panel.
 **Documents** holds named papers, presentations, appendices, response letters,
 and other documents. Choose **Add document**, select a file, then enter a name
 and **Document type**. Use **Import LaTeX folder** in Project settings to add a
-source folder. PDF and Beamer slides use the same reader and editor as papers.
-PowerPoint files currently use the separate Slide Review workflow; export a
-PDF to keep a deck in Documents.
+source folder. Import a PowerPoint deck to read its extracted text. Use **Open
+externally** for the linked deck and **Capture and compare saved version**
+after saving it in PowerPoint. Add a PDF to inspect slide layouts. Typst
+files open as source text. Use the working file to edit the source.
 
 Choose a document from the grouped menu. **Browse documents** searches names,
 filters by type, and shows **Archived** documents. **Document details** changes
@@ -89,8 +105,9 @@ settings remain available with the main paper.
 
 Select a passage to **Ask**, **Add note**, **Create action item**, or
 **Propose revision**. Saved passages reopen the exact version they came from.
-**Compare with another** keeps one version open while you choose another.
-**Add document to conversation** adds the selected version as a source.
+**Compare** pins the open copy. Choose a second version or document above.
+Use **Swap** to reverse the panes or **Sync scrolling** to link their positions.
+**Add to conversation** adds the selected version as a source.
 
 ### Tables and figures
 

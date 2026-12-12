@@ -35,6 +35,16 @@ export async function prepareBatchDocuments(
       if (!plan.readiness.ready) {
         throw new BatchReadinessError(path, plan.readiness);
       }
+      // Each launch fingerprint includes its own paper path. Only the
+      // editable profile fingerprint is shared across the batch.
+      const first = documents[0]?.plan;
+      if (
+        first &&
+        first.profileConfigSnapshotId !== plan.profileConfigSnapshotId
+      )
+        throw new Error(
+          "Review settings changed during preparation. Preview the batch again.",
+        );
       documents.push({ path, plan });
     } catch (error) {
       if (error instanceof BatchReadinessError) throw error;

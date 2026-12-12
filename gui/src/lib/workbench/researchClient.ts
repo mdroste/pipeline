@@ -36,16 +36,22 @@ export const researchClient = {
       includeRejected,
     });
   },
-  importPaper(request: {
-    workspaceId: string;
-    paperId: string | null;
-    title: string;
-    role: "manuscript" | "appendix" | "other";
-    documentType?: import("../documentTypes").DocumentType;
-    path: string;
-    operationId: string;
-  }) {
-    return invoke<PaperWithRevision>("workbench_import_paper", { request });
+  importPaper(
+    request: {
+      workspaceId: string;
+      paperId: string | null;
+      title: string;
+      role: "manuscript" | "appendix" | "other";
+      documentType?: import("../documentTypes").DocumentType;
+      path: string;
+      operationId: string;
+    },
+    expectedRevision?: string,
+  ) {
+    return invoke<PaperWithRevision>("workbench_import_paper", {
+      request,
+      ...(expectedRevision && { expectedRevision }),
+    });
   },
   updateDocument(request: {
     workspaceId: string;

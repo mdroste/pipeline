@@ -127,6 +127,7 @@ export interface DocumentText {
   truncated: boolean;
 }
 export interface FileAdapter {
+  reviewScope?: WorkspaceFileScope;
   id: string;
   artifactSessionId?: string;
   read: (path: string) => Promise<FilePreview>;
@@ -167,7 +168,7 @@ export function pathUnder(root: string, path: string): string {
   const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(root);
   const separator = windows ? "\\" : "/";
   const base = root.replace(/[\\/]+$/, "");
-  if (!path) return base;
+  if (!path) return base && !/^[a-z]:$/i.test(base) ? base : root;
   return `${base}${separator}${windows ? path.replace(/\//g, "\\") : path}`;
 }
 export interface FileSearchMatch {
@@ -258,6 +259,7 @@ export function workspaceFileAdapter(scope: WorkspaceFileScope): FileAdapter {
   const mutate = (action: Parameters<typeof studioClient.mutate>[1]) =>
     studioClient.mutate(workspaceId, action).then(() => undefined);
   return {
+    reviewScope: scope,
     id: `workspace:${workspaceId}:${scope.revisionId ?? checkpointId ?? "working"}`,
     read: (path) =>
       invoke<FilePreview>("workbench_file_open", { request: request(path) }),

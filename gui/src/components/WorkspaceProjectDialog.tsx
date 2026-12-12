@@ -20,7 +20,7 @@ import {
 } from "../ui/classes";
 import ReportIssueLink from "./ReportIssueLink";
 import { appEvents } from "../lib/appEvents";
-import { findProjectRoots } from "../lib/projectRoots";
+import DiscoverOutputs from "./project-surface/DiscoverOutputs";
 
 const basename = (path: string) =>
   path
@@ -53,10 +53,7 @@ export default function WorkspaceProjectDialog({
     initialFolder ? basename(initialFolder) : "",
   );
   const [folder, setFolder] = useState<string | null>(initialFolder ?? null);
-  const scanned = useRef(false);
-  const [roots, setRoots] = useState<string[]>([]);
-  const [startFile, setStartFile] = useState("");
-  const [scanNotice, setScanNotice] = useState("");
+  const [discover, setDiscover] = useState(false);
   const [paper, setPaper] = useState<string | null>(null);
   const [documentType, setDocumentType] = useState<DocumentType>("paper");
   const [access, setAccess] = useState<AssistantAccess>("inspect");
@@ -72,8 +69,8 @@ export default function WorkspaceProjectDialog({
     () => {
       if (!busy) onClose();
     },
-    !embeddedDialogs,
-    !embeddedDialogs,
+    !embeddedDialogs && !discover,
+    !embeddedDialogs && !discover,
   );
 
   // Start from the global default; the choice made here is saved to the project.
@@ -149,36 +146,14 @@ export default function WorkspaceProjectDialog({
         });
         paperImported.current = true;
       }
-      let initial = startFile;
-      if (folder && !paper && !scanned.current && !embeddedDialogs) {
-        scanned.current = true;
-        try {
-          const candidates = await findProjectRoots(workspace.id);
-          if (candidates.length > 1) {
-            setRoots(candidates);
-            return;
-          }
-          initial = candidates[0] ?? "";
-        } catch {
-          setScanNotice(
-            "The folder could not be inspected. You can browse it in Files.",
-          );
-        }
-      }
-      if (initial) {
-        try {
-          sessionStorage.setItem(
-            `pipeline.openFile.${workspace.id}`,
-            JSON.stringify({ path: initial }),
-          );
-        } catch {
-          /* The folder remains available in Files. */
-        }
+      if (!embeddedDialogs) {
+        setDiscover(true);
+        return;
       }
       await onCreated(workspace);
     } catch (cause) {
       setError(
-        `${created.current ? "The project was created, but a later step failed. " : ""}${workbenchErrorMessage(cause)}`,
+        `${created.current ? `The project was created, but a later step failed. “${created.current.name}” is saved. ` : ""}${workbenchErrorMessage(cause)}`,
       );
     } finally {
       setBusy(false);
@@ -201,6 +176,28 @@ export default function WorkspaceProjectDialog({
     }
   };
 
+  if (discover && created.current) {
+    const workspace = created.current;
+    return (
+      <DiscoverOutputs
+        workspaceId={workspace.id}
+        connected
+        onDone={async (first) => {
+          if (first) {
+            try {
+              sessionStorage.setItem(
+                "pipeline.openFile." + workspace.id,
+                JSON.stringify({ path: first }),
+              );
+            } catch {
+              /* Files still opens normally. */
+            }
+          }
+          await onCreated(workspace);
+        }}
+      />
+    );
+  }
   return (
     <div
       ref={dialogRef}
@@ -283,84 +280,70 @@ export default function WorkspaceProjectDialog({
           disabled={busy || accessSaved.current}
           hint="Change this in Project settings, or override it for a conversation in Assistant settings."
         />
-        <div className="text-xs">
-          <span className="block">
-            Document <span className="text-ink-muted">(optional)</span>
-          </span>
-          <div className="mt-1 flex items-center gap-2">
-            <button
-              type="button"
-              className={secondary}
-              disabled={busy || paperImported.current}
-              onClick={() =>
-                void choosePaper().catch((cause) =>
-                  setError(workbenchErrorMessage(cause)),
-                )
-              }
-            >
-              Choose file…
-            </button>
-            <span
-              className="min-w-0 flex-1 truncate text-gray-600 dark:text-neutral-300"
-              title={paper ?? undefined}
-            >
-              {paper
-                ? basename(paper)
-                : "Choose a PDF, Word document, PowerPoint deck, LaTeX source, or text file. You can add more later."}
-            </span>
-            {paper && !paperImported.current && (
+        <details
+          open={embeddedDialogs || undefined}
+          className="text-ui-label border-t border-line pt-3"
+        >
+          <summary className="cursor-pointer">
+            {paper
+              ? `Document · ${basename(paper)}`
+              : "Add a document (optional)"}
+          </summary>
+          <div>
+            <div className="mt-1 flex items-center gap-2">
               <button
                 type="button"
-                className="text-ink-muted underline"
-                disabled={busy}
-                onClick={() => setPaper(null)}
+                className={secondary}
+                disabled={busy || paperImported.current}
+                onClick={() =>
+                  void choosePaper().catch((cause) =>
+                    setError(workbenchErrorMessage(cause)),
+                  )
+                }
               >
-                Clear
+                Choose file…
               </button>
-            )}
+              <span
+                className="min-w-0 flex-1 truncate text-gray-600 dark:text-neutral-300"
+                title={paper ?? undefined}
+              >
+                {paper
+                  ? basename(paper)
+                  : "Choose a PDF, Word document, PowerPoint deck, LaTeX or Typst source, or text file. You can add more later."}
+              </span>
+              {paper && !paperImported.current && (
+                <button
+                  type="button"
+                  className="text-ink-muted underline"
+                  disabled={busy}
+                  onClick={() => setPaper(null)}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-        {paper && (
-          <label className="block text-ui-label">
-            Document type
-            <select
-              aria-label="Document type"
-              className={`${field} mt-1`}
-              value={documentType}
-              disabled={busy || paperImported.current}
-              onChange={(e) => setDocumentType(e.target.value as DocumentType)}
-            >
-              {documentTypes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {!!roots.length && (
-          <label className="block text-ui-label">
-            Several documents found. Start with
-            <select
-              className={`${field} mt-1`}
-              aria-label="Starting document"
-              value={startFile}
-              onChange={(event) => setStartFile(event.target.value)}
-            >
-              <option value="">Browse the folder</option>
-              {roots.map((path) => (
-                <option key={path} value={path}>
-                  {path}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {scanNotice && (
-          <p role="status" className="text-xs">
-            {scanNotice}
-          </p>
-        )}
+          {paper && (
+            <label className="block text-ui-label">
+              Document type
+              <select
+                aria-label="Document type"
+                className={`${field} mt-1`}
+                value={documentType}
+                disabled={busy || paperImported.current}
+                onChange={(e) =>
+                  setDocumentType(e.target.value as DocumentType)
+                }
+              >
+                {documentTypes.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </details>
         {error && (
           <p role="alert" className="ui-notice ui-notice--error">
             {error}
@@ -392,11 +375,9 @@ export default function WorkspaceProjectDialog({
           >
             {busy
               ? "Creating…"
-              : roots.length && !error
-                ? "Open project"
-                : created.current
-                  ? "Try again"
-                  : "Create project"}
+              : created.current
+                ? "Try again"
+                : "Create project"}
           </button>
         </div>
       </form>

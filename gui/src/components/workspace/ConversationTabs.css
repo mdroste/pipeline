@@ -121,3 +121,25 @@
     animation: none;
   }
 }
+/* Keep the actual tab for keyboard commands, drag and Close. */
+@container (min-width:34rem) {
+  .workspace-chat-header-tabs:has([data-single="true"])
+    .workspace-conversation-header-space {
+    display: none;
+  }
+  .workspace-chat-header-tabs .workspace-conversation-tabs[data-single="true"] {
+    flex: 1 1 10rem;
+    min-width: 0;
+    border: 0;
+  }
+  .workspace-conversation-tabs[data-single="true"]
+    .file-tab[data-active="true"] {
+    border-color: transparent;
+    background: transparent;
+    max-width: 100%;
+  }
+  .workspace-conversation-tabs[data-single="true"] .file-tab-close {
+    visibility: visible;
+    opacity: 1;
+  }
+}

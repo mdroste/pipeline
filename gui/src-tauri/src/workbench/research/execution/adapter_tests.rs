@@ -27,7 +27,7 @@ fn rejects(adapter: &str, values: &[&str], outputs: &[&str], windows: bool) -> S
 #[test]
 fn unknown_adapters_are_rejected_with_the_full_list() {
     let message = rejects("matlab", &["matlab", "-batch", "run"], &[], false);
-    assert!(message.contains("notebook, or quarto"), "{message}");
+    assert!(message.contains("notebook, quarto, or typst"), "{message}");
 }
 
 #[test]
@@ -950,4 +950,19 @@ fn migration_16_keeps_profiles_and_accepts_structured_adapters() {
         })
         .unwrap();
     assert_eq!(violations, 0);
+}
+
+#[test]
+fn typst_builds_a_declared_pdf_from_a_project_source() {
+    let command = argv(&["typst", "compile", "talks/my talk.typ", "talks/my talk.pdf"]);
+    let shape = parse_adapter("typst", &command, false).unwrap();
+    assert_eq!(shape.script.as_deref(), Some("talks/my talk.typ"));
+    assert!(validate_adapter_argv("typst", &command, &[], false).is_err());
+    assert!(validate_adapter_argv("typst", &command, &argv(&["talks/my talk.pdf"]), false).is_ok());
+    assert!(parse_adapter(
+        "typst",
+        &argv(&["typst", "compile", "../secret.typ", "a.pdf"]),
+        false
+    )
+    .is_err());
 }

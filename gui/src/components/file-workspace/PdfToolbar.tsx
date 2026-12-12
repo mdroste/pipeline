@@ -10,6 +10,7 @@ import { Icon } from "../../ui/icons";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../../ui/Menu";
 
 interface Props {
+  review?: import("react").ReactNode;
   loaded: boolean;
   page: number;
   count?: number;
@@ -121,6 +122,7 @@ export default function PdfToolbar(props: Props) {
         </IconButton>
       </div>
       <div className="pdf-control-group pdf-toolbar-actions">
+        {props.review}
         <IconButton
           ref={props.findButton}
           label="Find text"

@@ -78,7 +78,7 @@ export function useManuscriptBuilds({
   // Only a LaTeX run can add a build record; other runs and refreshes of the
   // project do not read the records again.
   const latexRuns = data.executions
-    .filter((e) => e.adapter === "latex")
+    .filter((e) => ["latex", "quarto", "typst"].includes(e.adapter))
     .map((e) => `${e.id}:${e.outcome}`)
     .join("|");
   useEffect(() => {
@@ -116,9 +116,16 @@ export function useManuscriptBuilds({
   const chosen = configs.find((r) => r.id === configId);
   const finished = data.executions.filter(
     (e) =>
-      e.adapter === "latex" &&
       !["queued", "running"].includes(e.outcome) &&
-      (!documentId || configs.some((c) => c.body.profile.id === e.profileId)),
+      ((!documentId &&
+        e.adapter === "latex" &&
+        !builds.some(
+          (r) =>
+            r.body.recordType === "configuration" &&
+            r.body.config.documentId &&
+            r.body.profile.id === e.profileId,
+        )) ||
+        configs.some((c) => c.body.profile.id === e.profileId)),
   );
   const latestBuild = receipts.some((r) => r.id === `build_${finished[0]?.id}`)
     ? `build_${finished[0].id}`

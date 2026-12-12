@@ -95,6 +95,7 @@ export default function BatchPanel({
       live = false;
     };
   }, []);
+  const queueActive = useRef(false);
   const [queuing, setQueuing] = useState(false);
   const [invalidSlot, setInvalidSlot] = useState<string | null>(null);
   const [designOpen, setDesignOpen] = useState(false);
@@ -404,7 +405,8 @@ export default function BatchPanel({
   }, [extraInputs, inputSlots, prepareCurrentSetup, staged, variableValues]);
 
   const queue = async () => {
-    if (!preview || queuing) return;
+    if (!preview || queueActive.current) return;
+    queueActive.current = true;
     setQueuing(true);
     setError(null);
     try {
@@ -419,8 +421,10 @@ export default function BatchPanel({
       setPreview(null);
       setStaged([]);
     } catch (cause) {
+      setPreview(null);
       setError(String(cause));
     } finally {
+      queueActive.current = false;
       setQueuing(false);
     }
   };
@@ -474,7 +478,7 @@ export default function BatchPanel({
       <div className="batch-setup flex-1 overflow-auto p-4 space-y-4">
         {!running && (
           <section
-            className="rounded-lg border border-line p-3"
+            className="border-b border-line pb-4"
             aria-label="Batch review design"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -549,7 +553,10 @@ export default function BatchPanel({
         {acceptsBatchInput &&
           (variables.length > 0 || inputSlots.length > 0) &&
           !running && (
-            <div className="border border-gray-200 dark:border-gray-800 rounded-lg p-3 space-y-2">
+            <fieldset
+              disabled={preparingStart}
+              className="min-w-0 border-b border-line pb-4 space-y-3"
+            >
               <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
                 Shared report options
               </h3>
@@ -638,7 +645,7 @@ export default function BatchPanel({
                         ? `batch-input-error-${slot.key}`
                         : undefined
                     }
-                    className="px-2.5 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300"
+                    className="ui-button ui-button--sm"
                   >
                     Choose…
                   </button>
@@ -667,25 +674,16 @@ export default function BatchPanel({
                   </div>
                 </div>
               ))}
-            </div>
+            </fieldset>
           )}
-
         {/* Staging area (before start) */}
         {acceptsBatchInput && !profileLoading && !running && (
-          <div>
+          <fieldset disabled={preparingStart} className="min-w-0">
             <div className="flex items-center gap-2 mb-2">
-              <button
-                type="button"
-                onClick={addFiles}
-                className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-              >
+              <button type="button" onClick={addFiles} className="ui-button">
                 Add files…
               </button>
-              <button
-                type="button"
-                onClick={addFolder}
-                className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-              >
+              <button type="button" onClick={addFolder} className="ui-button">
                 Add folder…
               </button>
             </div>
@@ -694,11 +692,26 @@ export default function BatchPanel({
                 {staged.map((p) => (
                   <div
                     key={p}
-                    className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 px-2 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-800"
+                    className="flex items-center gap-2 text-ui-label text-ink py-2 border-b border-line hover:bg-sunken"
                   >
                     <span className="flex-1 truncate" title={p}>
                       {p.split(/[\\/]/).pop()}
                     </span>
+                    {invalidSlot && !extraInputs[invalidSlot] && (
+                      <button
+                        type="button"
+                        className="text-danger underline"
+                        onClick={() =>
+                          document
+                            .getElementById("batch-input-" + invalidSlot)
+                            ?.focus()
+                        }
+                      >
+                        Choose{" "}
+                        {inputSlots.find((slot) => slot.key === invalidSlot)
+                          ?.label || invalidSlot}
+                      </button>
+                    )}
                     <IconButton
                       type="button"
                       onClick={() => removeStaged(p)}
@@ -715,9 +728,8 @@ export default function BatchPanel({
                 documents to queue.
               </p>
             )}
-          </div>
+          </fieldset>
         )}
-
         {/* Running / finished job list */}
         {jobs.length > 0 && (
           <div>
@@ -761,7 +773,7 @@ export default function BatchPanel({
               {jobs.map((j, i) => (
                 <div
                   key={i}
-                  className="flex flex-wrap items-center gap-3 text-sm px-3 py-2 border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900"
+                  className="flex flex-wrap items-center gap-3 text-ui-label py-3 border-b border-line"
                 >
                   <span
                     className="flex-1 truncate text-gray-800 dark:text-gray-200"
@@ -848,6 +860,7 @@ export default function BatchPanel({
           error={error}
           plan={preview.documents[0].plan}
           batchDocuments={preview.documents}
+          extraInputs={preview.extraInputs}
           config={configForRunPreview(
             preview.config,
             preview.documents[0].plan.parallelAgents ?? [],
@@ -862,17 +875,13 @@ export default function BatchPanel({
           }}
           onRun={() => void queue()}
           details={
-            (Object.keys(preview.variables).length > 0 ||
-              Object.keys(preview.extraInputs).length > 0) && (
+            Object.keys(preview.variables).length > 0 && (
               <details className="mt-4">
                 <summary className="cursor-pointer text-ui-label">
                   Shared review options
                 </summary>
                 <dl className="text-ui-label">
-                  {Object.entries({
-                    ...preview.variables,
-                    ...preview.extraInputs,
-                  }).map(([key, value]) => (
+                  {Object.entries(preview.variables).map(([key, value]) => (
                     <div key={key}>
                       <dt>
                         {variables.find((v) => v.key === key)?.label ||

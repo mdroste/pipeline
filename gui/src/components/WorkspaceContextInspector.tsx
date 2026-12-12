@@ -25,6 +25,7 @@ export default function WorkspaceContextInspector({
   const [harness, setHarness] = useState<EffectiveHarness | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    setError(null);
     if (!sessionId) return;
     let stale = false;
     setHarness(null);
@@ -46,7 +47,7 @@ export default function WorkspaceContextInspector({
   return (
     <section
       className="workspace-simple-inspector"
-      aria-label="Conversation context"
+      aria-label="What the assistant sees"
     >
       {!hideHeader && (
         <div className="workspace-inspector-heading">
@@ -56,6 +57,7 @@ export default function WorkspaceContextInspector({
           </IconButton>
         </div>
       )}
+      {hideHeader && <h2 className="font-semibold">What the assistant sees</h2>}
       <p>{workspaceName ?? "Unfiled conversation"}</p>
       {!sessionId ? (
         <p className="text-ui-meta text-ink-muted">
@@ -70,6 +72,9 @@ export default function WorkspaceContextInspector({
         <Spinner inline label="Assembling context…" />
       ) : (
         <div className="space-y-3 overflow-y-auto text-xs">
+          {!harness.moduleAvailability && (
+            <p className="text-ink-muted">Tool availability unknown.</p>
+          )}
           {enabled.length > 0 && (
             <div>
               <h3 className="font-semibold">Enabled tools</h3>
@@ -93,13 +98,15 @@ export default function WorkspaceContextInspector({
               </ul>
             </div>
           )}
-          <div>
+          <div className="border-t border-line pt-3">
             <h3 className="font-semibold">
               Assembled context
               {harness.contextTruncated ? " (truncated to budget)" : ""}
             </h3>
-            {harness.contextPreview ? (
-              <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-ui-sm border border-line bg-sunken p-2 font-mono text-ui-meta leading-relaxed text-ink">
+            {harness.contextPreview == null ? (
+              <p>Context preview unavailable.</p>
+            ) : harness.contextPreview ? (
+              <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap py-2 font-mono text-ui-meta leading-relaxed text-ink">
                 {harness.contextPreview}
               </pre>
             ) : (

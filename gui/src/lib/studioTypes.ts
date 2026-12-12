@@ -95,6 +95,7 @@ export interface BuildRecord {
   localAuthorizationRequired: boolean;
 }
 export interface BuildReceipt {
+  sourceScope?: { directory: string; checkpointId: string | null } | null;
   documentId?: string | null;
   recordType: "receipt";
   executionId: string;

@@ -442,6 +442,9 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                 }
             }
             "workbench_research_run" => {
+                if !crate::workbench::project::agent_locks::list(store, &workspace_id)?.is_empty() {
+                    return Err(WorkbenchError::invalid("This project has locked files. Only the researcher can launch a host execution profile."));
+                }
                 let profile_id = required_argument(&arguments, "profileId")?.to_string();
                 let profile = execution::get_execution_profile(store, &profile_id)?;
                 if profile.workspace_id != workspace_id

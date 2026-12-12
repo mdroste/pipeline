@@ -145,7 +145,7 @@ pub(crate) async fn submit_turn(
         let session_id = request.session_id.clone();
         let mut second = request.second.take();
         let (second_submission, second_text) = (request.client_submission_id.clone(), request.text.clone());
-        let (binding, runtime_root, prepared, runtime, second) = run_store(move |store| {
+        let (binding, runtime_root, prepared, runtime, second, locked) = run_store(move |store| {
             if store.session_snapshot(&session_id)?.session.workspace_id.as_deref().is_some_and(crate::workbench::research::jobs::workspace_active) {return Err(WorkbenchError::conflict("This project has a local job holding its write resources. Finish or stop it before starting a research turn."));}
             // The second model reads the folder the conversation already works
             // in. It never prepares a working copy of its own.
@@ -159,6 +159,10 @@ pub(crate) async fn submit_turn(
                 crate::workbench::research::prepare_turn_as(&store, &session_id, seen)?,
                 match seen { Some(seen) => seen.clone(), None => store.session_snapshot(&session_id)?.session.overrides },
                 second,
+                match store.session_snapshot(&session_id)?.session.workspace_id {
+                    Some(ws)=>!crate::workbench::project::agent_locks::list(&store,&ws)?.is_empty(),
+                    None=>false,
+                },
             ))
         })
         .await?;
@@ -177,7 +181,7 @@ pub(crate) async fn submit_turn(
                 WorkbenchError::invalid("Workspace execution requires the desktop runtime")
             })
         };
-        let approval_mode = (!automated).then(|| Mode::parse(&runtime["approvalMode"])).flatten();
+        let approval_mode = if locked {Some(Mode::Sandbox)} else {(!automated).then(|| Mode::parse(&runtime["approvalMode"])).flatten()};
         if let Some(provider) = crate::workbench::api::selected(&runtime)? {
             return crate::workbench::api::submit(desktop(app)?, request, binding, prepared, automated, provider, control).await;
         }

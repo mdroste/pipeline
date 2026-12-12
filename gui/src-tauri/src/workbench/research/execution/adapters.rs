@@ -11,8 +11,8 @@ use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 
 /// Adapters accepted when a profile is saved. `command` keeps its original,
 /// unconstrained behavior for compatibility.
-pub(super) const ADAPTERS: [&str; 8] = [
-    "command", "latex", "stata", "r", "python", "julia", "notebook", "quarto",
+pub(super) const ADAPTERS: [&str; 9] = [
+    "command", "latex", "stata", "r", "python", "julia", "notebook", "quarto", "typst",
 ];
 
 const ARGUMENT_OPERATORS: [char; 9] = [';', '&', '|', '`', '$', '<', '>', '\n', '\r'];
@@ -45,7 +45,7 @@ pub(super) fn check_adapter_name(adapter: &str) -> WorkbenchResult<()> {
         Ok(())
     } else {
         Err(WorkbenchError::invalid(
-            "Execution adapter must be command, latex, stata, r, python, julia, notebook, or quarto",
+            "Execution adapter must be command, latex, stata, r, python, julia, notebook, quarto, or typst",
         ))
     }
 }
@@ -151,7 +151,7 @@ pub(super) fn validate_adapter_argv(
             .any(|output| same_relative(output, required, windows))
         {
             return Err(WorkbenchError::invalid(format!(
-                "Add {required} to the expected outputs; it is the executed copy of the notebook."
+                "Add {required} to the expected outputs for this document."
             )));
         }
     }
@@ -176,6 +176,7 @@ pub(super) fn launch_script(adapter: &str, argv: &[String], windows: bool) -> Op
 pub(super) fn launch_file_extensions(adapter: &str) -> &'static [&'static str] {
     match adapter {
         "notebook" => &["ipynb"],
+        "typst" => &["typ"],
         "quarto" => &["qmd", "rmd", "ipynb"],
         _ => &[],
     }
@@ -236,6 +237,24 @@ pub(super) fn parse_adapter(
         "python" => parse_script(argv, windows, &PYTHON_SCRIPT),
         "julia" => parse_script(argv, windows, &JULIA_SCRIPT),
         "notebook" => parse_notebook(argv, windows),
+        "typst" => {
+            reject_operators(argv)?;
+            if argv.len() != 4
+                || program_stem(&argv[0], windows) != "typst"
+                || argv[1] != "compile"
+                || argv[2].starts_with('-')
+                || argv[3].starts_with('-')
+            {
+                return Err("Use typst compile <source>.typ <output>.pdf".into());
+            }
+            project_file("Typst", &argv[2], &["typ"], windows)?;
+            project_file("Typst", &argv[3], &["pdf"], windows)?;
+            Ok(AdapterShape {
+                script: Some(argv[2].clone()),
+                required_output: Some(argv[3].clone()),
+                ..Default::default()
+            })
+        }
         "quarto" => parse_quarto(argv, windows),
         _ => Ok(AdapterShape::default()),
     }

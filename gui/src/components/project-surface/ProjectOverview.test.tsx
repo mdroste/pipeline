@@ -466,7 +466,8 @@ it("keeps document rows beyond the preview reachable, including the full library
   const handlers = mount(data);
   await folderRead();
   expect(screen.getByText("Document 3")).toBeVisible();
-  expect(screen.queryByText("Document 4")).toBeNull();
+  expect(screen.getByText("Document 4")).toBeVisible();
+  expect(screen.queryByText("Document 5")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "All documents →" }));
   expect(handlers.setTab).toHaveBeenCalledWith("documents");
 });

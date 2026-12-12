@@ -32,7 +32,6 @@
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--ui-page-line);
-  border-radius: var(--ui-radius-sm);
 }
 .project-picker-row:hover,
 .project-picker-row:focus-within {
@@ -44,19 +43,17 @@
   gap: 1rem;
   flex: 1;
   min-width: 0;
-  min-height: 5rem;
-  padding: 1rem 0.75rem;
+  min-height: 4rem;
+  padding: 0.75rem 0;
   text-align: left;
-  border-radius: var(--ui-radius-sm);
 }
 .project-picker-folder {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2rem;
+  height: 2rem;
   flex-shrink: 0;
-  border: 1px solid var(--ui-page-line);
-  border-radius: var(--ui-radius-sm);
+
   color: var(--ui-page-muted);
 }
 .project-picker-info {
@@ -93,7 +90,6 @@
 .project-picker-pin {
   padding: 0.625rem;
   margin-right: 0.25rem;
-  border-radius: var(--ui-radius-sm);
   min-width: 3.125rem;
 }
 .project-picker-pin:hover,
@@ -107,7 +103,7 @@
   margin: 0 auto 1rem;
 }
 .project-picker-chats {
-  margin-top: 2.5rem;
+  margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--ui-page-line);
 }

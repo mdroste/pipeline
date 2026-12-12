@@ -110,16 +110,20 @@ pub(crate) async fn call(
         .ok_or_else(|| WorkbenchError::invalid("Provide a command through 32 KiB"))?
         .to_owned();
     let session = session.to_owned();
-    let cwd = super::runtime::run_store(move |store| store.runtime_root(&session)).await?;
-    run(
-        &cwd,
-        access.shell_write,
-        &access.command_domains,
-        network,
-        &command,
-    )
-    .await
-    .map_err(WorkbenchError::invalid)
+    let allow_writes = access.shell_write;
+    let (cwd, writable, _write_lease) = super::runtime::run_store(move |store| {
+        let cwd = store.runtime_root(&session)?;
+        let ws = store.session_snapshot(&session)?.session.workspace_id;
+        let (writable, lease) = match ws.filter(|_| allow_writes) {
+            Some(ws) => super::project::agent_locks::shell_access(&store, &ws)?,
+            None => (allow_writes, None),
+        };
+        Ok((cwd, writable, lease))
+    })
+    .await?;
+    run(&cwd, writable, &access.command_domains, network, &command)
+        .await
+        .map_err(WorkbenchError::invalid)
 }
 
 async fn run(

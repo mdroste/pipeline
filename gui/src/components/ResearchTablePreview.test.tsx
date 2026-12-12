@@ -31,3 +31,16 @@ it("shows the source text when the table cannot be parsed", () => {
   expect(screen.getByText(/Malformed quoted field/)).toBeVisible();
   expect(screen.getByText(/5" sample/)).toBeVisible();
 });
+it("keeps the first record and labels a clipped table without changing its numbers", () => {
+  render(
+    <ResearchTablePreview
+      path="trade.csv"
+      text={Array(201).fill("goods,-1.20").join("\n")}
+    />,
+  );
+  expect(screen.getByText("trade.csv")).toBeVisible();
+  expect(screen.getByText(/Rows 1–200.*limited/)).toBeVisible();
+  expect(screen.getAllByRole("columnheader")).toHaveLength(2);
+  expect(screen.getAllByText("-1.20")).toHaveLength(200);
+  expect(screen.getAllByText("-1.20")[0]).toHaveClass("tabular-nums");
+});

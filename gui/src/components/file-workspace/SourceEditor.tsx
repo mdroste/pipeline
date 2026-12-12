@@ -1,3 +1,6 @@
+import { useSourceSelectionMenu } from "./SourceSelectionMenu";
+import type { PassageRequest } from "./PassageReview";
+import type { SourceAnchor } from "../../lib/passageReview";
 import { useAppPreferences } from "../../lib/appPreferences";
 import {
   forwardRef,
@@ -111,9 +114,12 @@ export interface SourceEditorHandle {
  * action that should focus the editor uses the handle's goToLine instead.
  */
 export interface SourceLineRequest {
+  start?: number;
+  end?: number;
   line?: number;
 }
 interface Props {
+  onReviewSelection?: (request: PassageRequest<SourceAnchor>) => void;
   value: string;
   path: string;
   onChange?: (text: string) => void;
@@ -137,6 +143,11 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
     const { value, path, readOnly = false, label = "Source editor" } = props;
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
+    const selectionMenu = useSourceSelectionMenu(
+      view,
+      readOnly,
+      props.onReviewSelection,
+    );
     const current = useRef(props);
     current.current = props;
     const [language, setLanguage] = useState(() => fileLanguage(path));
@@ -407,12 +418,32 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       });
     }, [language, configuration, path]);
     useEffect(() => {
+      const req = props.reveal,
+        v = view.current;
+      if (v && req?.start !== undefined && req.end !== undefined) {
+        const serialized = v.state.sliceDoc();
+        const offset = (n: number) =>
+          serialized.slice(0, n).split(v.state.lineBreak).join("\n").length;
+        const from = offset(req.start),
+          to = offset(req.end);
+        v.dispatch({
+          selection: { anchor: from, head: to },
+          effects: EditorView.scrollIntoView(from, { y: "center" }),
+        });
+        return;
+      }
       if (props.reveal?.line) goToLine(props.reveal.line, { focus: false });
     }, [props.reveal]);
     return (
       <div className="file-source-editor">
         {languageError && <p role="status">{languageError}</p>}
-        <div className="file-editor-host" ref={host} />
+        <div
+          className="file-editor-host"
+          ref={host}
+          onContextMenu={selectionMenu.onContextMenu}
+          onKeyDownCapture={selectionMenu.onKeyDownCapture}
+        />
+        {selectionMenu.menu}
         <div className="file-statusbar">
           <label>
             <input

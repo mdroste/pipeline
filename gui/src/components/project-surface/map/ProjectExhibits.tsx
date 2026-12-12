@@ -23,6 +23,8 @@ import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { Icon } from "../../../ui/icons";
 import IconButton from "../../../ui/IconButton";
 import SegmentedControl from "../../../ui/SegmentedControl";
+import ExhibitUses from "./ExhibitUses";
+import ExhibitPlacement from "./ExhibitPlacement";
 import EarlierCompare from "./EarlierCompare";
 import ExhibitGlyph, { ExhibitStateBadge } from "./ExhibitGlyph";
 import { CheckMark } from "./OverviewChecks";
@@ -43,6 +45,9 @@ const STEP_ICON = {
 
 interface Props {
   workspaceId: string;
+  sourcePaths?: string[];
+  outputRoots?: string[];
+  onReviewCopy?: (id: string) => void;
   root: string | null;
   /** Changes when the project's files or records change. */
   stamp: unknown;
@@ -59,6 +64,9 @@ interface Props {
 /** Every table and figure in the paper, the file it shows and what writes it. */
 export default function ProjectExhibits({
   workspaceId,
+  sourcePaths = [],
+  outputRoots = [],
+  onReviewCopy,
   root,
   stamp,
   active,
@@ -69,11 +77,14 @@ export default function ProjectExhibits({
   onAttachFolder,
   reportError,
 }: Props) {
+  const [output, setOutput] = useState("");
+  const [placement, setPlacement] = useState<string | null>(null);
   const { map, loading, error, reload } = useProjectMap({
     workspaceId,
     root,
     enabled: active,
     stamp,
+    output: output || undefined,
   });
   const [filter, setFilter] = useState<Filter>("all");
   const [order, setOrder] = useState<Order>("paper");
@@ -126,6 +137,38 @@ export default function ProjectExhibits({
   }, [order, shown, map]);
   const chosen = exhibits.find((exhibit) => exhibit.id === selected) ?? null;
 
+  const discovered = [
+    ...new Set([
+      ...(map?.roles.slides ?? []),
+      ...(map?.paper?.others ?? []),
+      ...(map?.paper ? [map.paper.root] : []),
+      ...outputRoots.filter((p) => /\.(tex|ltx|qmd|rmd|docx)$/i.test(p)),
+      ...(output ? [output] : []),
+    ]),
+  ].sort();
+  const switcher =
+    discovered.length > 1 || output ? (
+      <label className="flex items-center gap-2 text-ui-label">
+        Output
+        <select
+          className="ui-input max-w-72"
+          value={output}
+          onChange={(e) => {
+            setOutput(e.target.value);
+            setSelected(null);
+            setPlacement(null);
+            setFilter("all");
+          }}
+        >
+          <option value="">Project default</option>
+          {discovered.map((path) => (
+            <option key={path} value={path}>
+              {path}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null;
   if (!root)
     return (
       <Empty>
@@ -140,6 +183,7 @@ export default function ProjectExhibits({
   if (!map)
     return (
       <Empty>
+        {switcher}
         <p role="status">
           {error ?? (loading ? "Reading the folder…" : "Nothing read yet.")}
         </p>
@@ -153,6 +197,7 @@ export default function ProjectExhibits({
   if (!map.paper || !exhibits.length)
     return (
       <Empty>
+        {switcher}
         <p>
           {map.paper
             ? `${map.paper.root} has no tables or figures.`
@@ -168,6 +213,7 @@ export default function ProjectExhibits({
       <div className="exhibits-page" data-detail={chosen ? "" : undefined}>
         <div className="exhibits-main">
           <div className="exhibits-toolbar">
+            {switcher}
             <div>
               <SegmentedControl<View>
                 label="View"
@@ -251,6 +297,7 @@ export default function ProjectExhibits({
           </div>
           {view === "flow" ? (
             <ProjectFlow
+              initialExhibit={selected}
               map={map}
               onOpenFile={onOpenFile}
               onShowExhibit={(id) => {
@@ -298,28 +345,63 @@ export default function ProjectExhibits({
                 ))}
               </table>
               <p className="exhibits-note">{coverageSentence(map)}</p>
+              {!map.coverage.complete && map.coverage.notes.length > 0 && (
+                <details className="exhibits-note">
+                  <summary>Map coverage</summary>
+                  {map.coverage.notes.map((note) => (
+                    <p key={note}>{note}</p>
+                  ))}
+                </details>
+              )}
             </>
           )}
         </div>
         {chosen && view === "list" && (
           <ExhibitInspector
             workspaceId={workspaceId}
+            key={output + chosen.id}
+            roots={discovered}
+            onPlace={onReviewCopy ? setPlacement : undefined}
             exhibit={chosen}
             map={map}
             onClose={() => setSelected(null)}
             onOpenFile={onOpenFile}
             onAsk={onAsk}
-            onDismiss={(key, dismissed) =>
-              void projectMapClient
-                .dismiss(workspaceId, key, dismissed)
-                .then(reload)
-                .catch((cause: unknown) =>
-                  reportError(workbenchErrorMessage(cause)),
-                )
+            onDismiss={
+              output
+                ? undefined
+                : (key, dismissed) =>
+                    void projectMapClient
+                      .dismiss(workspaceId, key, dismissed)
+                      .then(reload)
+                      .catch((cause: unknown) =>
+                        reportError(workbenchErrorMessage(cause)),
+                      )
             }
           />
         )}
       </div>
+      {placement && onReviewCopy && (
+        <ExhibitPlacement
+          workspaceId={workspaceId}
+          asset={placement}
+          paths={[...new Set([...discovered, ...outputRoots])]}
+          assets={[
+            ...new Set([
+              ...sourcePaths,
+              ...map.unusedOutputs,
+              ...map.exhibits.flatMap((e) =>
+                e.files.filter((f) => f.exists).map((f) => f.path),
+              ),
+            ]),
+          ]}
+          onClose={() => setPlacement(null)}
+          onReview={(id) => {
+            setPlacement(null);
+            onReviewCopy(id);
+          }}
+        />
+      )}
       <RerunPlanDialog
         workspaceId={workspaceId}
         map={map}
@@ -402,6 +484,8 @@ function ExhibitRow({
 
 function ExhibitInspector({
   workspaceId,
+  onPlace,
+  roots,
   exhibit,
   map,
   onClose,
@@ -412,10 +496,12 @@ function ExhibitInspector({
   workspaceId: string;
   exhibit: MapExhibit;
   map: ProjectMap;
+  roots: string[];
+  onPlace?: (path: string) => void;
   onClose: () => void;
   onOpenFile: (location: FileLocation) => void;
   onAsk: (prompt: string) => void;
-  onDismiss: (key: string, dismissed: boolean) => void;
+  onDismiss?: (key: string, dismissed: boolean) => void;
 }) {
   const now = Date.now();
   const producer = producerOf(exhibit);
@@ -469,6 +555,27 @@ function ExhibitInspector({
           ))}
         </ol>
       </section>
+      {file?.exists && (
+        <section>
+          <h3>Used in</h3>
+          <ExhibitUses
+            workspaceId={workspaceId}
+            asset={file.path}
+            exhibit={exhibit}
+            map={map}
+            roots={roots}
+            onOpen={onOpenFile}
+          />
+          {onPlace && /\.(png|jpe?g|pdf|svg|tex)$/i.test(file.path) && (
+            <button
+              className="ui-button mt-2"
+              onClick={() => onPlace(file.path)}
+            >
+              Use in outputs…
+            </button>
+          )}
+        </section>
+      )}
       {numbers.length > 0 && (
         <section>
           <h3>Numbers the text takes from it</h3>
@@ -490,7 +597,7 @@ function ExhibitInspector({
                     {note.path.split("/").at(-1)}:{note.line}
                   </button>
                 </span>
-                {note.status === "changed" && (
+                {note.status === "changed" && onDismiss && (
                   <button
                     type="button"
                     className="project-home-link"

@@ -124,13 +124,15 @@ describe("NavRail", () => {
     await user.click(screen.getByRole("button", { name: "Projects" }));
     expect(props.onNavigate).toHaveBeenCalledWith("project-index");
     const reviewsToggle = screen.getByRole("button", {
-      name: "Reviews",
+      name: "Expand Reviews",
       expanded: false,
     });
     await user.click(reviewsToggle);
     expect(reviewsToggle).toHaveAttribute("aria-expanded", "true");
     expect(props.onNavigate).toHaveBeenCalledOnce();
 
+    await user.click(screen.getByRole("button", { name: "Reviews" }));
+    expect(props.onNavigate).toHaveBeenLastCalledWith("history");
     const reviews = within(screen.getByRole("group", { name: "Reviews" }));
     await user.click(reviews.getByRole("button", { name: "Designer" }));
     expect(props.onNavigate).toHaveBeenCalledWith("pipeline");
@@ -149,13 +151,15 @@ describe("NavRail", () => {
     const props = renderRail({ onNewAutomation, onOpenAutomationView });
 
     const toggle = screen.getByRole("button", {
-      name: "Automations",
+      name: "Expand Automations",
       expanded: false,
     });
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(props.onNavigate).not.toHaveBeenCalled();
 
+    await user.click(screen.getByRole("button", { name: "Automations" }));
+    expect(onOpenAutomationView).toHaveBeenCalledWith("active");
     const automations = within(
       screen.getByRole("group", { name: "Automations" }),
     );
@@ -210,7 +214,7 @@ describe("NavRail", () => {
     rerender(<NavRail {...railProps({ activePage: "home" })} />);
     expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
 
-    const reviews = screen.getByRole("button", { name: "Reviews" });
+    const reviews = screen.getByRole("button", { name: "Expand Reviews" });
     await user.click(reviews);
     rerender(<NavRail {...railProps({ activePage: "tasks" })} />);
     expect(screen.getByRole("button", { name: "Designer" })).toBeVisible();
@@ -328,7 +332,7 @@ describe("NavRail", () => {
     });
 
     const activity = screen.getByRole("button", { name: /^All activity/ });
-    expect(activity).toHaveTextContent("1 running · 1 for you");
+    expect(activity).toHaveTextContent("3 updates");
     await user.click(activity);
     expect(screen.getByRole("status")).toHaveTextContent(
       "1 of 1 running · 1 queued",
@@ -445,7 +449,7 @@ describe("NavRail", () => {
 
     await user.click(screen.getByRole("button", { name: "Reviews" }));
     const flyout = within(screen.getByRole("dialog", { name: "Reviews" }));
-    expect(flyout.queryByRole("button", { name: "Open" })).toBeNull();
+    expect(flyout.getByRole("button", { name: "Open" })).toBeVisible();
     expect(props.onNavigate).toHaveBeenCalledOnce();
     await user.click(flyout.getByRole("button", { name: "History" }));
     expect(props.onNavigate).toHaveBeenCalledWith("history");

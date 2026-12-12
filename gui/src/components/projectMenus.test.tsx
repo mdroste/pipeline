@@ -303,7 +303,7 @@ it("shows the More menu's items when a document or the picker is right-clicked",
   });
   fireEvent.click(screen.getByRole("button", { name: "More" }));
   const more = items();
-  expect(more).toEqual(["Copy name", "Document details…", "Archive document"]);
+  expect(more).toEqual(["Document details…", "Copy name", "Archive document"]);
   close();
   fireEvent.contextMenu(picker);
   expect(items()).toEqual(more);

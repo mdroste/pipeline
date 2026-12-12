@@ -1,3 +1,4 @@
+import CommandReview, { rememberApproval } from "../../CommandReview";
 // Bring N up to date: the scripts that would bring the tables and figures that
 // are behind up to date, in order, each with the exact command it runs. Nothing
 // runs until the researcher reviews the plan and presses Run; commands not
@@ -101,6 +102,7 @@ export default function RerunPlanDialog({
                   .previewExecution(profile.id)
                   .catch(() => null)
               : null;
+            if (preview) rememberApproval(preview);
             return { ...step, profile, preview, state: "waiting" as const };
           }),
         );
@@ -151,9 +153,11 @@ export default function RerunPlanDialog({
       }
       try {
         if (!step.preview!.authorized)
-          await projectClient.authorizeExecution(
-            step.profile!.id,
-            step.preview!.fingerprint,
+          rememberApproval(
+            await projectClient.authorizeExecution(
+              step.profile!.id,
+              step.preview!.fingerprint,
+            ),
           );
         const started = await executionClient.runExecution({
           profileId: step.profile!.id,
@@ -235,7 +239,11 @@ export default function RerunPlanDialog({
                   </small>
                 </div>
                 {step.preview ? (
-                  <code>{step.preview.command.join(" ")}</code>
+                  <CommandReview
+                    target={`Rerun · ${step.profile?.name || step.script}`}
+                    preview={step.preview}
+                    timeout={step.profile?.timeoutSeconds}
+                  />
                 ) : (
                   <p className="rerun-warning">
                     {step.profile

@@ -16,6 +16,7 @@ export interface ProjectFileDrag {
 
 export interface AppEventMap {
   "open-search": { kind?: string };
+  "agent-locks-changed": { workspaceId: string; paths: string[] };
   "projects-changed": Record<string, never>;
   "project-notes-changed": { workspaceId: string };
   "project-pins-changed": Record<string, never>;

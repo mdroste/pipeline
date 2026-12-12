@@ -10,6 +10,10 @@ export interface AppNotice {
   title: string;
   body: string;
   discoveryId?: string;
+  action?: { label: string; route: import("./router").AppRoute };
+  desktopBody?: string;
+  /** True when the event identifies a particular occurrence, not just a recurring source. */
+  uniqueEvent?: boolean;
   /** False when the app already shows this notice itself. */
   toast?: boolean;
 }
@@ -29,10 +33,22 @@ export function notificationsAllowed(
 }
 
 export function workspaceNotice(event: WorkbenchEvent): AppNotice | null {
-  const id = `${event.epoch}:${event.threadId ?? ""}:${event.turnId ?? ""}`;
+  const action: AppNotice["action"] = event.sessionId
+    ? {
+        label: "Open conversation",
+        route: {
+          page: "workspace",
+          surface: "chat",
+          sessionId: event.sessionId,
+        },
+      }
+    : undefined;
+  const id = `${event.epoch}:${event.sessionId ?? ""}:${event.threadId ?? ""}:${event.turnId ?? ""}`;
   if (event.kind === "serverRequest")
     return {
+      action,
       id: `request:${id}:${event.requestId}`,
+      uniqueEvent: event.requestId != null,
       kind: "attention",
       title: "Conversation needs attention",
       body: "Open Projects to review a chat request.",
@@ -40,14 +56,18 @@ export function workspaceNotice(event: WorkbenchEvent): AppNotice | null {
   if (event.kind !== "turnCompleted") return null;
   if (event.status === "completed")
     return {
+      action,
       id: `turn:${id}`,
+      uniqueEvent: !!event.turnId,
       kind: "completion",
       title: "Reply ready",
       body: "Your conversation has a new reply.",
     };
   if (event.status === "failed")
     return {
+      action,
       id: `turn:${id}`,
+      uniqueEvent: !!event.turnId,
       kind: "failure",
       title: "Conversation failed",
       body: "Open the conversation to inspect the error.",
@@ -114,7 +134,16 @@ export function automationNotice(
   if (!kind) return null;
   return {
     id: `${source}:${value.id}:${value.state}:${value.revision ?? value.reason ?? ""}`,
+    uniqueEvent: value.revision != null,
     ...(source === "discovery" ? { discoveryId: value.id } : {}),
+    ...(source === "tasks"
+      ? {
+          action: {
+            label: "Open automation",
+            route: { page: "tasks" as const, taskId: value.id },
+          },
+        }
+      : {}),
     kind,
     title:
       kind === "completion"
@@ -170,6 +199,9 @@ export async function deliverNotice(
         : "info";
   if (notice.toast === false) {
     /* Sound and desktop delivery below still apply. */
+  } else if (notice.action) {
+    const { label, route } = notice.action;
+    notify(message, kind, { label, run: () => void router.navigate(route) });
   } else if (notice.discoveryId) {
     notify(message, kind, {
       label: "Open portfolio",
@@ -188,7 +220,10 @@ export async function deliverNotice(
       const native = await import("@tauri-apps/plugin-notification");
       // Background events never request permission; enabling the setting owns it.
       if (await native.isPermissionGranted())
-        native.sendNotification({ title: notice.title, body: notice.body });
+        native.sendNotification({
+          title: notice.title,
+          body: notice.desktopBody ?? notice.body,
+        });
     } catch {
       /* The in-app result remains available when native delivery fails. */
     }

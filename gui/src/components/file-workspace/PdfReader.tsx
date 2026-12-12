@@ -1,14 +1,16 @@
+import { paintPdfPassage, insideTextRange } from "./pdfPassageHighlight";
+import type { PassageRequest } from "./PassageReview";
+import PdfPassageReview from "./PdfPassageReview";
+import type { PageAnchor, MappedPassage } from "../../lib/passageReview";
+import type { WorkspaceFileScope } from "../../lib/fileWorkspaceClient";
+import type { BuildReceipt } from "../../lib/studioClient";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import PdfToolbar from "./PdfToolbar";
 import PdfThumbnails from "./PdfThumbnails";
-import {
-  PdfLinkMenuItems,
-  PdfPageMenuItems,
-  usePageText,
-} from "./PdfMenuItems";
-import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import { PdfContextMenu, type PdfMenuTarget } from "./PdfMenuItems";
+import { useContextMenu, isContextMenuKey } from "../../ui/ContextMenu";
 import { pdfAssetOptions } from "../../lib/pdfAssets";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -50,6 +52,13 @@ export interface PdfPosition {
   rotation?: number;
 }
 interface Props {
+  reviewReadonly?: boolean;
+  reviewScope?: WorkspaceFileScope;
+  reviewHash?: string;
+  reviewBuffer?: import("../../lib/passageReview").ReviewBuffer;
+  reviewBuild?: BuildReceipt;
+  onOpenReviewSource?: (m: MappedPassage) => void;
+  onReviewEdits?: (id: string) => void;
   /** A new value reloads the document, for example when its bytes change. */
   documentKey: string;
   /**
@@ -84,9 +93,6 @@ type OutlineEntry = {
   dest: string | unknown[] | null;
   depth: number;
 };
-/** What a right-click on the pages is about. */
-type PdfMenuTarget =
-  { kind: "page"; page: number } | { kind: "link"; href: string };
 // Zoom values PDF.js derives from the container size.
 const FITTED_SCALES = new Set([
   "page-width",
@@ -164,6 +170,21 @@ export default function PdfReader(props: Props) {
     bus: EventBus;
     links: PDFLinkService;
   } | null>(null);
+  const scope = props.reviewScope ?? props.capture?.reviewScope;
+  const [reviewSelection, setReviewSelection] = useState<{
+    key: string;
+    anchor: PageAnchor;
+  } | null>(null);
+  const [reviewAt, setReviewAt] = useState<PassageRequest<PageAnchor> | null>(
+    null,
+  );
+  const [reviewHighlight, setReviewHighlight] = useState<PdfSelection | null>(
+    null,
+  );
+  const highlight = reviewHighlight ?? props.highlight;
+  const revealRegion = useRef(false);
+  const currentHighlight = useRef(highlight);
+  currentHighlight.current = highlight;
   const callbacks = useRef(props);
   callbacks.current = props;
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -182,17 +203,9 @@ export default function PdfReader(props: Props) {
   const [regionMode, setRegionMode] = useState(false);
   const [fallbackMode, setFallbackMode] = useState(false);
   const [selectionNotice, setSelectionNotice] = useState("");
-  const [selectionRect, setSelectionRect] = useState<{
-    page: number;
-    rect: number[];
-  } | null>(null);
   const drag = useRef<{ page: number; x: number; y: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const pageMenu = useContextMenu<PdfMenuTarget>();
-  const pageMenuText = usePageText(
-    pdf,
-    pageMenu.target?.kind === "page" ? pageMenu.target.page : null,
-  );
   const go = (number: number) => {
     const target = pdf && pageWithin(number, pdf.numPages);
     if (instance.current && target)
@@ -212,9 +225,11 @@ export default function PdfReader(props: Props) {
     let loading: ReturnType<typeof getDocument> | undefined;
     setError("");
     setPdf(null);
+    setReviewAt(null);
+    setReviewSelection(null);
+    setReviewHighlight(null);
     setOutline([]);
     setPageLabels([]);
-    setSelectionRect(null);
     setScale("page-width");
     setQuery("");
     setMatches({ current: 0, total: 0 });
@@ -338,8 +353,10 @@ export default function PdfReader(props: Props) {
       if (live && event.error) setError(workbenchErrorMessage(event.error));
       // Only the highlight effect reads the epoch; without a highlight a
       // re-render of the whole reader would do nothing.
-      else if (live && callbacks.current.highlight)
-        setRenderEpoch((n) => n + 1);
+      else if (live && currentHighlight.current) setRenderEpoch((n) => n + 1);
+    });
+    bus.on("textlayerrendered", () => {
+      if (live && currentHighlight.current?.quote) setRenderEpoch((n) => n + 1);
     });
     const stream = callbacks.current.stream;
     const capture = callbacks.current.capture;
@@ -548,19 +565,20 @@ export default function PdfReader(props: Props) {
   const rotate = () => {
     const v = instance.current?.viewer;
     if (v) {
-      setSelectionRect(null);
       v.pagesRotation = (v.pagesRotation + 90) % 360;
     }
   };
-  const toggleRegion = props.onSelection
-    ? () => setRegionMode(!regionMode)
-    : undefined;
+  const toggleRegion =
+    scope || props.onSelection ? () => setRegionMode(!regionMode) : undefined;
   const pageAt = (target: EventTarget | null) =>
     target instanceof Element
       ? target.closest<HTMLElement>(".page[data-page-number]")
       : null;
   /** A link to a web page, or else the page under the pointer. */
-  const menuTarget = (target: EventTarget | null): PdfMenuTarget | null => {
+  const menuTarget = (
+    target: EventTarget | null,
+    coords?: { clientX: number; clientY: number },
+  ): PdfMenuTarget | null => {
     const href =
       target instanceof Element
         ? target.closest("a")?.getAttribute("href")
@@ -568,9 +586,40 @@ export default function PdfReader(props: Props) {
     const safe = href && !href.startsWith("#") ? safeExternalHref(href) : null;
     if (safe) return { kind: "link", href: safe };
     const element = pageAt(target);
-    return element
-      ? { kind: "page", page: Number(element.dataset.pageNumber) }
-      : null;
+    if (!element) return null;
+    const page = Number(element.dataset.pageNumber);
+    if (!scope || !coords) return { kind: "page", page };
+    const viewport = instance.current?.viewer.getPageView?.(page - 1)?.viewport;
+    if (!viewport) return { kind: "page", page };
+    const bounds = element.getBoundingClientRect();
+    const [x, y] = viewport.convertToPdfPoint(
+      ((coords.clientX - bounds.left) * viewport.width) / bounds.width,
+      ((coords.clientY - bounds.top) * viewport.height) / bounds.height,
+    );
+    const [x0, y0, x1, y1] = viewport.viewBox;
+    const point = { x: x - x0, y: y1 - y };
+    const active =
+      reviewSelection?.key === documentKey &&
+      reviewSelection.anchor.page === page
+        ? reviewSelection.anchor
+        : null;
+    const region = active?.region;
+    const nx = point.x / (x1 - x0),
+      ny = point.y / (y1 - y0);
+    const inRegion =
+      active &&
+      !active.quote &&
+      region &&
+      nx >= region[0] &&
+      nx <= region[0] + region[2] &&
+      ny >= region[1] &&
+      ny <= region[1] + region[3];
+    return {
+      kind: "page",
+      page,
+      point,
+      regionAnchor: inRegion ? active : undefined,
+    };
   };
   const openHref = (safe: string) =>
     void openExternal(safe).catch((e) => setError(workbenchErrorMessage(e)));
@@ -578,6 +627,7 @@ export default function PdfReader(props: Props) {
     element: HTMLElement,
     rect: { left: number; top: number; right: number; bottom: number },
     quote: string,
+    firstRect?: DOMRect,
   ) => {
     const pageNumber = Number(element.dataset.pageNumber);
     const pageView = instance.current?.viewer.getPageView(pageNumber - 1);
@@ -611,43 +661,41 @@ export default function PdfReader(props: Props) {
       Math.abs(corners[1][1] - corners[0][1]) / (y1 - y0),
     );
     if (width <= 0 || height <= 0) return;
-    setSelectionRect({
+    setReviewHighlight(
+      callbacks.current.highlight === undefined && !quote
+        ? { page: pageNumber, region: [left, top, width, height], quote: "" }
+        : null,
+    );
+    const anchorPoint = firstRect
+      ? viewport.convertToPdfPoint(
+          ((firstRect.left + firstRect.width / 2 - bounds.left) *
+            viewport.width) /
+            bounds.width,
+          ((firstRect.top + firstRect.height / 2 - bounds.top) *
+            viewport.height) /
+            bounds.height,
+        )
+      : null;
+    const anchor: PageAnchor = {
       page: pageNumber,
-      rect: [
-        (rect.left - bounds.left) / bounds.width,
-        (rect.top - bounds.top) / bounds.height,
-        (rect.right - rect.left) / bounds.width,
-        (rect.bottom - rect.top) / bounds.height,
-      ],
-    });
+      region: [left, top, width, height],
+      quote: quote.slice(0, 16000),
+      point: anchorPoint
+        ? { x: anchorPoint[0] - x0, y: y1 - anchorPoint[1] }
+        : {
+            x: (left + width / 2) * (x1 - x0),
+            y: (top + height / 2) * (y1 - y0),
+          },
+    };
+    if (scope) setReviewSelection({ key: documentKey, anchor });
     callbacks.current.onSelection?.({
       page: pageNumber,
       region: [left, top, width, height],
       quote: quote.slice(0, 16000),
     });
+    return anchor;
   };
   useEffect(() => {
-    pages.current
-      ?.querySelectorAll(".pdf-research-selection")
-      .forEach((e) => e.remove());
-    if (!selectionRect) return;
-    const pageElement = pages.current?.querySelector<HTMLElement>(
-      `.page[data-page-number="${selectionRect.page}"]`,
-    );
-    if (!pageElement) return;
-    const overlay = document.createElement("div");
-    overlay.className = "pdf-research-selection";
-    const [left, top, width, height] = selectionRect.rect;
-    Object.assign(overlay.style, {
-      left: `${left * 100}%`,
-      top: `${top * 100}%`,
-      width: `${width * 100}%`,
-      height: `${height * 100}%`,
-    });
-    pageElement.append(overlay);
-  }, [selectionRect]);
-  useEffect(() => {
-    const highlight = props.highlight;
     if (!highlight) return;
     const element = pages.current?.querySelector<HTMLElement>(
       `.page[data-page-number="${highlight.page}"]`,
@@ -658,25 +706,51 @@ export default function PdfReader(props: Props) {
     if (!element || !viewport) return;
     const [x0, y0, x1, y1] = viewport.viewBox;
     const [left, top, width, height] = highlight.region;
-    const rect = viewport.convertToViewportRectangle([
-      x0 + left * (x1 - x0),
-      y1 - (top + height) * (y1 - y0),
-      x0 + (left + width) * (x1 - x0),
-      y1 - top * (y1 - y0),
-    ]);
-    pages.current
-      ?.querySelectorAll(".pdf-research-selection")
-      .forEach((e) => e.remove());
-    const overlay = document.createElement("div");
-    overlay.className = "pdf-research-selection";
-    Object.assign(overlay.style, {
-      left: `${(100 * Math.min(rect[0], rect[2])) / viewport.width}%`,
-      top: `${(100 * Math.min(rect[1], rect[3])) / viewport.height}%`,
-      width: `${(100 * Math.abs(rect[2] - rect[0])) / viewport.width}%`,
-      height: `${(100 * Math.abs(rect[3] - rect[1])) / viewport.height}%`,
-    });
-    element.append(overlay);
-  }, [props.highlight, renderEpoch]);
+    const rect = [
+      ...viewport.convertToViewportPoint(
+        x0 + left * (x1 - x0),
+        y1 - (top + height) * (y1 - y0),
+      ),
+      ...viewport.convertToViewportPoint(
+        x0 + (left + width) * (x1 - x0),
+        y1 - top * (y1 - y0),
+      ),
+    ];
+    return paintPdfPassage(
+      element,
+      viewport,
+      rect,
+      highlight.quote,
+      revealRegion.current,
+      container.current,
+      () => {
+        revealRegion.current = false;
+      },
+    );
+  }, [highlight, renderEpoch, pdf]);
+  const captureTextSelection = (point?: { x: number; y: number }) => {
+    const selected = window.getSelection();
+    if (!selected?.rangeCount || selected.isCollapsed) return;
+    const range = selected.getRangeAt(0);
+    const first = pageAt(range.startContainer.parentElement);
+    const last = pageAt(range.endContainer.parentElement);
+    if (!first || !last || !pages.current?.contains(first)) return;
+    if (point && !insideTextRange(range, point.x, point.y)) return;
+    if (first !== last) {
+      setReviewSelection(null);
+      setReviewHighlight(null);
+      setSelectionNotice(
+        "Select a passage within one page to attach its exact location.",
+      );
+      return;
+    }
+    return selection(
+      first,
+      range.getBoundingClientRect(),
+      selected.toString(),
+      range.getClientRects?.()[0],
+    );
+  };
   const openLink = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.button === 2) return;
     const anchor =
@@ -705,6 +779,7 @@ export default function PdfReader(props: Props) {
       className={`pdf-reader${props.compact ? " pdf-reader-compact" : ""}`}
       aria-label={`${title} PDF reader`}
       onKeyDownCapture={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
         if (
           (event.metaKey || event.ctrlKey) &&
           event.key.toLowerCase() === "f"
@@ -718,6 +793,42 @@ export default function PdfReader(props: Props) {
       <div className="pdf-toolbars">
         <PdfToolbar
           key={documentKey}
+          review={
+            scope &&
+            pdf && (
+              <PdfPassageReview
+                key={documentKey}
+                scope={scope}
+                title={title}
+                documentKey={documentKey}
+                pdf={pdf}
+                hash={props.reviewHash}
+                readOnly={props.reviewReadonly}
+                requested={reviewAt}
+                clearRequest={() => setReviewAt(null)}
+                build={props.reviewBuild}
+                buffer={props.reviewBuffer}
+                onSource={props.onOpenReviewSource}
+                onEdits={props.onReviewEdits}
+                selection={
+                  reviewSelection?.key === documentKey &&
+                  reviewSelection.anchor.page === page
+                    ? reviewSelection.anchor
+                    : { page, quote: "", region: null }
+                }
+                onReveal={(a) => {
+                  revealRegion.current = !!a.region;
+                  go(a.page);
+                  setReviewSelection({ key: documentKey, anchor: a });
+                  setReviewHighlight(
+                    a.region
+                      ? { page: a.page, region: a.region, quote: a.quote }
+                      : null,
+                  );
+                }}
+              />
+            )
+          }
           loaded={!!pdf}
           page={page}
           count={pdf?.numPages}
@@ -902,11 +1013,47 @@ export default function PdfReader(props: Props) {
             onClickCapture={openLink}
             onAuxClickCapture={openLink}
             onContextMenu={(event) => {
-              const target = menuTarget(event.target);
+              if (scope && !event.defaultPrevented && !event.shiftKey) {
+                const point = { x: event.clientX, y: event.clientY };
+                const selected = captureTextSelection(point);
+                if (selected) {
+                  event.preventDefault();
+                  pageMenu.open(
+                    {
+                      kind: "selection",
+                      anchor: selected,
+                      text: window.getSelection()?.toString() ?? selected.quote,
+                    },
+                    event.currentTarget,
+                    point,
+                  );
+                  return;
+                }
+              }
+              const target = menuTarget(event.target, event);
               if (target) pageMenu.onContextMenu(target)(event);
             }}
             onKeyDown={(event) => {
-              if (pdf) pageMenu.onMenuKey({ kind: "page", page }, event);
+              if (pdf && isContextMenuKey(event)) {
+                const anchor = scope ? captureTextSelection() : null;
+                pageMenu.onMenuKey(
+                  anchor
+                    ? {
+                        kind: "selection",
+                        anchor,
+                        text: window.getSelection()?.toString() ?? anchor.quote,
+                      }
+                    : { kind: "page", page },
+                  event,
+                );
+              }
+            }}
+            onKeyUp={(e) => {
+              if (
+                e.key === "Shift" ||
+                (e.shiftKey && e.key.startsWith("Arrow"))
+              )
+                captureTextSelection();
             }}
             onDoubleClick={(event) => {
               if (!props.onSource) return;
@@ -927,7 +1074,7 @@ export default function PdfReader(props: Props) {
               });
             }}
             onPointerDown={(event) => {
-              if (!regionMode) return;
+              if (!regionMode || event.button !== 0) return;
               const element = pageAt(event.target);
               if (!element) return;
               event.preventDefault();
@@ -939,6 +1086,7 @@ export default function PdfReader(props: Props) {
               event.currentTarget.setPointerCapture(event.pointerId);
             }}
             onPointerUp={(event) => {
+              if (event.button === 2) return;
               setSelectionNotice("");
               if (regionMode && drag.current) {
                 const start = drag.current;
@@ -959,62 +1107,29 @@ export default function PdfReader(props: Props) {
                   );
                 return;
               }
-              const selected = window.getSelection();
-              if (!selected?.rangeCount || selected.isCollapsed) return;
-              const range = selected.getRangeAt(0);
-              const first = pageAt(range.startContainer.parentElement);
-              const last = pageAt(range.endContainer.parentElement);
-              if (!first || !last) return;
-              if (first !== last) {
-                setSelectionNotice(
-                  "Select a passage within one page to attach its exact location.",
-                );
-                return;
-              }
-              selection(
-                first,
-                range.getBoundingClientRect(),
-                selected.toString(),
-              );
+              captureTextSelection();
             }}
           >
             <div ref={pages} className="pdfViewer" />
           </div>
-          <ContextMenu
+          <PdfContextMenu
             menu={pageMenu}
-            label={
-              pageMenu.target?.kind === "link"
-                ? "Link actions"
-                : `Page ${pageMenu.target?.page ?? page} actions`
-            }
-          >
-            {pageMenu.target?.kind === "link" ? (
-              <PdfLinkMenuItems
-                href={pageMenu.target.href}
-                open={() => {
-                  if (pageMenu.target?.kind === "link")
-                    openHref(pageMenu.target.href);
-                }}
-              />
-            ) : (
-              pageMenu.target && (
-                <PdfPageMenuItems
-                  text={pageMenuText}
-                  actions={{
-                    find: openFind,
-                    region: toggleRegion && {
-                      active: regionMode,
-                      toggle: toggleRegion,
-                    },
-                    zoom,
-                    scale,
-                    onScale: setScaleValue,
-                    rotate,
-                  }}
-                />
-              )
-            )}
-          </ContextMenu>
+            page={page}
+            pdf={pdf}
+            readOnly={props.reviewReadonly}
+            onOpenLink={openHref}
+            onReview={scope ? setReviewAt : undefined}
+            actions={{
+              find: openFind,
+              region: toggleRegion
+                ? { active: regionMode, toggle: toggleRegion }
+                : undefined,
+              zoom,
+              scale,
+              onScale: setScaleValue,
+              rotate,
+            }}
+          />
         </div>
       </div>
     </section>

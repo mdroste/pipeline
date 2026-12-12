@@ -1,8 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ExecutionProfile, ResearchExecution } from "./executionTypes";
+import type {
+  ExecutionProfile,
+  ResearchExecution,
+  ResearchResultV1,
+} from "./executionTypes";
 import type { ToolchainReport } from "./toolchains";
 
 export const executionClient = {
+  listStructuredResults: (workspaceId: string) =>
+    invoke<ResearchResultV1[]>("workbench_list_structured_results", {
+      workspaceId,
+    }),
   saveExecutionProfile(request: {
     profileId: string | null;
     workspaceId: string;

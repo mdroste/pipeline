@@ -1,9 +1,8 @@
-/* Studio setup uses the existing theme. Categories replace expanding forms;
-   narrow windows and larger text reflow rather than clipping controls. */
+/* Let the document take the available width. Sections share the page surface. */
 .ui-page.review-setup {
   min-height: 100%;
-  max-width: none;
-  padding-top: 0;
+  max-width: 80rem;
+  padding-block: 0;
   display: flex;
   flex-direction: column;
   container: review-setup / inline-size;
@@ -11,33 +10,95 @@
   color: var(--ui-text);
 }
 .review-setup .ui-page-header {
-  margin: 0 calc(-1 * var(--ui-page-gutter)) var(--ui-section-gap);
+  margin: 0 0 var(--ui-section-gap);
+  padding-inline: 0;
 }
 .review-setup-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
-  gap: 0.875rem;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
+  gap: var(--ui-space-6);
   align-items: start;
 }
 .review-setup-column {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: 0.75rem;
+}
+.review-setup-column + .review-setup-column {
+  border-inline-start: 1px solid var(--ui-border);
+  padding-inline-start: var(--ui-space-6);
 }
 .review-setup-card {
   min-width: 0;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  padding: 0.75rem;
-  background: var(--ui-surface);
 }
-.review-setup :is(h2, h3) {
-  font-size: var(--ui-text-label);
+.review-setup-card + .review-setup-card,
+.review-limits {
+  margin-top: var(--ui-section-gap);
+  padding-top: var(--ui-section-gap);
+  border-top: 1px solid var(--ui-border);
+}
+.review-setup :is(h2, h3),
+.review-workflow-picker > label,
+.review-instructions .review-section-heading > label {
+  font-size: var(--ui-text-title);
   font-weight: 600;
 }
-.review-setup-card > h2 {
-  margin-bottom: 0.5rem;
+.review-setup-card > h2,
+.review-workflow-picker > label {
+  display: block;
+  margin-bottom: var(--ui-space-3);
+}
+.review-setup .review-file-button {
+  border: 1px dashed var(--ui-border-strong);
+  padding: var(--ui-space-4);
+}
+.review-input-picker:has(.review-selection-details) .review-file-button {
+  border-color: transparent;
+  padding: var(--ui-space-2) 0;
+  font-size: var(--ui-text-body);
+  font-weight: 600;
+}
+.review-setup .review-file-icon {
+  background: transparent;
+}
+.review-setup .review-selected-path {
+  flex-wrap: wrap;
+}
+.review-selected-path p {
+  min-width: min(11rem, 100%);
+}
+.review-setup
+  :is(
+    .review-compare-link,
+    .review-section-heading button:not(.ui-button),
+    .review-input-options > button,
+    .review-privacy-link
+  ) {
+  font-size: var(--ui-text-label);
+}
+.review-limits {
+  display: grid;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
+}
+.review-limits button {
+  justify-self: start;
+}
+.review-setup .review-workflow-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-4);
+  flex-wrap: wrap;
+  margin-top: var(--ui-space-3);
+}
+.review-setup .review-workflow-actions button {
+  padding: 0;
+  color: var(--ui-selection);
+  min-height: 1.75rem;
+  text-decoration: none;
+}
+.review-setup .review-workflow-actions button:hover {
+  text-decoration: underline;
+  background: transparent;
 }
 .review-setup-card > p,
 .review-meta {
@@ -122,31 +183,18 @@
   width: 100%;
   min-height: 2rem;
 }
-.review-workflow-picker > div:first-child {
-  margin-bottom: 0.375rem;
-}
 .review-workflow-picker > select {
-  min-height: 2rem;
+  width: 100%;
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius-sm);
+  padding: var(--ui-space-2);
+  min-height: var(--ui-control-height);
+  font-size: var(--ui-text-body);
+}
+.review-workflow-picker p {
   font-size: var(--ui-text-label);
-}
-.review-workflow-picker > .mt-2\.5 {
-  margin-top: 0.375rem;
-  line-height: 1.4;
-}
-.review-workflow-picker > .mt-2\.5 > p + p {
-  margin-top: 0.25rem;
-}
-.review-workflow-picker > .mt-2\.5 > p:first-child {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.review-workflow-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  flex-shrink: 0;
+  line-height: 1.55;
 }
 .review-instructions .review-section-heading {
   font-size: var(--ui-text-label);
@@ -157,8 +205,8 @@
 .review-instructions textarea {
   display: block;
   width: 100%;
-  min-height: 8rem;
-  height: 8rem;
+  min-height: 5.5rem;
+  height: 5.5rem;
   resize: vertical;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -191,7 +239,7 @@
 }
 .review-model-empty {
   display: flex;
-  min-height: 17rem;
+  padding-block: 1rem;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -208,29 +256,21 @@
 }
 .review-inspector-tabs {
   display: flex;
-  gap: 0.125rem;
-  padding: 0.1875rem;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-sunken);
-  margin-bottom: 0.75rem;
+  gap: var(--ui-space-4);
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ui-border);
+  margin-block: var(--ui-space-3);
 }
 .review-inspector-tabs button {
-  flex: 1;
-  min-width: 0;
-  min-height: 1.875rem;
-  padding: 0.25rem 0.375rem;
+  min-height: var(--ui-control-height);
   font-size: var(--ui-text-label);
   color: var(--ui-muted);
-  white-space: nowrap;
-  border-radius: var(--ui-radius-sm);
+  border-bottom: 2px solid transparent;
 }
-/* Same chip as a chosen .ui-segmented option. */
 .review-inspector-tabs button[aria-selected="true"] {
-  color: var(--ui-text);
-  background: var(--ui-raised);
-  box-shadow:
-    0 0 0 1px var(--ui-border-strong),
-    var(--ui-shadow-1);
+  color: var(--ui-selection);
+  border-color: var(--ui-selection-indicator);
+  font-weight: 600;
 }
 .review-inspector-body {
   display: grid;
@@ -453,13 +493,13 @@
   gap: 0.75rem;
   align-items: center;
   margin-top: auto;
-  padding: 0.625rem 0 0;
+  padding: var(--ui-space-4) 0;
   border-top: 1px solid var(--ui-border);
   background: var(--ui-surface);
   min-height: 3rem;
 }
 .review-setup-grid {
-  padding-bottom: 0.75rem;
+  padding-bottom: var(--ui-space-6);
 }
 .review-preview-actions {
   display: flex;
@@ -536,16 +576,14 @@
 }
 .review-workflow-choices button {
   display: grid;
-  gap: 0.25rem;
-  padding: 0.75rem;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
   text-align: left;
   font-size: var(--ui-text-label);
 }
 .review-workflow-choices button[aria-pressed="true"] {
   background: var(--ui-selection-soft);
-  border-color: var(--ui-selection-indicator);
   box-shadow: inset 3px 0 var(--ui-selection-indicator);
   font-weight: 600;
 }
@@ -560,31 +598,38 @@
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
-@container review-setup (max-width: 42rem) {
+@container review-setup (max-width: 51rem) {
   .review-setup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .review-model-card {
-    min-height: 0;
+  .review-setup-column + .review-setup-column {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+    border-top: 1px solid var(--ui-border);
+    padding-top: var(--ui-section-gap);
   }
 }
 @container review-models (max-width: 30rem) {
   .review-model-row,
   .review-model-row:has(.review-remove-model),
   .review-team-rows .review-model-row {
-    grid-template-columns: minmax(0, 1fr) 9.75rem 2rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--ui-space-2);
   }
-  .review-model-model {
-    grid-column: 1 / 3;
-    grid-row: 2;
+  .review-model-row > label {
+    grid-column: 1/-1;
   }
-  .review-model-effort {
+  .review-model-row:has(.review-remove-model) > .review-model-provider {
+    grid-column: 1;
+  }
+  .review-remove-model {
     grid-column: 2;
     grid-row: 1;
   }
-  .review-remove-model {
-    grid-column: 3;
-    grid-row: 1;
+}
+@media (max-height: 34rem) {
+  .review-setup-footer {
+    position: static;
   }
 }
 @container review-setup (max-width: 26rem) {

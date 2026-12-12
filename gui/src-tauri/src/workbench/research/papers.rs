@@ -255,7 +255,7 @@ pub(super) fn extension_kind(path: &Path) -> WorkbenchResult<&'static str> {
         "tex" => Ok("tex"),
         "docx" => Ok("docx"),
         "pptx" => Ok("pptx"),
-        "txt" | "md" | "bib" | "py" | "r" | "jl" | "do" | "json" | "csv" | "tsv" => Ok("text"),
+        "qmd" | "rmd" | "typ" | "txt" | "md" | "bib" | "py" | "r" | "jl" | "do" | "json" | "csv" | "tsv" => Ok("text"),
         _ => Err(WorkbenchError::invalid(
             "Supported documents are PDF, TeX, DOCX, PowerPoint, Markdown, text, BibTeX, research code, JSON, CSV, and TSV",
         )),
@@ -308,7 +308,10 @@ pub(super) fn extract_import_text(
                 "latin1" => &["Read as Latin-1 because the file is not UTF-8."],
                 _ => &[],
             };
-            Ok((Some(text), json!({"status":"complete", "method":method, "qualityNotes":notes})))
+            Ok((
+                Some(text),
+                json!({"status":"complete", "method":method, "qualityNotes":notes}),
+            ))
         }
         Ok(_) => Ok((
             None,
@@ -576,6 +579,24 @@ pub fn import_paper(
     store: &Store,
     request: ImportPaperRequest,
 ) -> WorkbenchResult<PaperWithRevision> {
+    import_paper_checked(store, request, None)
+}
+
+pub fn import_paper_checked(
+    store: &Store,
+    request: ImportPaperRequest,
+    expected_revision: Option<&str>,
+) -> WorkbenchResult<PaperWithRevision> {
+    import_paper_with_source(store, request, expected_revision, None)
+}
+
+// A discovered PDF records its working source in the same immutable capture.
+pub(crate) fn import_paper_with_source(
+    store: &Store,
+    request: ImportPaperRequest,
+    expected_revision: Option<&str>,
+    output_source: Option<&Path>,
+) -> WorkbenchResult<PaperWithRevision> {
     validate_id("workspace id", &request.workspace_id)?;
     if !matches!(request.role.as_str(), "manuscript" | "appendix" | "other") {
         return Err(WorkbenchError::invalid(
@@ -586,7 +607,10 @@ pub fn import_paper(
     if let Some(kind) = request.document_type.as_deref() {
         validate_document_type(kind)?;
     }
-    let captured = capture_paper_input(store, &request.path)?;
+    let mut captured = capture_paper_input(store, &request.path)?;
+    if let Some(source) = output_source {
+        captured.manifest["outputSource"] = json!(source);
+    }
     let text_reference = if let Some(text) = captured.text.as_ref() {
         let text_hash = hash_bytes(text.as_bytes());
         let path = store
@@ -605,6 +629,15 @@ pub fn import_paper(
         None => new_id("paper")?,
     };
     validate_id("paper id", &paper_id)?;
+    // A native editor can save while text extraction is running. Keep the
+    // reviewed head and the captured package from advancing independently.
+    if expected_revision.is_some()
+        && hash_file(Path::new(&captured.entrypoint))?.0 != captured.content_hash
+    {
+        return Err(WorkbenchError::conflict(
+            "The Office file changed during capture. Capture the saved file again.",
+        ));
+    }
     let revision_id = new_id("paperrev")?;
     let artifact_id = new_id("artifact")?;
     let timestamp = now();
@@ -612,6 +645,18 @@ pub fn import_paper(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| WorkbenchError::storage("Failed to start paper import", error))?;
+    if let Some(expected) = expected_revision {
+        let matches: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM papers JOIN paper_revisions r ON r.id=papers.current_revision_id WHERE papers.id=?1 AND papers.workspace_id=?2 AND r.id=?3 AND r.entrypoint=?4 AND r.input_kind IN ('docx','pptx') AND papers.title=?5 AND (COALESCE(?6, papers.document_type)=papers.document_type) AND papers.archived=0)",
+            params![paper_id, request.workspace_id, expected, captured.entrypoint, title, request.document_type],
+            |row| row.get(0),
+        ).map_err(|e| WorkbenchError::storage("Failed to check the open document", e))?;
+        if !matches {
+            return Err(WorkbenchError::invalid(
+                "The current document changed. Reopen its current version before capturing edits.",
+            ));
+        }
+    }
     let existing_workspace: Option<String> = transaction
         .query_row(
             "SELECT workspace_id FROM papers WHERE id=?1",
@@ -651,7 +696,7 @@ pub fn import_paper(
                 |row| row.get(0),
             )
             .map_err(|error| WorkbenchError::storage("Failed to inspect paper import", error))?;
-        if replayed {
+        if replayed || expected_revision == Some(&existing) {
             drop(transaction);
             return paper_with_revision(store, &request.workspace_id, &paper_id, Some(&existing));
         }

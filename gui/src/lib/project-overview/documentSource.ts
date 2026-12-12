@@ -10,10 +10,15 @@ export function documentSourcePath(
   const entry = document.revision?.entrypoint?.replace(/[\\/]+$/, "");
   const folder = root?.replace(/[\\/]+$/, "");
   if (!entry || !folder) return null;
+  const paired = document.revision?.dependencyManifest?.outputSource;
+  if (typeof paired === "string")
+    return (
+      resolveFileLink("", encodeURIComponent(paired), folder)?.path ?? null
+    );
   const windows = /^[a-z]:|^\\\\/i.test(folder);
   const comparable = (path: string) => (windows ? path.toLowerCase() : path);
   if (document.revision?.inputKind !== "source_tree") {
-    if (!/\.(tex|md|txt|bib)$/i.test(entry)) return null;
+    if (!/\.(tex|qmd|rmd|typ|md|txt|bib|py|jl|r|do)$/i.test(entry)) return null;
     const path = resolveFileLink("", encodeURIComponent(entry), folder)?.path;
     return path
       ? (paths.find(

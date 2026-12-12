@@ -27,7 +27,41 @@ let them create and change files. Before allowing edits, make sure the folder
 is backed up, for example with Git or Dropbox, so you can undo any changes an
 assistant makes. Then choose **Create project**.
 
-Choose **Open folder** to start from an existing research folder or local Git repository. Pipeline proposes a name and inspects nearby documents. If several possible roots are found, choose one or browse the folder. Opening it does not build or execute its code.
+Choose **Open folder** to start from an existing research folder or local Git repository.
+**Discover outputs** looks for papers and presentations when you connect the folder.
+Review the selected files, adjust their titles or types, then add them together.
+A matching compiled PDF appears beneath its source. Two talks in different folders
+stay separate even if both use the filename `main.tex`. Archived drafts and
+unmatched PDFs are available under **Other possible outputs**. To scan again
+after adding a new talk, open **Documents** and choose **Discover outputs**.
+
+To protect a talk and its compiled PDF together, choose **File locks…** on
+its row in **Discover outputs**, or **Assistant file locks…** in its
+**Documents** menu. Review the paths and choose **Lock both files**.
+For talks already imported, open the document picker in **Documents** and choose
+**Lock multiple outputs…**. Choose **Archived only** to narrow the list to
+archived documents. When connecting a folder, the same bulk action is available
+in **Discover outputs**.
+Filter to **Slides** and search by venue, folder, or title. Check individual talks
+or select all matches, then choose **Lock files** (the button shows the number
+of new locks). The list includes talks already in Documents. You can protect
+an old talk while leaving it unchecked for import.
+
+To protect an individual file or a whole folder of raw data, right-click its file or folder in **Files**
+and choose **Lock for assistants**. The row’s **…** menu offers the same action.
+Use Ctrl-click (Command-click on Mac) to add or remove individual files and
+folders, or Shift-click to select a range. Right-click any selected row and choose
+**Lock selected for assistants** or **Unlock selected for assistants**.
+Unlock removes direct locks on the selected entries. Unselected parent folders
+keep protecting their contents, and files with their own locks stay protected
+when you unlock only their folder.
+
+A padlock beside the name in the tree or search results shows the file is protected.
+Hover over it to see which folder supplies an inherited lock. Locking a folder
+protects its current and future contents. You can still edit the files. To lift a lock, use the same menu or
+open **Assistant file locks** in the project's folder settings. While locks
+are active, assistants use their file tools to edit unlocked paths. Their shell
+commands have read-only project access, and you can launch processing jobs yourself.
 
 A folder lets you browse and edit files, run your own code, and see Git
 status. Git is optional. Projects saved by an older version without a folder

@@ -121,38 +121,7 @@ export default function WorkflowPanel({
   );
   return (
     <div className="review-workflow-picker">
-      <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
-        <label
-          htmlFor={selectId}
-          className="text-ui-label font-medium text-ink"
-        >
-          Review design
-        </label>
-        <div className="review-workflow-actions">
-          <button
-            type="button"
-            className="ui-button ui-button--quiet ui-button--sm"
-            aria-label="Compare review designs"
-            disabled={disabled || switching}
-            onClick={() => setComparing(true)}
-          >
-            Compare
-          </button>
-          <button
-            type="button"
-            onClick={onConfigure}
-            disabled={disabled}
-            title={
-              active?.builtin
-                ? `${active.name} is built in and stays as shipped. Open it in the designer to make your own version.`
-                : undefined
-            }
-            className="ui-button ui-button--link ui-button--sm"
-          >
-            {active?.builtin ? "Customize" : "Edit design"}
-          </button>
-        </div>
-      </div>
+      <label htmlFor={selectId}>Review design</label>
       <select
         id={selectId}
         value={activeId}
@@ -191,6 +160,30 @@ export default function WorkflowPanel({
           )}
         </div>
       )}
+      <div className="review-workflow-actions">
+        <button
+          type="button"
+          className="ui-button ui-button--quiet ui-button--sm"
+          aria-label="Compare review designs"
+          disabled={disabled || switching}
+          onClick={() => setComparing(true)}
+        >
+          Compare designs
+        </button>
+        <button
+          type="button"
+          onClick={onConfigure}
+          disabled={disabled}
+          title={
+            active?.builtin
+              ? `${active.name} is built in and stays as shipped. Open it in the designer to make your own version.`
+              : undefined
+          }
+          className="ui-button ui-button--link ui-button--sm"
+        >
+          {active?.builtin ? "Duplicate to edit" : "Edit design"}
+        </button>
+      </div>
       {comparing && (
         <ReviewWorkflowComparison
           profiles={profiles}

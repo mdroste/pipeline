@@ -54,6 +54,7 @@ describe("execution adapter templates", () => {
       "python",
       "julia",
       "notebook",
+      "typst",
       "quarto",
     ]);
     for (const option of ADAPTER_OPTIONS)

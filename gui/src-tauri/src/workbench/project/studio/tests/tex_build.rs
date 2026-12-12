@@ -81,3 +81,47 @@ fn build_receipts_never_push_out_saved_configurations() {
     let receipt = inspect_build(&f.store, &f.ws, "run_latest").unwrap();
     assert_eq!(receipt["documentId"], json!(seminar.paper.id));
 }
+
+#[test]
+fn native_document_build_profiles_keep_their_owner_and_declare_only_the_pdf() {
+    let f = fixture();
+    for (engine, path) in [("quarto", "report.qmd"), ("typst", "talk.typ")] {
+        let owner = paper(&f, path, "Source");
+        let pdf = format!("{engine}.pdf");
+        let config = serde_json::from_value(json!({"documentId":owner.paper.id,"name":engine,
+            "checkpointId":null, "directory":".", "rootDocument":path, "expectedPdf":pdf,
+            "engine":engine, "timeoutSeconds":60, "inputs":[path], "advancedArgv":null}))
+        .unwrap();
+        let record = save_build(&f.store, &f.ws, None, 0, config).unwrap();
+        assert_eq!(record.body["profile"]["adapter"], engine);
+        assert_eq!(record.body["profile"]["outputs"], json!([pdf]));
+        assert_eq!(record.body["config"]["documentId"], owner.paper.id);
+    }
+}
+
+#[test]
+fn passage_build_uses_pdf_bytes_and_recovers_historical_working_directory() {
+    let f = fixture();
+    let dir = f.root.join("paper");
+    fs::create_dir(&dir).unwrap();
+    let conn = f.store.connection().unwrap();
+    conn.execute("INSERT INTO research_executions(id,workspace_id,adapter,command_json,cwd,input_manifest_json,dependency_hash,outcome,output_manifest_json,validation_json,snapshot_consistency,created_at) VALUES('run_legacy',?1,'quarto','[]',?2,'{}','hash','completed','{}','{}','complete','2026-10-02')",params![f.ws,dir.to_string_lossy()]).unwrap();
+    let receipt = json!({"recordType":"receipt","executionId":"run_legacy","pdf":{"revision":{"id":"r","contentHash":"manifest","dependencyManifest":{"files":[{"contentHash":"bytes"}]}}}});
+    put(&f.store, &f.ws, "build_legacy", "build", 0, &receipt).unwrap();
+    assert!(passage_build(&f.store, &f.ws, None, Some("manifest"), None)
+        .unwrap()
+        .is_none());
+    let found = passage_build(&f.store, &f.ws, None, Some("bytes"), None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found["sourceScope"]["directory"], "paper");
+    assert_eq!(
+        found,
+        passage_build(&f.store, &f.ws, Some("r"), None, None)
+            .unwrap()
+            .unwrap()
+    );
+    assert!(passage_build(&f.store, "other", Some("r"), None, None)
+        .unwrap()
+        .is_none());
+}

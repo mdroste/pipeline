@@ -186,6 +186,18 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/036_powerpoint_revisions.sql"),
         "Failed to enable PowerPoint revisions",
     ),
+    (
+        include_str!("../migrations/037_typst_profiles.sql"),
+        "Failed to enable Typst execution profiles",
+    ),
+    (
+        include_str!("../migrations/038_passage_comments.sql"),
+        "Failed to create passage comments",
+    ),
+    (
+        include_str!("../migrations/039_agent_file_locks.sql"),
+        "Failed to add project assistant file locks",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

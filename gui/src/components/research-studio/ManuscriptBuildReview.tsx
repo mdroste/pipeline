@@ -1,7 +1,8 @@
-import { displayPath } from "../../lib/displayPath";
+import CommandReview, { rememberApproval } from "../CommandReview";
+
 // The paper's build approval uses the same exact-command authorization as Jobs,
 // with the manuscript's action and settings kept separate from run diagnostics.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   projectClient,
   type HostExecutionPreview,
@@ -11,7 +12,7 @@ import type {
   ExecutionProfile,
   ResearchExecution,
 } from "../../lib/workbench/executionTypes";
-import { ErrorNotice, Inspect, useAction } from "./shared";
+import { ErrorNotice, useAction } from "./shared";
 
 export default function ManuscriptBuildReview({
   profile,
@@ -22,59 +23,32 @@ export default function ManuscriptBuildReview({
 }) {
   const [preview, setPreview] = useState<HostExecutionPreview | null>(null);
   const { error, busy, run } = useAction();
+  const request = useRef(0);
   const review = () =>
     run(async () => {
       setPreview(null);
-      setPreview(await projectClient.previewExecution(profile.id));
+      const token = ++request.current;
+      const next = await projectClient.previewExecution(profile.id);
+      if (token === request.current) {
+        rememberApproval(next);
+        setPreview(next);
+      }
     });
   useEffect(() => {
     void review();
+    return () => {
+      request.current++;
+    };
   }, [profile.id, profile.revision]);
-  const inputs = Array.isArray(preview?.inputs.files)
-    ? preview.inputs.files.flatMap((file: unknown) =>
-        file &&
-        typeof file === "object" &&
-        "path" in file &&
-        typeof file.path === "string"
-          ? [file.path]
-          : [],
-      )
-    : [];
   return (
     <div className="manuscript-build-review">
       <ErrorNotice error={error} />
       {preview ? (
         <>
-          <p className="text-sm">
-            Build with your installed TeX tools. Keep Pipeline open until it
-            finishes.
-          </p>
-          <pre className="manuscript-command">{preview.command.join(" ")}</pre>
-          <p className="text-xs text-ink-muted break-all">
-            In {displayPath(preview.cwd)}
-          </p>
-          <p className="text-xs text-ink-muted">
-            This command runs with your computer’s access to files and the
-            network.
-          </p>
-          {inputs.length > 0 && (
-            <details className="text-xs">
-              <summary>{inputs.length} input files</summary>
-              <ul className="manuscript-inputs">
-                {inputs.map((path) => (
-                  <li key={path}>{path}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <Inspect
-            label="Build details"
-            value={{
-              inputs: preview.inputs,
-              launch: preview.launch,
-              outputs: preview.outputs,
-              authorization: preview.boundary,
-            }}
+          <CommandReview
+            preview={preview}
+            target={`Build · ${profile.entrypoint || profile.name || "Manuscript"}`}
+            timeout={profile.timeoutSeconds}
           />
           <div className="flex items-center gap-2">
             <button
@@ -82,9 +56,11 @@ export default function ManuscriptBuildReview({
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  await projectClient.authorizeExecution(
-                    profile.id,
-                    preview.fingerprint,
+                  rememberApproval(
+                    await projectClient.authorizeExecution(
+                      profile.id,
+                      preview.fingerprint,
+                    ),
                   );
                   const job = await executionClient.runExecution({
                     profileId: profile.id,

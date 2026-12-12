@@ -11,9 +11,11 @@ export type ExecutionAdapter =
   | "python"
   | "julia"
   | "notebook"
-  | "quarto";
+  | "quarto"
+  | "typst";
 
 export type ToolchainKind =
+  | "typst"
   | "stata"
   | "r"
   | "python"
@@ -67,6 +69,7 @@ export const ADAPTER_OPTIONS: { value: ExecutionAdapter; label: string }[] = [
   { value: "python", label: "Python script" },
   { value: "julia", label: "Julia script" },
   { value: "notebook", label: "Jupyter notebook" },
+  { value: "typst", label: "Typst document" },
   { value: "quarto", label: "Quarto or R Markdown document" },
 ];
 
@@ -84,6 +87,8 @@ export const ADAPTER_HELP: Record<ExecutionAdapter, string> = {
     "Runs a Julia script. Use --project=. to load the project's environment. Pipeline records the Julia version and the hashes of Project.toml and Manifest.toml.",
   notebook:
     "Runs every cell of a notebook with jupyter nbconvert and saves the executed copy under a new name. Your original notebook is never overwritten. List the executed copy among expected outputs.",
+  typst:
+    "Compiles the selected source with your installed Typst compiler and records the resulting PDF.",
   quarto:
     "Renders a Quarto (.qmd) or R Markdown (.Rmd) document with quarto render. List the rendered file, such as report.html, among expected outputs.",
 };
@@ -133,6 +138,11 @@ export function adapterTemplate(
         ],
         outputs: ["analysis.executed.ipynb"],
       };
+    case "typst":
+      return {
+        argv: ["typst", "compile", "main.typ", "main.pdf"],
+        outputs: ["main.pdf"],
+      };
     case "quarto":
       return {
         argv: ["quarto", "render", "report.qmd", "--to", "html"],
@@ -167,6 +177,7 @@ const KINDS: Record<ExecutionAdapter, ToolchainKind[]> = {
   julia: ["julia"],
   notebook: ["jupyter"],
   quarto: ["quarto"],
+  typst: ["typst"],
 };
 
 export function toolsForAdapter(

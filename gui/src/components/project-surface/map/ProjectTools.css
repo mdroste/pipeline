@@ -3,6 +3,7 @@
 /* Flow */
 .map-flow {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-space-3);
 }
 .map-flow-lanes {
@@ -100,11 +101,48 @@
   justify-content: space-between;
   gap: var(--ui-space-2);
   padding: var(--ui-space-2) var(--ui-space-3);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-sunken);
+  border-top: 1px solid var(--ui-border);
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.flow-search {
+  order: -2;
+  display: grid;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+.flow-search > button {
+  justify-self: start;
+}
+.flow-records {
+  max-height: 15rem;
+  overflow: auto;
+}
+.flow-records button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-border);
+}
+.flow-records button:hover,
+.flow-records button[aria-pressed="true"] {
+  background: var(--ui-selection-soft);
+}
+.flow-records small {
+  color: var(--ui-muted);
+}
+.map-flow-lanes .map-flow-more {
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  white-space: normal;
 }
 @container exhibits-page (width < 720px) {
+  .map-flow-detail {
+    order: -1;
+  }
   .map-flow-lanes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--ui-space-4);
@@ -126,12 +164,12 @@
   gap: var(--ui-space-2);
   counter-reset: rerun;
 }
-.rerun-plan li {
+.rerun-plan ol > li {
   display: grid;
-  gap: var(--ui-space-1);
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-4);
+  border-top: 1px solid var(--ui-border);
   counter-increment: rerun;
 }
 .rerun-plan li > div {

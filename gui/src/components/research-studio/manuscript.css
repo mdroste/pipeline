@@ -63,7 +63,7 @@ select.manuscript-file:hover {
 }
 .manuscript-side {
   border-left: 1px solid var(--ui-border);
-  background: var(--ui-page-soft);
+  background: var(--ui-surface);
 }
 .manuscript-editor {
   display: flex;
@@ -190,4 +190,12 @@ select.manuscript-file:hover {
 .manuscript-pdf > .pdf-reader,
 .manuscript-pdf .pdf-positioner {
   min-height: 0;
+}
+.manuscript:has(> .passage-host) .manuscript-body[data-side="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.manuscript:has(> .passage-host) .manuscript-side {
+  border-inline-start: 0;
+  border-top: 1px solid var(--ui-border);
+  overflow: auto;
 }

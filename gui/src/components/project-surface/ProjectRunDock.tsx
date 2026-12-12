@@ -3,7 +3,7 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { appEvents } from "../../lib/appEvents";
-import { displayPath } from "../../lib/displayPath";
+
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import { IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
@@ -14,6 +14,30 @@ import { formatDate } from "./shared";
 
 const running = (run: ResearchExecution) =>
   ["queued", "running"].includes(run.outcome);
+
+// Only jump within the requested project file. A traceback may also
+// contain dependencies with the same basename or paths outside the project.
+function failedLine(run: ResearchExecution | undefined, path: string) {
+  if (run?.outcome !== "failed" || !run.stderr) return;
+  const normalize = (value: string) =>
+    value.replaceAll("\\", "/").replace(/^\.\//, "");
+  const relative = normalize(path);
+  const full = normalize(run.cwd).replace(/\/$/, "") + "/" + relative;
+  for (const row of run.stderr.split("\n")) {
+    const match =
+      row.match(/^\s*File "([^"]+)", line (\d+)/) ??
+      row.match(/^\s*(.+?):(\d+)(?::|$)/);
+    if (!match) continue;
+    const file = normalize(match[1]);
+    const line = Number(match[2]);
+    if (
+      (file === relative || file === full) &&
+      Number.isSafeInteger(line) &&
+      line > 0
+    )
+      return line;
+  }
+}
 
 export default function ProjectRunDock({
   workspaceId,
@@ -78,6 +102,7 @@ export default function ProjectRunDock({
     };
   }, [workspaceId, selected, active, refresh]);
   const run = runs.find((item) => item.id === selected);
+  const line = failedLine(run, path);
   const related = run?.profileId
     ? runs
         .filter((item) => item.profileId === run.profileId)
@@ -128,7 +153,7 @@ export default function ProjectRunDock({
           aria-controls={`${id}-body`}
           onClick={() => setExpanded(!expanded)}
         >
-          Output
+          {expanded ? "Collapse output" : "Expand output"}
         </button>
         <button
           type="button"
@@ -182,6 +207,26 @@ export default function ProjectRunDock({
         )}
         {run && (
           <>
+            {run.outcome === "failed" && (
+              <p className="text-danger">
+                Run failed.{" "}
+                {line && (
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() =>
+                      appEvents.emit("open-file", {
+                        workspaceId,
+                        location: { path, line },
+                      })
+                    }
+                  >
+                    Open {path} at line {line}
+                  </button>
+                )}{" "}
+                Open Errors and warnings for details.
+              </p>
+            )}
             {related.length > 1 && (
               <select
                 aria-label="Run to inspect"
@@ -217,10 +262,10 @@ export default function ProjectRunDock({
                 Command, inputs, and saved outputs
                 {run.exitStatus !== null ? ` · exit ${run.exitStatus}` : ""}
               </summary>
-              <pre className="overflow-auto whitespace-pre-wrap py-2">
+              <pre className="overflow-auto select-text whitespace-pre-wrap py-2 [overflow-wrap:anywhere]">
                 {JSON.stringify(run.command)}
                 {"\n"}
-                {displayPath(run.cwd)}
+                {run.cwd}
               </pre>
               <ExecutionEvidence
                 key={selected}

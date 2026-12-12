@@ -141,3 +141,32 @@ fn lists_what_each_slide_deck_shows() {
         ]
     );
 }
+
+#[test]
+fn maps_twenty_talks_and_keeps_a_deck_only_project_selectable() {
+    let names: Vec<String> = (0..20).map(|n| format!("talk{n}.tex")).collect();
+    let mut sources: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(),
+        "\\documentclass{beamer}\n\\begin{document}\n\\begin{frame}\\includegraphics{plot.pdf}\\end{frame}\n\\end{document}")).collect();
+    sources.push(("plot.pdf", ""));
+    let decks_only = map_of(&sources);
+    assert_eq!(decks_only.roles.slides.len(), 20);
+    sources.push((
+        "paper.tex",
+        "\\documentclass{article}\n\\begin{document}\nPaper\n\\end{document}",
+    ));
+    let listing = memory(&sources);
+    let map = read_with(
+        &listing,
+        &Context {
+            root: Some("talk19.tex".into()),
+            ..Default::default()
+        },
+    )
+    .0;
+    assert_eq!(map.paper.unwrap().root, "talk19.tex");
+    assert_eq!(map.decks.len(), 20);
+    assert!(map
+        .decks
+        .iter()
+        .all(|deck| deck.files[0].path == "plot.pdf"));
+}

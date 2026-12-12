@@ -9,8 +9,11 @@ import type {
 
 /** Reads of the project folder as it is now. Nothing here runs code. */
 export const projectMapClient = {
-  read: (workspaceId: string) =>
-    invoke<ProjectMap>("workbench_project_map", { workspaceId }),
+  read: (workspaceId: string, output?: string) =>
+    invoke<ProjectMap>("workbench_project_map", {
+      workspaceId,
+      ...(output && { output }),
+    }),
   checks: (workspaceId: string) =>
     invoke<ProjectChecks>("workbench_project_checks", { workspaceId }),
   /** What changed in the folder since `since`, an ISO time, from Git. */

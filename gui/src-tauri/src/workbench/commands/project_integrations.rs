@@ -124,9 +124,13 @@ async fn project_folder(workspace_id: String) -> WorkbenchResult<std::path::Path
 #[tauri::command]
 pub async fn workbench_project_map(
     workspace_id: String,
+    output: Option<String>,
 ) -> WorkbenchResult<project::map::ProjectMapView> {
     let asked = std::time::Instant::now();
     let prepared = run_store(move |store| project::map::prepare(&store, &workspace_id)).await?;
+    if let Some(path) = output {
+        return run_folder(move || prepared.read_output(path)).await;
+    }
     let found = run_folder(move || prepared.read_map(asked)).await?;
     run_store(move |store| Ok(found.remember(&store))).await
 }

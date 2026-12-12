@@ -158,9 +158,29 @@ pub(super) fn save_build(
     }
     editable(&config.root_document)?;
     files::relative(&config.expected_pdf)?;
-    if !config.root_document.ends_with(".tex") || !config.expected_pdf.ends_with(".pdf") {
+    let extension = Path::new(&config.root_document)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let adapter = match (config.engine.as_str(), extension.as_str()) {
+        ("quarto", "qmd" | "rmd") => "quarto",
+        ("typst", "typ") => "typst",
+        ("typst" | "quarto", _) => {
+            return Err(WorkbenchError::invalid(
+                "Choose the source for the selected engine",
+            ))
+        }
+        (_, "tex") => "latex",
+        _ => {
+            return Err(WorkbenchError::invalid(
+                "Choose a TeX, Quarto, R Markdown or Typst root document",
+            ))
+        }
+    };
+    if !config.expected_pdf.ends_with(".pdf") {
         return Err(WorkbenchError::invalid(
-            "Choose a TeX root document and expected PDF",
+            "Choose a PDF as the rendered document",
         ));
     }
     let base = editor_root(store, ws, config.checkpoint_id.as_deref())?;
@@ -194,6 +214,21 @@ pub(super) fn save_build(
         argv.clone()
     } else {
         match config.engine.as_str() {
+            "typst" => vec![
+                "typst".into(),
+                "compile".into(),
+                config.root_document.clone(),
+                config.expected_pdf.clone(),
+            ],
+            "quarto" => vec![
+                "quarto".into(),
+                "render".into(),
+                config.root_document.clone(),
+                "--to".into(),
+                "pdf".into(),
+                "--output".into(),
+                config.expected_pdf.clone(),
+            ],
             "pdflatex" | "xelatex" | "lualatex" => vec![
                 config.engine.clone(),
                 "-no-shell-escape".into(),
@@ -222,6 +257,11 @@ pub(super) fn save_build(
             }
         }
     };
+    if adapter != "latex" && argv.get(2) != Some(&config.root_document) {
+        return Err(WorkbenchError::invalid(
+            "The build command must name the selected output source",
+        ));
+    }
     if config.advanced_argv.is_none() {
         if let Some(executable) = config.executable.as_deref().filter(|s| !s.is_empty()) {
             let path = Path::new(executable);
@@ -235,11 +275,13 @@ pub(super) fn save_build(
                 ));
             }
             argv[0] = executable.into();
-        } else if let Some(program) = research::tex_program(&config.engine) {
-            argv[0] = program.to_string_lossy().into_owned();
+        } else if adapter == "latex" {
+            if let Some(program) = research::tex_program(&config.engine) {
+                argv[0] = program.to_string_lossy().into_owned();
+            }
         }
     }
-    if config.automatic_dependencies {
+    if config.automatic_dependencies && adapter == "latex" {
         inputs = super::tex_inputs::discover_project(
             store,
             ws,
@@ -260,10 +302,7 @@ pub(super) fn save_build(
     let id = new_or_id(object_id)?;
     if object_id.is_some() {
         let old = record(store, ws, &id, "build")?;
-        if old.body["config"]["documentId"]
-            .as_str()
-            .is_some_and(|id| Some(id) != config.document_id.as_deref())
-        {
+        if old.body["config"]["documentId"].as_str() != config.document_id.as_deref() {
             return Err(WorkbenchError::invalid(
                 "A saved build configuration belongs to another document",
             ));
@@ -280,17 +319,21 @@ pub(super) fn save_build(
             profile_id: Some(profile_id),
             workspace_id: ws.into(),
             name: config.name.clone(),
-            adapter: "latex".into(),
+            adapter: adapter.into(),
             argv,
             cwd: cwd.to_string_lossy().into_owned(),
             environment: json!({}),
             inputs,
             timeout_seconds: config.timeout_seconds,
-            outputs: vec![
-                config.expected_pdf.clone(),
-                format!("{stem}.log"),
-                format!("{stem}.synctex.gz"),
-            ],
+            outputs: if adapter != "latex" {
+                vec![config.expected_pdf.clone()]
+            } else {
+                vec![
+                    config.expected_pdf.clone(),
+                    format!("{stem}.log"),
+                    format!("{stem}.synctex.gz"),
+                ]
+            },
             expected_revision: existing.map(|p| p.revision),
             operation_id: super::super::id("profile_save")?,
         },
@@ -316,11 +359,35 @@ const MAX_BUILD_MESSAGES: usize = 500;
 /// Errors come first: a build stops at its fatal error, so in log order hundreds
 /// of warnings could push out the one message that says why.
 pub fn parse_diagnostics(text: &str) -> Vec<BuildDiagnostic> {
-    let location =
-        regex::Regex::new(r"^(.+?\.(?:tex|bib)):(\d+):\s*(.*)$").expect("diagnostic regex");
-    let (mut messages, warnings): (Vec<_>, Vec<_>) = text
-        .lines()
-        .filter_map(|line| {
+    let location = regex::Regex::new(r"^(.+?\.(?:tex|bib|qmd|rmd|typ)):(\d+):\s*(.*)$")
+        .expect("diagnostic regex");
+    let typst_location =
+        regex::Regex::new(r"^\s*[┌╭]─\s*(.+?\.typ):(\d+):\d+").expect("typst location");
+    let lines: Vec<_> = text.lines().collect();
+    let (mut messages, warnings): (Vec<_>, Vec<_>) = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &line)| {
+            if line.starts_with("error:") || line.starts_with("warning:") {
+                if let Some(c) = lines
+                    .iter()
+                    .skip(i + 1)
+                    .take(2)
+                    .find_map(|s| typst_location.captures(s))
+                {
+                    return Some(BuildDiagnostic {
+                        severity: if line.starts_with("error:") {
+                            "error"
+                        } else {
+                            "warning"
+                        }
+                        .into(),
+                        message: line.into(),
+                        path: Some(c[1].into()),
+                        line: c[2].parse().ok(),
+                    });
+                }
+            }
             if let Some(c) = location.captures(line) {
                 return Some(BuildDiagnostic {
                     severity: "error".into(),
@@ -329,14 +396,19 @@ pub fn parse_diagnostics(text: &str) -> Vec<BuildDiagnostic> {
                     line: c[2].parse().ok(),
                 });
             }
-            if line.contains("Warning")
+            if line.starts_with("error:")
+                || line.starts_with("ERROR:")
+                || line.contains("Warning")
                 || line.contains("undefined")
                 || line.starts_with("! ")
                 || line.contains("Overfull")
                 || line.contains("Underfull")
             {
                 Some(BuildDiagnostic {
-                    severity: if line.starts_with('!') {
+                    severity: if line.starts_with('!')
+                        || line.starts_with("error:")
+                        || line.starts_with("ERROR:")
+                    {
                         "error"
                     } else {
                         "warning"
@@ -392,9 +464,61 @@ fn build_configuration(
             .find(owns),
     )
 }
+fn review_source_scope(
+    store: &Store,
+    ws: &str,
+    execution: &research::ResearchExecution,
+    config: Option<&ProjectRecord>,
+) -> Option<Value> {
+    let checkpoint = config.and_then(|r| r.body["config"]["checkpointId"].as_str());
+    let root = fs::canonicalize(editor_root(store, ws, checkpoint).ok()?).ok()?;
+    let cwd = fs::canonicalize(&execution.cwd).ok()?;
+    let directory = cwd
+        .strip_prefix(root)
+        .ok()?
+        .to_str()?
+        .replace(char::from(92), "/");
+    Some(json!({"checkpointId": checkpoint, "directory": directory}))
+}
+
+/// Older receipts can recover the relative folder from the recorded execution cwd.
+pub fn passage_build(
+    store: &Store,
+    ws: &str,
+    revision_id: Option<&str>,
+    pdf_hash: Option<&str>,
+    execution_id: Option<&str>,
+) -> WorkbenchResult<Option<Value>> {
+    let conn = store.connection()?;
+    let mut stmt = conn.prepare("SELECT body_json FROM project_records WHERE workspace_id=?1 AND kind='build' AND json_extract(body_json,'$.recordType')='receipt' AND (?4 IS NULL OR json_extract(body_json,'$.executionId')=?4) AND (json_extract(body_json,'$.pdf.revision.id')=?2 OR (?2 IS NULL AND json_extract(body_json,'$.pdf.revision.dependencyManifest.files[0].contentHash')=?3)) ORDER BY updated_at DESC LIMIT 2").map_err(err)?;
+    let rows = stmt
+        .query_map(params![ws, revision_id, pdf_hash, execution_id], |r| {
+            r.get::<_, String>(0)
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    if rows.len() > 1 {
+        return Err(WorkbenchError::invalid("More than one build produced these PDF bytes. Open the intended build in Manuscript to find its source."));
+    }
+    let Some(raw) = rows.first() else {
+        return Ok(None);
+    };
+    let mut receipt: Value = serde_json::from_str(raw).map_err(err)?;
+    if receipt["sourceScope"].is_null() {
+        let e = execution(store, ws, receipt["executionId"].as_str().unwrap_or(""))?;
+        let config = build_configuration(store, ws, e.profile_id.as_deref())?;
+        receipt["sourceScope"] =
+            review_source_scope(store, ws, &e, config.as_ref()).unwrap_or(Value::Null);
+    }
+    Ok(Some(receipt))
+}
 pub(super) fn inspect_build(store: &Store, ws: &str, execution_id: &str) -> WorkbenchResult<Value> {
     let e = execution_with_logs(store, ws, execution_id)?;
-    if e.adapter != "latex" {
+    let config = build_configuration(store, ws, e.profile_id.as_deref())?;
+    if e.adapter != "latex"
+        && !(config.is_some() && matches!(e.adapter.as_str(), "quarto" | "typst"))
+    {
         return Err(WorkbenchError::invalid(
             "This execution is not a manuscript build",
         ));
@@ -411,8 +535,9 @@ pub(super) fn inspect_build(store: &Store, ws: &str, execution_id: &str) -> Work
         e.stdout.as_deref().unwrap_or(""),
         e.stderr.as_deref().unwrap_or("")
     ));
-    let document_id = build_configuration(store, ws, e.profile_id.as_deref())?
-        .and_then(|r| r.body["config"]["documentId"].as_str().map(str::to_owned));
+    let source_scope = review_source_scope(store, ws, &e, config.as_ref());
+    let document_id =
+        config.and_then(|r| r.body["config"]["documentId"].as_str().map(str::to_owned));
     let document = document_id
         .as_deref()
         .map(|id| research::paper_by_id(store, ws, id))
@@ -466,7 +591,7 @@ pub(super) fn inspect_build(store: &Store, ws: &str, execution_id: &str) -> Work
             }
         }
     }
-    let value = json!({"recordType":"receipt","documentId":document_id,"executionId":e.id,"outcome":e.outcome,"diagnostics":diagnostics,"pdf":pdf_revision,"mappingArtifactId":mapping_artifact,"pageInspection":"not_recorded","sourceManifest":e.input_manifest,"synchronization":if mapping_artifact.is_some(){"available_for_exact_build"}else{"source_and_page_fallback"}});
+    let value = json!({"recordType":"receipt","documentId":document_id,"executionId":e.id,"outcome":e.outcome,"diagnostics":diagnostics,"pdf":pdf_revision,"mappingArtifactId":mapping_artifact,"pageInspection":"not_recorded","sourceScope":source_scope,"sourceManifest":e.input_manifest,"synchronization":if mapping_artifact.is_some(){"available_for_exact_build"}else{"source_and_page_fallback"}});
     put(store, ws, &record_id, "build", 0, &value)?;
     Ok(value)
 }
@@ -484,7 +609,7 @@ pub struct SyncRequest {
 /// Read-only SyncTeX runs against an isolated pair of adopted build outputs.
 pub fn synchronize(store: &Store, request: SyncRequest) -> WorkbenchResult<Value> {
     let e = execution(store, &request.workspace_id, &request.execution_id)?;
-    if e.outcome != "completed" || e.adapter != "latex" {
+    if e.outcome != "completed" || !matches!(e.adapter.as_str(), "latex" | "quarto") {
         return Err(WorkbenchError::invalid(
             "Synchronization requires a successful exact build",
         ));
@@ -492,19 +617,29 @@ pub fn synchronize(store: &Store, request: SyncRequest) -> WorkbenchResult<Value
     let artifacts = e.output_manifest["artifacts"]
         .as_array()
         .ok_or_else(|| WorkbenchError::invalid("Build artifacts are unavailable"))?;
-    let pdf = artifacts
+    let mut pdfs = artifacts
         .iter()
-        .find(|a| a["path"].as_str().is_some_and(|p| p.ends_with(".pdf")))
+        .filter(|a| a["path"].as_str().is_some_and(|p| p.ends_with(".pdf")));
+    let pdf = pdfs
+        .next()
         .ok_or_else(|| WorkbenchError::invalid("No adopted PDF; use page navigation"))?;
+    if pdfs.next().is_some() {
+        return Err(WorkbenchError::invalid(
+            "This build produced multiple PDFs. Select text to find its source.",
+        ));
+    }
+    let mapping_path = format!(
+        "{}.synctex.gz",
+        pdf["path"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_end_matches(".pdf")
+    );
     let mapping = artifacts
         .iter()
-        .find(|a| {
-            a["path"]
-                .as_str()
-                .is_some_and(|p| p.ends_with(".synctex.gz"))
-        })
+        .find(|a| a["path"].as_str() == Some(mapping_path.as_str()))
         .ok_or_else(|| {
-            WorkbenchError::invalid("No adopted SyncTeX mapping; use source/page navigation")
+            WorkbenchError::invalid("No matching SyncTeX file was captured for this PDF")
         })?;
     let dir = tempfile::tempdir().map_err(err)?;
     let output = dir.path().join("build.pdf");

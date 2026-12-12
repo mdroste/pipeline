@@ -100,6 +100,7 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
           height: 200,
           viewBox: [0, 0, 100, 200],
           convertToPdfPoint: (x: number, y: number) => [x, 200 - y],
+          convertToViewportPoint: (x: number, y: number) => [x, 200 - y],
         },
       };
     }
@@ -120,6 +121,7 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
     PDFFindController: class {},
   };
 });
+import { reviewClient } from "../../lib/passageReview";
 import PdfReader, { decodePdf } from "./PdfReader";
 beforeEach(() => {
   vi.clearAllMocks();
@@ -457,8 +459,89 @@ it("attaches selected text with its page and normalized PDF region", async () =>
       region: [0.1, 0.1, 0.2, 0.1],
     }),
   );
+  expect(page.querySelector(".pdf-research-selection")).toBeNull();
 });
 
+it.each([
+  ["Comment on selection…", "Comment or revision guidance"],
+  ["Propose wording…", "Proposed replacement"],
+  ["Find source", "Pipeline has no captured build"],
+])("opens %s directly from selected PDF text", async (action, field) => {
+  const list = vi.spyOn(reviewClient, "list").mockResolvedValue([]);
+  const build = vi.spyOn(reviewClient, "build").mockResolvedValue(null);
+  try {
+    const { container, rerender } = render(
+      <PdfReader
+        documentKey="review"
+        title="Paper"
+        reviewScope={{ workspaceId: "ws" }}
+        reviewHash={"a".repeat(64)}
+        load={async () => "JVBERg=="}
+      />,
+    );
+    const span = await screen.findByText("Selected words");
+    const page = span.closest(".page")!;
+    page.getBoundingClientRect = () => new DOMRect(0, 0, 100, 200);
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    range.getBoundingClientRect = () => new DOMRect(10, 20, 60, 32);
+    range.getClientRects = () =>
+      [
+        new DOMRect(10, 20, 60, 14),
+        new DOMRect(10, 38, 15, 14),
+      ] as unknown as DOMRectList;
+    const selected = window.getSelection()!;
+    selected.removeAllRanges();
+    selected.addRange(range);
+    fireEvent.pointerUp(span);
+    // The captured-document reader echoes the selected annotation back as a highlight.
+    rerender(
+      <PdfReader
+        documentKey="review"
+        title="Paper"
+        reviewScope={{ workspaceId: "ws" }}
+        reviewHash={"a".repeat(64)}
+        load={async () => "JVBERg=="}
+        highlight={{
+          page: 1,
+          region: [0.1, 0.1, 0.6, 0.16],
+          quote: "Selected words",
+        }}
+      />,
+    );
+    expect(
+      page.querySelector(".pdf-research-selection,.pdf-passage-fragment"),
+    ).toBeNull();
+    fireEvent.contextMenu(span, { clientX: 18, clientY: 42 });
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+    selected.removeAllRanges();
+    fireEvent.click(screen.getByRole("menuitem", { name: action }));
+    if (action === "Find source")
+      await screen.findByText(/Pipeline has no captured build/);
+    else expect(await screen.findByLabelText(field)).toBeInTheDocument();
+    expect(screen.getAllByText("Selected words").length).toBeGreaterThan(1);
+    expect(container.querySelector(".pdf-research-selection")).toBeNull();
+  } finally {
+    list.mockRestore();
+    build.mockRestore();
+  }
+});
+it("outlines an explicitly selected PDF region", async () => {
+  const { container } = render(
+    <PdfReader
+      documentKey="region"
+      title="Paper"
+      load={async () => "JVBERg=="}
+      highlight={{ page: 1, region: [0.1, 0.1, 0.6, 0.16], quote: "" }}
+    />,
+  );
+  await screen.findByText("Selected words");
+  await waitFor(() =>
+    expect(
+      container.querySelector(".pdf-research-selection"),
+    ).toBeInTheDocument(),
+  );
+});
 it("goes to a typed page only on Enter or blur, and ignores fractional pages", async () => {
   render(
     <PdfReader

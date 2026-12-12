@@ -1,3 +1,8 @@
+import { capturedPdfHash } from "../../lib/passageReview";
+import SourcePassageReview, {
+  useSourceReviewRequest,
+} from "../file-workspace/SourcePassageReview";
+import type { SourceAnchor } from "../../lib/passageReview";
 import { useManuscriptNavigation } from "./useManuscriptNavigation";
 import { useManuscriptBuilds } from "./useManuscriptBuilds";
 import { useManuscriptDocument } from "./useManuscriptDocument";
@@ -17,10 +22,12 @@ import { Icon } from "../../ui/icons";
 import { studioClient } from "../../lib/studioClient";
 import { proseForDiff } from "../../lib/studioPresentation";
 import { lineDiff } from "../../lib/diff";
+import { appEvents } from "../../lib/appEvents";
 import { projectClient } from "../../lib/projectClient";
 import useReopenCount from "../../hooks/useReopenCount";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { ErrorNotice, useAction, type StudioProps } from "./shared";
+import EstimatePlacement from "./EstimatePlacement";
 import ManuscriptBuildSheet, { suggestBuild } from "./ManuscriptBuildSheet";
 import ManuscriptBuilds from "./ManuscriptBuilds";
 import "./manuscript.css";
@@ -30,7 +37,7 @@ const FILE_CHANGED =
   "This file changed outside the editor. Compare with the current file to keep your draft, or reload to discard it.";
 const FILE_COMPARED =
   "Changes now compares your draft with the current file. Saving replaces the current file with your draft.";
-const EDITABLE = /\.(tex|bib|md|markdown|rmd|qmd|txt)$/i;
+const EDITABLE = /\.(tex|bib|md|markdown|rmd|qmd|typ|txt|py|r|jl|do)$/i;
 type SidePanel = "pdf" | "builds";
 
 /** LaTeX names files from its build folder, and the editor from the project's
@@ -50,6 +57,7 @@ export default function Manuscript({
   onRefresh,
   onDocument,
   onAskSource,
+  onRelatedTarget,
   active,
 }: StudioProps) {
   /* The file opens by itself, so the page starts on the manuscript rather than
@@ -57,6 +65,7 @@ export default function Manuscript({
      approval. The side panel holds the build's PDF and its results. */
   const [diffMode, setDiffMode] = useState("source");
   const [showChanges, setShowChanges] = useState(false);
+  const [estimate, setEstimate] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [buildSheet, setBuildSheet] = useState(false);
@@ -169,7 +178,8 @@ export default function Manuscript({
     receipt,
     prefix,
     run,
-    navigateSource: (target, line) => navigateSource(target, line),
+    navigateSource: (target, line, copy) =>
+      navigateSource(target, line, copy ?? ""),
   });
   const workingCopies = data.changes
     .filter((c) => ["isolated", "review"].includes(c.body.state))
@@ -270,16 +280,25 @@ export default function Manuscript({
     if (!latest || sideClosed.current) return;
     setSelectedBuild("");
     setNotice((old) => (old === BUILD_STARTED ? "" : old));
-    setSide(latest.pdf?.revision ? "pdf" : "builds");
+    setSide(
+      latest.pdf?.revision &&
+        !latest.diagnostics.some((d) => d.severity === "error")
+        ? "pdf"
+        : "builds",
+    );
   }, [latestBuild]);
   const jumpLine = (line: number) => editor.current?.goToLine(line);
-  const navigateSource = async (target: string, line: number) => {
-    if (file?.path === target) {
+  const navigateSource = async (
+    target: string,
+    line: number,
+    copy = checkpoint,
+  ) => {
+    if (file?.path === target && copy === checkpoint) {
       revealLine(line);
       return;
     }
     stashDraft();
-    await openFile(target, checkpoint);
+    await openFile(target, copy);
     revealLine(line);
     setNotice(
       "Opened the source location saved with this build. The file may have changed since then.",
@@ -335,6 +354,20 @@ export default function Manuscript({
     };
   }, [workspaceId, checkpoint, texFiles, reopened]);
 
+  const [reviewReveal, setReviewReveal] = useState<{
+    anchor: SourceAnchor;
+    path: string;
+    cp: string;
+    prior: typeof sourceRequest;
+  } | null>(null);
+  const sourceReview = useSourceReviewRequest(
+    JSON.stringify([workspaceId, checkpoint, file?.path]),
+  );
+  const scriptOutput =
+    file &&
+    !checkpoint &&
+    !configs.length &&
+    /\.(py|r|do|jl)$/i.test(file.path);
   const openBuild = () =>
     run(async () => {
       if (recoveredDraft !== null)
@@ -360,7 +393,9 @@ export default function Manuscript({
       setBuildSheet(true);
     });
   const building = data.executions.some(
-    (e) => e.adapter === "latex" && ["queued", "running"].includes(e.outcome),
+    (e) =>
+      configs.some((c) => c.body.profile.id === e.profileId) &&
+      ["queued", "running"].includes(e.outcome),
   );
   const errors = receipt?.diagnostics.filter(
     (d) => d.severity === "error",
@@ -413,6 +448,26 @@ export default function Manuscript({
               </option>
             ))}
           </select>
+        )}
+        {file && (
+          <SourcePassageReview
+            menu={sourceReview}
+            workspaceId={workspaceId}
+            checkpointId={file.checkpointId}
+            path={file.path}
+            text={draft}
+            selection={sourcePassage}
+            onApply={!busy ? editDraft : undefined}
+            onReveal={(anchor) => {
+              setShowChanges(false);
+              setReviewReveal({
+                anchor,
+                path: file.path,
+                cp: checkpoint,
+                prior: sourceRequest,
+              });
+            }}
+          />
         )}
         <span role="status" className="manuscript-status">
           {!dirty
@@ -476,9 +531,27 @@ export default function Manuscript({
         <button
           className="file-action primary"
           disabled={busy || building || fileState === "changed"}
-          onClick={() => void openBuild()}
+          onClick={() =>
+            scriptOutput
+              ? void run(async () => {
+                  if (dirty && !(await saveCurrent())) return;
+                  appEvents.emit("open-file", {
+                    workspaceId,
+                    location: { path: file!.path },
+                  });
+                })
+              : void openBuild()
+          }
         >
-          {building ? "Building…" : dirty ? "Save and build" : "Build"}
+          {scriptOutput
+            ? dirty
+              ? "Save and open in Files"
+              : "Open in Files to run"
+            : building
+              ? "Building…"
+              : dirty
+                ? "Save and build"
+                : "Build"}
         </button>
         <IconButton
           size="sm"
@@ -518,6 +591,17 @@ export default function Manuscript({
           >
             Build settings
           </MenuItem>
+          {file &&
+            !checkpoint &&
+            onRelatedTarget &&
+            /\.(tex|md|qmd|rmd)$/i.test(file.path) && (
+              <MenuItem
+                disabled={busy || dirty}
+                onSelect={() => setEstimate(true)}
+              >
+                Use recorded estimate…
+              </MenuItem>
+            )}
           <MenuItem disabled={!path || busy} onSelect={() => void load()}>
             Reload file
           </MenuItem>
@@ -562,6 +646,22 @@ export default function Manuscript({
           onInsert={(text) => editor.current?.insertText(text)}
         />
       )}
+      {estimate && file && onRelatedTarget && (
+        <EstimatePlacement
+          ws={workspaceId}
+          path={file.path}
+          paths={[
+            ...Object.values(data.settings.body.outputSources ?? {}),
+            ...fileOptions,
+          ]}
+          onClose={() => setEstimate(false)}
+          onReview={(id) => {
+            setEstimate(false);
+            void onRefresh();
+            onRelatedTarget("edits", id);
+          }}
+        />
+      )}
       {file && sourcePassage?.quote && onAskSource && (
         <button
           type="button"
@@ -600,6 +700,7 @@ export default function Manuscript({
               <div className="manuscript-editor" hidden={showChanges && dirty}>
                 <SourceEditor
                   ref={editor}
+                  onReviewSelection={sourceReview.open}
                   label="Manuscript source editor"
                   readOnly={busy}
                   path={`${workspaceId}/${file.checkpointId ?? "working"}/${file.path}`}
@@ -608,7 +709,13 @@ export default function Manuscript({
                   onSelection={({ text, ...position }) =>
                     setSourcePassage({ ...position, quote: text })
                   }
-                  reveal={sourceRequest}
+                  reveal={
+                    reviewReveal?.path === file.path &&
+                    reviewReveal.cp === checkpoint &&
+                    reviewReveal.prior === sourceRequest
+                      ? reviewReveal.anchor
+                      : sourceRequest
+                  }
                   onSave={() => saveButton.current?.click()}
                   completionTexts={completionTexts}
                   wrapByDefault
@@ -697,8 +804,39 @@ export default function Manuscript({
                   <Suspense fallback={<p>Loading build PDF…</p>}>
                     <PdfReader
                       key={receipt.pdf.revision.id}
+                      positionKey={`${workspaceId}:${checkpoint}:${documentPath ?? path}`}
                       documentKey={`${workspaceId}:${receipt.pdf.revision.id}`}
-                      title="Exact build PDF"
+                      title={
+                        receipt.pdf.revision.entrypoint || "Exact build PDF"
+                      }
+                      reviewHash={capturedPdfHash(
+                        receipt.pdf.revision.dependencyManifest,
+                      )}
+                      reviewBuild={receipt}
+                      reviewBuffer={
+                        file && !busy
+                          ? {
+                              path: file.path,
+                              checkpoint: file.checkpointId,
+                              text: draft,
+                              apply: editDraft,
+                            }
+                          : undefined
+                      }
+                      onReviewEdits={
+                        onRelatedTarget
+                          ? (id) => onRelatedTarget("edits", id)
+                          : undefined
+                      }
+                      onOpenReviewSource={(m) =>
+                        void run(() =>
+                          navigateSource(
+                            m.source.path,
+                            m.anchor.line,
+                            m.source.checkpointId ?? "",
+                          ),
+                        )
+                      }
                       compact
                       initialPage={pdfPage}
                       position={{ ...pdfPosition.current, page: pdfPage }}

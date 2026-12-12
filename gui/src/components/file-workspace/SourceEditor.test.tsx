@@ -328,3 +328,51 @@ it("gives CodeMirror the page's style nonce so the packaged app's CSP admits its
     page.remove();
   }
 });
+
+it("opens passage actions on a source selection and leaves ordinary editor clicks alone", async () => {
+  const review = vi.fn(),
+    content = "Draft\r\n𝛽 may vary.";
+  const { rerender } = render(
+    <SourceEditor path="main.tex" value={content} onReviewSelection={review} />,
+  );
+  const editor = screen.getByRole("textbox", { name: "Source editor" });
+  const view = EditorView.findFromDOM(editor)!;
+  act(() =>
+    view.dispatch({ selection: { anchor: 6, head: view.state.doc.length } }),
+  );
+  const pos = vi.spyOn(view, "posAtCoords").mockReturnValue(1);
+  fireEvent.contextMenu(editor, { clientX: 4, clientY: 12 });
+  expect(screen.queryByRole("menu")).toBeNull();
+  pos.mockReturnValue(7);
+  fireEvent.contextMenu(editor, { clientX: 9, clientY: 40 });
+  expect(screen.getByRole("menuitem", { name: "Paste" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Revise selection…" }));
+  expect(review).toHaveBeenCalledWith({
+    intent: "revise",
+    anchor: expect.objectContaining({
+      start: 7,
+      end: content.length,
+      quote: "𝛽 may vary.",
+    }),
+  });
+  rerender(
+    <SourceEditor
+      path="main.tex"
+      value={content}
+      readOnly
+      onReviewSelection={review}
+    />,
+  );
+  fireEvent.keyDown(editor, { key: "F10", shiftKey: true });
+  expect(screen.queryByRole("menuitem", { name: "Cut" })).toBeNull();
+  expect(
+    screen.queryByRole("menuitem", { name: "Revise selection…" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Comment on selection…" }),
+  );
+  expect(review).toHaveBeenLastCalledWith({
+    intent: "comment",
+    anchor: expect.objectContaining({ quote: "𝛽 may vary." }),
+  });
+});

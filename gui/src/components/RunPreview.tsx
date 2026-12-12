@@ -40,6 +40,7 @@ interface Props {
   busy?: boolean;
   error?: string | null;
   details?: ReactNode;
+  extraInputs?: Record<string, string>;
   designName?: string;
   authorNote?: string | null;
   onEditAuthorNote?: () => void;
@@ -147,6 +148,7 @@ export default function RunPreview({
   busy = false,
   error,
   details,
+  extraInputs,
   designName,
   authorNote,
   onEditAuthorNote,
@@ -161,7 +163,9 @@ export default function RunPreview({
   onRun,
   embedded = false,
 }: Props) {
-  const dialogRef = useModalDialog<HTMLDivElement>(onCancel, !embedded);
+  const dialogRef = useModalDialog<HTMLDivElement>(() => {
+    if (!busy) onCancel();
+  }, !embedded);
   const steps = config.steps.filter((step) => step.enabled);
   const conditionalSteps = steps.filter((step) => !!step.run_if).length;
   const autoAssembled = isAutoReview(config);
@@ -277,8 +281,9 @@ export default function RunPreview({
         maximumUnits += step.for_each ? Math.max(step.for_each.max, 1) : 1;
       }
     }
-    const perDocumentMinimum = minimumUnits + 1;
-    const perDocumentMaximum = maximumUnits + (autoAssembled ? 3 : 1);
+    const perDocumentMinimum = minimumUnits + Number(config.use_orientation);
+    const perDocumentMaximum =
+      maximumUnits + (config.use_orientation ? (autoAssembled ? 3 : 1) : 0);
     return {
       minimumUnits: perDocumentMinimum * batchCount,
       maximumUnits: perDocumentMaximum * batchCount,
@@ -289,21 +294,27 @@ export default function RunPreview({
     autoAssembled,
     batchCount,
     config.merge.enabled,
+    config.use_orientation,
     specialistProviders,
     steps,
   ]);
   const workLabel = countRange(summary.minimumUnits, summary.maximumUnits);
   const inputInterpretation =
     plan.inputInterpretation?.trim() || plan.inputMode || "input";
-  const networkChecks = (plan.hostChecks ?? []).filter(
-    (check) => check.networkServices.length > 0,
-  );
+  const allPlans = batchDocuments?.map((document) => document.plan) ?? [plan];
+  const networkChecks = [
+    ...new Map(
+      allPlans
+        .flatMap((p) => p.hostChecks ?? [])
+        .map((check) => [JSON.stringify(check), check]),
+    ).values(),
+  ].filter((check) => check.networkServices.length > 0);
   const stepsLabel = (count: number) =>
     `${count} step${count === 1 ? "" : "s"}`;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-scrim)] p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-scrim)] sm:p-5"
       role="presentation"
     >
       <div
@@ -313,15 +324,32 @@ export default function RunPreview({
         data-review-tour="run-preview"
         aria-labelledby="run-preview-title"
         tabIndex={-1}
-        className="ui-overlay-frame flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden"
+        className="ui-overlay-frame flex max-h-[100dvh] max-sm:h-full max-sm:!rounded-none sm:max-h-[calc(100dvh-2.5rem)] w-full max-w-3xl flex-col overflow-hidden"
       >
         <div className="ui-overlay-body min-h-0 flex-1 overflow-auto">
+          <button
+            type="button"
+            data-autofocus
+            disabled={busy}
+            onClick={onCancel}
+            className="ui-button ui-button--link mb-3"
+          >
+            Back
+          </button>
           <h1 id="run-preview-title" className="text-xl font-semibold text-ink">
             {batch ? "Preview batch" : "Ready to start"}
           </h1>
           <p className="mt-1 break-words text-ui-label text-ink-muted">
             {batchCount > 1 ? `${batchCount} documents` : basename(inputPath)} ·{" "}
-            {inputInterpretation.replaceAll("_", " ")}
+            {batchDocuments
+              ? [
+                  ...new Set(
+                    allPlans.map((p) => p.inputInterpretation || p.inputMode),
+                  ),
+                ]
+                  .join(" · ")
+                  .replaceAll("_", " ")
+              : inputInterpretation.replaceAll("_", " ")}
           </p>
           {!batchDocuments &&
             plan.inputNotices?.map((notice) => (
@@ -365,6 +393,28 @@ export default function RunPreview({
                   ? `${stepsLabel(steps.length - conditionalSteps)} + ${conditionalSteps} conditional`
                   : stepsLabel(steps.length)}
             </SummaryRow>
+          </dl>
+          {details}
+          <h2 className="mt-5 border-t border-line pt-4 text-base font-semibold text-ink">
+            What will be sent
+          </h2>
+          <dl className="mt-3 space-y-3">
+            {extraInputs &&
+              Object.entries(extraInputs).map(
+                ([key, path]) =>
+                  path && (
+                    <SummaryRow
+                      key={key}
+                      label={
+                        config.extraction?.extra_inputs?.find(
+                          (slot) => slot.key === key,
+                        )?.label || key
+                      }
+                    >
+                      <span className="break-all">{path}</span>
+                    </SummaryRow>
+                  ),
+              )}
             <SummaryRow label="Providers">
               {providerList(
                 batchDocuments
@@ -376,7 +426,10 @@ export default function RunPreview({
                       ),
                     ]
                   : (plan.providers ?? []),
-              )}
+              ) ||
+                (allPlans.some((p) => !p.providers)
+                  ? "Unavailable"
+                  : "No model providers")}
 
               {!batchDocuments && plan.backupUnavailable && (
                 <p className="mt-1 text-xs leading-5 text-warning">
@@ -385,33 +438,7 @@ export default function RunPreview({
                 </p>
               )}
             </SummaryRow>
-            {batchDocuments ? (
-              <BatchUsage documents={batchDocuments} />
-            ) : plan.usageEstimate ? (
-              <RunUsageEstimate
-                estimate={plan.usageEstimate}
-                batchCount={batchCount}
-              />
-            ) : (
-              <SummaryRow label="Estimated use">
-                {workLabel} model calls
-              </SummaryRow>
-            )}
           </dl>
-
-          {!batchDocuments && <PreparedModelTable entries={plan.modelRoster} />}
-          {details}
-
-          {!authorNote && onEditAuthorNote && (
-            <button
-              type="button"
-              onClick={onEditAuthorNote}
-              className="mt-5 rounded text-sm text-gray-600 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-300"
-            >
-              Add a note from the author
-            </button>
-          )}
-
           {networkChecks.length > 0 && (
             <section
               aria-label="Pipeline checks that use the network"
@@ -422,7 +449,7 @@ export default function RunPreview({
               </h2>
               <ul className="mt-1 space-y-1 text-xs leading-5 text-warning">
                 {networkChecks.map((check) => (
-                  <li key={check.stepId}>
+                  <li key={JSON.stringify(check)}>
                     <span className="font-medium">{check.stepLabel}</span>{" "}
                     contacts {check.networkServices.join(" and ")}. Sends:{" "}
                     {check.networkPayload}
@@ -434,7 +461,7 @@ export default function RunPreview({
 
           <section
             aria-label="Data and privacy"
-            className="mt-5 rounded-xl bg-sunken p-4 text-sm text-ink-muted"
+            className="mt-3 text-sm text-ink-muted"
           >
             <h2 className="font-medium text-ink">Data and privacy</h2>
             <p className="mt-1">
@@ -443,18 +470,48 @@ export default function RunPreview({
               supporting files stay on this computer until you delete them.
             </p>
           </section>
-          <details className="mt-6 border-t border-gray-200 py-3 dark:border-gray-800">
-            <summary className="cursor-pointer text-sm font-medium text-gray-700 dark:text-gray-300">
+          {!batchDocuments && <PreparedModelTable entries={plan.modelRoster} />}
+
+          {!authorNote && onEditAuthorNote && (
+            <button
+              type="button"
+              onClick={onEditAuthorNote}
+              className="mt-5 rounded text-sm text-gray-600 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-300"
+            >
+              Add a note from the author
+            </button>
+          )}
+
+          <dl className="mt-5 border-t border-line pt-4 space-y-3">
+            {batchDocuments ? (
+              <BatchUsage documents={batchDocuments} />
+            ) : plan.usageEstimate ? (
+              <RunUsageEstimate
+                estimate={plan.usageEstimate}
+                batchCount={batchCount}
+              />
+            ) : (
+              <SummaryRow label="Estimated use">
+                <p>{workLabel} model calls</p>
+                <p className={SUMMARY_NOTE}>
+                  Based on the design. Usage and cost estimates are unavailable.
+                </p>
+              </SummaryRow>
+            )}
+          </dl>
+
+          <details className="mt-6 border-t border-line py-3">
+            <summary className="cursor-pointer text-ui-label font-medium text-ink">
               Steps and what each can read
             </summary>
-            <ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-800">
+            <ul className="mt-2 divide-y divide-line">
               {accessRows.map((row) => (
                 <li key={row.id} className="py-2.5">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <p className="text-ui-label font-medium text-ink">
                       {row.label}
                     </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <p className="text-ui-meta text-ink-muted">
                       {providerList(row.providers)} · {row.unitLabel}
                       {row.conditional ? " · conditional" : ""}
                     </p>
@@ -478,15 +535,10 @@ export default function RunPreview({
         <footer className="ui-overlay-footer !mt-0 shrink-0 border-t border-line px-4 py-3">
           <button
             type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="ui-button"
-          >
-            Back
-          </button>
-          <button
-            data-autofocus
-            type="button"
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229)
+                event.preventDefault();
+            }}
             onClick={onRun}
             disabled={busy}
             data-review-tour="start-review"
@@ -494,7 +546,7 @@ export default function RunPreview({
           >
             {busy
               ? "Queueing…"
-              : batch || batchCount > 1
+              : batch || batchDocuments || batchCount > 1
                 ? `Queue ${batchCount} review${batchCount === 1 ? "" : "s"}`
                 : queued
                   ? "Add to queue"

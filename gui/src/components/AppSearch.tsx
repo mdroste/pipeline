@@ -96,7 +96,9 @@ export default function AppSearch({
   const root = useModalDialog<HTMLDivElement>(onClose, true, true);
   const title = useId();
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
+  const [active, setActive] = useState<{ id: string; index: number } | null>(
+    null,
+  );
   const {
     projects,
     runs,
@@ -344,9 +346,19 @@ export default function AppSearch({
       ranked.map(([label, items]) => ({
         label,
         items,
-        visible: expanded.includes(label) ? items : items.slice(0, GROUP_LIMIT),
+        visible: expanded.includes(label)
+          ? items
+          : items.slice(
+              0,
+              Math.max(
+                GROUP_LIMIT,
+                active
+                  ? items.findIndex((item) => item.id === active.id) + 1
+                  : 0,
+              ),
+            ),
       })),
-    [ranked, expanded],
+    [ranked, expanded, active],
   );
   const matches = groups.flatMap((group) => group.visible);
   const loading =
@@ -361,12 +373,21 @@ export default function AppSearch({
       .map(([name]) => name),
     ...(chats.error ? ["Conversations"] : []),
   ];
-  const selected = Math.min(index, matches.length - 1);
+  const position = active
+    ? matches.findIndex((entry) => entry.id === active.id)
+    : -1;
+  const selected =
+    position >= 0 ? position : Math.min(active?.index ?? 0, matches.length - 1);
+  const selectedId = matches[selected]?.id;
+  useEffect(() => {
+    if (active && (active.index !== selected || active.id !== selectedId))
+      setActive(selectedId ? { id: selectedId, index: selected } : null);
+  }, [active, selected, selectedId]);
   useEffect(() => {
     root.current
       ?.querySelector<HTMLElement>('[data-highlighted="true"]')
       ?.scrollIntoView?.({ block: "nearest" });
-  }, [selected]);
+  }, [selected, selectedId]);
   const choose = (entry: SearchEntry) => {
     onClose();
     entry.run();
@@ -409,7 +430,7 @@ export default function AppSearch({
           }
           onChange={(event) => {
             setQuery(event.target.value);
-            setIndex(0);
+            setActive(null);
             setExpanded([]);
           }}
           onKeyDown={(event) => {
@@ -418,15 +439,14 @@ export default function AppSearch({
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
-              setIndex((value) =>
-                Math.max(
-                  0,
-                  Math.min(
-                    matches.length - 1,
-                    value + (event.key === "ArrowDown" ? 1 : -1),
-                  ),
+              const index = Math.max(
+                0,
+                Math.min(
+                  matches.length - 1,
+                  selected + (event.key === "ArrowDown" ? 1 : -1),
                 ),
               );
+              if (matches[index]) setActive({ id: matches[index].id, index });
             }
             if (event.key === "Enter" && matches[selected]) {
               event.preventDefault();
@@ -442,7 +462,7 @@ export default function AppSearch({
               value={scope}
               onChange={(event) => {
                 setScope(event.target.value);
-                setIndex(0);
+                setActive(null);
                 setExpanded([]);
               }}
             >
@@ -460,7 +480,7 @@ export default function AppSearch({
               value={kind}
               onChange={(event) => {
                 setKind(event.target.value);
-                setIndex(0);
+                setActive(null);
                 setExpanded([]);
               }}
             >
@@ -490,7 +510,7 @@ export default function AppSearch({
               : "Active projects and unfiled work"}
           </span>
           <details className="search-scope-details">
-            <summary>Search coverage</summary>
+            <summary>Search details</summary>
             <p>
               Names, saved notes and findings, conversation messages, current
               captured document versions, and text files in project folders.
@@ -499,28 +519,46 @@ export default function AppSearch({
               versions, binary files, and ignored folders are excluded. File
               names also use the saved file list.
               {scopeId && " Actions navigate across the app."}
+              {workspace?.projectId &&
+                " In a project, Ctrl/Cmd+P opens files and Ctrl/Cmd+J opens Ask."}
             </p>
+            {fullText.enabled &&
+              fullText.valid &&
+              !fullText.loading &&
+              query.trim() && (
+                <p
+                  role="status"
+                  className="px-4 pb-2 text-ui-meta text-ink-muted"
+                >
+                  {`Contents searched: ${contentCount}.`}
+                </p>
+              )}
+            {messages.enabled &&
+              messages.valid &&
+              !messages.failed &&
+              !messages.loading && (
+                <p
+                  role="status"
+                  className="px-4 pb-2 text-ui-meta text-ink-muted"
+                >
+                  {`Messages searched: ${messages.more ? "newest " : ""}${messages.conversations} ${messages.conversations === 1 ? "conversation" : "conversations"}.`}
+                </p>
+              )}
           </details>
         </div>
-        {fullText.enabled && query.trim() && (
+        {fullText.enabled && query.trim() && !fullText.valid && (
           <p role="status" className="px-4 pb-2 text-ui-meta text-ink-muted">
-            {!fullText.valid
-              ? "Enter at least 2 characters to search contents; shorten very long queries."
-              : fullText.loading
-                ? `Searching contents… ${contentCount} searched.`
-                : `Contents searched: ${contentCount}.`}
-          </p>
-        )}
-        {messages.enabled && messages.valid && !messages.failed && (
-          <p role="status" className="px-4 pb-2 text-ui-meta text-ink-muted">
-            {messages.loading
-              ? "Searching messages…"
-              : `Messages searched: ${messages.more ? "newest " : ""}${messages.conversations} ${messages.conversations === 1 ? "conversation" : "conversations"}.`}
+            Enter at least 2 characters to search contents. Shorten very long
+            queries.
           </p>
         )}
         {loading && (
           <p role="status" className="px-4 pb-2 text-ui-label">
-            Loading saved work…
+            {messages.loading
+              ? "Searching messages…"
+              : fullText.loading
+                ? `Searching contents… ${contentCount} searched.`
+                : "Loading saved work…"}
           </p>
         )}
         {failures.length > 0 && (
@@ -579,7 +617,9 @@ export default function AppSearch({
                     role="presentation"
                     className="px-3 pt-3 pb-1 text-ui-label font-semibold"
                   >
-                    {entry.group}
+                    {entry.group === "Actions" && scopeId
+                      ? "App actions"
+                      : entry.group}
                   </div>
                 )}
                 <button
@@ -666,6 +706,7 @@ export default function AppSearch({
             .map((g) => (
               <button
                 key={g.label}
+                aria-controls={`${title}-results`}
                 className="text-ui-label underline"
                 onClick={() => setExpanded((old) => [...old, g.label])}
               >

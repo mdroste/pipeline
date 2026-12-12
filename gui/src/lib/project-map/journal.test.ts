@@ -160,3 +160,36 @@ it("offers the last conversation, place in the code and place in the paper", () 
   ]);
   expect(pickUpTiles([], null)).toEqual([]);
 });
+it("keeps the draft source, a saved version and the last PDF page distinct", () => {
+  const tiles = pickUpTiles(
+    [
+      {
+        id: "a",
+        title: "Draft",
+        tab: "files",
+        location: { path: "draft.tex", line: 7 },
+        at: at(3),
+      },
+      {
+        id: "b",
+        title: "Draft",
+        tab: "documents",
+        revisionId: "r1",
+        at: at(2),
+      },
+      {
+        id: "c",
+        title: "Other",
+        tab: "files",
+        location: { path: "other.pdf", page: 9 },
+        at: at(1),
+      },
+    ],
+    null,
+  );
+  expect(tiles.map((tile) => tile.where)).toEqual([
+    "draft.tex · line 7",
+    "Saved document",
+    "other.pdf · page 9",
+  ]);
+});

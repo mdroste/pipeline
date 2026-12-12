@@ -69,7 +69,7 @@ import ReportIssueLink from "./ReportIssueLink";
 interface Props {
   onClose: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  showBack?: boolean;
+  showBack?: boolean | string;
   theme: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
   /** `change` is absent when the caller cannot tell what changed. */

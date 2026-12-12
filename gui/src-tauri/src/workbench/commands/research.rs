@@ -83,10 +83,28 @@ pub async fn workbench_list_notes(
 }
 
 #[tauri::command]
+pub async fn workbench_list_structured_results(
+    workspace_id: String,
+) -> WorkbenchResult<Vec<crate::workbench::research::ResearchResultV1>> {
+    run_store(move |store| {
+        crate::workbench::research::list_structured_results(&store, &workspace_id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn workbench_import_paper(
     request: crate::workbench::research::ImportPaperRequest,
+    expected_revision: Option<String>,
 ) -> WorkbenchResult<crate::workbench::research::PaperWithRevision> {
-    run_store(move |store| crate::workbench::research::import_paper(&store, request)).await
+    run_store(move |store| {
+        crate::workbench::research::import_paper_checked(
+            &store,
+            request,
+            expected_revision.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]

@@ -37,29 +37,14 @@
   max-width: 47.5rem;
   margin: 0 auto;
 }
-/* A zero-height bar after the messages, stuck to the bottom of the
-   transcript. It takes no space, so showing it never moves the text being
-   read (WebKit has no scroll anchoring). Only its button takes clicks. */
+/* Separate from the selectable transcript and the queued-message controls. */
 .workspace-latest-control {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  height: 0;
-  max-width: 47.5rem;
-  margin: 0 auto;
-  overflow: visible;
-  pointer-events: none;
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  padding-inline: var(--ui-space-4);
+  border-top: 1px solid var(--ui-border);
 }
-.workspace-latest-control button {
-  position: absolute;
-  right: 0;
-  bottom: 0.5rem;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-1);
-  pointer-events: auto;
-}
-
 .workspace-message {
   min-width: 0;
   scroll-margin-top: 1.5rem;

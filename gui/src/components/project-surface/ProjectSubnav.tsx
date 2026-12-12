@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 // The tabs of a project section. Every view in a section is a tab, in a
 // fixed order, so nothing hides behind a menu. Inside a desk the tabs sit in
 // its top bar, beside the project's name; elsewhere they are a row of their own.
@@ -18,8 +19,28 @@ export default function ProjectSubnav({
   onSelect: (tab: WorkspaceDestination) => void;
 }) {
   const desk = useDeskToolbar();
+  const strip = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = strip.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active) return;
+    const reveal = () => {
+      const bounds = nav.getBoundingClientRect();
+      const item = active.getBoundingClientRect();
+      if (item.left < bounds.left) nav.scrollLeft += item.left - bounds.left;
+      else if (item.right > bounds.right)
+        nav.scrollLeft += item.right - bounds.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(reveal);
+    resize.observe(nav);
+    resize.observe(active);
+    return () => resize.disconnect();
+  }, [tab, desk?.slot]);
   const nav = (
     <nav
+      ref={strip}
       aria-label={`${workspaceDestinations[tab].section} destinations`}
       className={
         desk?.slot

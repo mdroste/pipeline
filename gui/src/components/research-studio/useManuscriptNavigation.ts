@@ -1,3 +1,4 @@
+import { mapPdfPassage, reviewClient } from "../../lib/passageReview";
 /** Source/PDF position and SyncTeX mapping. File transitions use an intent. */
 import { useState, useRef } from "react";
 import type { PdfPosition } from "../file-workspace/PdfReader";
@@ -16,7 +17,11 @@ export function useManuscriptNavigation({
   receipt: BuildReceipt | undefined;
   prefix: string;
   run: ReturnType<typeof useAction>["run"];
-  navigateSource: (target: string, line: number) => Promise<void>;
+  navigateSource: (
+    target: string,
+    line: number,
+    checkpoint: string | null,
+  ) => Promise<void>;
 }) {
   const [sync, setSync] = useState("");
   const [syncCandidates, setSyncCandidates] = useState<
@@ -63,14 +68,39 @@ export function useManuscriptNavigation({
   const fromPdf = (point: { page: number; x: number; y: number }) =>
     run(async () => {
       if (!receipt) return;
-      const mapped = await studioClient.sync(
-        workspaceId,
-        receipt.executionId,
-        point,
+      const revision = receipt.pdf?.revision?.id;
+      const build = receipt.sourceScope
+        ? receipt
+        : revision
+          ? await reviewClient.build(
+              workspaceId,
+              revision,
+              null,
+              receipt.executionId,
+            )
+          : null;
+      if (!build)
+        throw new Error(
+          "Open Comments and select PDF text to look for the source.",
+        );
+      const found = await mapPdfPassage(workspaceId, build, {
+        page: point.page,
+        point: { x: point.x, y: point.y },
+        quote: "",
+        region: null,
+      });
+      if (found.length !== 1)
+        throw new Error(
+          found.length
+            ? "Several source passages match. Choose one using Find source in Comments."
+            : "Select text or a region and use Find source in Comments.",
+        );
+      const match = found[0];
+      await navigateSource(
+        match.source.path,
+        match.anchor.line,
+        match.source.checkpointId,
       );
-      setSyncCandidates(mapped.candidates);
-      const first = mapped.candidates.find((c) => c.sourcePath && c.line);
-      if (first) await navigateSource(prefix + first.sourcePath!, first.line!);
     });
   return {
     sync,

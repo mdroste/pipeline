@@ -274,6 +274,7 @@ fn iso_ms(at: &str) -> Option<u64> {
 /// What a reading of a folder takes from outside the folder.
 #[derive(Debug, Default)]
 pub(crate) struct Inputs {
+    pub selected_only: bool,
     /// The paper's main file, and where its PDF is written, as the build
     /// settings name them.
     pub main: Option<String>,
@@ -315,6 +316,7 @@ pub(crate) struct FolderRead {
 /// folder and Git are read outside the database workers and the storage gate.
 #[derive(Clone, PartialEq)]
 pub struct Prepared {
+    selected_only: bool,
     workspace_id: String,
     root: PathBuf,
     ignored: Vec<String>,
@@ -352,6 +354,7 @@ pub fn prepare(store: &Store, workspace_id: &str) -> WorkbenchResult<Prepared> {
     let root = root(store, workspace_id)?;
     let (main, expected_pdf) = build(store, workspace_id);
     Ok(Prepared {
+        selected_only: false,
         workspace_id: workspace_id.to_owned(),
         root,
         ignored: ignored_paths(store, workspace_id),
@@ -418,6 +421,34 @@ impl Prepared {
         result
     }
 
+    /// A selected output is a read-only view. Its table history and expected PDF
+    /// belong to that output, so never write this view into the default reading.
+    pub fn read_output(mut self, path: String) -> WorkbenchResult<ProjectMapView> {
+        files::relative(&path)?;
+        if !super::papers::supported_paper_root(&path) {
+            return Err(WorkbenchError::invalid(
+                "Choose a TeX, Quarto, R Markdown or Word source",
+            ));
+        }
+        self.selected_only = true;
+        self.main = Some(path.clone());
+        self.expected_pdf = None;
+        self.kept = Kept::default();
+        let view = read_folder(&self)?.view;
+        if view.map.paper.as_ref().map(|paper| &paper.root) != Some(&path)
+            || view
+                .map
+                .paper
+                .as_ref()
+                .is_some_and(|paper| paper.files.is_empty())
+        {
+            return Err(WorkbenchError::invalid(
+                "This output could not be read in the project folder",
+            ));
+        }
+        Ok(view)
+    }
+
     /// The map, read from the folder as it is now. `asked` is when it was
     /// asked for.
     pub fn read_map(self, asked: Instant) -> WorkbenchResult<Found<ProjectMapView>> {
@@ -477,6 +508,7 @@ fn read_folder(prepared: &Prepared) -> WorkbenchResult<Reading> {
     let root = prepared.root.as_path();
     let listing = inventory::listing_at(root, &prepared.ignored, true)?;
     let inputs = Inputs {
+        selected_only: prepared.selected_only,
         main: prepared.main.clone(),
         expected_pdf: prepared.expected_pdf.clone(),
         tables: prepared.kept.tables.clone(),
@@ -497,6 +529,7 @@ pub(crate) fn read_listing(
     inputs: Inputs,
 ) -> WorkbenchResult<FolderRead> {
     let Inputs {
+        selected_only,
         main,
         expected_pdf,
         tables,
@@ -593,7 +626,7 @@ pub(crate) fn read_listing(
     // the reading.
     let git_root = root.to_path_buf();
     let reading_git = std::thread::spawn(move || history(&git_root, ask_shallow));
-    let (mut map, grids) = super::read_with_bytes(&folder, Some(&raw), &context);
+    let (mut map, grids) = super::read_outputs(&folder, Some(&raw), &context, selected_only);
     let history = reading_git.join().ok().flatten();
     if cut {
         past_the_cut(&mut map, &on_disk);

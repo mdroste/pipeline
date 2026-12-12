@@ -237,7 +237,9 @@ describe("WorkflowPanel", () => {
         .getAllByRole("group")
         .map((group) => group.getAttribute("label")),
     ).toEqual(["Built-in", "Your designs"]);
-    expect(screen.getByRole("button", { name: "Customize" })).toHaveAttribute(
+    expect(
+      screen.getByRole("button", { name: "Duplicate to edit" }),
+    ).toHaveAttribute(
       "title",
       expect.stringContaining("Paper Review is built in"),
     );
@@ -268,7 +270,7 @@ describe("WorkflowPanel", () => {
         screen.queryByRole("button", { name: "Browse specialist catalog" }),
       ).not.toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: /edit design|customize/i }),
+        screen.getByRole("button", { name: /edit design|duplicate to edit/i }),
       ).toBeEnabled();
     },
   );

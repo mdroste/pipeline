@@ -121,7 +121,26 @@ pub(crate) async fn draft(
             false,
         ));
     }
-    let prompt = prompt(&excerpts);
+    let raw = draft_text(app, overrides, STYLE_INSTRUCTIONS, prompt(&excerpts)).await?;
+    let text = sanitize(&raw).ok_or_else(|| {
+        failed(
+            "style_draft_unusable",
+            "The model did not return usable style notes. Try again.",
+            true,
+        )
+    })?;
+    Ok(StyleDraft {
+        text,
+        papers: excerpts.into_iter().map(|excerpt| excerpt.title).collect(),
+    })
+}
+
+pub(crate) async fn draft_text(
+    app: tauri::AppHandle,
+    overrides: Option<Value>,
+    instructions: &str,
+    prompt: String,
+) -> Result<String, RuntimeCommandError> {
     let overrides = overrides.unwrap_or_else(|| serde_json::json!({}));
     let model = overrides["model"].as_str().map(str::to_owned);
     let effort = overrides["effort"].as_str().map(str::to_owned);
@@ -129,7 +148,7 @@ pub(crate) async fn draft(
         let connection = api::config::load(provider, model.as_deref(), effort.as_deref())
             .await
             .map_err(api::error)?;
-        api::side_call(&connection, STYLE_INSTRUCTIONS, &prompt, DRAFT_TIMEOUT)
+        api::side_call(&connection, instructions, &prompt, DRAFT_TIMEOUT)
             .await
             .map_err(api::error)?
     } else if claude::selected(&overrides)? {
@@ -144,20 +163,14 @@ pub(crate) async fn draft(
         } else {
             &models[1..]
         };
-        claude::title::side_call(
-            auth_mode,
-            STYLE_INSTRUCTIONS,
-            models,
-            &prompt,
-            DRAFT_TIMEOUT,
-        )
-        .await
-        .map_err(|message| failed("style_draft_failed", message, true))?
+        claude::title::side_call(auth_mode, instructions, models, &prompt, DRAFT_TIMEOUT)
+            .await
+            .map_err(|message| failed("draft_failed", message, true))?
     } else {
         let supervisor = codex::supervisor_manager().connect().await?;
         ensure_event_bridge(app, supervisor.clone());
         let scratch = tempfile::Builder::new()
-            .prefix("pipeline-workbench-style-")
+            .prefix("pipeline-workbench-draft-")
             .tempdir()
             .map_err(|error| {
                 failed(
@@ -170,7 +183,7 @@ pub(crate) async fn draft(
             .run_side_turn(codex::SideTurnRequest {
                 cwd: scratch.path().to_string_lossy().into_owned(),
                 permissions: "workbench-inspect".to_string(),
-                developer_instructions: STYLE_INSTRUCTIONS.to_string(),
+                developer_instructions: instructions.to_string(),
                 text: prompt,
                 model,
                 effort,
@@ -180,17 +193,7 @@ pub(crate) async fn draft(
         drop(scratch);
         raw
     };
-    let text = sanitize(&raw).ok_or_else(|| {
-        failed(
-            "style_draft_unusable",
-            "The model did not return usable style notes. Try again.",
-            true,
-        )
-    })?;
-    Ok(StyleDraft {
-        text,
-        papers: excerpts.into_iter().map(|excerpt| excerpt.title).collect(),
-    })
+    Ok(raw)
 }
 
 #[cfg(test)]

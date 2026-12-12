@@ -19,6 +19,8 @@ use std::path::Path;
 pub struct ProjectHomeSettings {
     #[serde(default)]
     pub primary_document_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub output_sources: std::collections::BTreeMap<String, String>,
     pub manuscript_revision_id: Option<String>,
     pub baseline_execution_id: Option<String>,
     #[serde(default)]
@@ -453,6 +455,40 @@ pub(super) fn save_home(
     // decision note retired), and carrying it over unchanged must not block
     // every other preference. Drop such a reference; still refuse a new one.
     let saved = home_record(store, workspace_id)?.body;
+    if settings.output_sources.len() > 500 {
+        return Err(WorkbenchError::invalid("Too many output source overrides"));
+    }
+    for (id, path) in &settings.output_sources {
+        files::relative(path)?;
+        if saved["outputSources"][id].as_str() == Some(path.as_str()) {
+            continue;
+        }
+        if super::inventory::ignored(path, &settings.ignored_paths)
+            || !(super::file_workspace::editable_source(path)
+                || path.to_lowercase().ends_with(".pptx")
+                || path.to_lowercase().ends_with(".docx"))
+            || !files::SafeRoot::open(&super::root(store, workspace_id)?)?
+                .stat(path)?
+                .is_some_and(|stat| stat.kind == files::EntryKind::File)
+        {
+            return Err(WorkbenchError::invalid(
+                "Choose an editable source file in the project folder",
+            ));
+        }
+        if !store
+            .connection()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1 AND workspace_id=?2)",
+                [id, workspace_id],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(err)?
+        {
+            return Err(WorkbenchError::invalid(
+                "Choose a document from this project",
+            ));
+        }
+    }
     if let Some(id) = settings.primary_document_id.clone() {
         let valid: bool = store.connection()?.query_row(
             "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1 AND workspace_id=?2 AND document_type='paper' AND archived=0)",

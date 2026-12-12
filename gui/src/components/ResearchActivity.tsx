@@ -335,7 +335,7 @@ export default function ResearchActivity({
             {visible.map((item) => (
               <article
                 key={item.id}
-                className="ui-page-row"
+                className="border-t border-line py-3"
                 onContextMenu={menu.onContextMenu(item)}
                 onKeyDown={(event) => menu.onMenuKey(item, event)}
               >
@@ -345,6 +345,23 @@ export default function ResearchActivity({
                     <p className="text-ui-meta text-ink-muted">
                       {item.kind}
                       {item.project ? ` · ${item.project}` : ""}
+                      {item.updated != null &&
+                        Number.isFinite(item.updated) && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            <time
+                              dateTime={new Date(
+                                item.updated * 1000,
+                              ).toISOString()}
+                            >
+                              {new Date(item.updated * 1000).toLocaleString(
+                                undefined,
+                                { dateStyle: "medium", timeStyle: "short" },
+                              )}
+                            </time>
+                          </>
+                        )}
                     </p>
                   </div>
                   <WorkStatus state={item.state} />

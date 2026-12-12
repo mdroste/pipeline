@@ -259,10 +259,11 @@ it("stops following on a small upward scroll and resumes only at the end", () =>
   size.height = 1100;
   stream("abc");
   expect(node.scrollTop).toBe(598);
-  // The control sits after the messages, out of flow, so the text stays put.
+  // Latest has a dedicated row outside the scrollable, selectable messages.
   const latest = screen.getByRole("button", { name: "↓ Latest" });
   expect(node.firstElementChild).toHaveClass("workspace-transcript-content");
-  expect(node.lastElementChild).toBe(latest.parentElement);
+  expect(node).not.toContainElement(latest);
+  expect(node.scrollTop).toBe(598);
   expect(latest.parentElement).toHaveClass("workspace-latest-control");
   // A wheel turn upward stops following before any scroll event arrives.
   node.scrollTop = 700;

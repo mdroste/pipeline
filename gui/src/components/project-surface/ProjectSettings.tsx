@@ -1,3 +1,4 @@
+import AgentFileLocks from "./AgentFileLocks";
 import { displayPath } from "../../lib/displayPath";
 import { documentType } from "../../lib/documentTypes";
 import { currentManuscript } from "../../lib/project-overview/manuscript";
@@ -363,6 +364,9 @@ export default function ProjectSettings({
                       </p>
                     )}
                   </div>
+                  {section !== "exclusions" && (
+                    <AgentFileLocks workspaceId={workspaceId} />
+                  )}
                   <details
                     hidden={section === "folder"}
                     open={section === "exclusions" || undefined}

@@ -5,7 +5,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--ui-sunken);
+  background: var(--ui-surface);
   container: overview-host / inline-size;
 }
 .command-center {
@@ -15,7 +15,7 @@
   width: 100%;
   min-width: 0;
   padding: var(--ui-workspace-top, 1rem) var(--ui-workspace-gutter, 1rem);
-  background: var(--ui-sunken);
+  background: var(--ui-surface);
   color: var(--ui-text);
   font-size: var(--ui-text-label);
   line-height: 1.4;
@@ -202,10 +202,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: calc(var(--ui-space-3) - 2px) var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
+  border-top: 1px solid var(--ui-border);
 }
 .overview-card-heading {
   min-height: 1.5rem;
@@ -282,7 +279,7 @@
   padding-block: 0;
 }
 .command-center .overview-card {
-  padding-block: var(--ui-space-2);
+  padding-block: var(--ui-space-4);
 }
 .overview-rows {
   min-width: 0;
@@ -716,28 +713,39 @@
   }
 }
 
-/* Pick up: the last conversation, place in the code, and place in the paper. */
-.research-dashboard .overview-pickup {
-  grid-column: 1 / -1;
-}
 .overview-pickup-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: var(--ui-space-2);
+  grid-template-columns: minmax(0, 1fr);
 }
 .overview-pickup-tile {
   display: grid;
-  align-content: start;
   gap: 0.125rem;
   min-width: 0;
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
+  padding-block: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-border);
   text-align: left;
 }
 .overview-pickup-tile:hover {
-  border-color: var(--ui-border-strong);
   background: var(--ui-sunken);
+}
+.research-dashboard .overview-columns {
+  gap: var(--ui-space-6);
+}
+.research-dashboard .overview-columns > div:only-child {
+  grid-column: 1/-1;
+}
+.research-dashboard .overview-decisions {
+  border-inline-start: 3px solid var(--ui-warning);
+  padding-inline-start: var(--ui-space-4);
+}
+.research-dashboard .overview-card-heading h2 {
+  font-size: var(--ui-text-title);
+}
+.research-dashboard .overview-actions {
+  flex-wrap: wrap;
+}
+.overview-inventory:empty {
+  display: none;
 }
 .overview-pickup-tile strong {
   overflow: hidden;

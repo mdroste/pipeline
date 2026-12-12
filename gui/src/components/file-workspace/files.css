@@ -138,12 +138,16 @@
 .file-browser-tree [role="treeitem"]:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--ui-page-accent);
 }
-.file-browser-tree [role="treeitem"][aria-selected="true"] {
+.file-browser-tree [role="treeitem"][aria-selected="true"],
+.file-browser .file-browser-list li > button[aria-pressed="true"] {
   background: var(--file-selected);
   border-inline-start: 2px solid var(--ui-muted);
 }
-.file-browser-tree [role="treeitem"][data-active="true"],
-.file-browser-list li:first-child > button.file-match {
+.file-browser-tree
+  [role="treeitem"][data-active="true"]:not([aria-selected="true"]),
+.file-browser-list
+  li:first-child
+  > button.file-match:not([aria-pressed="true"]) {
   background: var(--file-open);
 }
 .file-browser-tree [role="treeitem"][data-active="true"] {
@@ -277,6 +281,14 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
   text-overflow: ellipsis;
+}
+.file-lock-mark,
+.file-browser-results .file-lock-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  vertical-align: middle;
+  color: var(--ui-muted);
 }
 .file-browser-results code {
   display: block;
@@ -495,27 +507,23 @@
 }
 .file-modes {
   display: inline-flex;
-  flex-shrink: 0;
-  gap: 0.0625rem;
-  padding: 0.125rem;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-sunken);
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
 }
 .file-modes button {
   min-height: var(--ui-control-height-sm);
-  padding: var(--ui-space-1) var(--ui-space-2);
-  border-radius: 0.25rem;
+  padding: var(--ui-space-1);
+  border-bottom: 2px solid transparent;
   color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
+  font-size: var(--ui-text-label);
 }
 .file-modes button:hover {
   color: var(--ui-text);
 }
 .file-modes button[aria-pressed="true"] {
-  background: var(--ui-raised);
-  box-shadow: var(--ui-shadow-1);
-  color: var(--ui-text);
-  font-weight: 550;
+  border-color: var(--ui-selection-indicator);
+  color: var(--ui-selection);
+  font-weight: 600;
 }
 .file-action {
   flex-shrink: 0;

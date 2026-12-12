@@ -7,6 +7,7 @@
 // search result has the same menu, and empty space has one for the top folder.
 // With `onFileDrag`, a file row can also be dragged out, for a conversation to
 // pick it up.
+import useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import {
   memo,
   useCallback,
@@ -55,9 +56,29 @@ import {
   useContextMenu,
 } from "../../ui";
 import { Icon } from "../../ui/icons";
+import useFileSelection from "./useFileSelection";
+import SelectionLockMenu from "./SelectionLockMenu";
 import FileIcon from "./FileIcon";
 import FileMenuItems from "./FileMenuItems";
 import ReportIssueLink from "../ReportIssueLink";
+
+type Protection = { direct?: string; folder?: string };
+function lockDescription({ direct, folder }: Protection) {
+  if (folder) return "Locked for assistants by folder · " + folder;
+  if (direct) return "Locked for assistants";
+}
+function LockMark({ description }: { description?: string }) {
+  return description ? (
+    <span
+      className="file-lock-mark"
+      role="img"
+      aria-label={description}
+      title={description}
+    >
+      <Icon name="lock" className="h-3 w-3" />
+    </span>
+  ) : null;
+}
 
 const POLL_MS = 2000;
 /** Names the unsaved drafts a trash would leave without their files. */
@@ -125,7 +146,15 @@ export default memo(function FileBrowser({
   const root = useRef<HTMLDivElement>(null);
   /** Drags a file out of the list, with its name following the pointer. */
   const dragFile = (path: string, event: React.PointerEvent<HTMLElement>) => {
-    if (!onFileDrag || event.button !== 0 || !event.isPrimary) return;
+    if (
+      !onFileDrag ||
+      event.button !== 0 ||
+      !event.isPrimary ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
     if ((event.target as Element).closest(".file-browser-row-menu")) return;
     const tag = document.createElement("div");
     tag.className = "file-drag-label";
@@ -154,7 +183,6 @@ export default memo(function FileBrowser({
   const [expanded, setExpanded] = useState(() => restoredExpanded(adapter.id));
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
-  const [selected, setSelected] = useState("");
   const [filter, setFilter] = useState("");
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<FileSearchResult | null>(null);
@@ -163,6 +191,12 @@ export default memo(function FileBrowser({
   const [addMenu, setAddMenu] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   /** The row menu's path; "" is the empty space, for the top folder. */
+  const scope = adapter.reviewScope;
+  const locks = useAgentFileLocks(
+    scope && !scope.checkpointId && !scope.revisionId
+      ? scope.workspaceId
+      : undefined,
+  );
   const rowMenu = useContextMenu<string>();
   const focusFrame = useRef(0);
   const stamps = useRef<Record<string, string | null>>({});
@@ -291,6 +325,29 @@ export default memo(function FileBrowser({
     setExpanded(next);
     void read(path).catch((e) => setError(workbenchErrorMessage(e)));
   };
+  const workingRoot =
+    scope && !scope.checkpointId && !scope.revisionId
+      ? adapter.absolutePath?.("")
+      : undefined;
+  const order = useMemo(() => {
+    if (!workingRoot) return [];
+    if (filter.trim())
+      return [
+        ...new Set([
+          ...filtered,
+          ...(found?.matches.map((match) => match.path) ?? []),
+        ]),
+      ];
+    return rows
+      .filter(({ entry }) => entry.kind === "file" || entry.kind === "folder")
+      .map(({ entry }) => entry.path);
+  }, [workingRoot, filter, filtered, found, rows]);
+  const selection = useFileSelection(
+    JSON.stringify([adapter.id, scope?.workspaceId, workingRoot]),
+    order,
+  );
+  const { focus: selected, selectOne: setSelected } = selection;
+  const focusInTree = rows.some(({ entry }) => entry.path === selected);
   const entryFor = (path: string): FileListEntry | undefined =>
     latest.current[parentFolder(path)]?.entries.find((e) => e.path === path);
   const selectedEntry = selected ? entryFor(selected) : undefined;
@@ -494,7 +551,7 @@ export default memo(function FileBrowser({
   ) => {
     // Focus handed back to a row now would close the menu opening here.
     cancelAnimationFrame(focusFrame.current);
-    setSelected(path);
+    selection.context(path);
     rowMenu.open(path, from, point);
   };
   /** A right-click on a row or result opens that path's menu at the cursor. */
@@ -528,16 +585,36 @@ export default memo(function FileBrowser({
       if (!latest.current[parent]) void read(parent).catch(() => undefined);
     onOpen({ path });
   };
+  function modifiedClick(path: string, event: React.MouseEvent<HTMLElement>) {
+    if (!workingRoot || !selection.modify(path, event)) return false;
+    event.preventDefault();
+    event.currentTarget.focus();
+    return true;
+  }
+  function selectionKey(path: string, event: React.KeyboardEvent) {
+    if (!workingRoot) return false;
+    const toggle = event.ctrlKey || event.metaKey;
+    if (toggle && event.key.toLowerCase() === "a") selection.selectAll(path);
+    else if (toggle && event.key === " ") selection.modify(path, event);
+    else if (event.key === "Escape" && selection.selected.size > 1)
+      setSelected(path);
+    else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
   const onRowKey = (
     event: React.KeyboardEvent,
     entry: FileListEntry,
     index: number,
   ) => {
+    if (selectionKey(entry.path, event)) return;
     const go = (next: number) => {
       const row = rows[next];
       if (!row) return;
       event.preventDefault();
-      setSelected(row.entry.path);
+      if (!workingRoot || !event.shiftKey) setSelected(row.entry.path);
+      else selection.modify(row.entry.path, event);
       focusRow(row.entry.path);
     };
     const folder = entry.kind === "folder";
@@ -565,6 +642,8 @@ export default memo(function FileBrowser({
     } else if (isContextMenuKey(event)) {
       event.preventDefault();
       openRowMenu(entry.path, event.currentTarget as HTMLElement, null);
+    } else if (selection.selected.size > 1) {
+      return;
     } else if (event.key === "F2" && adapter.move) {
       event.preventDefault();
       setSelected(entry.path);
@@ -589,6 +668,13 @@ export default memo(function FileBrowser({
     menuPath === undefined || menuPath === ""
       ? null
       : (entryFor(menuPath)?.kind ?? "file");
+  const { direct, folder: lockedFolder } = locks.protection(menuPath ?? "");
+  const bulkMenu = Boolean(
+    workingRoot &&
+    menuPath &&
+    selection.selected.has(menuPath) &&
+    selection.selected.size > 1,
+  );
   const canAdd = adapter.createFile || adapter.createFolder;
   return (
     <div
@@ -622,6 +708,7 @@ export default memo(function FileBrowser({
             placeholder="Find a file"
             value={filter}
             onChange={(e) => {
+              setSelected("");
               setFilter(e.target.value);
               setFound(null);
               searchRun.current++;
@@ -691,29 +778,40 @@ export default memo(function FileBrowser({
       {filter.trim() ? (
         <div className="file-browser-list">
           <ul aria-label="Matching files">
-            {filtered.map((path) => (
-              <li key={path}>
-                <button
-                  className="file-match"
-                  aria-label={path}
-                  title={path}
-                  onClick={() => chooseMatch(path)}
-                  onPointerDown={(event) => dragFile(path, event)}
-                  onContextMenu={rightClick(path)}
-                  onKeyDown={(event) => {
-                    if (!isContextMenuKey(event)) return;
-                    event.preventDefault();
-                    openRowMenu(path, event.currentTarget, null);
-                  }}
-                >
-                  <FileIcon name={path} />
-                  <span className="file-browser-name">{baseName(path)}</span>
-                  <span className="file-match-folder">
-                    {parentFolder(path)}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {filtered.map((path) => {
+              const status = lockDescription(locks.protection(path));
+              return (
+                <li key={path}>
+                  <button
+                    className="file-match"
+                    aria-label={path}
+                    aria-description={status}
+                    title={path}
+                    aria-pressed={
+                      workingRoot ? selection.selected.has(path) : undefined
+                    }
+                    onClick={(e) => {
+                      if (!modifiedClick(path, e)) chooseMatch(path);
+                    }}
+                    onPointerDown={(event) => dragFile(path, event)}
+                    onContextMenu={rightClick(path)}
+                    onKeyDown={(event) => {
+                      if (selectionKey(path, event) || !isContextMenuKey(event))
+                        return;
+                      event.preventDefault();
+                      openRowMenu(path, event.currentTarget, null);
+                    }}
+                  >
+                    <FileIcon name={path} />
+                    <span className="file-browser-name">{baseName(path)}</span>
+                    <LockMark description={status} />
+                    <span className="file-match-folder">
+                      {parentFolder(path)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
           {!filtered.length && (
             <p className="file-status">No file names match.</p>
@@ -730,24 +828,46 @@ export default memo(function FileBrowser({
           {found && (
             <SearchResults
               result={found}
-              onOpen={({ path, line }) => onOpen({ path, line })}
+              protection={locks.protection}
+              selected={workingRoot ? selection.selected : undefined}
+              onModifiedClick={modifiedClick}
+              onSelectionKey={selectionKey}
+              onOpen={({ path, line }) => {
+                setSelected(path);
+                onOpen({ path, line });
+              }}
               onMenu={openRowMenu}
             />
           )}
         </div>
       ) : (
-        <ul role="tree" aria-label={label} className="file-browser-tree">
+        <ul
+          role="tree"
+          aria-multiselectable={workingRoot ? true : undefined}
+          aria-description={
+            workingRoot
+              ? (isMac ? "Command-click" : "Ctrl-click") +
+                " to toggle files and folders. Shift-click to select a range."
+              : undefined
+          }
+          aria-label={label}
+          className="file-browser-tree"
+        >
           {rows.map(({ entry, depth }, index) => {
             const folder = entry.kind === "folder";
             const open = expanded.has(entry.path);
-            const current = selected ? selected === entry.path : index === 0;
+            const current = focusInTree ? selected === entry.path : index === 0;
             return (
               <li
                 key={entry.path}
                 role="treeitem"
                 aria-level={depth + 1}
                 aria-expanded={folder ? open : undefined}
-                aria-selected={selected === entry.path}
+                aria-selected={
+                  workingRoot && entry.kind !== "link"
+                    ? selection.selected.has(entry.path)
+                    : selected === entry.path
+                }
                 data-path={entry.path}
                 data-active={activePath === entry.path}
                 data-ignored={entry.ignored}
@@ -760,7 +880,9 @@ export default memo(function FileBrowser({
                       : entry.path
                 }
                 style={{ paddingLeft: 4 + depth * 14 }}
-                onClick={() => activate(entry)}
+                onClick={(e) => {
+                  if (!modifiedClick(entry.path, e)) activate(entry);
+                }}
                 onPointerDown={
                   entry.kind === "file"
                     ? (event) => dragFile(entry.path, event)
@@ -788,6 +910,9 @@ export default memo(function FileBrowser({
                   </span>
                 )}
                 <span className="file-browser-name">{entry.name}</span>
+                <LockMark
+                  description={lockDescription(locks.protection(entry.path))}
+                />
                 {folder && open && listings[entry.path]?.truncated && (
                   <span className="file-browser-note" title={MORE_ITEMS}>
                     First 5,000 items
@@ -816,6 +941,11 @@ export default memo(function FileBrowser({
           })}
         </ul>
       )}
+      {selection.selected.size > 1 && (
+        <p className="file-status" role="status">
+          {selection.selected.size} selected
+        </p>
+      )}
       {!filter.trim() && listings[""]?.truncated && (
         <p className="file-status">{MORE_ITEMS}</p>
       )}
@@ -825,10 +955,22 @@ export default memo(function FileBrowser({
       <ContextMenu
         menu={rowMenu}
         label={
-          menuPath ? `Actions for ${baseName(menuPath)}` : "Project folder"
+          bulkMenu
+            ? `Actions for ${selection.selected.size} selected items`
+            : menuPath
+              ? `Actions for ${baseName(menuPath)}`
+              : "Project folder"
         }
       >
-        {menuPath !== undefined && menuKind && (
+        {bulkMenu && workingRoot && (
+          <SelectionLockMenu
+            locks={locks}
+            selected={selection.selected}
+            root={workingRoot}
+            onError={setError}
+          />
+        )}
+        {!bulkMenu && menuPath !== undefined && menuKind && (
           <FileMenuItems
             adapter={adapter}
             path={menuPath}
@@ -864,6 +1006,44 @@ export default memo(function FileBrowser({
               }),
             }}
           />
+        )}
+        {!bulkMenu &&
+          menuPath &&
+          (menuKind === "file" || menuKind === "folder") &&
+          locks.paths && (
+            <MenuItem
+              icon={<Icon name="lock" className="h-4 w-4" />}
+              disabled={Boolean(lockedFolder && !direct)}
+              description={
+                direct && lockedFolder
+                  ? "Still protected by folder · " + lockedFolder
+                  : undefined
+              }
+              onSelect={() => {
+                setError("");
+                void locks
+                  .set(direct ?? menuPath, !direct)
+                  .catch((e) => setError(workbenchErrorMessage(e)));
+              }}
+            >
+              {direct
+                ? lockedFolder
+                  ? "Remove direct lock"
+                  : "Unlock for assistants"
+                : lockedFolder
+                  ? "Locked by " + lockedFolder
+                  : "Lock for assistants"}
+            </MenuItem>
+          )}
+        {menuPath && locks.error && (
+          <MenuItem
+            onSelect={() => {
+              setError("");
+              locks.reload();
+            }}
+          >
+            Retry loading assistant locks
+          </MenuItem>
         )}
         {menuPath === "" && (
           <MenuGroups
@@ -913,10 +1093,18 @@ export default memo(function FileBrowser({
 });
 function SearchResults({
   result,
+  selected,
+  onModifiedClick,
+  onSelectionKey,
+  protection,
   onOpen,
   onMenu,
 }: {
   result: FileSearchResult;
+  selected?: Set<string>;
+  onModifiedClick: (path: string, e: React.MouseEvent<HTMLElement>) => boolean;
+  onSelectionKey: (path: string, e: React.KeyboardEvent) => boolean;
+  protection: (path: string) => Protection;
   onOpen: (match: FileSearchMatch) => void;
   onMenu: (
     path: string,
@@ -948,7 +1136,10 @@ function SearchResults({
         {result.matches.map((match, index) => (
           <li key={index}>
             <button
-              onClick={() => onOpen(match)}
+              aria-pressed={selected?.has(match.path)}
+              onClick={(event) => {
+                if (!onModifiedClick(match.path, event)) onOpen(match);
+              }}
               title={match.path}
               onContextMenu={(event) => {
                 event.preventDefault();
@@ -958,13 +1149,20 @@ function SearchResults({
                 });
               }}
               onKeyDown={(event) => {
-                if (!isContextMenuKey(event)) return;
+                if (
+                  onSelectionKey(match.path, event) ||
+                  !isContextMenuKey(event)
+                )
+                  return;
                 event.preventDefault();
                 onMenu(match.path, event.currentTarget, null);
               }}
             >
               <span>
-                {match.path}:{match.line}
+                {match.path}:{match.line}{" "}
+                <LockMark
+                  description={lockDescription(protection(match.path))}
+                />
               </span>
               <code>{match.text}</code>
             </button>

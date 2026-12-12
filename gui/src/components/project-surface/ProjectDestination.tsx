@@ -3,6 +3,7 @@ import {
   destinationHints,
   workspaceDestinations,
 } from "../../lib/workspaceNavigation";
+import { flushDrafts } from "../../lib/flushDrafts";
 import { projectClient } from "../../lib/projectClient";
 import {
   captureSourceContext,
@@ -144,6 +145,7 @@ export default function ProjectDestination({
   const mapStamp = useMemo(() => projectSignalsStamp(data), [data]);
   const askSource = async (
     passage: FilePassage & { checkpointId?: string | null },
+    prompt?: string,
   ) => {
     const { path, hash, checkpointId, ...selection } = passage;
     const context = await captureSourceContext(workspaceId, {
@@ -153,7 +155,8 @@ export default function ProjectDestination({
       selection,
     });
     await onConversation(
-      `Please help with the selected passage in ${path}. ${researchDraftInstruction}`,
+      prompt ??
+        `Please help with the selected passage in ${path}. ${researchDraftInstruction}`,
       undefined,
       context,
     );
@@ -295,7 +298,8 @@ export default function ProjectDestination({
     };
   }, [workspaceId, revisionId, selectedDocument?.paper.id]);
   const documentPath = selectedDocument
-    ? documentSourcePath(selectedDocument, workspace?.root, filePaths)
+    ? (data.settings.body.outputSources?.[selectedDocument.paper.id] ??
+      documentSourcePath(selectedDocument, workspace?.root, filePaths))
     : null;
   const studio = (view: "writing" | "responses") =>
     view === "writing" && revisionId && !selectedDocument ? (
@@ -364,6 +368,11 @@ export default function ProjectDestination({
   return (
     <fieldset disabled={busy} className="contents">
       <ProjectAsk
+        output={
+          tab === "writing" || tab === "documents"
+            ? (documentPath ?? undefined)
+            : undefined
+        }
         workspaceId={workspaceId}
         root={workspace?.root ?? null}
         stamp={mapStamp}
@@ -502,6 +511,24 @@ export default function ProjectDestination({
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "exhibits"}>
         <ProjectExhibits
+          sourcePaths={filePaths}
+          outputRoots={data.papers
+            .filter((p) => !p.paper.archived)
+            .map(
+              (p) =>
+                data.settings.body.outputSources?.[p.paper.id] ??
+                documentSourcePath(p, workspace?.root, filePaths),
+            )
+            .filter((p): p is string => Boolean(p))}
+          onReviewCopy={(id) => {
+            onChanged();
+            openTarget({
+              kind: "tab",
+              tab: "edits",
+              label: "Review edits",
+              targetId: id,
+            });
+          }}
           workspaceId={workspaceId}
           root={workspace?.root ?? null}
           stamp={mapStamp}
@@ -561,6 +588,15 @@ export default function ProjectDestination({
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "files"}>
         <ProjectFileWorkspace
+          onReviewCopy={(id) => {
+            onChanged();
+            openTarget({
+              kind: "tab",
+              tab: "edits",
+              label: "Review changes",
+              targetId: id,
+            });
+          }}
           key={workspaceId}
           workspace={workspace}
           snapshot={
@@ -583,7 +619,9 @@ export default function ProjectDestination({
               });
           }}
           onSaved={onChanged}
-          onAsk={(passage) => void askSource(passage).catch(reportError)}
+          onAsk={(passage, prompt) =>
+            void askSource(passage, prompt).catch(reportError)
+          }
           onAskFile={(path) => void askFile(path).catch(reportError)}
         />
       </RetainedWorkspaceView>
@@ -605,6 +643,16 @@ export default function ProjectDestination({
       <RetainedWorkspaceView active={!object && tab === "documents"}>
         <ProjectDocuments
           {...api}
+          onDiscoveryClose={refresh}
+          paths={filePaths}
+          onOpenSource={(path) =>
+            openTarget({
+              kind: "file",
+              label: "Open source",
+              location: { path },
+            })
+          }
+          onAskSource={(path) => void run(() => askFile(path))}
           revisionId={revisionId}
           setRevisionId={setRevisionId}
           pinnedRevision={pinnedRevision}
@@ -627,16 +675,50 @@ export default function ProjectDestination({
           {view === "writing" ? (
             <div className="project-writing-workspace">
               <div className="project-writing-main">
-                <button
-                  type="button"
-                  className="file-action self-start"
-                  aria-expanded={reviewsBeside}
-                  onClick={() => setReviewsBeside(!reviewsBeside)}
-                >
-                  {reviewsBeside
-                    ? "Hide review findings"
-                    : "Review findings beside source"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {data.papers.some((p) => p.revision && !p.paper.archived) && (
+                    <select
+                      aria-label="Working output"
+                      className="ui-input max-w-64"
+                      value={selectedDocument?.paper.id ?? ""}
+                      onChange={(event) => {
+                        const document = data.papers.find(
+                          (p) => p.paper.id === event.target.value,
+                        );
+                        try {
+                          flushDrafts();
+                          setRevisionId(document?.revision?.id ?? null);
+                          setInitialSelection(undefined);
+                        } catch (cause) {
+                          reportError(cause);
+                        }
+                      }}
+                    >
+                      <option value="">Project files</option>
+                      {data.papers
+                        .filter(
+                          (p) =>
+                            p.revision &&
+                            (!p.paper.archived || p === selectedDocument),
+                        )
+                        .map((p) => (
+                          <option key={p.paper.id} value={p.paper.id}>
+                            {p.paper.title}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className="file-action self-start"
+                    aria-expanded={reviewsBeside}
+                    onClick={() => setReviewsBeside(!reviewsBeside)}
+                  >
+                    {reviewsBeside
+                      ? "Hide review findings"
+                      : "Review findings beside source"}
+                  </button>
+                </div>
                 {studio(view)}
               </div>
               {reviewsBeside && (

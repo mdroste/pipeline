@@ -69,9 +69,9 @@ it("replaces the primary reader when another document is chosen during a compari
   render(<Harness />);
   await screen.findByText("rev-a");
   fireEvent.click(screen.getByRole("button", { name: "Compare" }));
-  await waitFor(() => expect(screen.getAllByTestId("reader")).toHaveLength(2));
+  expect(screen.getAllByTestId("reader")).toHaveLength(1);
   fireEvent.click(
-    screen.getByRole("button", { name: "Choose document and version" }),
+    screen.getByRole("button", { name: "Choose another version" }),
   );
   fireEvent.click(screen.getByRole("button", { name: /Draft B/ }));
   await waitFor(() =>
@@ -79,6 +79,9 @@ it("replaces the primary reader when another document is chosen during a compari
       screen.getAllByTestId("reader").map((reader) => reader.textContent),
     ).toEqual(["rev-b", "rev-a (pinned)"]),
   );
+  const readers = screen.getAllByTestId("reader");
+  fireEvent.click(screen.getByRole("button", { name: "Swap" }));
+  expect(screen.getAllByTestId("reader")[0]).toBe(readers[1]);
 });
 
 it("only shows comparison layout while comparing and saves the explicit choice", async () => {

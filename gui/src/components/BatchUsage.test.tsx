@@ -74,3 +74,47 @@ it("identifies the failing document during batch preparation", async () => {
     prepareBatchDocuments(["good.pdf", "broken.pdf"], prepare),
   ).rejects.toThrow(/broken.pdf/);
 });
+it("identifies different recipients and missing estimates by document", () => {
+  render(
+    <BatchUsage
+      documents={[
+        { path: "a.pdf", plan: { ...plan(1, 2), providers: ["claude"] } },
+        {
+          path: "b.pdf",
+          plan: {
+            ...plan(2, 1),
+            providers: ["antigravity"],
+            usageEstimate: undefined,
+          },
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText("b.pdf").closest("section")).toHaveTextContent(
+    "Gemini",
+  );
+  expect(screen.getByText("a.pdf").closest("section")).toHaveTextContent(
+    "Claude",
+  );
+  expect(
+    screen.getByText("Usage unavailable for 1 of 2 documents."),
+  ).toBeVisible();
+});
+it("accepts a distinct launch fingerprint per paper", async () => {
+  const docs = await prepareBatchDocuments(
+    ["a.pdf", "b.pdf"],
+    async (path) => ({ ...plan(1, 1), profileSnapshotId: path }),
+  );
+  expect(docs.map((doc) => doc.plan.profileSnapshotId)).toEqual([
+    "a.pdf",
+    "b.pdf",
+  ]);
+});
+it("refuses mixed profile settings with the affected path", async () => {
+  await expect(
+    prepareBatchDocuments(["a.pdf", "b.pdf"], async (path) => ({
+      ...plan(1, 1),
+      profileConfigSnapshotId: path,
+    })),
+  ).rejects.toThrow(/b.pdf.*changed/);
+});

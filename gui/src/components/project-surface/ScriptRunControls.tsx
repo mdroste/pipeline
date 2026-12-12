@@ -1,3 +1,4 @@
+import CommandReview, { rememberApproval } from "../CommandReview";
 // Run controls beside a project script's tabs. Play runs the script with its
 // saved run profile; a profile whose test has not passed runs its test first.
 // Host execution stays behind its review: whenever the command or the script
@@ -157,17 +158,20 @@ export default function ScriptRunControls({
         return;
       }
       const preview = await projectClient.previewExecution(profile.id);
+      rememberApproval(preview);
       if (preview.authorized) await launch(profile);
       else setReview({ preview, profile });
     });
   const authorize = () => {
     const pending = review;
-    if (!pending) return;
+    if (!pending || dirty || busy) return;
     setReview(null);
     void attempt(async () => {
-      await projectClient.authorizeExecution(
-        pending.profile.id,
-        pending.preview.fingerprint,
+      rememberApproval(
+        await projectClient.authorizeExecution(
+          pending.profile.id,
+          pending.preview.fingerprint,
+        ),
       );
       await launch(pending.profile);
     });
@@ -233,28 +237,16 @@ export default function ScriptRunControls({
       >
         {review && (
           <div className="space-y-2 text-xs">
-            <p>{review.preview.boundary}</p>
-            <p>
-              Pipeline stops this command after {review.profile.timeoutSeconds}{" "}
-              seconds.
-            </p>
-            <pre className="overflow-auto whitespace-pre-wrap text-ui-meta">
-              {JSON.stringify(
-                {
-                  command: review.preview.command,
-                  cwd: review.preview.cwd,
-                  inputs: review.preview.inputs,
-                  launch: review.preview.launch,
-                  outputs: review.preview.outputs,
-                },
-                null,
-                2,
-              )}
-            </pre>
+            <CommandReview
+              preview={review.preview}
+              target={`${review.profile.testStatus === "passed" ? "Run" : "Test"} · ${path}`}
+              timeout={review.profile.timeoutSeconds}
+            />
             <div className="flex gap-2">
               <button
                 type="button"
                 className="ui-button ui-button--primary"
+                disabled={dirty || busy}
                 onClick={authorize}
               >
                 Authorize this command and{" "}

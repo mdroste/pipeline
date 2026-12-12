@@ -282,7 +282,7 @@ describe("Review models", () => {
       screen.queryByRole("tab", { name: "Parallel" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Model settings" }),
+      screen.getByRole("heading", { name: "Review settings" }),
     ).toBeVisible();
     expect(
       screen.queryByText("One model for the whole review."),

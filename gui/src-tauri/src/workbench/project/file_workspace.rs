@@ -77,6 +77,7 @@ pub(super) fn editable_source(path: &str) -> bool {
             | "pyi"
             | "r"
             | "rmd"
+            | "typ"
             | "qmd"
             | "jl"
             | "do"

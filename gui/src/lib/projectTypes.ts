@@ -24,6 +24,7 @@ export interface TaskPage {
 }
 export interface HomeSettings {
   /** Durable manuscript identity. Its newest capture is independent of the reference version. */
+  outputSources?: Record<string, string>;
   primaryDocumentId?: string | null;
   /** Explicit historical reference; importing or building never advances it. */
   manuscriptRevisionId: string | null;

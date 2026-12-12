@@ -8,6 +8,7 @@
 // The editor can split into two panes, each with its own tabs (fileGroups.ts);
 // dragging a tab to the right or bottom of the editor makes the split.
 
+import { isBeamer } from "../../lib/deckVariant";
 import useTabList from "../../hooks/useTabList";
 import SplitView from "../SplitView";
 import {
@@ -80,7 +81,11 @@ interface Props {
   onAsk?: (passage: FilePassage) => void;
   onAskFile?: (path: string) => void;
   /** Run controls for the file a pane shows, such as Play for a script. */
-  runControls?: (file: { path: string; dirty: boolean }) => ReactNode;
+  runControls?: (file: {
+    path: string;
+    dirty: boolean;
+    beamer: boolean;
+  }) => ReactNode;
   onOpenInFiles?: (location: FileLocation) => void;
   onSaved?: () => void;
   onNavigate?: (location: FileLocation) => void;
@@ -814,6 +819,9 @@ export default function FileWorkspace({
             {shownFile &&
               runControls?.({
                 path: shownFile.path,
+                beamer:
+                  /\.tex$/i.test(shownFile.path) &&
+                  isBeamer(buffers[shownFile.path]?.file.text ?? ""),
                 dirty:
                   !!buffers[shownFile.path] && isDirty(buffers[shownFile.path]),
               })}

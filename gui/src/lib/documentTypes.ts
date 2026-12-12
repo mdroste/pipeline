@@ -28,6 +28,9 @@ export const documentRole = (type: DocumentType): ResearchPaper["role"] =>
 export const documentExtensions = [
   "pdf",
   "tex",
+  "qmd",
+  "rmd",
+  "typ",
   "md",
   "txt",
   "docx",

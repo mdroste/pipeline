@@ -144,7 +144,7 @@ describe("App content scroller", () => {
     const content = screen.getByTestId("app-content");
     content.scrollTop = 400;
 
-    await user.click(screen.getByRole("button", { name: "Reviews" }));
+    await user.click(screen.getByRole("button", { name: "Expand Reviews" }));
     expect(content.scrollTop).toBe(400);
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(await screen.findByText("History workspace")).toBeVisible();

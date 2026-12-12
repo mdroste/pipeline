@@ -10,6 +10,7 @@ export function scriptAdapter(path: string): ExecutionAdapter | null {
         do: "stata",
         jl: "julia",
         ipynb: "notebook",
+        typ: "typst",
         qmd: "quarto",
         rmd: "quarto",
       } as Record<string, ExecutionAdapter>
@@ -21,7 +22,7 @@ export function scriptSetup(path: string, platform: string) {
   const adapter = scriptAdapter(path);
   if (!adapter)
     throw new Error(
-      "Choose a Python, R, Stata, Julia, Jupyter, or Quarto source.",
+      "Choose a Python, R, Stata, Julia, Jupyter, Quarto, or Typst source.",
     );
   const template = adapterTemplate(adapter, platform);
   const base = path.replace(/\.[^.]+$/, "");
@@ -32,6 +33,8 @@ export function scriptSetup(path: string, platform: string) {
     "main.do": path,
     "analysis.ipynb": path,
     "analysis.executed.ipynb": `${base}.executed.ipynb`,
+    "main.typ": path,
+    "main.pdf": `${base}.pdf`,
     "report.qmd": path,
     "report.html": `${base}.html`,
     // Stata writes its batch log in the working directory.

@@ -15,6 +15,70 @@ pub async fn workbench_project_index(
 }
 
 #[tauri::command]
+pub async fn workbench_agent_locks(
+    workspace_id: String,
+) -> WorkbenchResult<std::collections::BTreeSet<String>> {
+    run_store(move |store| crate::workbench::project::agent_locks::list(&store, &workspace_id))
+        .await
+}
+
+#[tauri::command]
+pub async fn workbench_set_agent_lock(
+    workspace_id: String,
+    path: Option<String>,
+    output: Option<crate::workbench::project::agent_locks::LockPaths>,
+    selection: Option<crate::workbench::project::agent_locks::LockPaths>,
+    locked: bool,
+) -> WorkbenchResult<std::collections::BTreeSet<String>> {
+    let _hold = if locked {
+        Some(hold_turns_or(
+            TurnScope::Project(workspace_id.clone()),
+            "Finish or stop this project's current assistant response before adding a file lock.",
+        )?)
+    } else {
+        None
+    };
+    run_store(move |store| match (path, output, selection) {
+        (Some(path), None, None) => {
+            crate::workbench::project::agent_locks::set(&store, &workspace_id, &path, locked)
+        }
+        (None, Some(output), None) => crate::workbench::project::agent_locks::set_output(
+            &store,
+            &workspace_id,
+            &output,
+            locked,
+        ),
+        (None, None, Some(selection)) => crate::workbench::project::agent_locks::set_selection(
+            &store,
+            &workspace_id,
+            &selection,
+            locked,
+        ),
+        _ => Err(WorkbenchError::invalid(
+            "Choose a file, a document output, or a selection from Files.",
+        )),
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workbench_output_index(
+    workspace_id: String,
+) -> WorkbenchResult<crate::workbench::project::output_discovery::OutputIndex> {
+    run_store(move |store| {
+        crate::workbench::project::output_discovery::index(&store, &workspace_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workbench_add_discovered_output(
+    request: crate::workbench::project::output_discovery::ReviewedOutput,
+) -> WorkbenchResult<()> {
+    run_store(move |store| crate::workbench::project::output_discovery::add(&store, request)).await
+}
+
+#[tauri::command]
 pub async fn workbench_project_home(
     workspace_id: String,
 ) -> WorkbenchResult<crate::workbench::project::ProjectHome> {

@@ -140,6 +140,7 @@ export default function ConversationTabs({
     <div
       ref={strip}
       className="file-tabs workspace-conversation-tabs"
+      data-single={tabs.length === 1 || undefined}
       role="tablist"
       aria-label="Open conversations"
     >

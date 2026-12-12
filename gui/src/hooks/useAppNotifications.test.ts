@@ -143,3 +143,32 @@ it("delivers discovery selection and completion while its page is unmounted", ()
     expect.objectContaining({ kind: "completion", discoveryId: "portfolio" }),
   );
 });
+it("recognizes a replayed event even after the debounce period and announces a later failure", () => {
+  renderHook(() => useAppNotifications([]));
+  const clock = vi.spyOn(Date, "now");
+  try {
+    const turn = {
+      kind: "turnCompleted",
+      epoch: 1,
+      turnId: "turn-7",
+      sessionId: "chat",
+      status: "completed",
+    };
+    emit("workbench:event", turn);
+    clock.mockReturnValue(Date.now() + 12000);
+    emit("workbench:event", turn);
+    expect(deliverNotice).toHaveBeenCalledTimes(1);
+    emit("workbench:event", { ...turn, status: "failed" });
+    expect(deliverNotice).toHaveBeenCalledTimes(2);
+    expect(deliverNotice).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "failure",
+        action: expect.objectContaining({
+          route: expect.objectContaining({ sessionId: "chat" }),
+        }),
+      }),
+    );
+  } finally {
+    clock.mockRestore();
+  }
+});

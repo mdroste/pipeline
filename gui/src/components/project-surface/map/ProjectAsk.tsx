@@ -37,6 +37,7 @@ const MAX_SOURCES = 4;
 
 export default function ProjectAsk({
   workspaceId,
+  output,
   root,
   stamp,
   applications,
@@ -46,6 +47,7 @@ export default function ProjectAsk({
   reportError,
 }: {
   workspaceId: string;
+  output?: string;
   root: string | null;
   stamp: unknown;
   applications: ProjectRecord<Application>[];
@@ -83,6 +85,7 @@ export default function ProjectAsk({
   return (
     <AskPalette
       workspaceId={workspaceId}
+      output={output}
       root={root}
       stamp={stamp}
       applications={applications}
@@ -96,6 +99,7 @@ export default function ProjectAsk({
 
 function AskPalette({
   workspaceId,
+  output,
   root,
   stamp,
   applications,
@@ -105,6 +109,7 @@ function AskPalette({
   reportError,
 }: {
   workspaceId: string;
+  output?: string;
   root: string | null;
   stamp: unknown;
   applications: ProjectRecord<Application>[];
@@ -115,7 +120,13 @@ function AskPalette({
 }) {
   const title = useId();
   const dialog = useModalDialog<HTMLDivElement>(onClose, true, true);
-  const { map } = useProjectMap({ workspaceId, root, enabled: true, stamp });
+  const { map } = useProjectMap({
+    workspaceId,
+    root,
+    enabled: !output || /\.(tex|qmd|rmd|docx)$/i.test(output),
+    stamp,
+    output,
+  });
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<Mention[]>([]);
   const [index, setIndex] = useState(0);
@@ -169,14 +180,19 @@ function AskPalette({
     try {
       const context = (
         await Promise.all(
-          files.slice(0, MAX_SOURCES).map((path) =>
-            captureSourceContext(workspaceId, {
-              path,
-              expectedHash: null,
-              checkpointId: null,
-              selection: null,
-            }).catch(() => []),
-          ),
+          [...new Set(output ? [output, ...files] : files)]
+            .slice(0, MAX_SOURCES)
+            .map((path) =>
+              captureSourceContext(workspaceId, {
+                path,
+                expectedHash: null,
+                checkpointId: null,
+                selection: null,
+              }).catch((cause) => {
+                if (path === output) throw cause;
+                return [];
+              }),
+            ),
         )
       ).flat();
       onClose();
@@ -239,6 +255,11 @@ function AskPalette({
             <Icon name="close" />
           </IconButton>
         </div>
+        {output && (
+          <p className="text-ui-meta text-ink-muted">
+            Working source · {output}
+          </p>
+        )}
         {chosen.length > 0 && (
           <ul className="project-ask-mentions" aria-label="Mentioned">
             {chosen.map((item) => (

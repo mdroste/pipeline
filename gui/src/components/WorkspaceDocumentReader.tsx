@@ -1,3 +1,4 @@
+import { capturedPdfHash } from "../lib/passageReview";
 import ResearchTablePreview from "./ResearchTablePreview";
 import { fileLanguage, highlightedSource } from "../lib/fileLanguages";
 import { FileNavigationContext } from "./file-workspace/FileNavigation";
@@ -265,7 +266,7 @@ export default function WorkspaceDocumentReader({
     >
       <section
         aria-label="Document reader"
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-white dark:bg-neutral-950"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-line bg-surface"
       >
         <header className="flex flex-wrap items-center gap-2 border-b p-3">
           <div className="min-w-0 flex-1">
@@ -464,6 +465,8 @@ export default function WorkspaceDocumentReader({
                 <PdfReader
                   documentKey={`${workspaceId}:${revisionId}`}
                   title={view.title}
+                  reviewReadonly={readonly}
+                  reviewHash={capturedPdfHash(view.revision.dependencyManifest)}
                   position={pdfPosition}
                   onPosition={(value) => setPage(value.page)}
                   capture={adapter}
@@ -501,6 +504,7 @@ export default function WorkspaceDocumentReader({
           )}
           <div
             ref={scroll}
+            data-document-scroll=""
             className={`min-h-[12rem] flex-1 overflow-auto p-4 ${mode === "page" && interactivePdf ? "hidden" : ""}`}
             onScroll={(event) => {
               layout.current.scroll = event.currentTarget.scrollTop;
@@ -534,6 +538,7 @@ export default function WorkspaceDocumentReader({
                 {/\.(csv|tsv)$/i.test(view.revision.entrypoint) ? (
                   <ResearchTablePreview
                     text={view.text}
+                    partial={view.start > 0 || view.end < view.totalBytes}
                     path={view.revision.entrypoint}
                   />
                 ) : (
@@ -626,9 +631,19 @@ export default function WorkspaceDocumentReader({
             {(
               [
                 ["ask", "Ask"],
-                ["note", "Add note"],
+                [
+                  "note",
+                  mode === "page" && interactivePdf
+                    ? "Save to Notes"
+                    : "Add note",
+                ],
                 ["task", "Create action item"],
-                ["revision", "Propose revision"],
+                [
+                  "revision",
+                  mode === "page" && interactivePdf
+                    ? "Create revision task"
+                    : "Propose revision",
+                ],
               ] as const
             ).map(([action, label]) => (
               <button

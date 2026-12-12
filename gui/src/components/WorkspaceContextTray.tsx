@@ -97,6 +97,7 @@ function SourceChip({
             className="h-3.5 w-3.5 shrink-0 text-ink-muted"
           />
           <span>{name}</span>
+          <small className="workspace-source-role">{role}</small>
         </button>
       </Tooltip>
       <button
@@ -134,6 +135,11 @@ function SourceChip({
         >
           Details…
         </MenuItem>
+        {item.object.start != null && (
+          <MenuLabel>
+            Bytes {item.object.start}–{item.object.end ?? "…"}
+          </MenuLabel>
+        )}
         {capture && <MenuLabel>{capture}</MenuLabel>}
         <MenuLabel>Use as</MenuLabel>
         {roles.map((value) => (
@@ -351,9 +357,10 @@ export default function WorkspaceContextTray({
       ref={row}
       hidden={empty}
       role="group"
-      aria-label="Conversation sources"
+      aria-label="Selected sources"
       className="workspace-source-row"
     >
+      <span className="workspace-source-heading">Selected sources</span>
       {selection.items.slice(0, visible).map(chip)}
       {hidden > 0 && (
         <>

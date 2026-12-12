@@ -1,7 +1,8 @@
+import { PROVIDER_LABELS, type Provider } from "../lib/providers";
 import { type BatchDocument } from "../lib/batchReview";
 import { formatUsd, limitSummary } from "../lib/usageEstimate";
 import PreparedModelTable from "./PreparedModelTable";
-import { SummaryRow } from "./RunUsageEstimate";
+import { SummaryRow, SUMMARY_NOTE } from "./RunUsageEstimate";
 
 export default function BatchUsage({
   documents,
@@ -25,7 +26,7 @@ export default function BatchUsage({
     0,
   );
   const local = estimates.reduce((sum, e) => sum + (e.localCallsHigh ?? 0), 0);
-  const limits = estimates[0] && limitSummary(estimates[0]);
+  const limits = [...new Set(estimates.map((e) => limitSummary(e)))];
   return (
     <>
       <SummaryRow label="Batch estimate">
@@ -62,52 +63,71 @@ export default function BatchUsage({
             {documents.length} documents.
           </p>
         )}
-        {limits && <p>Limits per review · {limits}</p>}
-        {documents.map(({ path, plan }) => {
-          const notices = [...(plan.inputNotices ?? [])];
-          if (
-            plan.usageEstimate?.exceedsCallLimit ||
-            plan.usageEstimate?.exceedsCostLimit
-          )
-            notices.push(
-              "This review may exceed its limit and produce a partial report.",
-            );
-          if (
-            plan.usageEstimate?.unpricedCalls &&
-            plan.usageEstimate.maxCostUsd != null
-          )
-            notices.push(
-              "The cost limit will stop unpriced API calls before they start.",
-            );
-          if (plan.backupUnavailable)
-            notices.push(`Backup unavailable: ${plan.backupUnavailable}`);
-          return (
-            notices.length > 0 && (
-              <div
-                key={path}
-                role="status"
-                aria-label={`Warnings for ${path}`}
-                className="ui-notice ui-notice--warning break-all"
-              >
-                <strong>{path}</strong>
-                <ul>
-                  {notices.map((notice, index) => (
-                    <li key={index}>{notice}</li>
-                  ))}
-                </ul>
-              </div>
+        {limits.length === 1 && limits[0] && (
+          <p>Limits per review · {limits[0]}</p>
+        )}
+        <details className="mt-3" open>
+          <summary className="cursor-pointer">
+            Selected documents ({documents.length})
+          </summary>
+          {documents.map(({ path, plan }) => {
+            const notices = [...(plan.inputNotices ?? [])];
+            if (
+              plan.usageEstimate?.exceedsCallLimit ||
+              plan.usageEstimate?.exceedsCostLimit
             )
-          );
-        })}
-        <details className="mt-2">
-          <summary>Selected documents ({documents.length})</summary>
-          {documents.map(({ path, plan }) => (
-            <section key={path} className="mt-2 break-all">
-              <p>{path}</p>
-              <p>{plan.inputInterpretation}</p>
-              <PreparedModelTable entries={plan.modelRoster} />
-            </section>
-          ))}
+              notices.push(
+                "This review may exceed its limit and produce a partial report.",
+              );
+            if (
+              plan.usageEstimate?.unpricedCalls &&
+              plan.usageEstimate.maxCostUsd != null
+            )
+              notices.push(
+                "The cost limit will stop unpriced API calls before they start.",
+              );
+            if (plan.backupUnavailable)
+              notices.push(`Backup unavailable: ${plan.backupUnavailable}`);
+            return (
+              <section
+                key={path}
+                className="border-t border-line py-3 break-words"
+              >
+                <p className="font-medium break-all">{path}</p>
+                <p className={SUMMARY_NOTE}>
+                  {plan.inputInterpretation || plan.inputMode} ·{" "}
+                  {plan.readiness?.ready === false
+                    ? "Needs attention"
+                    : "Ready"}{" "}
+                  ·{" "}
+                  {plan.providers
+                    ?.map((id) => PROVIDER_LABELS[id as Provider] ?? id)
+                    .join(", ") || "No providers listed"}
+                </p>
+                {!plan.usageEstimate ? (
+                  <p>Usage unavailable</p>
+                ) : (
+                  limits.length > 1 && <p>{limitSummary(plan.usageEstimate)}</p>
+                )}
+                {notices.length > 0 && (
+                  <div
+                    key={path}
+                    role="status"
+                    aria-label={`Warnings for ${path}`}
+                    className="ui-notice ui-notice--warning break-all"
+                  >
+                    <span className="sr-only">{path}</span>
+                    <ul>
+                      {notices.map((notice, index) => (
+                        <li key={index}>{notice}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <PreparedModelTable entries={plan.modelRoster} />
+              </section>
+            );
+          })}
         </details>
       </SummaryRow>
     </>

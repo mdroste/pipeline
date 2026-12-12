@@ -541,11 +541,12 @@ fn linux(found: &mut Found<'_>) {
     }
 }
 
-const PATH_NAMES: [(&str, &[&str]); 8] = [
+const PATH_NAMES: [(&str, &[&str]); 9] = [
     ("stata", &UNIX_STATA),
     ("r", &["Rscript"]),
     ("python", &["python3", "python"]),
     ("julia", &["julia"]),
+    ("typst", &["typst"]),
     ("quarto", &["quarto"]),
     ("jupyter", &["jupyter"]),
     ("matlab", &["matlab"]),

@@ -128,6 +128,7 @@ pub(crate) fn call_as(
                     "File editing needs Allow edits, under Assistants in Project settings or Access mode in Assistant settings",
                 ));
             }
+            let _write_lease = super::agent_locks::admit(store, ws, &root, argument("path")?)?;
             if super::super::discovery::role_policy(store, session_id)?.is_some() {
                 return super::discovery_files::mutate(
                     store,

@@ -584,29 +584,29 @@ export default function WorkspaceConversationView({
               </button>
             )}
           </div>
-          {(!following || transcriptEnd < totalItems) && (
-            // Out of flow at the end, so showing it never moves the text.
-            <div className="workspace-latest-control">
-              <button
-                type="button"
-                onClick={() => {
-                  follow(true);
-                  onLatest();
-                }}
-                className="rounded-lg px-2 py-1 text-ui-label text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800"
-              >
-                ↓ Latest
-              </button>
-            </div>
-          )}
         </div>
       </ConversationReadingArea>
+      {(!following || transcriptEnd < totalItems) && (
+        <div className="workspace-latest-control">
+          <button
+            type="button"
+            onClick={() => {
+              follow(true);
+              onLatest();
+            }}
+            className="ui-button ui-button--link ui-button--sm"
+          >
+            ↓ Latest
+          </button>
+        </div>
+      )}
+
       <div className="workspace-conversation-notices">
         {requests}
         {notice && (
           <div
             role="status"
-            className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-gray-300"
+            className="border-t border-line py-2 text-ui-label text-ink-muted"
           >
             {notice}
           </div>

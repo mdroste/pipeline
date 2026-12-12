@@ -7,6 +7,10 @@ import { SHOW_IN_FOLDER } from "../../lib/platform";
 import { MenuGroups, MenuItem } from "../../ui";
 
 export interface DocumentMenuActions {
+  source?: () => void;
+  askSource?: () => void;
+  fileLocks?: () => void;
+  captureOffice?: () => void;
   read?: () => void;
   edit?: () => void;
   compare?: () => void;
@@ -45,9 +49,30 @@ export default function DocumentMenuItems({
       groups={[
         [
           read && <MenuItem onSelect={read}>Read</MenuItem>,
+          actions.source && (
+            <MenuItem onSelect={actions.source}>Edit source</MenuItem>
+          ),
+          actions.askSource && (
+            <MenuItem onSelect={actions.askSource}>
+              Ask about working source
+            </MenuItem>
+          ),
           edit && <MenuItem onSelect={edit}>Edit</MenuItem>,
-          compare && <MenuItem onSelect={compare}>Compare</MenuItem>,
         ],
+        [
+          compare && <MenuItem onSelect={compare}>Compare</MenuItem>,
+          actions.captureOffice && (
+            <MenuItem onSelect={actions.captureOffice}>
+              Capture and compare saved version
+            </MenuItem>
+          ),
+          addVersion && <MenuItem onSelect={addVersion}>Add version…</MenuItem>,
+          makeCurrent && (
+            <MenuItem onSelect={makeCurrent}>Make current version</MenuItem>
+          ),
+          details && <MenuItem onSelect={details}>Document details…</MenuItem>,
+        ],
+
         [
           title && (
             <MenuItem onSelect={() => void copyText(title, "name")}>
@@ -61,15 +86,13 @@ export default function DocumentMenuItems({
           ),
         ],
         [
+          actions.fileLocks && (
+            <MenuItem onSelect={actions.fileLocks}>
+              Assistant file locks…
+            </MenuItem>
+          ),
           reveal && <MenuItem onSelect={reveal}>{SHOW_IN_FOLDER}</MenuItem>,
           external && <MenuItem onSelect={external}>Open externally</MenuItem>,
-        ],
-        [
-          addVersion && <MenuItem onSelect={addVersion}>Add version…</MenuItem>,
-          makeCurrent && (
-            <MenuItem onSelect={makeCurrent}>Make current version</MenuItem>
-          ),
-          details && <MenuItem onSelect={details}>Document details…</MenuItem>,
         ],
         [
           archive && (

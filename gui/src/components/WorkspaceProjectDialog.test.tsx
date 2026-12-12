@@ -10,7 +10,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectDialog from "./WorkspaceProjectDialog";
 const mocks = vi.hoisted(() => ({
-  findProjectRoots: vi.fn(),
+  discoverOutputs: vi.fn(),
+  addDiscoveredOutput: vi.fn(),
   createWorkspace: vi.fn(),
   registerWorkspaceRoot: vi.fn(),
   importPaper: vi.fn(),
@@ -19,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   saveWorkspaceConfig: vi.fn(),
 }));
 vi.mock("../lib/projectRoots", () => ({
-  findProjectRoots: mocks.findProjectRoots,
+  discoverOutputs: mocks.discoverOutputs,
+  addDiscoveredOutput: mocks.addDiscoveredOutput,
 }));
 vi.mock("../lib/workbench/workspaceClient", () => ({ workspaceClient: mocks }));
 vi.mock("../lib/workbench/harnessClient", () => ({ harnessClient: mocks }));
@@ -37,10 +39,23 @@ const record = {
   createdAt: "now",
   updatedAt: "now",
 };
+function mockDiscovery(paths: string[]) {
+  mocks.discoverOutputs.mockResolvedValue({
+    root: "/papers/trade",
+    partial: false,
+    rows: paths.map((path) => ({
+      path,
+      type: "paper",
+      title: path,
+      suggested: true,
+      known: false,
+    })),
+  });
+}
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
-  mocks.findProjectRoots.mockResolvedValue([]);
+  mockDiscovery([]);
   mocks.createWorkspace.mockResolvedValue({ record });
   mocks.registerWorkspaceRoot.mockResolvedValue({
     record: { ...record, root: "/papers/trade", revision: 2 },
@@ -112,9 +127,9 @@ it("starts from the global default access and saves it to the project", async ()
   );
 });
 
-it("opens an existing repository's detected source without importing or executing it", async () => {
+it("reviews a single detected source and opens it after adding it", async () => {
   const onCreated = vi.fn().mockResolvedValue(undefined);
-  mocks.findProjectRoots.mockResolvedValue(["paper/main.tex"]);
+  mockDiscovery(["paper/main.tex"]);
   render(
     <WorkspaceProjectDialog
       initialFolder="/papers/trade"
@@ -124,6 +139,7 @@ it("opens an existing repository's detected source without importing or executin
   );
   expect(screen.getByLabelText("Project name")).toHaveValue("trade");
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add 1 output" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   expect(JSON.parse(sessionStorage.getItem("pipeline.openFile.ws")!)).toEqual({
     path: "paper/main.tex",
@@ -131,7 +147,7 @@ it("opens an existing repository's detected source without importing or executin
   expect(mocks.importPaper).not.toHaveBeenCalled();
 });
 it("asks which of multiple roots to open and keeps the same created project", async () => {
-  mocks.findProjectRoots.mockResolvedValue(["paper.tex", "slides.tex"]);
+  mockDiscovery(["paper.tex", "slides.tex"]);
   const onCreated = vi.fn().mockResolvedValue(undefined);
   render(
     <WorkspaceProjectDialog
@@ -141,10 +157,10 @@ it("asks which of multiple roots to open and keeps the same created project", as
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-  const choice = await screen.findByLabelText("Starting document");
+  const choice = await screen.findByLabelText("Include paper.tex");
   expect(onCreated).not.toHaveBeenCalled();
-  fireEvent.change(choice, { target: { value: "slides.tex" } });
-  fireEvent.click(screen.getByRole("button", { name: "Open project" }));
+  fireEvent.click(choice);
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 output" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   expect(mocks.createWorkspace).toHaveBeenCalledTimes(1);
   expect(JSON.parse(sessionStorage.getItem("pipeline.openFile.ws")!)).toEqual({
@@ -162,6 +178,7 @@ it("creates a project and its required folder atomically, with an optional paper
   await waitFor(() =>
     expect(screen.getByLabelText("Project name")).toHaveValue("trade"),
   );
+  fireEvent.click(screen.getByText("Add a document (optional)"));
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
   await screen.findByText("draft.pdf");
   fireEvent.change(screen.getByLabelText("Project name"), {
@@ -197,6 +214,7 @@ it("does not create a second project when a later step fails and is retried", as
     />,
   );
   mocks.open.mockResolvedValueOnce("/papers/scan.pdf");
+  fireEvent.click(screen.getByText("Add a document (optional)"));
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
   await screen.findByText("scan.pdf");
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
@@ -225,6 +243,7 @@ it("reports a failure to open a partly set-up project and allows another try", a
     />,
   );
   mocks.open.mockResolvedValueOnce("/papers/scan.pdf");
+  fireEvent.click(screen.getByText("Add a document (optional)"));
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
   await screen.findByText("scan.pdf");
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
@@ -334,6 +353,7 @@ it.each(["pdf", "pptx"])(
         onCreated={onCreated}
       />,
     );
+    fireEvent.click(screen.getByText("Add a document (optional)"));
     expect(
       screen.getByText(/Choose a PDF, Word document, PowerPoint deck/),
     ).toBeVisible();
@@ -354,6 +374,7 @@ it("requires a folder even with a name and document, including direct form submi
   const onCreated = vi.fn();
   render(<WorkspaceProjectDialog onClose={vi.fn()} onCreated={onCreated} />);
   mocks.open.mockResolvedValueOnce("/papers/scan.pdf");
+  fireEvent.click(screen.getByText("Add a document (optional)"));
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
   await screen.findByText("scan.pdf");
   const submit = screen.getByRole("button", { name: "Create project" });
@@ -383,24 +404,46 @@ it("leaves creation available after the native service rejects a folder", async 
   expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled();
 });
 
-it("shows Done after creating a project with multiple starting documents", async () => {
-  const onCreated = vi.fn(),
-    onClose = vi.fn();
-  mocks.findProjectRoots.mockResolvedValue(["main.tex", "slides.tex"]);
+it("retries only failed rows and preserves the other documents added in this review", async () => {
+  mockDiscovery(["a.tex", "b.tex"]);
+  const onCreated = vi.fn();
+  mocks.addDiscoveredOutput
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("File unavailable"))
+    .mockResolvedValueOnce(undefined);
   render(
     <WorkspaceProjectDialog
       initialFolder="/papers/trade"
-      onClose={onClose}
+      onClose={vi.fn()}
       onCreated={onCreated}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-  await screen.findByRole("combobox", { name: "Starting document" });
+  fireEvent.click(await screen.findByRole("button", { name: "Add 2 outputs" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Some outputs still need attention",
+  );
+  expect(onCreated).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 output" }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
   expect(
-    screen.getByRole("heading", { name: "Project created" }),
-  ).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(onClose).toHaveBeenCalledOnce();
-  expect(mocks.createWorkspace).toHaveBeenCalledOnce();
+    mocks.addDiscoveredOutput.mock.calls.map((call) => call[2].path),
+  ).toEqual(["a.tex", "b.tex", "b.tex"]);
+});
+it("continues to the created project without registering any suggested outputs", async () => {
+  mockDiscovery(["main.tex", "slides.tex"]);
+  const onCreated = vi.fn();
+  render(
+    <WorkspaceProjectDialog
+      initialFolder="/papers/trade"
+      onClose={vi.fn()}
+      onCreated={onCreated}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Continue to project" }),
+  );
+  expect(onCreated).toHaveBeenCalledOnce();
+  expect(mocks.addDiscoveredOutput).not.toHaveBeenCalled();
 });

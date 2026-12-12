@@ -570,3 +570,21 @@ describe("DepsCheck", () => {
     expect(screen.queryByText(/workflow/i)).not.toBeInTheDocument();
   });
 });
+it("targets the provider that blocks the review even without a hint", async () => {
+  const onOpenModels = vi.fn();
+  render(
+    <DepsCheck
+      scope="review"
+      report={{
+        ready: false,
+        deps: [dep({}), dep({ name: "Google API", found: false, hint: "" })],
+      }}
+      onOpenModels={onOpenModels}
+      onDismiss={vi.fn()}
+    />,
+  );
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "Open Models" }));
+  expect(onOpenModels).toHaveBeenCalledWith("google-provider");
+});

@@ -1,3 +1,4 @@
+import DiscoverOutputs from "./project-surface/DiscoverOutputs";
 import {
   isWorkspaceDestination,
   sectionTabs,
@@ -60,6 +61,9 @@ function WorkspaceProjectSurface({
   onConversationFirst,
   onProjectBrief,
 }: WorkspaceProjectSurfaceProps) {
+  const [discoveryWorkspace, setDiscoveryWorkspace] = useState<string | null>(
+    null,
+  );
   const [pendingImport, setPendingImport] = useState<{
     path: string;
     folder: boolean;
@@ -255,6 +259,7 @@ function WorkspaceProjectSurface({
         operationId: op(),
       });
       onWorkspaceChanged(result.record);
+      setDiscoveryWorkspace(workspaceId);
       await projectClient.mutate(workspaceId, { action: "refresh" });
     });
   const importPaper = (folder = false) =>
@@ -412,6 +417,16 @@ function WorkspaceProjectSurface({
       ref={deskRoot}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
     >
+      {discoveryWorkspace === workspaceId && (
+        <DiscoverOutputs
+          workspaceId={workspaceId}
+          connected
+          onDone={async () => {
+            await refresh().catch(reportError);
+            setDiscoveryWorkspace(null);
+          }}
+        />
+      )}
       {pendingImport && (
         <ImportDocumentDialog
           workspaceId={workspaceId}

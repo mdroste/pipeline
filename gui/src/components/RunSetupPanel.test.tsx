@@ -56,6 +56,32 @@ function renderPanel(props: Partial<Parameters<typeof RunSetupPanel>[0]> = {}) {
 }
 
 describe("RunSetupPanel", () => {
+  it("points at the first missing required file and keeps optional files out of the way", () => {
+    const inputs = {
+      inputSlots: [
+        { key: "rubric", label: "Rubric", mode: "document", required: true },
+        { key: "context", label: "Background", mode: "folder" },
+      ],
+      onExtraInput: vi.fn(),
+    };
+    const { rerender } = renderPanel(inputs);
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    screen.getByRole("button", { name: "Choose Rubric to continue." }).click();
+    expect(screen.getByRole("textbox", { name: /Rubric/ })).toHaveFocus();
+    expect(
+      screen.getByText(/Optional files and folders/).closest("details"),
+    ).not.toHaveAttribute("open");
+    rerender(
+      panel({
+        ...inputs,
+        extraInputs: { rubric: "guide.pdf", context: "examples" },
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: /Background/ })).toHaveValue(
+      "examples",
+    );
+  });
   it("replaces the previous input picker when starting a new review", () => {
     const { rerender } = renderPanel();
     rerender(panel({ selectionKey: 1, inputSelection: null, paperPath: null }));

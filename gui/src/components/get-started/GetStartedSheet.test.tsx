@@ -320,7 +320,7 @@ describe("Get started sheet", () => {
     // Tools that weren't found are named once, together.
     expect(
       within(dialog).getByText(
-        /Not found: TeX, Stata, R, Jupyter, Julia, Quarto, MATLAB\./,
+        /Not found: TeX, Stata, R, Jupyter, Julia, Quarto, Typst, MATLAB\./,
       ),
     ).toBeVisible();
     expect(within(dialog).getByText(/Detection looked only/)).toBeVisible();

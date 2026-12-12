@@ -20,6 +20,7 @@ interface Props {
   error?: string | null;
   onRetry?: () => void;
   onDismiss: () => void;
+  onOpenModels?: (targetId?: string) => void;
   onOpenPdfSettings?: () => void;
 }
 
@@ -270,6 +271,7 @@ export default function DepsCheck({
   onRetry,
   onDismiss,
   onOpenPdfSettings,
+  onOpenModels,
 }: Props) {
   const titleId = useId();
   const descriptionId = useId();
@@ -296,6 +298,16 @@ export default function DepsCheck({
     .filter((dep) => visible(dep) || (system && dependencyAvailable(dep)))
     .map((dep) => (system ? { ...dep, required: !modelAccessReady } : dep));
   // Unused providers that are not set up need no remedy here.
+  const providerTargets: Record<string, string> = {
+    "Claude CLI": "anthropic-provider",
+    "Codex CLI": "openai-provider",
+    "ChatGPT (reviews)": "openai-provider",
+    "Google API": "google-provider",
+    "Local LLM server": "local-provider",
+  };
+  const missingProvider = visibleProviders.find(
+    (dep) => dep.required && !dependencyAvailable(dep),
+  );
   const providerProblems = visibleProviders.filter(
     (dep) => dep.required && !dependencyAvailable(dep) && dep.hint,
   );
@@ -422,6 +434,20 @@ export default function DepsCheck({
                     </p>
                   );
                 })}
+                {onOpenModels && !modelAccessReady && !checking && (
+                  <Button
+                    className="mt-3"
+                    onClick={() =>
+                      onOpenModels(
+                        missingProvider
+                          ? providerTargets[missingProvider.name]
+                          : undefined,
+                      )
+                    }
+                  >
+                    Open Models
+                  </Button>
+                )}
               </div>
             </section>
 

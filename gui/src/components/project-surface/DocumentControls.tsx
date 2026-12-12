@@ -1,3 +1,18 @@
+import DocumentBulkOutputLocks, {
+  importedLockRows,
+  type DocumentLockReview,
+} from "./DocumentBulkOutputLocks";
+import OutputFileLocks from "./OutputFileLocks";
+import useAgentFileLocks from "../../hooks/useAgentFileLocks";
+import {
+  documentLockFiles,
+  type OutputLockFiles,
+} from "../../lib/outputLockFiles";
+import { useProjectEnvironment } from "../../lib/projectEnvironment";
+import { documentSourcePath } from "../../lib/project-overview/documentSource";
+import { resolveFileLink } from "../../lib/fileLinks";
+import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
+import { notify } from "../DialogService";
 import Popover from "../../ui/Popover";
 import { Menu } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
@@ -30,8 +45,26 @@ export default function DocumentControls({
   reportError,
   onImport,
   onAddVersion,
+  root,
+  paths = [],
+  onOpenSource,
+  onAskSource,
+  saveSettings,
+  onCompareCaptured,
+  onDiscover,
+  comparing,
+  onIdentity,
   children,
 }: Pick<SurfaceApi, "data" | "workspaceId" | "run" | "reportError"> & {
+  onDiscover?: () => void;
+  comparing?: boolean;
+  onIdentity?: (id: string, title: string) => void;
+  onCompareCaptured?: (prior: string) => void;
+  root?: string | null;
+  paths?: string[];
+  onOpenSource?: (path: string) => void;
+  onAskSource?: (path: string) => void;
+  saveSettings?: SurfaceApi["saveSettings"];
   revisionId: string | null;
   onSelect: (id: string | null) => void;
   onImport: () => void;
@@ -51,7 +84,18 @@ export default function DocumentControls({
   };
   const [browse, setBrowse] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState<"source" | "details" | null>(null);
+  const sourceRef = useRef<HTMLButtonElement>(null);
+  const { embeddedDialogs } = useProjectEnvironment();
+  const [lockTarget, setLockTarget] = useState<{
+    workspaceId: string;
+    root: string;
+    files: OutputLockFiles;
+  } | null>(null);
+  const [bulkReview, setBulkReview] = useState<DocumentLockReview | null>(null);
+  const locks = useAgentFileLocks(
+    lockTarget || bulkReview ? workspaceId : undefined,
+  );
   const pickerRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [search, setSearch] = useState("");
@@ -152,7 +196,70 @@ export default function DocumentControls({
   ): DocumentMenuActions => {
     const { paper } = document;
     const open = paper.id === selected?.paper.id;
+    const current =
+      !paper.archived &&
+      document.revision &&
+      (!open || revisionId === document.revision.id);
+    const overrides = data.settings.body.outputSources;
+    const source =
+      overrides?.[paper.id] ?? documentSourcePath(document, root, paths);
+    const native =
+      current && root && /^(docx|pptx)$/.test(document.revision!.inputKind)
+        ? resolveFileLink(
+            "",
+            encodeURIComponent(document.revision!.entrypoint),
+            root,
+          )?.path
+        : null;
+    const lockFiles = embeddedDialogs
+      ? null
+      : documentLockFiles(document, root, source);
     return {
+      fileLocks: lockFiles
+        ? () => {
+            setBrowse(false);
+            setLockTarget({ workspaceId, root: root!, files: lockFiles });
+          }
+        : undefined,
+      source:
+        current && source && onOpenSource
+          ? () => onOpenSource(source)
+          : undefined,
+      askSource:
+        current && source && onAskSource
+          ? () => onAskSource(source)
+          : undefined,
+      external: native
+        ? () =>
+            void workspaceFileAdapter({ workspaceId }).external!(native).catch(
+              reportError,
+            )
+        : undefined,
+      captureOffice:
+        native && open
+          ? () =>
+              void run(async () => {
+                const before = document.revision!;
+                const next = await researchClient.importPaper(
+                  {
+                    workspaceId,
+                    paperId: paper.id,
+                    title: paper.title,
+                    role: paper.role,
+                    documentType: documentType(paper),
+                    path: before.entrypoint,
+                    operationId: op(),
+                  },
+                  before.id,
+                );
+                if (next.revision && next.revision.id !== before.id) {
+                  onCompareCaptured?.(before.id);
+                  onSelect(next.revision.id);
+                  notify("Saved Office version captured", "success");
+                } else
+                  notify("The saved file matches the current version", "info");
+              })
+          : undefined,
       read:
         !open && document.revision
           ? () => onSelect(document.revision!.id)
@@ -166,7 +273,7 @@ export default function DocumentControls({
       details: open
         ? () => {
             setBrowse(false);
-            setDetails(true);
+            setDetails("details");
           }
         : undefined,
       archive: {
@@ -188,19 +295,65 @@ export default function DocumentControls({
       )}
     </ContextMenu>
   );
-  const selectedVersion = versions.find((version) => version.id === revisionId);
-  const versionLabel =
-    selected?.paper.currentRevisionId === revisionId
-      ? "Current"
-      : selectedVersion
-        ? formatDate(selectedVersion.capturedAt)
-        : "Earlier version";
+  // document_versions is ordered by captured time descending, including when
+  // an earlier version has explicitly been made current.
+  const versionName = (id: string | null) => {
+    const index = versions.findIndex((version) => version.id === id);
+    const currentIndex = versions.findIndex(
+      (version) => version.id === selected?.paper.currentRevisionId,
+    );
+    const status =
+      selected?.paper.currentRevisionId === id
+        ? "Current"
+        : index >= 0 && currentIndex > index
+          ? "Newer"
+          : "Earlier";
+    return index < 0
+      ? status === "Current"
+        ? status
+        : "Earlier version"
+      : `Version ${versions.length - index} · ${status}`;
+  };
+  const versionLabel = versionName(revisionId);
+  const title = selected?.paper.title;
+  useEffect(() => {
+    if (revisionId && title)
+      onIdentity?.(revisionId, title + " · " + versionLabel);
+  }, [onIdentity, revisionId, title, versionLabel]);
   return (
     <div className="document-toolbar">
+      {bulkReview?.workspaceId === workspaceId && bulkReview.root === root && (
+        <DocumentBulkOutputLocks
+          review={bulkReview}
+          locks={locks}
+          onClose={() => setBulkReview(null)}
+          onLocked={(count) => {
+            setBulkReview(null);
+            notify(
+              count === 1
+                ? "Locked files for 1 output"
+                : "Locked files for " + count + " outputs",
+              "success",
+            );
+          }}
+        />
+      )}
+      {lockTarget?.workspaceId === workspaceId && (
+        <OutputFileLocks
+          workspaceId={workspaceId}
+          root={lockTarget.root}
+          target={lockTarget.files}
+          locks={locks}
+          onClose={() => setLockTarget(null)}
+        />
+      )}
       <button
         ref={pickerRef}
         className="ui-button document-picker-trigger"
-        aria-label="Choose document and version"
+        aria-label={
+          comparing ? "Choose another version" : "Choose document and version"
+        }
+        aria-description={title ? title + " · " + versionLabel : undefined}
         aria-haspopup="dialog"
         aria-expanded={browse}
         onClick={() => setBrowse(!browse)}
@@ -218,6 +371,26 @@ export default function DocumentControls({
         )}
       </button>
       <div className="document-toolbar-actions">
+        {selected?.paper.archived ? (
+          <button className={button} onClick={moreActions.archive?.toggle}>
+            Restore document
+          </button>
+        ) : moreActions.source ? (
+          <button className={button} onClick={moreActions.source}>
+            Edit source
+          </button>
+        ) : selected &&
+          root &&
+          saveSettings &&
+          selected.revision?.id === revisionId ? (
+          <button
+            ref={sourceRef}
+            className={button}
+            onClick={() => setDetails("source")}
+          >
+            Choose source
+          </button>
+        ) : null}
         {children}
         <button
           ref={moreRef}
@@ -313,16 +486,13 @@ export default function DocumentControls({
                 )}
                 {versions.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {formatDate(v.capturedAt)}
-                    {v.id === selected.paper.currentRevisionId
-                      ? " · Current"
-                      : ""}
+                    {versionName(v.id)} · {formatDate(v.capturedAt)}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          <footer className="border-t border-line pt-3">
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <button
               className={button}
               onClick={() => {
@@ -332,14 +502,53 @@ export default function DocumentControls({
             >
               Add document
             </button>
+            {onDiscover && (
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  setBrowse(false);
+                  onDiscover();
+                }}
+              >
+                Discover outputs
+              </button>
+            )}
+            {root && !embeddedDialogs && ordered.length > 0 && (
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  const rows = importedLockRows(
+                    ordered,
+                    root,
+                    paths,
+                    data.settings.body.outputSources,
+                  );
+                  pickerRef.current?.focus();
+                  setBrowse(false);
+                  setBulkReview({
+                    workspaceId,
+                    root,
+                    rows,
+                    unavailable: ordered.length - rows.length,
+                    query: search,
+                    type: filter,
+                    archived: archive,
+                  });
+                }}
+              >
+                Lock multiple outputs…
+              </button>
+            )}
           </footer>
           {documentContextMenu}
         </section>
       </Popover>
       <Popover
-        open={details && Boolean(selected)}
-        onClose={() => setDetails(false)}
-        anchorRef={moreRef}
+        open={!!details && Boolean(selected)}
+        onClose={() => setDetails(null)}
+        anchorRef={details === "source" ? sourceRef : moreRef}
         label="Document details"
         width={440}
       >
@@ -349,9 +558,27 @@ export default function DocumentControls({
               Document details
             </h2>
             <DocumentDetails
+              focusSource={details === "source"}
               key={`${selected.paper.id}:${selected.paper.updatedAt}`}
               document={selected}
               update={update}
+              source={
+                data.settings.body.outputSources?.[selected.paper.id] ?? ""
+              }
+              inferred={documentSourcePath(selected, root, paths)}
+              paths={paths}
+              onSource={
+                saveSettings && root
+                  ? async (path) => {
+                      const outputSources = {
+                        ...data.settings.body.outputSources,
+                      };
+                      if (path) outputSources[selected.paper.id] = path;
+                      else delete outputSources[selected.paper.id];
+                      await saveSettings({ outputSources });
+                    }
+                  : undefined
+              }
             />
           </div>
         )}
@@ -361,9 +588,19 @@ export default function DocumentControls({
 }
 
 function DocumentDetails({
+  focusSource,
   document,
   update,
+  source,
+  inferred,
+  paths,
+  onSource,
 }: {
+  focusSource: boolean;
+  source: string;
+  inferred: string | null;
+  paths: string[];
+  onSource?: (path: string) => Promise<void>;
   document: PaperWithRevision;
   update: (
     paper: ResearchPaper,
@@ -371,6 +608,7 @@ function DocumentDetails({
   ) => Promise<void>;
 }) {
   const { paper } = document;
+  const [draftSource, setDraftSource] = useState(source);
   const [title, setTitle] = useState(paper.title);
   const [type, setType] = useState<DocumentType>(documentType(paper));
   const [pinned, setPinned] = useState(Boolean(paper.pinned));
@@ -432,6 +670,39 @@ function DocumentDetails({
           Save details
         </button>
       </form>
+      {onSource && (
+        <form
+          className="mt-4 space-y-2 border-t border-line pt-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onSource(draftSource.trim());
+          }}
+        >
+          <label className="block">
+            Working source
+            <input
+              className={input}
+              data-autofocus={focusSource || undefined}
+              list="output-source-paths"
+              placeholder={inferred ?? "Project-relative source path"}
+              value={draftSource}
+              onChange={(e) => setDraftSource(e.target.value)}
+            />
+          </label>
+          <datalist id="output-source-paths">
+            {paths
+              .filter((path) =>
+                /\.(tex|qmd|rmd|typ|md|py|r|jl|do|txt)$/i.test(path),
+              )
+              .map((path) => (
+                <option key={path} value={path} />
+              ))}
+          </datalist>
+          <button className={button} disabled={draftSource.trim() === source}>
+            Save source
+          </button>
+        </form>
+      )}
     </div>
   );
 }

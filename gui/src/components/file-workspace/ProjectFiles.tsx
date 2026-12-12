@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
+import DeckVariant from "./DeckVariant";
+import { studioClient, type EditorFile } from "../../lib/studioClient";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import FileWorkspace, { type FilePassage } from "./FileWorkspace";
-import {
-  pathUnder,
-  workspaceFileAdapter,
-} from "../../lib/fileWorkspaceClient";
+import { pathUnder, workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import ImportDocumentDialog from "../project-surface/ImportDocumentDialog";
 import type { FileLocation } from "../../lib/fileLinks";
 import { notify } from "../DialogService";
@@ -20,13 +20,15 @@ export default function ProjectFiles({
   onNavigate,
   onRunFile,
   onShowRun,
+  onReviewCopy,
 }: {
   workspaceId: string;
+  onReviewCopy?: (id: string) => void;
   /** The project folder on this computer, for Copy full path. */
   root?: string | null;
   paths: string[];
   initial?: FileLocation | null;
-  onAsk?: (passage: FilePassage) => void;
+  onAsk?: (passage: FilePassage, prompt?: string) => void;
   onAskFile?: (path: string) => void;
   onSaved?: () => void;
   onNavigate?: (location: FileLocation) => void;
@@ -35,6 +37,7 @@ export default function ProjectFiles({
   /** Opens the output of a script's run. */
   onShowRun?: (path: string, runId: string) => void;
 }) {
+  const [deck, setDeck] = useState<EditorFile | null>(null);
   const [importPath, setImportPath] = useState<string | null>(null);
   const adapter = useMemo(
     () => ({
@@ -45,6 +48,33 @@ export default function ProjectFiles({
   );
   return (
     <>
+      {deck && (
+        <DeckVariant
+          workspaceId={workspaceId}
+          source={deck}
+          onAskFrame={
+            onAsk &&
+            ((passage) =>
+              onAsk(
+                passage,
+                "Draft a shorter version of this Beamer frame. Preserve its claims, qualifications, numbers, citations, figure paths, overlays and speaker notes. Show the proposed TeX for review.",
+              ))
+          }
+          onReview={
+            onReviewCopy &&
+            ((id) => {
+              setDeck(null);
+              onReviewCopy(id);
+            })
+          }
+          onClose={() => setDeck(null)}
+          onCreated={(path) => {
+            setDeck(null);
+            onSaved?.();
+            appEvents.emit("open-file", { workspaceId, location: { path } });
+          }}
+        />
+      )}
       {importPath && (
         <ImportDocumentDialog
           workspaceId={workspaceId}
@@ -67,16 +97,35 @@ export default function ProjectFiles({
         onRunFile={onRunFile && onShowRun ? onRunFile : undefined}
         runControls={
           onRunFile && onShowRun
-            ? ({ path, dirty }) => (
-                <ScriptRunControls
-                  key={path}
-                  workspaceId={workspaceId}
-                  path={path}
-                  dirty={dirty}
-                  onSetup={onRunFile}
-                  onShowRun={onShowRun}
-                />
-              )
+            ? ({ path, dirty, beamer }) =>
+                beamer ? (
+                  <button
+                    className="file-action"
+                    disabled={dirty}
+                    title={
+                      dirty
+                        ? "Save the deck before creating a variant"
+                        : "Choose and order frames"
+                    }
+                    onClick={() => {
+                      void studioClient
+                        .editor(workspaceId, path, null)
+                        .then(setDeck)
+                        .catch((e) => notify(workbenchErrorMessage(e)));
+                    }}
+                  >
+                    Talk variant…
+                  </button>
+                ) : (
+                  <ScriptRunControls
+                    key={path}
+                    workspaceId={workspaceId}
+                    path={path}
+                    dirty={dirty}
+                    onSetup={onRunFile}
+                    onShowRun={onShowRun}
+                  />
+                )
             : undefined
         }
         onSaved={onSaved}

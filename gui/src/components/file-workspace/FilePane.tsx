@@ -1,3 +1,7 @@
+import SourcePassageReview, {
+  useSourceReviewRequest,
+} from "./SourcePassageReview";
+import type { SourceAnchor } from "../../lib/passageReview";
 // One open file: its toolbar and the viewer its kind selects. Heavy viewers are
 // lazy, so opening a text file never loads PDF, table or notebook code.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -118,7 +122,19 @@ export default function FilePane({
   onPassage,
 }: Props) {
   const file = buffer.file;
+  const sourceReview = useSourceReviewRequest(
+    JSON.stringify([adapter.id, file.path]),
+  );
   const [editing, setEditing] = useState(!editOnDemand);
+  const [reviewSelection, setReviewSelection] = useState<{
+    start: number;
+    end: number;
+    quote: string;
+  } | null>(null);
+  const [reviewReveal, setReviewReveal] = useState<{
+    anchor: SourceAnchor;
+    location: FileLocation;
+  } | null>(null);
   const canEdit = file.editable && editing;
   const kind = fileKind(file);
   const dirty = buffer.draft !== file.text;
@@ -202,15 +218,23 @@ export default function FilePane({
   );
   const editor = (
     <SourceEditor
+      onReviewSelection={
+        adapter.reviewScope && !adapter.reviewScope.revisionId
+          ? sourceReview.open
+          : undefined
+      }
       value={shownText}
       path={`${adapter.id}/${file.path}`}
       label={`Source editor: ${file.path}`}
       readOnly={!canEdit}
-      reveal={location}
+      reveal={
+        reviewReveal?.location === location ? reviewReveal.anchor : location
+      }
       completionTexts={completionTexts}
       onSave={canEdit ? onSave : undefined}
       onChange={canEdit ? onDraft : undefined}
-      onSelection={(s) =>
+      onSelection={(s) => {
+        setReviewSelection({ start: s.start, end: s.end, quote: s.text });
         onPassage(
           s.text
             ? {
@@ -223,8 +247,8 @@ export default function FilePane({
                 draft: dirty,
               }
             : null,
-        )
-      }
+        );
+      }}
     />
   );
   const pdfSelection = (value: PdfSelection) =>
@@ -308,6 +332,8 @@ export default function FilePane({
           documentKey={`${adapter.id}:${file.path}:${file.hash}`}
           positionKey={`${adapter.id}:${file.path}`}
           title={file.path}
+          reviewScope={adapter.reviewScope}
+          reviewHash={file.hash}
           initialPage={location.page}
           reveal={location}
           load={() => Promise.resolve(file.base64 ?? "")}
@@ -354,7 +380,13 @@ export default function FilePane({
       );
     if (file.text === null || kind === "data") return binaryNotice;
     if (mode === "table")
-      return <ResearchTablePreview text={buffer.draft} path={file.path} />;
+      return (
+        <ResearchTablePreview
+          text={shownText}
+          partial={file.truncated}
+          path={file.path}
+        />
+      );
     if (mode === "diff")
       return (
         <SourceDiff before={file.text} after={buffer.draft} path={file.path} />
@@ -403,6 +435,21 @@ export default function FilePane({
             ))}
           </div>
         )}
+        {adapter.reviewScope &&
+          !adapter.reviewScope.revisionId &&
+          (mode === "source" || mode === "split") &&
+          file.text !== null && (
+            <SourcePassageReview
+              menu={sourceReview}
+              workspaceId={adapter.reviewScope.workspaceId}
+              checkpointId={adapter.reviewScope.checkpointId}
+              path={file.path}
+              text={shownText}
+              selection={reviewSelection}
+              onApply={canEdit ? onDraft : undefined}
+              onReveal={(anchor) => setReviewReveal({ anchor, location })}
+            />
+          )}
         {editOnDemand && file.editable && (
           <button
             type="button"

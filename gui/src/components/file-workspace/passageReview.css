@@ -1,0 +1,130 @@
+.passage-review {
+  display: grid;
+  gap: 1.2rem;
+  padding: 1rem;
+  font-size: 0.86rem;
+  min-width: 0;
+}
+.passage-review section,
+.review-revision,
+.review-match,
+.review-comment {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.passage-review h3 {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.passage-review label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 500;
+}
+.passage-review input[list],
+.passage-review textarea,
+.passage-review select {
+  width: 100%;
+  padding: 0.45rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.35rem;
+  background: var(--ui-surface);
+  color: inherit;
+  font: inherit;
+}
+.passage-review textarea {
+  resize: vertical;
+  min-height: 3rem;
+}
+.passage-review blockquote,
+.passage-review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10rem;
+  overflow: auto;
+  padding: 0.4rem 0.65rem;
+  margin: 0;
+  border-inline-start: 2px solid var(--ui-border);
+}
+.review-path,
+.review-comment strong,
+.review-match small {
+  font-size: 0.78rem;
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.review-revision > button {
+  justify-self: start;
+}
+.review-comment {
+  border-top: 1px solid var(--ui-border);
+  padding: 0.7rem 0;
+}
+.review-comment p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.passage-review .review-check {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.passage-review [role="alert"] {
+  color: var(--ui-danger);
+}
+/* Portal into the owning reader. A resize only changes layout, so pending
+   wording, matches and the cursor stay in one mounted editor. */
+:is(.manuscript, .file-pane, .pdf-reader):has(> .passage-host) {
+  position: relative;
+  container-type: inline-size;
+}
+.passage-host {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+}
+.passage-review .review-path {
+  font-size: var(--ui-text-label);
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.back-to-passage {
+  justify-self: start;
+  color: var(--ui-selection);
+  text-decoration: underline;
+}
+.passage-review blockquote {
+  max-height: 5rem;
+}
+.passage-review .review-revision > .review-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--ui-surface);
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--ui-border);
+}
+@container (min-width:58rem) {
+  :is(.manuscript, .file-pane, .pdf-reader):has(> .passage-host)
+    > :not(.passage-host, .absolute) {
+    margin-inline-end: 26rem;
+  }
+  .passage-host {
+    inset-inline-start: auto;
+    width: 26rem;
+  }
+  .passage-host [role="dialog"] {
+    width: 100% !important;
+    box-shadow: none;
+    animation: none;
+  }
+  .passage-host .ui-sheet-scrim,
+  .passage-host .back-to-passage {
+    display: none;
+  }
+}

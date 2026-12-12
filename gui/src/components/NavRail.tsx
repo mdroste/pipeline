@@ -70,7 +70,11 @@ const NONE_UNSEEN: ReadonlySet<string> = new Set();
 
 const pageSection = (page: AppPage): NavSection | null => {
   if (page === "workspace" || page === "project-index") return "projects";
-  if (["main", "history", "batch", "pipeline", "gallery"].includes(page))
+  if (
+    ["main", "history", "batch", "pipeline", "gallery", "projects"].includes(
+      page,
+    )
+  )
     return "reviews";
   if (page === "tasks") return "automations";
   return null;
@@ -184,7 +188,6 @@ export default function NavRail({
   const reviewStatus = reviewsRunning > 0 && (
     <span className="nav-count" aria-label={`${reviewsRunning} running`}>
       <span aria-hidden="true" className="nav-spinner" />
-      {reviewsRunning}
     </span>
   );
   const automationStatus = tasksAttention ? (
@@ -280,7 +283,11 @@ export default function NavRail({
       />
       <NavChild
         label="History"
-        current={activePage === "history" || activePage === "batch"}
+        current={
+          activePage === "history" ||
+          activePage === "batch" ||
+          activePage === "projects"
+        }
         onClick={pick(() => onNavigate("history"))}
         title="Review history"
       />
@@ -346,7 +353,8 @@ export default function NavRail({
       children: projectChildren,
     },
     reviews: {
-      label: "Reviews",
+      label: workspace?.projectId ? "All reviews" : "Reviews",
+      onOpenPage: () => onNavigate("history"),
       icon: "review",
       current: false,
       suffix: reviewStatus,
@@ -354,6 +362,7 @@ export default function NavRail({
     },
     automations: {
       label: "Automations",
+      onOpenPage: () => openAutomationView("active"),
       icon: "tasks",
       current: false,
       suffix: automationStatus,

@@ -16,7 +16,11 @@ export default function OverviewWorkingSet({
   workspace,
   onAction,
   onError,
+  limit = 4,
+  recentRevisions = [],
 }: {
+  limit?: number;
+  recentRevisions?: string[];
   data: ProjectHome;
   workspace: Workspace | null;
   onAction: (action: OverviewAction) => void;
@@ -26,6 +30,7 @@ export default function OverviewWorkingSet({
   const { embeddedDialogs } = useProjectEnvironment();
   const menu = useContextMenu<PaperWithRevision>();
   const sourceOf = (document: PaperWithRevision) =>
+    data.settings.body.outputSources?.[document.paper.id] ??
     documentSourcePath(
       document,
       workspace?.root,
@@ -83,74 +88,77 @@ export default function OverviewWorkingSet({
     );
   return (
     <div className="overview-working-set">
-      {documents.slice(0, 3).map((document) => {
-        const revision = document.revision!;
-        const source = sourceOf(document);
-        return (
-          <article
-            className="overview-artifact"
-            key={document.paper.id}
-            onContextMenu={menu.onContextMenu(document)}
-          >
-            <div>
-              <h3 title={document.paper.title}>{document.paper.title}</h3>
-              <p className="overview-meta">
-                {documentTypeLabel(document.paper)} · Saved{" "}
-                {projectDate(revision.capturedAt)}
-              </p>
-            </div>
-            <div className="overview-actions">
-              {source && (
+      {documents
+        .filter((doc) => !recentRevisions.includes(doc.revision!.id))
+        .slice(0, limit)
+        .map((document) => {
+          const revision = document.revision!;
+          const source = sourceOf(document);
+          return (
+            <article
+              className="overview-artifact"
+              key={document.paper.id}
+              onContextMenu={menu.onContextMenu(document)}
+            >
+              <div>
+                <h3 title={document.paper.title}>{document.paper.title}</h3>
+                <p className="overview-meta">
+                  {documentTypeLabel(document.paper)} · Saved{" "}
+                  {projectDate(revision.capturedAt)}
+                </p>
+              </div>
+              <div className="overview-actions">
+                {source && (
+                  <button
+                    type="button"
+                    className="ui-button ui-button--link ui-button--sm"
+                    aria-label={`Edit ${document.paper.title}`}
+                    onClick={() =>
+                      onAction({
+                        kind: "document",
+                        label: "Edit",
+                        revisionId: revision.id,
+                        mode: "edit",
+                      })
+                    }
+                  >
+                    Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ui-button ui-button--link ui-button--sm"
-                  aria-label={`Edit ${document.paper.title}`}
+                  aria-label={`Read ${document.paper.title}`}
                   onClick={() =>
                     onAction({
                       kind: "document",
-                      label: "Edit",
+                      label: "Read",
                       revisionId: revision.id,
-                      mode: "edit",
                     })
                   }
                 >
-                  Edit
+                  Read
                 </button>
-              )}
-              <button
-                type="button"
-                className="ui-button ui-button--link ui-button--sm"
-                aria-label={`Read ${document.paper.title}`}
-                onClick={() =>
-                  onAction({
-                    kind: "document",
-                    label: "Read",
-                    revisionId: revision.id,
-                  })
-                }
-              >
-                Read
-              </button>
-              <button
-                type="button"
-                className="ui-button ui-button--link ui-button--sm"
-                aria-label={`Compare ${document.paper.title}`}
-                onClick={() =>
-                  onAction({
-                    kind: "document",
-                    label: "Compare",
-                    revisionId: revision.id,
-                    mode: "compare",
-                  })
-                }
-              >
-                Compare
-              </button>
-            </div>
-          </article>
-        );
-      })}
-      {!documents.length && (
+                <button
+                  type="button"
+                  className="ui-button ui-button--link ui-button--sm"
+                  aria-label={`Compare ${document.paper.title}`}
+                  onClick={() =>
+                    onAction({
+                      kind: "document",
+                      label: "Compare",
+                      revisionId: revision.id,
+                      mode: "compare",
+                    })
+                  }
+                >
+                  Compare
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      {!documents.length && limit === 4 && (
         <p className="overview-meta">
           Open your research folder or add a document to begin.
         </p>

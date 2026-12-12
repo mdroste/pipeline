@@ -518,6 +518,7 @@ it("finds conversation messages and opens the conversation at the message", asyn
     "trade",
     null,
   );
+  await user.click(screen.getByText("Search details"));
   expect(
     screen.getByText("Messages searched: newest 1 conversation."),
   ).toBeVisible();
@@ -597,7 +598,7 @@ it("opens with recent work and compact coverage, without borrowing project tools
   expect(screen.queryByText("Project tools", { selector: "h3" })).toBeNull();
   const options = within(screen.getByRole("listbox")).getAllByRole("option");
   expect(options[0]).toHaveTextContent("Z recent project");
-  const coverage = screen.getByText("Search coverage", {
+  const coverage = screen.getByText("Search details", {
     selector: "summary",
   }).parentElement;
   expect(coverage).not.toHaveAttribute("open");
@@ -617,4 +618,38 @@ it("finds tool destinations in older projects from global search", async () => {
   expect(
     await screen.findByRole("option", { name: /Responses · First project/ }),
   ).toBeVisible();
+});
+it("keeps the keyboard choice as a higher ranked project arrives", async () => {
+  let resolve!: (value: unknown) => void;
+  mocks.listWorkspaces.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  mocks.listTasks.mockResolvedValue([
+    { id: "a", name: "Citation A" },
+    { id: "b", name: "Citation B" },
+    { id: "c", name: "Citation C" },
+  ]);
+  render(<AppSearch {...props()} />);
+  const user = await search("Citation");
+  await screen.findByRole("option", { name: /Citation C/ });
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  const row = within(screen.getByRole("listbox")).getByRole("option", {
+    selected: true,
+  });
+  expect(row).toHaveTextContent("Citation C");
+  resolve({
+    workspaces: [{ id: "new", name: "Citation", updatedAt: "2026-10-30" }],
+  });
+  await screen.findByRole("option", { name: "CitationProject" });
+  expect(
+    within(screen.getByRole("listbox")).getByRole("option", { selected: true }),
+  ).toBe(row);
+  expect(
+    screen.getByRole("combobox", { name: "Search Pipeline" }),
+  ).toHaveAttribute("aria-activedescendant", row.id);
+  await user.keyboard("{Enter}");
+  expect(mocks.navigate).toHaveBeenCalledWith({ page: "tasks", taskId: "c" });
 });

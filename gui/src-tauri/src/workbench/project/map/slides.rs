@@ -9,7 +9,7 @@ use super::{Coverage, Deck, DeckFile, Folder};
 use regex::Regex;
 use std::sync::OnceLock;
 
-const MAX_DECKS: usize = 10;
+const MAX_DECKS: usize = 32;
 const MAX_FILES: usize = 300;
 
 fn graphics() -> &'static Regex {
@@ -18,17 +18,36 @@ fn graphics() -> &'static Regex {
 }
 
 /// Each deck's included files, in the order the deck shows them.
-pub(super) fn decks(folder: &Folder<'_>, index: &Index<'_>, slides: &[String]) -> Vec<Deck> {
+pub(super) fn decks(
+    folder: &Folder<'_>,
+    index: &Index<'_>,
+    slides: &[String],
+    coverage: &mut Coverage,
+) -> Vec<Deck> {
     let mut decks = Vec::new();
+    if slides.len() > MAX_DECKS {
+        coverage.complete = false;
+        coverage.notes.push(format!(
+            "Read the first {MAX_DECKS} of {} slide decks. Choose a deck to inspect its source.",
+            slides.len()
+        ));
+    }
     for root in slides.iter().take(MAX_DECKS) {
-        // A deck's own limits are not the paper's; they are not reported.
-        let mut scratch = Coverage::default();
+        let mut scratch = Coverage {
+            complete: true,
+            ..Coverage::default()
+        };
         let flat = flat::flatten(folder, index, root, &mut scratch);
         let text = flat.text.as_str();
         let folders = graphics_folders(&flat);
         let mut files: Vec<DeckFile> = Vec::new();
         let mut add = |file: DeckFile| {
-            if files.len() < MAX_FILES && !files.iter().any(|known| known.path == file.path) {
+            if files.iter().any(|known| known.path == file.path) {
+                return;
+            }
+            if files.len() == MAX_FILES {
+                scratch.complete = false;
+            } else {
                 files.push(file);
             }
         };
@@ -67,6 +86,14 @@ pub(super) fn decks(folder: &Folder<'_>, index: &Index<'_>, slides: &[String]) -
                 source: from_path.to_owned(),
                 line,
             });
+        }
+        if !scratch.complete {
+            coverage.complete = false;
+            coverage
+                .notes
+                .push(format!("Only part of {root} could be mapped."));
+            coverage.skipped.extend(scratch.skipped);
+            coverage.skipped.truncate(super::MAX_SKIPPED);
         }
         decks.push(Deck {
             path: root.clone(),

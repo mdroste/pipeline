@@ -114,7 +114,10 @@ it("draws the flow and keeps a selection's upstream and downstream in view", asy
   fireEvent.click(within(lanes).getByRole("button", { name: /Figure 2/ }));
   expect(screen.getByText(/leads to or comes from Figure 2/)).toBeVisible();
   const dimmed = (name: RegExp) =>
-    screen.getByRole("button", { name }).hasAttribute("data-dim");
+    screen
+      .getAllByRole("button", { name })
+      .find((el) => el.hasAttribute("data-node"))!
+      .hasAttribute("data-dim");
   expect(dimmed(/05_event_study\.R/)).toBe(false);
   expect(dimmed(/panel\.dta/)).toBe(false);
   expect(dimmed(/02_summary\.do/)).toBe(true);
@@ -141,7 +144,10 @@ it("brings stale exhibits up to date only after the plan is reviewed", async () 
   const dialog = await screen.findByRole("dialog", {
     name: "Bring 3 tables and figures up to date",
   });
-  await within(dialog).findByText("run code/06_leave_one_out.do");
+  expect(
+    await within(dialog).findByText('["code/06_leave_one_out.do"]'),
+  ).toBeVisible();
+  expect(within(dialog).getAllByText("Program")).toHaveLength(2);
   expect(invoke).not.toHaveBeenCalledWith(
     "workbench_run_execution",
     expect.anything(),

@@ -1,12 +1,11 @@
-// Pick up where you left off: the last conversation, the last place in the
-// code, and the last place in the paper, each from what the researcher last
-// opened. Nothing is stored for this beyond the recent-work list itself.
+// Keep the working source and a saved copy as separate destinations.
+// The preview shares its four rows with the pinned documents below it.
 
 import type { RecentWork } from "./continuation";
 import type { LeftOff } from "./conversations";
 
 export interface PickUpTile {
-  id: "conversation" | "code" | "paper";
+  id: "conversation" | "code" | "paper" | "file" | "version";
   label: string;
   title: string;
   /** A line, a file, or what was last asked. */
@@ -23,7 +22,7 @@ const CODE =
 
 const placeOf = (work: RecentWork) =>
   work.location
-    ? `${work.location.path}${work.location.line ? ` · line ${work.location.line}` : ""}`
+    ? `${work.location.path}${work.location.page ? ` · page ${work.location.page}` : work.location.line ? ` · line ${work.location.line}` : ""}`
     : work.tab === "writing"
       ? "In the editor"
       : "Saved document";
@@ -47,7 +46,8 @@ export function pickUpTiles(
       draft: Boolean(conversation.draft),
     });
   const code = work.find(
-    (item) => item.location && CODE.test(item.location.path),
+    (item) =>
+      !item.revisionId && item.location && CODE.test(item.location.path),
   );
   if (code)
     tiles.push({
@@ -60,10 +60,10 @@ export function pickUpTiles(
     });
   const paper = work.find(
     (item) =>
-      item.revisionId ||
-      item.tab === "documents" ||
-      item.tab === "writing" ||
-      (item.location && PAPER.test(item.location.path)),
+      item !== code &&
+      !item.revisionId &&
+      (item.tab === "writing" ||
+        (item.location && PAPER.test(item.location.path))),
   );
   if (paper)
     tiles.push({
@@ -74,5 +74,37 @@ export function pickUpTiles(
       at: paper.at,
       work: paper,
     });
-  return tiles;
+  const version = work.find(
+    (item) => item.revisionId || item.tab === "documents",
+  );
+  const file = work.find(
+    (item) =>
+      item !== version &&
+      item !== code &&
+      item !== paper &&
+      !item.revisionId &&
+      item.location &&
+      !PAPER.test(item.location.path) &&
+      !CODE.test(item.location.path),
+  );
+  if (version && version !== paper && version !== code)
+    tiles.push({
+      id: "version",
+      label: "Saved version",
+      title: version.title,
+      where: placeOf(version),
+      at: version.at,
+      work: version,
+    });
+  if (file)
+    tiles.push({
+      id: "file",
+      label: "File",
+      title: file.title,
+      where: placeOf(file),
+      at: file.at,
+      work: file,
+    });
+  const rank = (tile: PickUpTile) => (tile.work ? work.indexOf(tile.work) : -1);
+  return tiles.sort((a, b) => rank(a) - rank(b)).slice(0, 4);
 }

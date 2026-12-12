@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import RunPreview from "./RunPreview";
@@ -224,6 +224,16 @@ describe("RunPreview", () => {
         onRun={onRun}
       />,
     );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Back" })).toHaveFocus(),
+    );
+    expect(
+      fireEvent.keyDown(screen.getByRole("button", { name: "Start review" }), {
+        key: "Enter",
+        keyCode: 229,
+      }),
+    ).toBe(false);
+    expect(onRun).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Start review" }));
     expect(onRun).toHaveBeenCalledOnce();
     expect(onCancel).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ProjectRunDock from "./ProjectRunDock";
+import { appEvents } from "../../lib/appEvents";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 
 const mocks = vi.hoisted(() => ({
@@ -59,16 +60,16 @@ it("reveals a collapsed output pane when the same run is requested again", async
     { key: "ArrowUp" },
   );
   expect(localStorage.getItem("pipeline.files.outputHeight")).toBe("248");
-  fireEvent.click(screen.getByRole("button", { name: "Output" }));
-  expect(screen.getByRole("button", { name: "Output" })).toHaveAttribute(
-    "aria-expanded",
-    "false",
+  fireEvent.click(
+    screen.getByRole("button", { name: /^(Expand|Collapse) output$/ }),
   );
+  expect(
+    screen.getByRole("button", { name: /^(Expand|Collapse) output$/ }),
+  ).toHaveAttribute("aria-expanded", "false");
   view.rerender(<ProjectRunDock {...props} request={2} />);
-  expect(screen.getByRole("button", { name: "Output" })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  expect(
+    screen.getByRole("button", { name: /^(Expand|Collapse) output$/ }),
+  ).toHaveAttribute("aria-expanded", "true");
   expect(
     screen.getByRole("separator", { name: "Resize run output" }),
   ).toHaveAttribute("aria-valuenow", "248");
@@ -81,7 +82,9 @@ it("streams output beside code, pauses when hidden, and stops polling completed 
   fireEvent.click(screen.getByRole("button", { name: "Errors and warnings" }));
   await advance();
   expect(screen.getByLabelText("Job log")).toHaveTextContent("run stderr line");
-  fireEvent.click(screen.getByRole("button", { name: "Output" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: /^(Expand|Collapse) output$/ }),
+  );
   const calls = mocks.log.mock.calls.length;
   await advance(1500);
   expect(mocks.log).toHaveBeenCalledTimes(calls);
@@ -92,7 +95,9 @@ it("streams output beside code, pauses when hidden, and stops polling completed 
   expect(mocks.listExecutions).toHaveBeenCalledTimes(loads);
   mocks.listExecutions.mockResolvedValue([run("completed")]);
   view.rerender(<ProjectRunDock {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: "Output" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: /^(Expand|Collapse) output$/ }),
+  );
   await advance();
   await advance(1500);
   const endedLoads = mocks.listExecutions.mock.calls.length;
@@ -132,4 +137,24 @@ it("replaces the selected run without mixing its logs with another run", async (
     "run stdout line",
   );
   expect(screen.getByRole("status")).toHaveTextContent("completed");
+});
+it("links only a matching source line in a failed traceback", async () => {
+  const emit = vi.spyOn(appEvents, "emit");
+  mocks.listExecutions.mockResolvedValue([
+    {
+      ...run("failed"),
+      stderr:
+        'File "/other/analysis.py", line 14\n  File "/study/analysis.py", line 57, in load',
+    },
+  ]);
+  render(<ProjectRunDock {...props} />);
+  await advance();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open analysis.py at line 57" }),
+  );
+  expect(emit).toHaveBeenCalledWith("open-file", {
+    workspaceId: "ws",
+    location: { path: "analysis.py", line: 57 },
+  });
+  emit.mockRestore();
 });

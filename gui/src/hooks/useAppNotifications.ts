@@ -20,9 +20,11 @@ export function useAppNotifications(runs: QueuedRun[]) {
   const previousStatus = useRef(new Map<string, QueuedRun["status"]>());
   const deliver = (notice: AppNotice | null) => {
     if (!notice) return;
+    const key = `${notice.kind}:${notice.id}`;
     const now = Date.now();
-    if (now - (seen.current.get(notice.id) ?? -Infinity) < 5000) return;
-    seen.current.set(notice.id, now);
+    const last = seen.current.get(key);
+    if (last !== undefined && (notice.uniqueEvent || now - last < 5000)) return;
+    seen.current.set(key, now);
     if (seen.current.size > 500)
       seen.current.delete(seen.current.keys().next().value!);
     void deliverNotice(notice);
@@ -33,11 +35,17 @@ export function useAppNotifications(runs: QueuedRun[]) {
     const previous = previousStatus.current;
     previousStatus.current = new Map(runs.map((run) => [run.key, run.status]));
     for (const run of runs) {
+      const action: NonNullable<AppNotice["action"]> = run.runId
+        ? { label: "Open report", route: { page: "history", runId: run.runId } }
+        : { label: "Open Reviews", route: { page: "history" } };
       const before = previous.get(run.key);
       if (before !== "queued" && before !== "running") continue;
       if (run.status === "done")
         deliver({
           id: `review:${run.key}`,
+          action,
+          uniqueEvent: true,
+          desktopBody: "Open Reviews to read the report.",
           kind: run.partial ? "failure" : "completion",
           title: run.partial
             ? "Review finished with errors"
@@ -49,6 +57,9 @@ export function useAppNotifications(runs: QueuedRun[]) {
       if (run.status === "failed")
         deliver({
           id: `review-error:${run.key}`,
+          action,
+          uniqueEvent: true,
+          desktopBody: "Open Reviews to inspect the error.",
           kind: "failure",
           title: "Review failed",
           body: `${run.label}: open it from Reviews to inspect the error.`,
@@ -77,6 +88,15 @@ export function useAppNotifications(runs: QueuedRun[]) {
             id: `research:${payload.workspaceId}:${payload.checkId}`,
             kind: "attention",
             title: "Research check needs attention",
+            action: {
+              label: "Open project",
+              route: {
+                page: "workspace",
+                projectId: payload.workspaceId,
+                surface: "project",
+                destination: "overview",
+              },
+            },
             body: "Open the project’s checks to inspect the change.",
             // The app shows its own notice, which names the project.
             toast: false,
@@ -93,9 +113,14 @@ export function useAppNotifications(runs: QueuedRun[]) {
           )
         )
           return;
-        const failed = jobs.some((job) => job.status === "failed");
+        const failed = jobs.some((job) =>
+          ["partial", "failed", "interrupted"].includes(job.status),
+        );
+        const runIds = jobs.flatMap((job) => (job.run_id ? [job.run_id] : []));
         handle({
-          id: `batch:${Date.now()}`,
+          id: `batch:${runIds.join(",")}`,
+          uniqueEvent: !!runIds.length,
+          action: { label: "Open batch", route: { page: "batch" } },
           kind: failed ? "failure" : "completion",
           title: failed ? "Batch finished with errors" : "Batch finished",
           body: "Open Reviews to inspect completed reports and any failures.",

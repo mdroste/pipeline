@@ -74,6 +74,8 @@ export function useReviewLaunch(
     setDepsScope,
     setRunConfigError,
     loadRunSetup,
+    setupInputs,
+    setSetupInputs,
     pendingRun,
     setPendingRun,
     setSelectionKey,
@@ -168,6 +170,7 @@ export function useReviewLaunch(
   ) => {
     if (launchActive.current) return;
     launchActive.current = true;
+    if (extraInputs) setSetupInputs(extraInputs);
     if (variables || extraInputs)
       optionDraft.current = {
         snapshot,
@@ -404,10 +407,24 @@ export function useReviewLaunch(
         JSON.stringify(edited.snapshot.inputSelection) ===
           JSON.stringify(pending.inputSelection)
       ) {
-        await launch(pending, edited.variables, edited.extraInputs);
+        await launch(
+          pending,
+          edited.variables,
+          snapshot.inputSlots.length ? setupInputs : edited.extraInputs,
+        );
         return;
       }
       noteEditPreview.current = null;
+      if (
+        !snapshot.variables.length &&
+        snapshot.inputSlots.length &&
+        !snapshot.inputSlots.some(
+          (slot) => slot.required && !setupInputs[slot.key]?.trim(),
+        )
+      ) {
+        await launch(pending, {}, setupInputs);
+        return;
+      }
       if (snapshot.variables.length > 0 || snapshot.inputSlots.length > 0) {
         setPendingRun(pending);
         return;
@@ -430,6 +447,7 @@ export function useReviewLaunch(
     };
     noteEditPreview.current = null;
     optionDraft.current = null;
+    setSetupInputs({});
     setAuthorNote("");
     setAuthorNoteFocusKey(0);
     setSelectionKey((key) => key + 1);
@@ -469,6 +487,7 @@ export function useReviewLaunch(
     if (!(await router.navigate({ page: "main" }))) return;
     noteEditPreview.current = null;
     optionDraft.current = null;
+    setSetupInputs({});
     setAuthorNote("");
     setAuthorNoteFocusKey(0);
     setPaperPath(null);
@@ -517,11 +536,9 @@ export function useReviewLaunch(
     preparingRun,
     runPreview,
     backFromPreview: () => {
-      if (
-        runPreview &&
-        (runPreview.snapshot.variables.length ||
-          runPreview.snapshot.inputSlots.length)
-      )
+      noteEditPreview.current = null;
+      // File-only designs collect their inputs directly on the setup page.
+      if (runPreview?.snapshot.variables.length)
         setPendingRun(runPreview.snapshot);
       setRunPreview(null);
     },

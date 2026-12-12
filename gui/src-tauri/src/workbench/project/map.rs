@@ -497,6 +497,15 @@ pub fn read_with_bytes(
     bytes: Option<Bytes<'_>>,
     context: &Context,
 ) -> (ProjectMap, HashMap<String, Grid>) {
+    read_outputs(folder, bytes, context, false)
+}
+
+fn read_outputs(
+    folder: &Folder<'_>,
+    bytes: Option<Bytes<'_>>,
+    context: &Context,
+    selected_only: bool,
+) -> (ProjectMap, HashMap<String, Grid>) {
     let mut map = ProjectMap {
         coverage: Coverage {
             complete: true,
@@ -561,16 +570,36 @@ pub fn read_with_bytes(
             map.roles.slides = document.slides.clone();
             map.roles.bibliographies = document.bibliographies.clone();
             map.statements = document.statements.clone();
-            map.decks = slides::decks(folder, &index, &document.slides);
+            let mut slides = document.slides.clone();
+            if let Some(i) = slides
+                .iter()
+                .position(|path| Some(path) == context.root.as_ref())
+            {
+                slides.swap(0, i);
+            }
+            if selected_only {
+                slides.retain(|path| Some(path) == context.root.as_ref());
+            }
+            map.decks = slides::decks(folder, &index, &slides, &mut map.coverage);
         }
-        None => map.state = "no_paper".into(),
+        None => {
+            map.state = "no_paper".into();
+            // A project may consist entirely of talks. Keep them selectable
+            // without treating the first deck as the project's manuscript.
+            map.roles.slides = paper::candidates(folder, &mut Coverage::default())
+                .into_iter()
+                .filter(|item| item.class == "beamer")
+                .map(|item| item.path)
+                .collect();
+        }
     }
     map.markers.extend(scan.markers.iter().cloned());
     map.scripts = join::scripts(&scan, &index);
     fresh::assess(&mut map, context);
     join::roles(&mut map, folder.files);
     map.unused_outputs = join::unused_outputs(&map, folder);
-    map.coverage.notes = notes(&map);
+    let notes = notes(&map);
+    map.coverage.notes.extend(notes);
     (map, grids)
 }
 

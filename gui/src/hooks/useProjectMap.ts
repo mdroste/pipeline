@@ -115,25 +115,28 @@ export default function useProjectMap({
   enabled,
   stamp,
   withChecks = false,
+  output,
 }: {
   workspaceId: string;
   root: string | null;
   enabled: boolean;
   stamp: unknown;
   withChecks?: boolean;
+  output?: string;
 }): ProjectMapState {
   // A sample project supplies its own status and has no folder to read.
   const { signals: sample } = useProjectEnvironment();
-  const key = `${workspaceId}\n${root ?? ""}`;
+  const key = JSON.stringify([workspaceId, root, output ?? ""]);
   const [state, setState] = useState<Reading>(() =>
-    remembered(key, workspaceId, root ?? ""),
+    remembered(key, workspaceId, output ? "" : (root ?? "")),
   );
   const [request, setRequest] = useState(0);
   const seen = useRef({ stamp, request, key: "" });
   const active = enabled && Boolean(root) && !sample;
   useEffect(() => {
     if (!active) return;
-    const start = () => remembered(key, workspaceId, root ?? "");
+    const start = () =>
+      remembered(key, workspaceId, output ? "" : (root ?? ""));
     const same = seen.current.key === key;
     const force =
       same && seen.current.request !== request
@@ -167,13 +170,15 @@ export default function useProjectMap({
             error,
           }));
         };
-        shared(maps, workspaceId, force, stamp, () =>
-          projectMapClient.read(workspaceId),
+        shared(maps, key, force, stamp, () =>
+          output
+            ? projectMapClient.read(workspaceId, output)
+            : projectMapClient.read(workspaceId),
         ).then(
           (map) => {
             if (map) {
               lastMaps.set(key, map);
-              if (root) storeReading(workspaceId, root, { map });
+              if (root && !output) storeReading(workspaceId, root, { map });
             }
             settle({ map: map ?? null, settled: true });
           },
@@ -199,7 +204,7 @@ export default function useProjectMap({
       live = false;
       clearTimeout(timer);
     };
-  }, [active, key, workspaceId, root, stamp, request, withChecks]);
+  }, [active, key, workspaceId, root, stamp, request, withChecks, output]);
   const current = active && state.key === key;
   const error = current ? state.error : null;
   return {

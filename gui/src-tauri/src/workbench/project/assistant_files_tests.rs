@@ -230,3 +230,53 @@ fn project_read_gives_a_data_files_dictionary_and_never_its_rows() {
         .unwrap()
         .contains("returns its dictionary"));
 }
+
+#[test]
+fn agent_locks_block_file_tools_but_keep_other_project_files_editable() {
+    let f = fixture();
+    fs::write(f.root.join("notes.md"), "mine").unwrap();
+    let session = f
+        .store
+        .create_session(crate::workbench::store::CreateSessionRequest {
+            workspace_id: Some(f.ws.clone()),
+            title: "Paper chat".into(),
+            operation_id: "session".into(),
+        })
+        .unwrap()
+        .record;
+    f.store
+        .update_session(crate::workbench::store::UpdateSessionRequest {
+            session_id: session.id.clone(),
+            expected_revision: session.revision,
+            operation_id: "edit".into(),
+            overrides: Some(json!({"mode":"edit","runtime":"openai-api","model":"fixture"})),
+            draft: None,
+            title: None,
+            archived: None,
+            preset_id: None,
+            paper_id: None,
+            clear_paper: None,
+        })
+        .unwrap();
+
+    agent_locks::set(&f.store, &f.ws, "notes.md", true).unwrap();
+    let result = assistant_files::call(
+        &f.store,
+        &session.id,
+        "project_edit",
+        &json!({"path":"notes.md","expectedHash":hash(b"mine"),"content":"changed"}),
+        "locked-edit",
+    )
+    .unwrap_err();
+    assert!(result.message.contains("locked"), "{result:?}");
+    assert_eq!(fs::read(f.root.join("notes.md")).unwrap(), b"mine");
+    assistant_files::call(
+        &f.store,
+        &session.id,
+        "project_create",
+        &json!({"path":"other.md","content":"new"}),
+        "allowed-create",
+    )
+    .unwrap();
+    assert_eq!(fs::read(f.root.join("other.md")).unwrap(), b"new");
+}

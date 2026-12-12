@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { inputSlotExtensions } from "../lib/pipelineHelpers";
+import ReviewInputs from "./review-setup/ReviewInputs";
 import type { VarSpec, InputSlot } from "../lib/workflowTypes";
 import useModalDialog from "../hooks/useModalDialog";
 import ReportIssueLink from "./ReportIssueLink";
@@ -101,36 +101,8 @@ export default function VariablePrompt({
     }
   };
 
-  const pickInput = async (slot: InputSlot) => {
-    setPickerError(null);
-    try {
-      const path = await open({
-        multiple: false,
-        directory: slot.mode === "folder",
-        ...(slot.mode === "folder"
-          ? {}
-          : {
-              filters: [
-                {
-                  name: slot.label || "Input",
-                  extensions: inputSlotExtensions(slot),
-                },
-              ],
-            }),
-      });
-      if (typeof path === "string") setInput(slot.key, path);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setPickerError(
-        `Could not open the ${slot.mode === "folder" ? "folder" : "file"} picker for “${
-          slot.label || slot.key
-        }”: ${message}`,
-      );
-    }
-  };
-
   const missingRequired =
-    inputSlots.some((s) => s.required && !inputs[s.key]) ||
+    inputSlots.some((s) => s.required && !inputs[s.key]?.trim()) ||
     variables.some(
       (variable) => variable.required && !(values[variable.key] ?? "").trim(),
     );
@@ -148,7 +120,7 @@ export default function VariablePrompt({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="flex max-h-[90vh] w-full max-w-md flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl p-5"
+        className="ui-overlay-frame flex max-h-[90vh] w-full max-w-lg flex-col p-5"
       >
         <h3
           id={titleId}
@@ -203,7 +175,7 @@ export default function VariablePrompt({
                     value={values[v.key] ?? ""}
                     onChange={(e) => set(v.key, e.target.value)}
                     {...errorProps}
-                    className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
+                    className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-ui-sm text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
                   >
                     {!v.choices.includes(values[v.key] ?? "") && (
                       <option value="" disabled>
@@ -224,12 +196,12 @@ export default function VariablePrompt({
                       onChange={(e) => set(v.key, e.target.value)}
                       {...errorProps}
                       placeholder="path to a file"
-                      className="flex-1 py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
+                      className="flex-1 py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-ui-sm text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
                     />
                     <button
                       type="button"
                       onClick={() => pickFile(v)}
-                      className="px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                      className="px-3 py-2 text-sm rounded-ui-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
                     >
                       Browse…
                     </button>
@@ -242,7 +214,7 @@ export default function VariablePrompt({
                     value={values[v.key] ?? ""}
                     onChange={(e) => set(v.key, e.target.value)}
                     {...errorProps}
-                    className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
+                    className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-ui-sm text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
                   />
                 )}
                 {error && (
@@ -254,42 +226,13 @@ export default function VariablePrompt({
             );
           })}
 
-          {inputSlots.map((s) => (
-            <div key={s.key}>
-              <label
-                htmlFor={`${idPrefix}-input-${s.key}`}
-                className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1"
-              >
-                {s.label || s.key}
-                {s.required && <span className="text-danger"> *</span>}
-                {s.mode === "folder" && (
-                  <span className="text-gray-500 dark:text-gray-400">
-                    {" "}
-                    (folder)
-                  </span>
-                )}
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id={`${idPrefix}-input-${s.key}`}
-                  aria-required={s.required || undefined}
-                  value={inputs[s.key] ?? ""}
-                  onChange={(e) => setInput(s.key, e.target.value)}
-                  placeholder={
-                    s.mode === "folder" ? "path to a folder" : "path to a file"
-                  }
-                  className="flex-1 py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-                />
-                <button
-                  type="button"
-                  onClick={() => pickInput(s)}
-                  className="px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-                >
-                  Browse…
-                </button>
-              </div>
-            </div>
-          ))}
+          {inputSlots.length > 0 && (
+            <ReviewInputs
+              inputSlots={inputSlots}
+              inputs={inputs}
+              setInput={setInput}
+            />
+          )}
         </div>
         <div className="flex shrink-0 justify-end gap-2 mt-5">
           <button
@@ -300,7 +243,7 @@ export default function VariablePrompt({
                 ? true
                 : undefined
             }
-            className="px-4 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+            className="px-4 py-2 text-sm rounded-ui-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
           >
             Cancel
           </button>

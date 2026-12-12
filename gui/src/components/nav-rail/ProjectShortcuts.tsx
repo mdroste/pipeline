@@ -35,7 +35,11 @@ export default function ProjectShortcuts({
         <NavIcon
           key={destination}
           icon={icon}
-          label={label}
+          label={
+            destination === "reviews" && workspace.projectName
+              ? `${workspace.projectName} reviews`
+              : label
+          }
           tooltip={`${label} · ${workspace.projectName}`}
           disabled={workspace.disabled}
           current={

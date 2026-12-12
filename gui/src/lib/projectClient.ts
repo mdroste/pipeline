@@ -18,6 +18,32 @@ export type * from "./projectTypes";
 export { changedPaths, textSelection } from "./projectSelection";
 
 export const projectClient = {
+  agentLocks: (workspaceId: string) =>
+    invoke<string[]>("workbench_agent_locks", { workspaceId }),
+  setOutputLocks: (
+    workspaceId: string,
+    root: string,
+    paths: string[],
+    locked: boolean,
+  ) =>
+    invoke<string[]>("workbench_set_agent_lock", {
+      workspaceId,
+      output: { root, paths },
+      locked,
+    }),
+  setSelectedLocks: (
+    workspaceId: string,
+    root: string,
+    paths: string[],
+    locked: boolean,
+  ) =>
+    invoke<string[]>("workbench_set_agent_lock", {
+      workspaceId,
+      selection: { root, paths },
+      locked,
+    }),
+  setAgentLock: (workspaceId: string, path: string, locked: boolean) =>
+    invoke<string[]>("workbench_set_agent_lock", { workspaceId, path, locked }),
   earlierRecords: (workspaceId: string) =>
     invoke<EarlierRecords>("workbench_earlier_records", { workspaceId }),
   exportEarlierRecords: (workspaceId: string, destination: string) =>

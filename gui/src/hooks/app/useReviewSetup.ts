@@ -58,6 +58,10 @@ export function useReviewSetup() {
   >(null);
   // Variables and extra input slots the active profile declares; both drive
   // the pre-run options modal.
+  const [inputSlots, setInputSlots] = useState<
+    RunProfileSnapshot["inputSlots"]
+  >([]);
+  const [setupInputs, setSetupInputs] = useState<Record<string, string>>({});
   const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
   const selectedInputRef = useRef({ inputMode, paperPath, inputSelection });
   selectedInputRef.current = { inputMode, paperPath, inputSelection };
@@ -77,6 +81,14 @@ export function useReviewSetup() {
         inputSlots: setup.inputSlots ?? [],
       };
       setInputMode(snapshot.inputMode);
+      setInputSlots(snapshot.inputSlots);
+      setSetupInputs((previous) =>
+        Object.fromEntries(
+          snapshot.inputSlots
+            .filter((slot) => previous[slot.key])
+            .map((slot) => [slot.key, previous[slot.key]]),
+        ),
+      );
       setRunProfileConfigSnapshotId(snapshot.profileConfigSnapshotId);
       setMatchWritingAvailable(snapshot.matchWritingAvailable === true);
       return snapshot;
@@ -162,6 +174,8 @@ export function useReviewSetup() {
         setPendingRun(null);
         setSelectionKey((key) => key + 1);
       }
+      setSetupInputs({});
+      setInputSlots([]);
       setRunProfileConfigSnapshotId(null);
       setParallelOverrides(null);
       setParallelOverridesSeed(null);
@@ -214,6 +228,9 @@ export function useReviewSetup() {
     setParallelOverrides,
     parallelOverridesSeed,
     setParallelOverridesSeed,
+    inputSlots,
+    setupInputs,
+    setSetupInputs,
     pendingRun,
     setPendingRun,
     loadRunSetup,

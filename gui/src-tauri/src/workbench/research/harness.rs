@@ -539,6 +539,14 @@ fn resolve(
         private_folder || (mode == "edit" && in_task_copy),
     )?;
     capabilities.private_folder = private_folder;
+    let locked = match snapshot.session.workspace_id.as_deref() {
+        Some(ws) => !crate::workbench::project::agent_locks::list(store, ws)?.is_empty(),
+        None => false,
+    };
+    if locked {
+        capabilities.shell_write = false;
+        diagnostics.push("File locks are active. Use project file tools to change unlocked paths. Shell commands have read-only project access.".into());
+    }
     let permission_profile =
         if let Some((writer, _)) = crate::workbench::discovery::role_policy(store, session_id)? {
             if command_network
@@ -549,7 +557,7 @@ fn resolve(
                     "Research discovery access cannot be changed outside its saved scope",
                 ));
             }
-            if writer {
+            if writer && !locked {
                 "discovery-edit"
             } else {
                 "discovery-inspect"

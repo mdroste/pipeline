@@ -93,6 +93,33 @@ export default function ManuscriptBuilds({
           No builds yet. Choose Build to make the first one.
         </p>
       )}
+      {receipt && (
+        <>
+          {" "}
+          {receipt.diagnostics.length > 0 && (
+            <ul aria-label="Build messages" className="manuscript-messages">
+              {[...receipt.diagnostics]
+                .sort((a, b) => {
+                  const rank = (d: typeof a) =>
+                    d.severity === "error" ? (d.path && d.line ? 0 : 1) : 2;
+                  return rank(a) - rank(b);
+                })
+                .map((d, i) => (
+                  <li key={i} data-severity={d.severity}>
+                    <strong>{d.severity}</strong>
+                    {d.path && d.line ? (
+                      <button onClick={() => onNavigate(d.path!, d.line!)}>
+                        {prefix}
+                        {d.path}:{d.line}
+                      </button>
+                    ) : null}{" "}
+                    {d.message}
+                  </li>
+                ))}
+            </ul>
+          )}
+        </>
+      )}
       <ul aria-label="Builds" className="manuscript-build-list">
         {builds.slice(0, 12).map((e) => {
           const id = `build_${e.id}`;
@@ -140,22 +167,6 @@ export default function ManuscriptBuilds({
       </ul>
       {receipt && (
         <>
-          {receipt.diagnostics.length > 0 && (
-            <ul aria-label="Build messages" className="manuscript-messages">
-              {receipt.diagnostics.map((d, i) => (
-                <li key={i} data-severity={d.severity}>
-                  <strong>{d.severity}</strong>
-                  {d.path && d.line ? (
-                    <button onClick={() => onNavigate(d.path!, d.line!)}>
-                      {prefix}
-                      {d.path}:{d.line}
-                    </button>
-                  ) : null}{" "}
-                  {d.message}
-                </li>
-              ))}
-            </ul>
-          )}
           {receipt.pdf?.revision ? (
             <>
               <button

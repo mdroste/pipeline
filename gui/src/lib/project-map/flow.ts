@@ -52,21 +52,36 @@ const sectionName = (map: ProjectMap, id: string) => {
 };
 
 /** Every node and edge, before any lane is cut short. */
-function whole(map: ProjectMap): { nodes: FlowNode[]; edges: FlowEdge[] } {
+export function buildFlow(map: ProjectMap): {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+} {
   const nodes = new Map<string, FlowNode>();
   const edges: FlowEdge[] = [];
+  const edgeKeys = new Set<string>();
   const edge = (from: string, to: string) => {
-    if (!edges.some((item) => item.from === from && item.to === to))
-      edges.push({ from, to });
+    const key = JSON.stringify([from, to]);
+    if (edgeKeys.has(key)) return;
+    edgeKeys.add(key);
+    edges.push({ from, to });
   };
-  const exhibitFiles = new Set(
-    map.exhibits.flatMap((exhibit) => exhibit.files.map((file) => file.path)),
-  );
   const readers = new Set(
     map.scripts.flatMap((script) => script.reads.map((link) => link.path)),
   );
+  const scripts = new Set(map.scripts.map((script) => script.path));
+  const referenced = new Set(map.scripts.flatMap((script) => script.calls));
+  for (const item of map.exhibits)
+    for (const file of item.files)
+      for (const producer of file.producers) referenced.add(producer.script);
   for (const script of map.scripts) {
-    if (!script.reads.length && !script.writes.length) continue;
+    if (
+      !script.reads.length &&
+      !script.writes.length &&
+      !script.calls.length &&
+      !referenced.has(script.path) &&
+      !readers.has(script.path)
+    )
+      continue;
     nodes.set(`code:${script.path}`, {
       id: `code:${script.path}`,
       lane: "code",
@@ -75,13 +90,20 @@ function whole(map: ProjectMap): { nodes: FlowNode[]; edges: FlowEdge[] } {
       tone: "idle",
       detail: script.order !== null ? `Step ${script.order + 1}` : undefined,
     });
+    for (const path of script.calls)
+      if (scripts.has(path)) edge("code:" + script.path, "code:" + path);
     for (const link of script.reads) {
-      if (CODE.test(link.path)) continue;
-      const id = `data:${link.path}`;
+      if (scripts.has(link.path)) {
+        edge("code:" + link.path, "code:" + script.path);
+        continue;
+      }
+      const id = CODE.test(link.path)
+        ? `code:${link.path}`
+        : `data:${link.path}`;
       if (!nodes.has(id))
         nodes.set(id, {
           id,
-          lane: "data",
+          lane: CODE.test(link.path) ? "code" : "data",
           label: fileName(link.path),
           path: link.path,
           tone: "idle",
@@ -90,7 +112,11 @@ function whole(map: ProjectMap): { nodes: FlowNode[]; edges: FlowEdge[] } {
     }
     // A file one script writes and another reads is data in between.
     for (const link of script.writes) {
-      if (exhibitFiles.has(link.path) || !readers.has(link.path)) continue;
+      if (!readers.has(link.path)) continue;
+      if (scripts.has(link.path) || CODE.test(link.path)) {
+        edge(`code:${script.path}`, `code:${link.path}`);
+        continue;
+      }
       const id = `data:${link.path}`;
       if (!nodes.has(id))
         nodes.set(id, {
@@ -111,6 +137,8 @@ function whole(map: ProjectMap): { nodes: FlowNode[]; edges: FlowEdge[] } {
       lane: "exhibits",
       label: exhibitName(exhibit),
       targetId: exhibit.id,
+      path: exhibit.path,
+      line: exhibit.line,
       tone: stateTone(exhibit.state.state),
       detail: exhibit.caption ?? undefined,
     });
@@ -151,7 +179,9 @@ function whole(map: ProjectMap): { nodes: FlowNode[]; edges: FlowEdge[] } {
 
 function topSection(map: ProjectMap, id: string): string {
   let section = map.sections.find((item) => item.id === id);
-  while (section?.parent) {
+  const visited = new Set<string>();
+  while (section?.parent && !visited.has(section.id)) {
+    visited.add(section.id);
     const parent = map.sections.find((item) => item.id === section!.parent);
     if (!parent) break;
     section = parent;
@@ -159,43 +189,55 @@ function topSection(map: ProjectMap, id: string): string {
   return section?.id ?? id;
 }
 
-/** Everything upstream and downstream of `id`, itself included. */
-export function related(edges: FlowEdge[], id: string): Set<string> {
-  const seen = new Set([id]);
-  const walk = (step: (edge: FlowEdge) => [string, string]) => {
-    const queue = [id];
-    while (queue.length) {
-      const at = queue.shift()!;
-      for (const item of edges) {
-        const [from, to] = step(item);
-        if (from === at && !seen.has(to)) {
-          seen.add(to);
-          queue.push(to);
-        }
-      }
-    }
-  };
-  walk((edge) => [edge.from, edge.to]);
-  walk((edge) => [edge.to, edge.from]);
+/** Walk each direction separately. In a cycle, crossing the same vertex
+ * upstream and downstream can uncover two different sets of branches. */
+export function traceFlow(edges: FlowEdge[], ids: string[], reverse = false) {
+  const links = new Map<string, string[]>();
+  for (const edge of edges) {
+    const from = reverse ? edge.to : edge.from;
+    const to = reverse ? edge.from : edge.to;
+    const list = links.get(from);
+    if (list) list.push(to);
+    else links.set(from, [to]);
+  }
+  const seen = new Set(ids);
+  for (const id of seen)
+    for (const neighbor of links.get(id) ?? []) seen.add(neighbor);
   return seen;
 }
 
-/**
- * The flow, with each lane cut to `LANE_LIMIT` nodes. What leads to a table
- * or figure that is behind is kept first, then what links to anything.
- */
+export function related(edges: FlowEdge[], id: string) {
+  return new Set([...traceFlow(edges, [id], true), ...traceFlow(edges, [id])]);
+}
 export function flowOf(map: ProjectMap, limit = LANE_LIMIT): Flow {
-  const { nodes, edges } = whole(map);
-  const stale = new Set<string>();
-  for (const exhibit of map.exhibits.filter(isBehind))
-    for (const id of related(edges, `exhibit:${exhibit.id}`)) stale.add(id);
+  return projectFlow(buildFlow(map), map, null, limit);
+}
+/** Only the drawing is clipped. Keep the chosen node and its path first. */
+export function projectFlow(
+  { nodes, edges }: ReturnType<typeof buildFlow>,
+  map: ProjectMap,
+  selected: string | null,
+  limit = LANE_LIMIT,
+): Flow {
+  const changed = map.exhibits
+    .filter(isBehind)
+    .map((item) => "exhibit:" + item.id);
+  const stale = new Set([
+    ...traceFlow(edges, changed, true),
+    ...traceFlow(edges, changed),
+  ]);
+  const path = selected ? related(edges, selected) : null;
   const linked = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
   const kept: FlowNode[] = [];
   const hidden: Flow["hidden"] = {};
   for (const lane of FLOW_LANES) {
     const inLane = nodes.filter((node) => node.lane === lane.id);
     const rank = (node: FlowNode) =>
-      (stale.has(node.id) ? 0 : 2) + (linked.has(node.id) ? 0 : 1);
+      node.id === selected
+        ? -2
+        : path?.has(node.id)
+          ? -1
+          : (stale.has(node.id) ? 0 : 2) + (linked.has(node.id) ? 0 : 1);
     const chosen = new Set(
       [...inLane]
         .sort((a, b) => rank(a) - rank(b))

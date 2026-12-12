@@ -2,7 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { RunModelOverrides } from "../lib/reviewModelTypes";
 import { withoutDefaultModel } from "../lib/modelChoice";
-import { providerAvailability } from "../lib/connections";
+import { formatUsd } from "../lib/usageEstimate";
+import {
+  connectionDescription,
+  reviewConnectionId,
+  providerAvailability,
+} from "../lib/connections";
 import { providerTransport } from "../lib/providers";
 import {
   changeReviewTeam,
@@ -27,6 +32,7 @@ interface Props {
   refreshKey?: number;
   workflowSteps?: ReactNode;
   onConnectModel?: () => void;
+  onLimits?: () => void;
   onChange: (value: RunModelOverrides | null) => void;
   /** The Settings default model last copied into `value`, as JSON. */
   seed?: string | null;
@@ -56,6 +62,7 @@ export default function RunModelChoice({
   refreshKey = 0,
   workflowSteps,
   onConnectModel,
+  onLimits,
   onChange,
   seed = null,
   onSeed,
@@ -94,7 +101,7 @@ export default function RunModelChoice({
         aria-label="Model settings"
         className="review-setup-card review-model-card"
       >
-        <h2>Model settings</h2>
+        <h2>Review settings</h2>
         {loadError ? (
           <div role="alert">
             <p>Couldn't load model choices. {loadError}</p>
@@ -164,6 +171,15 @@ export default function RunModelChoice({
     dependencies,
     disabled,
   };
+  const limits = [
+    settings.review_max_cost_usd
+      ? formatUsd(settings.review_max_cost_usd)
+      : null,
+    settings.review_max_calls ? settings.review_max_calls + " calls" : null,
+    settings.review_max_minutes
+      ? settings.review_max_minutes + " minutes"
+      : null,
+  ].filter(Boolean);
   const tabs = [
     { id: "models", label: "Models" },
     ...(!noModelsConnected ? [{ id: "advanced", label: "Advanced" }] : []),
@@ -177,7 +193,7 @@ export default function RunModelChoice({
       className="review-setup-card review-model-card"
     >
       <div className="review-section-heading">
-        <h2>Model settings</h2>
+        <h2>Review settings</h2>
         {changed && !noModelsConnected && (
           <button
             type="button"
@@ -225,6 +241,15 @@ export default function RunModelChoice({
         )}
         {activeTab === "models" && !noModelsConnected && (
           <>
+            <p className="review-team-help">
+              {team
+                .map(
+                  (p) =>
+                    connectionDescription(reviewConnectionId(settings, p))
+                      .label,
+                )
+                .join(" · ")}
+            </p>
             {(hasExceptions || team.length > 1) && (
               <p className="review-team-help">
                 {hasExceptions
@@ -358,6 +383,20 @@ export default function RunModelChoice({
         )}
         {activeTab === "steps" && workflowSteps}
       </ReviewInspectorTabs>
+      {onLimits && (
+        <div className="review-limits">
+          <h3>Review limits</h3>
+          <p>{limits.join(" · ") || "No default limits set"}</p>
+          <button
+            className="ui-button ui-button--link ui-button--sm"
+            disabled={disabled}
+            type="button"
+            onClick={onLimits}
+          >
+            Edit defaults for all reviews
+          </button>
+        </div>
+      )}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import ProjectFolderAction from "./ProjectFolderAction";
 import { preloadReviewSetup } from "./reviewPreload";
 import type { AppPage, RecentProject } from "./NavRail";
 import { Badge, Button } from "../ui";
@@ -55,6 +56,7 @@ export default function HomePage({
   pickUp = [],
   onPickUp,
   onNewProject,
+  onOpenFolder,
   onOpenProject,
   onNewReview,
   onNavigate,
@@ -71,6 +73,7 @@ export default function HomePage({
   pickUp?: PickUpEntry[];
   onPickUp?: (entry: PickUpEntry) => void;
   onNewProject: () => void;
+  onOpenFolder?: (id: string) => Promise<unknown>;
   onOpenProject: (projectId: string) => void;
   onNewReview: () => void;
   onNavigate: (page: AppPage) => void;
@@ -205,6 +208,12 @@ export default function HomePage({
               <h2 id="projects-heading" className="home-label">
                 Recent projects
               </h2>
+              {onOpenFolder && (
+                <ProjectFolderAction
+                  onOpenProject={onOpenFolder}
+                  refresh={retryProjects}
+                />
+              )}
               <Button
                 size="sm"
                 onClick={onNewProject}

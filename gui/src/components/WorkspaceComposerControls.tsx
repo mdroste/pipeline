@@ -612,6 +612,21 @@ function SeparateControls({
 }: ControlProps) {
   const modelChip = useRef<HTMLButtonElement>(null);
   const thinkingChip = useRef<HTMLButtonElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const bar = modelChip.current?.closest(".workspace-composer-actions");
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry)
+        setNarrow(
+          entry.contentRect.width <
+            26 *
+              parseFloat(getComputedStyle(document.documentElement).fontSize),
+        );
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const approvalChip = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const details = useAccountDetails(
@@ -637,7 +652,7 @@ function SeparateControls({
         label={`Model: ${modelText}`}
         text={modelText}
         compact={selection.modelName}
-        warning={selection.unknownModel}
+        warning={selection.unknownModel || (narrow && selection.unknownEffort)}
         open={menu === "model"}
         onClick={() => toggle("model")}
       />
@@ -664,6 +679,21 @@ function SeparateControls({
             done(modelChip);
           }}
         />
+        {narrow && (
+          <div className="border-t border-line px-3 py-2">
+            <label className="text-ui-label">Thinking</label>
+            <Select
+              label="Thinking"
+              value={effort}
+              disabled={disabled || !selection.supported.length}
+              onChange={(value) => onChange(model, value)}
+              options={selection.effortOptions}
+            />
+            {selection.thinkingHint && (
+              <p className="text-ui-meta">{selection.thinkingHint}</p>
+            )}
+          </div>
+        )}
         {onSecondChange && (
           <SecondModelSettings
             runtime={runtime}
@@ -679,21 +709,23 @@ function SeparateControls({
           details={details}
         />
       </Popover>
-      <ComposerChip
-        buttonRef={thinkingChip}
-        label={thinkingText}
-        text={thinkingText}
-        compact={
-          selection.shownEffort
-            ? effortLabel(selection.shownEffort)
-            : "Thinking"
-        }
-        title={selection.thinkingHint ?? thinkingText}
-        warning={selection.unknownEffort}
-        fixed
-        open={menu === "thinking"}
-        onClick={() => toggle("thinking")}
-      />
+      {(!narrow || menu === "thinking") && (
+        <ComposerChip
+          buttonRef={thinkingChip}
+          label={thinkingText}
+          text={thinkingText}
+          compact={
+            selection.shownEffort
+              ? effortLabel(selection.shownEffort)
+              : "Thinking"
+          }
+          title={selection.thinkingHint ?? thinkingText}
+          warning={selection.unknownEffort}
+          fixed
+          open={menu === "thinking"}
+          onClick={() => toggle("thinking")}
+        />
+      )}
       <Popover
         open={menu === "thinking"}
         onClose={() => setMenu(null)}

@@ -19,7 +19,7 @@ const HASH_LIMIT: u64 = 64 * 1024 * 1024;
 /// never started during detection.
 pub(super) fn version_args(kind: &str) -> Option<&'static [&'static str]> {
     match kind {
-        "r" | "python" | "julia" | "quarto" | "latex" => Some(&["--version"]),
+        "r" | "python" | "julia" | "quarto" | "typst" | "latex" => Some(&["--version"]),
         "jupyter" => Some(&["nbconvert", "--version"]),
         _ => None,
     }
@@ -32,6 +32,7 @@ pub(super) fn version_command(kind: &str) -> &'static str {
         "python" => "python --version",
         "julia" => "julia --version",
         "quarto" => "quarto --version",
+        "typst" => "typst --version",
         "jupyter" => "jupyter nbconvert --version",
         _ => "install metadata",
     }
@@ -45,6 +46,7 @@ pub(super) fn adapter_for(kind: &str) -> Option<&'static str> {
         "python" => Some("python"),
         "julia" => Some("julia"),
         "quarto" => Some("quarto"),
+        "typst" => Some("typst"),
         "jupyter" => Some("notebook"),
         _ => None,
     }

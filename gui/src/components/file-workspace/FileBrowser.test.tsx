@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { projectClient } from "../../lib/projectClient";
 import FileBrowser from "./FileBrowser";
 import type {
   FileAdapter,
@@ -628,4 +629,277 @@ it("leaves the search box its own cut, copy and paste menu", async () => {
   const search = screen.getByLabelText("Find a file");
   expect(fireEvent.contextMenu(search)).toBe(true);
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+it("locks a working folder from its row menu and shows the lock on its children", async () => {
+  const read = vi.spyOn(projectClient, "agentLocks").mockResolvedValue([]);
+  const write = vi
+    .spyOn(projectClient, "setAgentLock")
+    .mockResolvedValue(["code"]);
+  try {
+    render(
+      <FileBrowser
+        adapter={adapter({ reviewScope: { workspaceId: "trade" } })}
+        paths={[]}
+        onOpen={vi.fn()}
+      />,
+    );
+    const row = await screen.findByRole("treeitem", { name: "code" });
+    fireEvent.contextMenu(row);
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Lock for assistants" }),
+    );
+    expect(write).toHaveBeenCalledWith("trade", "code", true);
+    fireEvent.click(row);
+    const file = await screen.findByText("run.do");
+    fireEvent.contextMenu(file);
+    expect(
+      screen.getByRole("menuitem", { name: "Locked by code" }),
+    ).toBeDisabled();
+    expect(
+      within(row).getByRole("img", { name: "Locked for assistants" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("img", {
+        name: "Locked for assistants by folder · code",
+      }),
+    ).toBeVisible();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.contextMenu(row);
+    write.mockResolvedValueOnce([]);
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Unlock for assistants" }),
+    );
+    expect(write).toHaveBeenLastCalledWith("trade", "code", false);
+    await waitFor(() =>
+      expect(
+        screen.queryByTitle("Locked for assistants by folder · code"),
+      ).toBeNull(),
+    );
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it("keeps file and folder locks distinct in filename and content search", async () => {
+  const read = vi
+    .spyOn(projectClient, "agentLocks")
+    .mockResolvedValue(["code", "code/run.do"]);
+  const write = vi
+    .spyOn(projectClient, "setAgentLock")
+    .mockResolvedValue(["code"]);
+  const search = vi.fn(async () => ({
+    matches: [{ path: "code/run.do", line: 1, text: "run regression" }],
+    searchedFiles: 1,
+    skippedFiles: 0,
+    onlineOnlyFiles: 0,
+    truncated: false,
+  }));
+  try {
+    render(
+      <FileBrowser
+        adapter={adapter({ reviewScope: { workspaceId: "trade" }, search })}
+        paths={["code/run.do"]}
+        onOpen={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Find a file"), "run");
+    const file = await screen.findByRole("button", { name: "code/run.do" });
+    expect(file).toHaveAccessibleDescription(
+      "Locked for assistants by folder · code",
+    );
+    fireEvent.contextMenu(file);
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: /Remove direct lock/ }),
+    );
+    expect(write).toHaveBeenCalledWith("trade", "code/run.do", false);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Search inside files" }),
+    );
+    const result = await screen.findByRole("button", {
+      name: /code\/run\.do:1/,
+    });
+    expect(
+      within(result).getByTitle("Locked for assistants by folder · code"),
+    ).toBeVisible();
+    fireEvent.contextMenu(result);
+    expect(
+      screen.getByRole("menuitem", { name: "Locked by code" }),
+    ).toBeDisabled();
+    expect(write).toHaveBeenCalledTimes(1);
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it("toggles working files and folders, preserves the right-click selection and removes only direct rules", async () => {
+  const read = vi
+    .spyOn(projectClient, "agentLocks")
+    .mockResolvedValue(["code", "a.txt"]);
+  const write = vi
+    .spyOn(projectClient, "setSelectedLocks")
+    .mockResolvedValueOnce(["code", "a.txt", "target"])
+    .mockResolvedValueOnce(["code"]);
+  const open = vi.fn();
+  try {
+    render(
+      <FileBrowser
+        adapter={adapter({
+          reviewScope: { workspaceId: "ws" },
+          absolutePath: (path) => "/project/" + path,
+        })}
+        paths={[]}
+        onOpen={open}
+      />,
+    );
+    const folder = await screen.findByRole("treeitem", { name: /^code/ });
+    fireEvent.click(folder);
+    const child = await screen.findByRole("treeitem", { name: /run.do/ });
+    // Start on the inherited child without opening its editor.
+    fireEvent.click(folder, { ctrlKey: true });
+    fireEvent.click(child, { ctrlKey: true });
+    const target = screen.getByRole("treeitem", { name: "target" });
+    const file = screen.getByRole("treeitem", { name: /a.txt/ });
+    fireEvent.click(target, { ctrlKey: true });
+    fireEvent.click(file, { metaKey: true });
+    expect(screen.getAllByRole("treeitem", { selected: true })).toHaveLength(3);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.contextMenu(target);
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to Trash" }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock selected for assistants" }),
+    );
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledWith("ws", "/project/", ["target"], true),
+    );
+    fireEvent.contextMenu(child);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Unlock selected for assistants" }),
+    );
+    await waitFor(() =>
+      expect(write).toHaveBeenLastCalledWith(
+        "ws",
+        "/project/",
+        ["target", "a.txt"],
+        false,
+      ),
+    );
+    expect(
+      within(child).getByTitle("Locked for assistants by folder · code"),
+    ).toBeVisible();
+    fireEvent.contextMenu(folder);
+    expect(screen.getAllByRole("treeitem", { selected: true })).toEqual([
+      folder,
+    ]);
+    expect(
+      screen.getByRole("menuitem", { name: "Unlock for assistants" }),
+    ).toBeVisible();
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it("selects visible ranges with Shift, omits links and preserves the range after a failed batch", async () => {
+  const read = vi.spyOn(projectClient, "agentLocks").mockResolvedValue([]);
+  const write = vi
+    .spyOn(projectClient, "setSelectedLocks")
+    .mockRejectedValueOnce(new Error("Folder changed"))
+    .mockResolvedValue(["code", "target", "a.txt"]);
+  try {
+    render(
+      <FileBrowser
+        adapter={adapter({
+          reviewScope: { workspaceId: "ws" },
+          absolutePath: () => "/project",
+        })}
+        paths={[]}
+        onOpen={vi.fn()}
+      />,
+    );
+    const start = await screen.findByRole("treeitem", { name: "code" });
+    const end = screen.getByRole("treeitem", { name: "a.txt" });
+    fireEvent.click(start, { ctrlKey: true });
+    fireEvent.click(end, { shiftKey: true });
+    expect(screen.getAllByRole("treeitem", { selected: true })).toHaveLength(3);
+    expect(screen.getByRole("treeitem", { name: "escape" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    fireEvent.keyDown(end, { key: "F10", shiftKey: true });
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock selected for assistants" }),
+    );
+    await screen.findByText("Folder changed");
+    expect(write).toHaveBeenCalledWith(
+      "ws",
+      "/project",
+      ["code", "target", "a.txt"],
+      true,
+    );
+    fireEvent.contextMenu(start);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock selected for assistants" }),
+    );
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it("limits select-all in search to visible files and keeps inherited locks on repeated matches", async () => {
+  const read = vi
+    .spyOn(projectClient, "agentLocks")
+    .mockResolvedValue(["code"]);
+  const write = vi
+    .spyOn(projectClient, "setSelectedLocks")
+    .mockResolvedValue(["code", "run.txt"]);
+  const search = vi.fn(async () => ({
+    matches: [
+      { path: "code/run.do", line: 1, text: "run A" },
+      { path: "code/run.do", line: 2, text: "run B" },
+    ],
+    searchedFiles: 2,
+    skippedFiles: 0,
+    onlineOnlyFiles: 0,
+    truncated: false,
+  }));
+  const onOpen = vi.fn();
+  try {
+    render(
+      <FileBrowser
+        adapter={adapter({
+          reviewScope: { workspaceId: "ws" },
+          absolutePath: () => "/project",
+          search,
+        })}
+        paths={["code/run.do", "run.txt", "paper.tex"]}
+        onOpen={onOpen}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Find a file"), "run");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Search inside files" }),
+    );
+    const result = await screen.findByRole("button", { name: /run B/ });
+    fireEvent.keyDown(result, { key: "a", ctrlKey: true });
+    expect(screen.getByText("2 selected")).toBeVisible();
+    fireEvent.contextMenu(result);
+    expect(
+      screen.getByRole("menuitem", { name: "Unlock selected for assistants" }),
+    ).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock selected for assistants" }),
+    );
+    expect(write).toHaveBeenCalledWith("ws", "/project", ["run.txt"], true);
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
 });

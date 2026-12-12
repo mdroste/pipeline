@@ -13,7 +13,13 @@ import {
 } from "./agentsMap";
 import { askEntries, typedMention, withoutTypedMention } from "./ask";
 import { cellChanges, changedLines, earlierSource } from "./earlier";
-import { flowOf, reachedExhibits, related } from "./flow";
+import {
+  buildFlow,
+  projectFlow,
+  flowOf,
+  reachedExhibits,
+  related,
+} from "./flow";
 import type { JournalDay } from "./journal";
 import { rerunPlan } from "./rerun";
 import { responseCoverage } from "./responses";
@@ -37,6 +43,55 @@ import { fallen, markWatchSeen, observe, toggleWatch } from "./watch";
 const { map } = projectMapFixture();
 
 describe("flow", () => {
+  it("keeps an omitted selection and traces through a cycle beyond the drawing", () => {
+    const graph = buildFlow(map);
+    const extra = Array.from({ length: 23 }, (_, i) => ({
+      id: "code:" + i,
+      lane: "code" as const,
+      label: "step.R",
+      path: i + "/step.R",
+      tone: "idle" as const,
+    }));
+    graph.nodes.push(...extra);
+    graph.edges.push(
+      ...extra.slice(1).map((node, i) => ({ from: extra[i].id, to: node.id })),
+      { from: "code:22", to: "code:21" },
+      { from: "code:22", to: "exhibit:e5" },
+    );
+    const projection = projectFlow(graph, map, "code:22");
+    expect(projection.nodes.some((node) => node.id === "code:22")).toBe(true);
+    expect(
+      projection.nodes.filter((node) => node.lane === "code"),
+    ).toHaveLength(18);
+    const path = related(graph.edges, "code:22");
+    expect(path.has("code:0")).toBe(true);
+    expect(path.has("section:s4")).toBe(true);
+  });
+  it("follows script calls by full path without including a sibling with the same name", () => {
+    const script = { ...map.scripts[0], reads: [], writes: [], calls: [] };
+    const graph = buildFlow({
+      ...map,
+      scripts: [
+        { ...script, path: "start.py", calls: ["a/step.py", "b/step.py"] },
+        {
+          ...script,
+          path: "a/step.py",
+          reads: [{ path: "a/data.csv", line: 4, match: "path" }],
+        },
+        {
+          ...script,
+          path: "b/step.py",
+          reads: [{ path: "b/data.csv", line: 4, match: "path" }],
+        },
+      ],
+    });
+    const path = related(graph.edges, "code:a/step.py");
+    expect([...path].sort()).toEqual([
+      "code:a/step.py",
+      "code:start.py",
+      "data:a/data.csv",
+    ]);
+  });
   it("lays the map out in four lanes and follows a selection both ways", () => {
     const flow = flowOf(map);
     const lane = (id: string) =>

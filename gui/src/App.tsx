@@ -144,6 +144,9 @@ function AppShell() {
     runConfigError,
     setRunConfigError,
     runConfigLoading,
+    inputSlots,
+    setupInputs,
+    setSetupInputs,
     inputMode,
     inputSelection,
     paperPath,
@@ -226,6 +229,27 @@ function AppShell() {
   useEffect(() => {
     if (isRunning) reviewConsole.preload();
   }, [isRunning]);
+  const [returnSection, setReturnSection] = useState<
+    "document" | "models" | null
+  >(null);
+  const openReviewSettings = async (
+    section: "workflow" | "providers" | "extraction",
+    targetId?: string,
+  ) => {
+    const fromSetup = route.page === "main" && !route.runKey && !selectedRun;
+    if (!(await router.navigate({ page: "settings", section, targetId })))
+      return;
+    if (fromSetup)
+      setReturnSection(section === "extraction" ? "document" : "models");
+    setShowDeps(false);
+  };
+  useEffect(() => {
+    if (
+      (page !== "settings" && page !== "main") ||
+      (route.page === "main" && route.runKey)
+    )
+      setReturnSection(null);
+  }, [page, route]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchKind, setSearchKind] = useState("All types");
   useEffect(
@@ -398,16 +422,11 @@ function AppShell() {
             error={depsError}
             onRetry={() => void checkDependencies()}
             onDismiss={() => setShowDeps(false)}
+            onOpenModels={(target) =>
+              void openReviewSettings("providers", target)
+            }
             onOpenPdfSettings={() =>
-              void router
-                .navigate({
-                  page: "settings",
-                  section: "extraction",
-                  targetId: "paddleocr-local-engine",
-                })
-                .then((allowed) => {
-                  if (allowed) setShowDeps(false);
-                })
+              void openReviewSettings("extraction", "paddleocr-local-engine")
             }
           />
         </Suspense>
@@ -427,7 +446,9 @@ function AppShell() {
             variables={pendingRun.variables}
             inputSlots={pendingRun.inputSlots}
             initialValues={launchRetry?.values}
-            initialInputs={launchRetry?.inputs}
+            initialInputs={
+              launchRetry?.message ? launchRetry.inputs : setupInputs
+            }
             error={launchRetry?.message}
             onCancel={() => setPendingRun(null)}
             onSubmit={(values, inputs) => {
@@ -448,6 +469,7 @@ function AppShell() {
               runPreview.plan.matchWritingAvailable === true
             }
             onEditAuthorNote={editPreviewAuthorNote}
+            extraInputs={runPreview.extraInputs}
             plan={runPreview.plan}
             config={runPreview.config}
             inputPath={runPreview.snapshot.paperPath}
@@ -733,7 +755,7 @@ function AppShell() {
                   <SettingsPage
                     onClose={() => setPage("main")}
                     onDirtyChange={setSettingsDirty}
-                    showBack={false}
+                    showBack={returnSection ? "Back to review" : false}
                     theme={theme}
                     onThemeChange={handleThemeChange}
                     onSystemChange={(change) => {
@@ -850,6 +872,11 @@ function AppShell() {
                     configLoading={runConfigLoading}
                     dependenciesError={depsError}
                     dependencies={depsReport}
+                    inputSlots={inputSlots}
+                    extraInputs={setupInputs}
+                    onExtraInput={(key, value) =>
+                      setSetupInputs((old) => ({ ...old, [key]: value }))
+                    }
                     inputMode={inputMode}
                     inputSelection={inputSelection}
                     launchError={launchError}
@@ -875,12 +902,12 @@ function AppShell() {
                       })
                     }
                     onGenerate={handleGenerate}
-                    onConnectModel={() =>
-                      void router.navigate({
-                        page: "settings",
-                        section: "providers",
-                      })
+                    onConnectModel={() => void openReviewSettings("providers")}
+                    onLimits={() =>
+                      void openReviewSettings("workflow", "workflow-execution")
                     }
+                    focusSection={returnSection}
+                    onFocusHandled={() => setReturnSection(null)}
                     onPaperPathChange={(path) => {
                       setPaperPath(path);
                       if (path) setRunConfigError(null);

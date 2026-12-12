@@ -36,7 +36,7 @@ async function openTools(user: {
   click: (element: Element) => Promise<unknown>;
 }) {
   const expand = screen.queryByRole("button", {
-    name: "Reviews",
+    name: "Expand Reviews",
     expanded: false,
   });
   if (expand) await user.click(expand);
@@ -336,6 +336,44 @@ describe("App launch", () => {
     ).toHaveLength(1);
   });
 
+  it("keeps supporting files on setup when returning from a file-only preview", async () => {
+    const standard = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (name, args) =>
+      name === "get_run_setup"
+        ? {
+            ...runSetup(),
+            inputSlots: [
+              {
+                key: "rubric",
+                label: "Rubric",
+                mode: "document",
+                required: true,
+              },
+            ],
+          }
+        : standard(name, args),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Choose test paper" }),
+    );
+    await user.type(
+      await screen.findByRole("textbox", { name: /Rubric/ }),
+      "guide.pdf",
+    );
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = await screen.findByRole("dialog", {
+      name: "Ready to start",
+    });
+    expect(within(preview).getByText("guide.pdf")).toBeVisible();
+    await user.click(within(preview).getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog", { name: "Report options" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: /Rubric/ })).toHaveValue(
+      "guide.pdf",
+    );
+    expect(enqueue).not.toHaveBeenCalled();
+  });
   it("returns from preview to the entered workflow options", async () => {
     const standard = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (name, args) =>

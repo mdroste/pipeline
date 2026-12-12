@@ -88,6 +88,14 @@ export default function HomeRoute({
   return (
     <HomePage
       {...actions}
+      onOpenFolder={async (projectId) =>
+        router.navigate({
+          page: "workspace",
+          surface: "project",
+          projectId,
+          destination: "files",
+        })
+      }
       projects={projects}
       projectsLoading={projectsLoading}
       pickUp={pickUp}

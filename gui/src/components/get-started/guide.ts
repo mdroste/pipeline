@@ -30,6 +30,7 @@ export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
       name: "Julia",
       use: "Run Julia scripts in your project’s environment.",
     },
+    typst: { name: "Typst", use: "Compile Typst documents to PDF." },
     quarto: {
       name: "Quarto",
       use: "Render Quarto or R Markdown documents as a check.",
@@ -49,6 +50,7 @@ export const TOOL_ORDER: readonly ToolchainKind[] = [
   "jupyter",
   "julia",
   "quarto",
+  "typst",
   "matlab",
 ];
 

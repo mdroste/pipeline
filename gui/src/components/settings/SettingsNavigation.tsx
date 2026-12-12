@@ -16,7 +16,7 @@ export function SettingsNavigation({
   query: string;
   onQueryChange: (query: string) => void;
   selectSection: (section: Section) => void;
-  showBack: boolean;
+  showBack: boolean | string;
   handleClose: () => void;
   status: ReactNode;
 }) {
@@ -84,7 +84,7 @@ export function SettingsNavigation({
           className="flex items-center gap-2 px-2.5 py-2 text-sm text-gray-500 hover:text-gray-700 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors"
         >
           <Icon name="arrow-left" className="w-4 h-4" />
-          Back
+          {typeof showBack === "string" ? showBack : "Back"}
         </button>
       )}
       <ResizeHandle

@@ -1,3 +1,4 @@
+import CommandReview, { rememberApproval } from "../CommandReview";
 import { useEffect, useRef, useState } from "react";
 import ExecutionArguments from "./ExecutionArguments";
 import ExecutionEvidence from "./ExecutionEvidence";
@@ -186,6 +187,43 @@ export default function ResultsTab({
           ))}
         </select>
         <p className="text-ui-meta text-gray-500">{ADAPTER_HELP[adapter]}</p>
+        {adapter === "quarto" && initialScript && !editing && (
+          <label className="block text-ui-label">
+            Render preset
+            <select
+              className="ui-input w-full"
+              aria-label="Render preset"
+              value=""
+              onChange={(e) => {
+                const format = e.target.value;
+                if (!format) return;
+                const path = initialScript.path;
+                const base = path.replace(/\.[^.]+$/, "");
+                setArgv(
+                  JSON.stringify([
+                    "quarto",
+                    "render",
+                    path,
+                    ...(format === "project" ? [] : ["--to", format]),
+                  ]),
+                );
+                setOutputs(
+                  format === "project"
+                    ? ""
+                    : base + "." + (format === "revealjs" ? "html" : format),
+                );
+              }}
+            >
+              <option value="">Choose a preset…</option>
+              <option value="project">Use document or project format</option>
+              {["html", "pdf", "docx", "pptx", "revealjs"].map((f) => (
+                <option key={f} value={f}>
+                  {f === "revealjs" ? "Reveal.js slides" : f.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <ExecutionArguments value={argv} onChange={setArgv} />
         <ToolchainPicker
           workspaceId={workspaceId}
@@ -351,39 +389,26 @@ export default function ResultsTab({
         </div>
       </section>
       {hostPreview && (
-        <section className="space-y-2 rounded border border-warning p-3">
+        <section className="space-y-3 border-t border-line py-4">
           <h3 className="text-xs font-semibold">
             Review command before running
           </h3>
-          <p className="text-xs">{hostPreview.preview.boundary}</p>
-          {reviewedProfile && (
-            <p className="text-xs">
-              Pipeline stops this command after {reviewedProfile.timeoutSeconds}{" "}
-              seconds.
-            </p>
-          )}
-          <pre className="overflow-auto whitespace-pre-wrap text-ui-meta">
-            {JSON.stringify(
-              {
-                command: hostPreview.preview.command,
-                cwd: hostPreview.preview.cwd,
-                inputs: hostPreview.preview.inputs,
-                launch: hostPreview.preview.launch,
-                outputs: hostPreview.preview.outputs,
-              },
-              null,
-              2,
-            )}
-          </pre>
+          <CommandReview
+            target={`${hostPreview.testOnly ? "Test" : "Run"} · ${reviewedProfile?.name || hostPreview.preview.profileId}`}
+            preview={hostPreview.preview}
+            timeout={reviewedProfile?.timeoutSeconds}
+          />
           <button
             className="rounded border px-3 py-2 text-ui-label"
             disabled={busy}
             onClick={() =>
               void act(async () => {
                 const pending = hostPreview;
-                await projectClient.authorizeExecution(
-                  pending.preview.profileId,
-                  pending.preview.fingerprint,
+                rememberApproval(
+                  await projectClient.authorizeExecution(
+                    pending.preview.profileId,
+                    pending.preview.fingerprint,
+                  ),
                 );
                 setHostPreview(null);
                 const started = await executionClient.runExecution({

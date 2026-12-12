@@ -295,3 +295,114 @@ fn a_failed_capture_leaves_no_staged_copy_behind() {
     import_paper(&fixture.store, request(&tree, "tree-again")).unwrap();
     assert_eq!(staged(), Vec::<String>::new());
 }
+
+#[test]
+fn saved_office_version_checks_the_head_and_keeps_exact_packages() {
+    let f = fixture();
+    let original = include_bytes!("../../../../tests/fixtures/slides/render.pptx");
+    let path = f.root.join("talk.pptx");
+    fs::write(&path, original).unwrap();
+    let request = |paper_id, operation: &str| ImportPaperRequest {
+        workspace_id: f.workspace_id.clone(),
+        title: "Talk".into(),
+        role: "other".into(),
+        document_type: Some("slides".into()),
+        paper_id,
+        path: path.to_string_lossy().into_owned(),
+        operation_id: operation.into(),
+    };
+    let talk = import_paper(&f.store, request(None, "first")).unwrap();
+    let first = talk.revision.unwrap();
+    let capture = |expected, op| {
+        import_paper_checked(
+            &f.store,
+            request(Some(talk.paper.id.clone()), op),
+            Some(expected),
+        )
+    };
+    assert_eq!(
+        capture(&first.id, "same").unwrap().revision.unwrap().id,
+        first.id
+    );
+    // Change only the ZIP end-of-central-directory comment. This is a native
+    // package revision even though all extracted slide text is identical.
+    let mut updated = original.to_vec();
+    let end = updated
+        .windows(4)
+        .rposition(|v| v == b"PK\x05\x06")
+        .unwrap();
+    updated.truncate(end + 22);
+    updated[end + 20..end + 22].copy_from_slice(&4_u16.to_le_bytes());
+    updated.extend_from_slice(b"edit");
+    fs::write(&path, &updated).unwrap();
+    let second = capture(&first.id, "second").unwrap().revision.unwrap();
+    assert_ne!(second.id, first.id);
+    assert!(capture(&first.id, "stale").is_err());
+    let blobs = f.store.root_path().join("blobs");
+    assert_eq!(
+        fs::read(blobs.join(format!("{}.pptx", first.content_hash))).unwrap(),
+        original
+    );
+    assert_eq!(
+        fs::read(blobs.join(format!("{}.pptx", second.content_hash))).unwrap(),
+        updated
+    );
+}
+
+#[test]
+fn word_recapture_keeps_fields_equations_notes_and_review_markup() {
+    use std::io::{Cursor, Write};
+    let f = fixture();
+    let path = f.root.join("article.docx");
+    let package = |body: &str| {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let paragraph = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><w:r><w:t>{body}</w:t></w:r><w:fldSimple w:instr="CITATION Author2020"><w:r><w:t>(Author, 2020)</w:t></w:r></w:fldSimple><w:ins w:id="2" w:author="Editor"><w:r><w:t>addition</w:t></w:r></w:ins><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body></w:document>"#
+        );
+        for (name, xml) in [
+            ("word/document.xml", paragraph.as_str()),
+            (
+                "word/footnotes.xml",
+                r#"<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>Evidence</w:t></w:r></w:p></w:footnote></w:footnotes>"#,
+            ),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    };
+    let original = package("Earlier text");
+    fs::write(&path, &original).unwrap();
+    let request = |paper_id, operation: &str| ImportPaperRequest {
+        workspace_id: f.workspace_id.clone(),
+        title: "Article".into(),
+        role: "manuscript".into(),
+        document_type: Some("paper".into()),
+        paper_id,
+        path: path.to_string_lossy().into_owned(),
+        operation_id: operation.into(),
+    };
+    let first = import_paper(&f.store, request(None, "word-first")).unwrap();
+    let head = first.revision.unwrap();
+    let edited = package("Revised text");
+    fs::write(&path, &edited).unwrap();
+    let next = import_paper_checked(
+        &f.store,
+        request(Some(first.paper.id), "word-next"),
+        Some(&head.id),
+    )
+    .unwrap()
+    .revision
+    .unwrap();
+    for (revision, bytes) in [(head, original), (next, edited)] {
+        let captured = fs::read(
+            f.store
+                .root_path()
+                .join("blobs")
+                .join(format!("{}.docx", revision.content_hash)),
+        )
+        .unwrap();
+        assert_eq!(captured, bytes);
+    }
+}

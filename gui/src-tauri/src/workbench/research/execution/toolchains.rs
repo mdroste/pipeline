@@ -220,6 +220,7 @@ pub(super) fn runtime_identity(profile: &ExecutionProfile, launch: &Value) -> Va
         "python" => "python",
         "julia" => "julia",
         "quarto" => "quarto",
+        "typst" => "typst",
         "notebook" => "jupyter",
         "stata" if stata_mode(&profile.argv) == StataMode::Direct => "stata",
         _ => return Value::Null,
