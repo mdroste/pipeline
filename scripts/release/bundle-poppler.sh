@@ -67,7 +67,7 @@ case "$platform" in
     curl --fail --location --retry 3 \
       --output "$archive" "$(jq -r '.windows.archive.url' "$lock")"
     echo "$(jq -r '.windows.archive.sha256' "$lock")  $archive" | sha256sum --check --strict
-    unzip -q "$archive" -d "$unpacked"
+    python -m zipfile -e "$archive" "$unpacked"
     root="$unpacked/poppler-$poppler_version"
     node "$repo_root/scripts/release/poppler-windows.mjs" "$root/Library/bin" "$destination/Library/bin"
     mkdir -p "$destination/share" "$destination/licenses/poppler"

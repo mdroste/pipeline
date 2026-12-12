@@ -23,7 +23,7 @@ curl --fail --location --retry 3 \
   --output "$work/LICENSE" "$(jq -r '.licenseText.url' "$lock")"
 echo "$(jq -r '.licenseText.sha256' "$lock")  $work/LICENSE" | sha256sum --check --strict
 
-unzip -q "$work/llama.zip" -d "$work/unpacked"
+python -m zipfile -e "$work/llama.zip" "$work/unpacked"
 cp "$work/unpacked/llama-server.exe" "$destination/"
 for dll in "$work/unpacked/"*.dll; do
   case "$(basename "$dll")" in
