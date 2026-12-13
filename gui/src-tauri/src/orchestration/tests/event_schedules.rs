@@ -416,7 +416,6 @@ async fn pausing_or_new_timing_lets_go_of_a_waiting_event() {
 #[test]
 fn the_first_scan_does_not_replay_closed_time_edits() {
     let temp = tempfile::tempdir().unwrap();
-    let t = chrono::Utc::now().timestamp();
     {
         let s = Store::open(temp.path()).unwrap();
         s.save_schedule(
@@ -431,6 +430,8 @@ fn the_first_scan_does_not_replay_closed_time_edits() {
         .unwrap();
     }
     let s = Store::open(temp.path()).unwrap();
+    // Anchor the simulated edits after reopening, even on a slow filesystem.
+    let t = chrono::Utc::now().timestamp();
     // The persisted inventory supplies a hash difference at the first refresh.
     // Simulate the resulting notice, including a pre-launch modification time.
     let mut changed = notice(EventKind::Files, "", t);
