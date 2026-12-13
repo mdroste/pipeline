@@ -183,7 +183,7 @@ it("tells the outline who changed each section", () => {
   const result = catchUp({ since, now, map, history });
   expect(result.sections).toEqual({
     s1: { who: "You", when: "" },
-    s4: { who: "You", when: "today" },
+    s4: { who: "You", when: dayName(now - 3 * 3_600_000, now) },
     s5: { who: "A. Rivera", when: dayName(now - 20 * 3_600_000, now) },
   });
 });
