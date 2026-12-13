@@ -91,6 +91,16 @@ struct Store {
     key: fn() -> Result<[u8; 32], String>,
 }
 
+struct Writer(fs::File);
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        // A forked child can hold a duplicate until exec. End the lock with
+        // the transaction even if that child hasn't closed its copy yet.
+        let _ = self.0.unlock();
+    }
+}
+
 impl Store {
     fn current() -> Result<Self, String> {
         Ok(Self {
@@ -132,7 +142,7 @@ impl Store {
 
     // A second app process may write a different source between read and
     // rename. Use a stable sibling as the lock, since the data file moves.
-    fn writer(&self) -> Result<fs::File, String> {
+    fn writer(&self) -> Result<Writer, String> {
         let parent = self.path.parent().ok_or(SAVE_ERROR)?;
         fs::create_dir_all(parent).map_err(|_| SAVE_ERROR)?;
         if !fs::symlink_metadata(parent).is_ok_and(|m| m.is_dir()) {
@@ -147,7 +157,7 @@ impl Store {
             .map_err(|_| SAVE_ERROR)?;
         lock.try_lock()
             .map_err(|_| "Connections are being edited in another window. Try again.")?;
-        Ok(lock)
+        Ok(Writer(lock))
     }
 
     fn write(&self, sources: &[Source]) -> Result<(), String> {

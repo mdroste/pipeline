@@ -23,6 +23,19 @@ fn save(id: Option<&str>, address: Option<&str>, remember: bool) -> Change {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn writer_excludes_other_edits_only_until_the_transaction_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path());
+    let writer = db.writer().unwrap();
+    let inherited = writer.0.try_clone().unwrap();
+    assert!(db.writer().is_err());
+    drop(writer);
+    let _next = db.writer().unwrap();
+    drop(inherited);
+}
+
 #[test]
 fn restart_restores_only_remembered_sources_and_series_without_exposing_links() {
     let dir = tempfile::tempdir().unwrap();
