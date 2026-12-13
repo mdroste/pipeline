@@ -55,7 +55,7 @@ fn detects_conda_base_python_without_activation() {
     let folder = tempfile::tempdir().unwrap();
     let mut mac = host(Platform::MacOs);
     mac.prefixes.push(folder.path().into());
-    let python = folder.path().join("anaconda3/bin/python");
+    let python = nested(folder.path(), &["anaconda3", "bin", "python"]);
     file(&python, "python");
     let report = detect_with(&mac, None);
     assert_eq!(tools(&report, "python")[0].path, python.to_string_lossy());
