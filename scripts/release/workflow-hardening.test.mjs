@@ -28,6 +28,7 @@ test("all third-party GitHub Actions are pinned to immutable commit SHAs", () =>
     "build.yml",
     "release.yml",
     "release-cache.yml",
+    "intel-poppler.yml",
     "paddle-parser-qualification.yml",
     "advisories.yml",
   ]) {
@@ -42,6 +43,23 @@ test("all third-party GitHub Actions are pinned to immutable commit SHAs", () =>
       );
     }
   }
+});
+
+test("Intel Poppler recovery verifies the published bundle before saving only the PDF tools", () => {
+  const { on, permissions, jobs } = yaml.load(readText(".github", "workflows", "intel-poppler.yml"));
+  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
+  assert.deepEqual(permissions, { contents: "read" });
+  assert.equal(jobs.restore.if, "github.ref == 'refs/heads/main'");
+  const steps = jobs.restore.steps;
+  const save = steps.at(-1);
+  assert.match(save.uses, /^actions\/cache\/save@/);
+  assert.equal(save.with.path, "gui/src-tauri/resources/poppler");
+  const commands = steps.slice(0, -1).map(step => step.run).join("\n");
+  assert.match(commands, /test "\$INPUT_HASH" = [a-f0-9]{64}/);
+  assert.match(commands, /shasum -a 256 -c -[\s\S]*verifyUpdateSignature\([\s\S]*tar -xzf/);
+  assert.match(commands, /poppler-inventory\.mjs --verify/);
+  assert.match(commands, /--expected-arch x86_64 .*--require-developer-id/);
+  assert.match(commands, /smoke-poppler\.mjs/);
 });
 
 test("CI and release use the repository's exact toolchains", () => {

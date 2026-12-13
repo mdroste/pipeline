@@ -1,0 +1,66 @@
+name: Restore Intel Poppler
+
+# Manual recovery for Intel runners that cannot install Homebrew's build
+# dependencies. Only reuse the exact signed bundle from the published app.
+# The change to bundle-poppler.sh since that build was Windows-only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: gui/.nvmrc
+
+      - name: Require the reviewed release inputs
+        env:
+          INPUT_HASH: ${{ hashFiles('scripts/release/bundle-poppler.sh', 'scripts/release/poppler-lock.json', 'scripts/release/poppler-inventory.mjs', 'scripts/release/poppler-windows*', 'scripts/release/qualify-poppler.mjs', 'scripts/release/fixtures/poppler/**') }}
+        run: |
+          set -euo pipefail
+          test "$INPUT_HASH" = 25589cbf2d4120f5c49a30a189699d506b2be5d6dee8dd6be8abc937c0cf0ff5
+          echo "POPPLER_KEY=poppler-inventory-v3-macos-x64-$INPUT_HASH" >> "$GITHUB_ENV"
+
+      - name: Download the published Intel updater and signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.7.1 --dir "$RUNNER_TEMP" \
+            --pattern 'Pipeline-1.7.1-macOS-Intel.app.tar.gz' \
+            --pattern 'Pipeline-1.7.1-macOS-Intel.app.tar.gz.sig'
+
+      - name: Verify the updater and extract only its Poppler directory
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/Pipeline-1.7.1-macOS-Intel.app.tar.gz"
+          echo "95ca563327e53e7b5f880f2ac26ff0e5640c674487dba7bfc171732cbc0fda8d  $archive" | shasum -a 256 -c -
+          node --input-type=module - "$archive" <<'JS'
+          import fs from "node:fs";
+          import { updaterPublicKey, verifyUpdateSignature } from "./scripts/release/update-manifest.mjs";
+          const file = process.argv[2];
+          verifyUpdateSignature(fs.readFileSync(file), fs.readFileSync(file + ".sig", "utf8"), updaterPublicKey(), "1.7.1");
+          JS
+          source_dir=Pipeline.app/Contents/Resources/resources/poppler
+          tar -xzf "$archive" -C "$RUNNER_TEMP" "$source_dir/*"
+          root=gui/src-tauri/resources/poppler
+          mv "$root" "$RUNNER_TEMP/empty-poppler"
+          mv "$RUNNER_TEMP/$source_dir" "$root"
+          node scripts/release/poppler-inventory.mjs --verify "$root"
+          bash scripts/release/validate-macos-machos.sh --root "$root" \
+            --expected-arch x86_64 --max-minos 15.0 --poppler-layout --require-developer-id
+          node scripts/release/smoke-poppler.mjs "$root"
+
+      - name: Save verified Intel PDF tools for the release retry
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: gui/src-tauri/resources/poppler
+          key: ${{ env.POPPLER_KEY }}

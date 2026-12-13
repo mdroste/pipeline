@@ -111,6 +111,15 @@ dependencies or the toolchain, and twice a week. If a release changes either,
 wait for it to finish on `main` before you start **Release**. Otherwise, the
 release still works but compiles every dependency.
 
+If Homebrew fails while installing Poppler on an Intel Mac runner, run
+[Restore Intel Poppler](../.github/workflows/intel-poppler.yml) on `main`.
+It checks that the packaging inputs match the reviewed set, verifies the
+signed Intel update from Pipeline 1.7.1, and tests its PDF tools before
+saving them in the release cache. If the inputs differ, review the changes
+before using an older bundle. Once the tools are ready, rerun the failed
+jobs on the original **Release** run. The Intel job signs the tools again
+and checks them inside the new app.
+
 ## Packaged resources
 
 `npm run prepare:release-resources` fills `gui/src-tauri/resources/notices/`
