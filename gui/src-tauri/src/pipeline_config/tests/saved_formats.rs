@@ -69,6 +69,8 @@ const PORTABLE_SETTINGS: &[&str] = &[
     "review_max_cost_usd",
     "review_max_calls",
     "review_max_minutes",
+    "review_max_reads",
+    "review_validation_max_reads",
     "auto_revision_reconciliation",
     "max_saved_runs",
     "max_saved_run_bytes",
@@ -164,6 +166,8 @@ fn a_backup_restores_every_setting_except_this_computers_own() {
 fn an_older_backup_keeps_settings_it_never_recorded() {
     let local = Settings {
         review_max_cost_usd: 5.0,
+        review_max_reads: 42,
+        review_validation_max_reads: 84,
         max_concurrent_reviews: 4,
         ..with_chosen_default()
     };
@@ -175,6 +179,8 @@ fn an_older_backup_keeps_settings_it_never_recorded() {
     assert_eq!(restored.max_workers, 3);
     assert_eq!(restored.preferred_provider, "codex");
     assert_eq!(restored.review_max_cost_usd, 5.0);
+    assert_eq!(restored.review_max_reads, 42);
+    assert_eq!(restored.review_validation_max_reads, 84);
     assert_eq!(restored.max_concurrent_reviews, 4);
     assert_eq!(restored.default_model, "local-default");
     assert!(restored.default_model_chosen);
