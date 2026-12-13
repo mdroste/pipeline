@@ -215,22 +215,60 @@ pub fn validation_output_schema_for_taxonomy(taxonomy: &[String]) -> Value {
     schema
 }
 
+fn is_v2(schema: &Value) -> bool {
+    schema
+        .get(crate::pipeline::structured::FINDINGS_VERSION_KEY)
+        .and_then(Value::as_u64)
+        == Some(FINDING_SCHEMA_VERSION as u64)
+}
+
+/// Providers sometimes fill unused evidence fields with empty strings instead
+/// of null. Remove only optional strings before validation and lineage hashing.
+/// Each evidence item must still have a concrete locator.
+pub(crate) fn strip_blank_evidence_strings(schema: &Value, value: &mut Value) {
+    if !is_v2(schema) {
+        return;
+    }
+    let Some(item) = schema.pointer("/properties/findings/items/properties/evidence/items") else {
+        return;
+    };
+    let (Some(properties), Some(required), Some(findings)) = (
+        item["properties"].as_object(),
+        item["required"].as_array(),
+        value.get_mut("findings").and_then(Value::as_array_mut),
+    ) else {
+        return;
+    };
+    for finding in findings {
+        let Some(evidence) = finding.get_mut("evidence").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for locator in evidence.iter_mut().filter_map(Value::as_object_mut) {
+            locator.retain(|key, field| {
+                !field.as_str().is_some_and(|s| s.trim().is_empty())
+                    || required.iter().any(|name| name == key)
+                    || !properties
+                        .get(key)
+                        .is_some_and(|prop| prop["type"] == "string")
+            });
+        }
+    }
+}
+
 /// Cross-field findings-v2 invariants that the deliberately small portable
 /// schema dialect cannot express.
 pub fn validate_v2_semantics(schema: &Value, value: &Value) -> Result<(), String> {
-    if schema
-        .get(crate::pipeline::structured::FINDINGS_VERSION_KEY)
-        .and_then(Value::as_u64)
-        != Some(FINDING_SCHEMA_VERSION as u64)
-    {
+    if !is_v2(schema) {
         return Ok(());
     }
-    let expected_taxonomy = schema
-        .get(crate::pipeline::structured::FINDINGS_TAXONOMY_KEY)
-        .and_then(Value::as_array)
-        .ok_or("findings-v2 schema is missing its taxonomy")?;
-    if value.get("taxonomy").and_then(Value::as_array) != Some(expected_taxonomy) {
-        return Err("$.taxonomy must exactly match the workflow-declared taxonomy".to_string());
+    if !super::paper::is_ranked(schema) {
+        let expected_taxonomy = schema
+            .get(crate::pipeline::structured::FINDINGS_TAXONOMY_KEY)
+            .and_then(Value::as_array)
+            .ok_or("findings-v2 schema is missing its taxonomy")?;
+        if value.get("taxonomy").and_then(Value::as_array) != Some(expected_taxonomy) {
+            return Err("$.taxonomy must exactly match the workflow-declared taxonomy".to_string());
+        }
     }
     let findings = value
         .get("findings")
@@ -249,6 +287,14 @@ pub fn validate_v2_semantics(schema: &Value, value: &Value) -> Result<(), String
             ));
         }
         let id = object.get("id").and_then(Value::as_str).unwrap_or_default();
+        if super::paper::is_ranked(schema)
+            && (id.trim().is_empty()
+                || id != id.trim()
+                || id.len() > super::MAX_REFERENCE_BYTES
+                || id.contains(char::is_control))
+        {
+            return Err(format!("$.findings[{index}].id must be a stable, nonempty identifier without surrounding spaces or control characters"));
+        }
         if !ids.insert(id) {
             return Err(format!(
                 "$.findings[{index}].id duplicates stable id '{id}'"

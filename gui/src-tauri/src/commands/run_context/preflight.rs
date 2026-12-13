@@ -8,6 +8,23 @@ pub(in crate::commands) async fn check_snapshot_dependencies(
     input_path: Option<&str>,
     extra_inputs: &std::collections::HashMap<String, String>,
 ) -> Result<crate::deps::DepsReport, String> {
+    probe_dependencies(
+        crate::deps::ProbeScope::Review,
+        snapshot,
+        diff,
+        input_path,
+        extra_inputs,
+    )
+    .await
+}
+
+pub(in crate::commands) async fn probe_dependencies(
+    scope: crate::deps::ProbeScope,
+    snapshot: &RunSnapshot,
+    diff: bool,
+    input_path: Option<&str>,
+    extra_inputs: &std::collections::HashMap<String, String>,
+) -> Result<crate::deps::DepsReport, String> {
     let settings = snapshot.settings.clone();
     let mut config = snapshot.config.clone();
     pipeline_config::apply_agent_defaults(&mut config, &settings);
@@ -16,7 +33,7 @@ pub(in crate::commands) async fn check_snapshot_dependencies(
     let native_codex =
         settings.codex_backend == "app_server" && settings.model_transport("codex") == "cli";
     let mut report = crate::run_scope::spawn_blocking(move || {
-        crate::deps::check_snapshot(settings, config, diff, input_path, extra_inputs)
+        crate::deps::check_snapshot(scope, settings, config, diff, input_path, extra_inputs)
     })
     .await
     .map_err(|error| format!("Dependency check failed: {error}"))?;
@@ -45,8 +62,7 @@ pub(in crate::commands) fn apply_workflow_codex_status(
     codex.help_url = None;
     match status {
         Ok(status) => {
-            // A live App Server handshake supersedes the earlier version
-            // subprocess probe, which can fail even while this runtime works.
+            // The managed App Server supplies its own version and sign-in state.
             codex.found = true;
             codex.authenticated = Some(
                 status.account.status == AccountStatus::Chatgpt

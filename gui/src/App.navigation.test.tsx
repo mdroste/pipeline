@@ -39,7 +39,7 @@ async function openTools(user: {
   click: (element: Element) => Promise<unknown>;
 }) {
   const expand = screen.queryByRole("button", {
-    name: "Expand Reviews",
+    name: "Reviews",
     expanded: false,
   });
   if (expand) await user.click(expand);
@@ -372,7 +372,7 @@ describe("App navigation", () => {
     );
   });
 
-  it("opens Projects as an index even when a project was previously selected", async () => {
+  it("opens All projects even when a project was previously selected", async () => {
     const original = invoke.getMockImplementation()!;
     invoke.mockImplementation((command: string, args: unknown) =>
       command === "workbench_project_index"
@@ -383,6 +383,8 @@ describe("App navigation", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Projects" }));
+    expect(localStorage.getItem("pipeline.ui.page")).not.toBe("project-index");
+    await user.click(screen.getByRole("button", { name: "All projects" }));
     expect(
       await screen.findByRole("button", { name: "Create your first project" }),
     ).toBeVisible();

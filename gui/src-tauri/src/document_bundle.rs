@@ -402,7 +402,8 @@ fn scan_asset_dir(run_dir: &Path, rel_dir: &str, kind: &str, method: &str) -> Ve
         .collect()
 }
 
-pub(crate) fn split_pages(text: &str) -> Vec<(Option<u32>, &str)> {
+/// Retain blank physical pages in the inventory even without rendered images.
+fn page_sections(text: &str) -> Vec<(Option<u32>, &str)> {
     let marker = crate::regex_cache::regex(r"(?im)^\s*<!--\s*PAGE\s+(\d+)\s*-->\s*$");
     let mut output = Vec::new();
     let mut last = 0;
@@ -410,20 +411,27 @@ pub(crate) fn split_pages(text: &str) -> Vec<(Option<u32>, &str)> {
     for capture in marker.captures_iter(text) {
         let full = capture.get(0).unwrap();
         let content = text[last..full.start()].trim();
-        if !content.is_empty() {
+        if current_page.is_some() || !content.is_empty() {
             output.push((current_page, content));
         }
         current_page = capture.get(1).and_then(|value| value.as_str().parse().ok());
         last = full.end();
     }
     let content = text[last..].trim();
-    if !content.is_empty() {
+    if current_page.is_some() || !content.is_empty() {
         output.push((current_page, content));
     }
     if output.is_empty() && !text.trim().is_empty() {
         output.push((None, text.trim()));
     }
     output
+}
+
+/// Only nonempty sections supply text nodes and planner excerpts.
+pub(crate) fn split_pages(text: &str) -> impl Iterator<Item = (Option<u32>, &str)> {
+    page_sections(text)
+        .into_iter()
+        .filter(|(_, content)| !content.is_empty())
 }
 
 #[allow(clippy::too_many_arguments)]

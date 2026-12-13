@@ -86,7 +86,7 @@ function respond(command: string) {
       return Promise.resolve([
         {
           id: "paddleocr-vl-parser",
-          label: "PaddleOCR-VL 1.6 Full Parser",
+          label: "PaddleOCR-VL 1.8 Full Parser",
           description: "Reads PDFs on this computer.",
           installed: false,
           version: "",

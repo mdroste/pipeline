@@ -16,9 +16,106 @@ folder path, or pin it. To open the same menu from the keyboard, press the menu
 key or Shift+F10 on a focused row. Text fields and selected text keep your
 computer's own menu.
 
+## Dashboard
+
+Choose **Dashboard** below **Home** to work across projects. Start with **Today**
+for open decisions, your schedule, conversations, and action items. **Activity**
+shows local commits, usage, conversations, and automations. **Discovery** brings
+together research discovery runs, automations, and conversations with no project.
+
+Select **All projects** to narrow the current view to a project. Choose
+**Customize** to include several projects. **Follow view** uses that selection.
+Choose a project on an individual module to keep it there as you change the view.
+
+### Make a view
+
+Choose **New view** or **Duplicate view** beside the view names. Enter a name,
+then choose **Add module**. You can add the same module twice. For example,
+put **Conversations** for one paper beside **Conversations** set to **No project**.
+Drag the grip or use the arrows to reorder modules. Choose the width and number
+of rows, then **Save layout**. **Cancel** discards layout changes. Removing a
+module leaves its contents in the project.
+
+Use **Add to Dashboard** to save the current search and filters from
+**Browse conversations**, open **Action items**, or **Active** and **History**
+in **Automations**. The list appears at the top of the last view you used
+and includes new matches as they arrive.
+
+### Plan your work
+
+- **Needs attention** includes interrupted edits, suggested notes, action items
+  pinned for today, and automations waiting for a decision. Choose a shortlist
+  to open the discovery run and choose projects to develop.
+- **Action items** uses the same list as **Notes → Action items**. Choose
+  **Add action item** and select its project. Check an item to complete it.
+  The clock lets you set a due date and reserve work time separately.
+- In **Schedule**, choose **Add meeting** and select a project. Open the
+  meeting to see recent commits, open items, and the last conversation.
+  For a recurring calendar event, Pipeline uses the previous meeting when
+  available. Otherwise it shows the past week.
+- **Commits** shows local history. Select a commit to see changed paths.
+  Choosing a file opens the current copy. Use **Changes** for version control.
+- **Usage** shows account limits and reported token totals from saved reviews.
+  These figures cover all projects even when the view shows one paper.
+
+Views, meeting times, work blocks, and due dates stay on this computer
+for the selected research data folder. They are separate from project exports.
+To open Dashboard at launch, see [Startup](settings.md#startup).
+
+### Connect a calendar or issue list
+
+Open **Dashboard → Connections** or **Settings → Connections**. If you already
+have a connection, choose **Add connection**. Pick the method that fits your source.
+
+- **Paste a link** accepts a public GitHub repository URL or a Google Calendar
+  or Trello iCalendar link ending in `.ics`. Keep private calendar links secret.
+- **GitHub → Use a fine-grained token** works for private repositories without
+  registering an app. Choose **Create token**. On GitHub, select the owner
+  and repositories, then give **Issues** read-only access. Paste the token in
+  Pipeline, choose **Load repositories**, and pick a repository. Some
+  organizations require [approval for private access](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+- **GitHub → Sign in with GitHub** uses a [GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
+  Enable device flow, grant read-only access to issues, and install the app
+  on the repositories you need. Enter its client ID in Pipeline. Enter the
+  code shown by Pipeline on GitHub, then choose a repository in Pipeline.
+- **Google Calendar** uses a [Google Desktop app](https://developers.google.com/workspace/calendar/api/quickstart/python#authorize_credentials_for_a_desktop_application)
+  with the Calendar API enabled. Enter its client ID and the client secret
+  if provided. Choose **Sign in with Google**, allow read access in your
+  browser, then choose a calendar in Pipeline.
+
+Give the connection a display name and choose a project or **All projects**.
+**Busy only for calendars** hides event titles. Leave **Remember on this
+computer** checked to save the connection after restarting Pipeline. Clear
+it for a connection that lasts until you quit. Choose **Connect**.
+
+Pipeline encrypts saved connections and credentials on this computer.
+All Dashboard views in the same research data folder share them. Changing
+views or removing a module leaves your connections intact. When adding another
+source, you can select an existing account to reuse its permissions.
+
+**Schedule** shows events for the next 60 days. Open an event to link its
+series to a project for meeting preparation. Pipeline keeps this choice with
+the connection. Choose **Remove series link** to use the calendar’s project
+again. **Action items** shows recent open GitHub issues. Choose an issue to
+open it on GitHub.
+
+Connections are read-only. Pipeline fetches events and issues when you open
+Dashboard and keeps the results in memory. It refreshes every 15 minutes by
+default while Dashboard is open. Choose **Refresh** for an immediate check.
+If a calendar exceeds 5 MB, try a smaller calendar.
+
+Choose **Manage** to change the refresh interval, project, privacy options,
+or link. Leave **Replace link** empty to keep the current address. If access
+expires, choose **Reconnect GitHub** or **Reconnect Google** and sign in again.
+Choose **Save changes**. To remove a connection and its project links, choose
+**Disconnect**, then **Confirm disconnect**. Other connections using that
+account keep working. Revoke access at the provider to stop access for the
+entire account.
+
 ## Create a project
 
-Open **Projects** and choose **New project**. Choose a folder and enter a name.
+In the sidebar, choose **Projects → All projects**, then **New project**.
+Choose a folder and enter a name.
 Every new project needs a folder; an existing local Git repository works too.
 You can also choose an initial document and its type: **Paper**, **Slides**,
 **Appendix**, **Response letter**, or **Other**. Under **Assistant access**,
@@ -70,9 +167,11 @@ keep their conversations, notes, and documents. Attach their folder in
 stops after the project is created, choose
 **Try again** to finish the same project.
 
-**Projects** lists projects under **Pinned** and **Recently active**. Search
+In the sidebar, click **Projects**, **Reviews**, or **Automations** to show
+or hide its choices while staying on the current page. Choose **Projects →
+All projects** to see **Pinned** and **Recently active** projects. Search
 by project name, research brief, or folder. Choose a project row to open its
-last working view. Choose **Overview** on the row to open the dashboard. **Pin** keeps it at the top on this computer; **Unpin** returns it
+last working view. Choose **Overview** on the row to see where that project stands. **Pin** keeps it at the top on this computer; **Unpin** returns it
 to the recent list. An interrupted edit that needs recovery also appears on
 the row.
 
@@ -80,8 +179,8 @@ Inside a project, navigation starts as a compact icon rail to leave more room
 for your work. Files, Documents, Changes, Project reviews, Notes, and
 Conversations open directly from the rail. **Projects** opens the full project
 navigation. Expand the sidebar if you prefer labels; Pipeline remembers
-that choice separately from the rest of the app. **All reviews** opens reviews
-across projects.
+that choice separately from the rest of the app. Choose **All reviews →
+History** to see reviews across projects.
 
 The project has seven areas:
 
@@ -671,7 +770,7 @@ complete settings page, including earlier research records.
 [Command settings](analysis-and-writing.md#command-settings) and
 [Project package](#project-package).
 
-- **Add document** and **Import LaTeX folder**, also available under **Add** on the dashboard, add papers, decks, and other documents.
+- **Add document** and **Import LaTeX folder**, also available under **Add** on **Overview**, add papers, decks, and other documents.
 - **Main paper** selects an optional reference version for the project. Each document has its own current version and history in **Documents**.
 - **Assistants** sets the access mode, field and conventions, and use of About
   you for every conversation in the project. See
@@ -686,7 +785,7 @@ complete settings page, including earlier research records.
 
 An older project with no folder and no paper has a shorter Overview: the brief,
 conversations, anything that needs you, and **Add** to import a document or attach
-a folder. The dashboard and common Options sections fit typical desktop windows;
+a folder. The project overview and common Options sections fit typical desktop windows;
 narrow windows, enlarged text, and long notes can scroll so content stays readable.
 
 ### Earlier research records

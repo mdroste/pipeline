@@ -1,0 +1,218 @@
+use super::*;
+
+const LINK: &str = "https://calendar.google.com/calendar/ical/a/private-12345/basic.ics";
+const REPO: &str = "https://github.com/example/paper";
+
+fn store(dir: &Path) -> Store {
+    Store {
+        path: location(dir, Path::new("/research")),
+        key: || Ok([2; 32]),
+    }
+}
+
+fn save(id: Option<&str>, address: Option<&str>, remember: bool) -> Change {
+    Change::Save {
+        id: id.map(str::to_owned),
+        address: address.map(str::to_owned),
+        selection: None,
+        label: String::new(),
+        busy: true,
+        minutes: 30,
+        project_id: "p1".into(),
+        remember,
+    }
+}
+
+#[test]
+fn restart_restores_only_remembered_sources_and_series_without_exposing_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path());
+    let mut session = Vec::new();
+    let saved = db
+        .apply(&mut session, save(None, Some(LINK), true))
+        .unwrap();
+    let id = saved[0].id.clone();
+    db.apply(
+        &mut session,
+        Change::Assign {
+            id: id.clone(),
+            series: "seminar".into(),
+            project_id: "p2".into(),
+        },
+    )
+    .unwrap();
+    let both = db
+        .apply(&mut session, save(None, Some(REPO), false))
+        .unwrap();
+    assert_eq!(both[1].label, "example/paper");
+    assert!(!both[1].busy);
+    assert!(!serde_json::to_string(&both)
+        .unwrap()
+        .contains("private-12345"));
+    let text = fs::read_to_string(&db.path).unwrap();
+    assert!(text.starts_with("enc:"));
+    assert!(!text.contains("private-12345") && !text.contains("seminar"));
+    let db = store(dir.path());
+    let mut session = Vec::new();
+    let restored = db.apply(&mut session, Change::List).unwrap();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].projects["seminar"], "p2");
+    assert_eq!(restored[0].project_id, "p1");
+    assert_eq!(restored[0].minutes, 30);
+    assert!(restored[0].busy);
+    assert_eq!(db.read().unwrap()[0].address, LINK);
+    db.apply(&mut session, Change::Remove { id }).unwrap();
+    assert!(db.read().unwrap().is_empty());
+}
+
+#[test]
+fn session_only_avoids_disk_and_can_switch_to_saved_and_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path());
+    let mut session = Vec::new();
+    let id = db
+        .apply(&mut session, save(None, Some(REPO), false))
+        .unwrap()[0]
+        .id
+        .clone();
+    assert!(!db.path.exists());
+    assert!(db
+        .apply(&mut session, save(None, Some(REPO), true))
+        .is_err());
+    db.apply(&mut session, save(Some(&id), None, true)).unwrap();
+    assert!(session.is_empty());
+    assert_eq!(db.read().unwrap()[0].address, REPO);
+    db.apply(&mut session, save(Some(&id), None, false))
+        .unwrap();
+    assert_eq!(session[0].address, REPO);
+    assert!(db.read().unwrap().is_empty());
+}
+
+#[test]
+fn invalid_inputs_bad_keys_and_failed_writes_leave_originals_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = store(dir.path());
+    let mut session = Vec::new();
+    assert!(db
+        .apply(
+            &mut session,
+            save(None, Some("https://example.com/private"), true)
+        )
+        .is_err());
+    let id = db
+        .apply(&mut session, save(None, Some(LINK), false))
+        .unwrap()[0]
+        .id
+        .clone();
+    db.key = || Err("unavailable".into());
+    assert!(db.apply(&mut session, save(Some(&id), None, true)).is_err());
+    assert_eq!(session[0].address, LINK);
+    let mut db = store(dir.path());
+    db.apply(&mut session, save(Some(&id), None, true)).unwrap();
+    let initial = fs::read(&db.path).unwrap();
+    let other = Store {
+        path: location(dir.path(), Path::new("/other")),
+        key: db.key,
+    };
+    assert!(other.read().unwrap().is_empty());
+    fs::copy(&db.path, &other.path).unwrap();
+    assert!(other.read().is_err());
+    db.key = || Ok([1; 32]);
+    assert!(db
+        .apply(&mut session, save(None, Some(REPO), true))
+        .is_err());
+    assert_eq!(fs::read(&db.path).unwrap(), initial);
+    fs::write(&db.path, "[]").unwrap();
+    assert!(db.read().is_err());
+}
+
+// A fresh process is important here. Both the storage location and the
+// encryption key are cached for the lifetime of the native app.
+#[cfg(unix)]
+#[test]
+fn saved_links_survive_a_process_restart() {
+    const PHASE: &str = "PIPELINE_TEST_CONNECTION_RESTART";
+    if let Ok(phase) = std::env::var(PHASE) {
+        let home = std::env::var_os("HOME").unwrap();
+        assert_eq!(
+            crate::storage::local_root().unwrap(),
+            PathBuf::from(home).join(".pipeline")
+        );
+        let db = Store::current().unwrap();
+        let mut session = SESSION.lock().unwrap();
+        if phase == "save" {
+            let change: Change = serde_json::from_value(serde_json::json!({
+                "action":"save", "address":LINK, "projectId":"p1", "label":"Office hours",
+                "busy":true, "remember":true, "minutes":15
+            }))
+            .unwrap();
+            db.apply(&mut session, change).unwrap();
+            db.apply(&mut session, save(None, Some(REPO), false))
+                .unwrap();
+            return;
+        }
+        let list = db.apply(&mut session, Change::List).unwrap();
+        drop(session);
+        if phase == "restore" {
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].label, "Office hours");
+            assert_eq!(resolve(&list[0].id).unwrap().address, LINK);
+            let id = list[0].id.clone();
+            db.apply(
+                &mut SESSION.lock().unwrap(),
+                Change::Remove { id: id.clone() },
+            )
+            .unwrap();
+            assert!(resolve(&id).is_err());
+        } else {
+            assert!(list.is_empty());
+        }
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    for phase in ["save", "restore", "removed"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "dashboard::connections::tests::saved_links_survive_a_process_restart",
+            ])
+            .env("HOME", home.path())
+            .env(PHASE, phase)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(home.path().join(".pipeline/keyfile").is_file());
+    }
+}
+
+#[test]
+fn private_issue_source_survives_edits_and_never_returns_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path());
+    let mut session = vec![];
+    let mut edit = save(None, None, true);
+    let pick = auth::test_catalog();
+    let login = pick.login.clone();
+    if let Change::Save { selection, .. } = &mut edit {
+        *selection = Some(pick);
+    }
+    let list = db.apply(&mut session, edit).unwrap();
+    auth::dashboard_cancel_sign_in(login);
+    let id = &list[0].id;
+    assert!(list[0].private);
+    assert_eq!(list[0].account.as_deref(), Some("@researcher"));
+    assert_eq!(list[0].label, "team/private");
+    let updated = db.apply(&mut session, save(Some(id), None, true)).unwrap();
+    assert!(!serde_json::to_string(&updated).unwrap().contains("opaque-"));
+    assert!(!fs::read_to_string(&db.path).unwrap().contains("opaque-"));
+    assert_eq!(
+        db.read().unwrap()[0].grant.as_ref().unwrap().access,
+        "opaque-access"
+    );
+    assert!(db
+        .apply(&mut session, save(Some(id), Some(REPO), true))
+        .is_err());
+    db.apply(&mut session, Change::Remove { id: id.clone() })
+        .unwrap();
+    assert!(db.read().unwrap().is_empty());
+}

@@ -527,6 +527,46 @@ export function WorkflowSection({
             </div>
           </Field>
         </div>
+        <div className="pt-3" id="review-reader">
+          <Field
+            label="Document read limits"
+            help="Each page, image or text range counts as one read. Each validation batch gets a fresh allowance. Image size and provider limits still apply. Claude Code uses its own reader."
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  ["review_max_reads", "Reads per call", 128],
+                  [
+                    "review_validation_max_reads",
+                    "Reads per validation call",
+                    256,
+                  ],
+                ] as const
+              ).map(([key, label, fallback]) => (
+                <label
+                  key={key}
+                  className="flex flex-col gap-1 text-ui-label text-gray-600 dark:text-neutral-400"
+                >
+                  {label}
+                  <DecimalField
+                    aria-label={label}
+                    min={1}
+                    max={512}
+                    value={settings[key] ?? fallback}
+                    onChange={(value) =>
+                      setSettings({
+                        ...settings,
+                        [key]: Math.max(1, Math.min(512, Math.round(value))),
+                      })
+                    }
+                    className={inputClass}
+                  />
+                  <span>1–512 reads. Default {fallback}.</span>
+                </label>
+              ))}
+            </div>
+          </Field>
+        </div>
       </div>
     </>
   );

@@ -5,18 +5,27 @@ use serde::Serialize;
 
 /// Maximum model requests in one tool loop, not counting continuations and
 /// compatibility retries. The last one has tools turned off and asks for the
-/// final answer.
-const MAX_TOOL_ITERATIONS: usize = 15;
+/// final answer. Allow one round per full batch of page images.
+const MAX_TOOL_ITERATIONS: usize =
+    (crate::settings::Settings::MAX_DOCUMENT_READS as usize).div_ceil(MAX_BATCH_ASSET_REQUESTS) + 1;
 
 /// Minimum remaining seconds before starting another API request.
 /// Avoids wasting tokens on a request that will almost certainly time out.
 pub(crate) const MIN_REMAINING_SECS: u64 = 10;
 const MAX_API_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_API_ERROR_BYTES: usize = 1024 * 1024;
-const MAX_TOOL_CALLS: usize = 64;
+const OTHER_TOOL_ALLOWANCE: usize = 32;
+#[cfg(test)]
+const MAX_TOOL_CALLS: usize =
+    crate::settings::Settings::DEFAULT_REVIEW_READS as usize + OTHER_TOOL_ALLOWANCE;
 const MAX_TOOL_ARGUMENT_BYTES: usize = 1024 * 1024;
 const MAX_TOOL_ARGUMENT_BYTES_TOTAL: usize = 4 * 1024 * 1024;
-const MAX_TOOL_HISTORY_MESSAGES: usize = 128;
+// Allow an assistant turn and separate tool and image messages. The
+// cumulative history byte cap still applies, independent of read settings.
+const MAX_TOOL_HISTORY_MESSAGES: usize = 2
+    * (crate::settings::Settings::MAX_DOCUMENT_READS as usize + OTHER_TOOL_ALLOWANCE)
+    + MAX_TOOL_ITERATIONS
+    + 8;
 const MAX_TOOL_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
 pub use crate::agent_runtime::api::http::{
@@ -37,7 +46,7 @@ const MAX_IMAGE_SIZE: usize = 20 * 1024 * 1024;
 /// Cumulative direct-API Read budget per model call. This bounds repeated
 /// reads of the same large PDF across tool iterations.
 const MAX_TOOL_READ_BYTES: usize = 40 * 1024 * 1024;
-const MAX_TOOL_READ_CALLS: usize = 32;
+
 const MAX_BATCH_TEXT_REQUESTS: usize = 16;
 const MAX_BATCH_TEXT_ITEM_BYTES: usize = 256 * 1024;
 const DEFAULT_BATCH_TEXT_ITEM_BYTES: usize = 64 * 1024;
@@ -87,6 +96,10 @@ const MAX_WRITE_SIZE: usize = 5 * 1024 * 1024;
 /// Maximum number of Write tool calls per pipeline run.
 const MAX_WRITES_PER_RUN: usize = 200;
 const MAX_WRITE_BYTES_PER_RUN: usize = 100 * 1024 * 1024;
+
+pub(crate) fn is_validation(schema: Option<&serde_json::Value>) -> bool {
+    schema.is_some_and(|s| s.get(super::structured::VALIDATION_LEDGER_KEY).is_some())
+}
 
 // ── Logging ────────────────────────────────────────────────────────
 

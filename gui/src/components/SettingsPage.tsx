@@ -1,5 +1,12 @@
 import PageHeader from "../ui/PageHeader";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { SettingsNavigation } from "./settings/SettingsNavigation";
 import {
   useSettingsDraft,
@@ -65,6 +72,12 @@ import DropboxSyncSettings from "./sync/DropboxSyncSettings";
 import WorkspaceResearchDataSettings from "./WorkspaceResearchDataSettings";
 import "./SettingsPage.css";
 import ReportIssueLink from "./ReportIssueLink";
+
+const ConnectionSettings = lazy(() =>
+  import("./dashboard/Sources").then((m) => ({
+    default: m.ConnectionSettings,
+  })),
+);
 
 interface Props {
   onClose: () => void;
@@ -442,6 +455,13 @@ export default function SettingsPage({
                       <StartupSettings />
                     </SettingsCard>
                   </>
+                )}
+                {section === "connections" && (
+                  <div id="dashboard-connections" tabIndex={-1}>
+                    <Suspense fallback="Loading connections…">
+                      <ConnectionSettings />
+                    </Suspense>
+                  </div>
                 )}
                 {section === "about" && <AboutYouSettings />}
                 {section === "conversations" && (

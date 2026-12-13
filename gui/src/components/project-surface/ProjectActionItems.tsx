@@ -1,3 +1,4 @@
+import AddToDashboard from "../dashboard/AddToDashboard";
 import CollectionToolbar from "./CollectionToolbar";
 import {
   readOptionalPreference,
@@ -224,7 +225,14 @@ export default function ProjectActionItems(props: SurfaceApi) {
   const menu = useContextMenu<Task>();
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold">Action items</h2>
+      <div className="flex flex-wrap items-center justify-between">
+        <h2 className="font-semibold">Action items</h2>
+        {!embeddedDialogs && filter === "open" && (
+          <AddToDashboard
+            item={{ kind: "actions", scope: workspaceId, query: query.trim() }}
+          />
+        )}
+      </div>
       <CollectionToolbar
         label="Action items"
         query={query}

@@ -261,6 +261,7 @@ fn core_export_includes_the_canonical_findings_product() {
                 source_step_id: "final".into(),
                 source_step_label: "Final".into(),
                 taxonomy: Vec::new(),
+                paper_review: None,
                 findings: Vec::new(),
             }),
             validation_dispositions: Vec::new(),

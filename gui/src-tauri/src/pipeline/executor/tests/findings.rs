@@ -18,6 +18,7 @@ fn finding_lineage_requires_an_ordered_id_subsequence() {
 
 #[test]
 fn validation_ledger_covers_every_input_and_receives_host_hashes() {
+    let schema = crate::findings::validation_output_schema_for_taxonomy(&["Test".into()]);
     let input =
         r#"{"findings":[{"rank":1,"id":"a","problem":"P"},{"rank":2,"id":"b","problem":"Q"}]}"#;
     let expected = finding_lineage(input).unwrap();
@@ -28,7 +29,7 @@ fn validation_ledger_covers_every_input_and_receives_host_hashes() {
         {"finding_id":"b","disposition":"rejected_false_positive","reason":"Appendix resolves it"}
       ]
     }"#;
-    let checked = check_validation_dispositions(&expected, output).unwrap();
+    let checked = check_validation_dispositions(&schema, &expected, output).unwrap();
     assert!(checked.contains("before_hash"));
     assert!(checked.contains("after_hash"));
 
@@ -38,9 +39,49 @@ fn validation_ledger_covers_every_input_and_receives_host_hashes() {
         {"finding_id":"a","disposition":"retained","reason":"Confirmed"}
       ]
     }"#;
-    assert!(check_validation_dispositions(&expected, incomplete)
-        .unwrap_err()
-        .contains("exactly one disposition"));
+    assert!(
+        check_validation_dispositions(&schema, &expected, incomplete)
+            .unwrap_err()
+            .contains("exactly one disposition")
+    );
+}
+
+#[test]
+fn paper_validation_derives_changes_only_for_surviving_findings() {
+    use serde_json::{json, Value};
+
+    let schema = crate::findings::paper::schema(true);
+    let input = json!({"findings": [
+        {"rank": 1, "id": "a", "evidence": [{"page": 3}]},
+        {"rank": 2, "id": "b", "problem": "Same"}
+    ]});
+    let expected = finding_lineage(&input.to_string()).unwrap();
+    let mut output = json!({
+        "findings": [
+            {"rank": 1, "id": "a", "evidence": [{"page": 4}]},
+            {"rank": 2, "id": "b", "problem": "Same"}
+        ],
+        "validation_dispositions": [
+            {"finding_id":"a", "disposition":"retained", "reason":"Checked citation"},
+            {"finding_id":"b", "disposition":"revised", "reason":"Confirmed"}
+        ]
+    });
+    let checked = check_validation_dispositions(&schema, &expected, &output.to_string()).unwrap();
+    let checked: Value = serde_json::from_str(&checked).unwrap();
+    assert_eq!(checked["findings"], output["findings"]);
+    let decisions = &checked["validation_dispositions"];
+    assert_eq!(decisions[0]["disposition"], "revised");
+    assert_eq!(decisions[0]["reason"], "Checked citation");
+    assert_ne!(decisions[0]["before_hash"], decisions[0]["after_hash"]);
+    assert_eq!(decisions[1]["disposition"], "retained");
+    assert_eq!(decisions[1]["before_hash"], decisions[1]["after_hash"]);
+
+    let other = crate::findings::validation_output_schema_for_taxonomy(&["Test".into()]);
+    assert!(check_validation_dispositions(&other, &expected, &output.to_string()).is_err());
+    for disposition in ["deferred_manual_review", "rejected_false_positive"] {
+        output["validation_dispositions"][0]["disposition"] = json!(disposition);
+        assert!(check_validation_dispositions(&schema, &expected, &output.to_string()).is_err());
+    }
 }
 
 #[test]
@@ -75,7 +116,11 @@ fn specialist_artifacts_render_for_sequential_context() {
     };
     let synthesis = findings_output("auto_synthesis", r#"{"findings":[]}"#);
     let upstream = [specialist, synthesis.clone()];
-    let rendered = specialist_context_outputs(&upstream, &specialist_steps);
+    let rendered = specialist_context_outputs(&upstream, &specialist_steps, false);
+    let tracked = specialist_context_outputs(&upstream, &specialist_steps, true);
+    assert!(tracked[0]
+        .raw_text
+        .contains("Comment id: auto_exposition:1"));
     assert!(rendered[0]
         .raw_text
         .starts_with("Report id: auto_exposition"));

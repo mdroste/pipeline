@@ -311,6 +311,7 @@ export function StartupSettings() {
         >
           <option value="restore">Continue where I left off</option>
           <option value="home">Show Home overview</option>
+          <option value="dashboard">Show Dashboard</option>
         </select>
         <SaveFeedback {...feedback} />
       </SettingRow>

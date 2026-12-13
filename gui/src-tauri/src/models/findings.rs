@@ -100,8 +100,36 @@ pub struct FindingSet {
     pub source_step_label: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub taxonomy: Vec<String>,
+    /// Present only for ranked Paper Reviews. Other workflows own their taxonomy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_review: Option<PaperReviewIndex>,
     #[serde(default)]
     pub findings: Vec<Finding>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PaperReviewIndex {
+    pub topics: Vec<PaperTopic>,
+    /// None if an incomplete run cannot reconstruct its input decisions.
+    pub comments: Option<Vec<ReviewerComment>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PaperTopic {
+    pub finding_id: String,
+    pub topic: String,
+    pub short_title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviewerComment {
+    pub comment_id: String,
+    pub reviewer: String,
+    pub title: String,
+    pub disposition: String,
+    pub reason: String,
+    /// IDs at consolidation. Validation can merge, revise or reject them.
+    pub finding_ids: Vec<String>,
 }
 
 fn is_zero_u32(value: &u32) -> bool {

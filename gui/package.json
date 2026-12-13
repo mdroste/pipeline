@@ -1,7 +1,7 @@
 {
   "name": "pipeline-gui",
   "private": true,
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Desktop agent orchestration suite for academic research and review",
   "homepage": "https://github.com/mdroste/pipeline",
   "repository": {
@@ -75,6 +75,7 @@
     "codemirror": "^6.0.2",
     "diff": "8.0.4",
     "highlight.js": "^11.11.1",
+    "ical.js": "^2.2.1",
     "katex": "^0.18.2",
     "pdfjs-dist": "^6.3.289",
     "react": "^19.2.8",

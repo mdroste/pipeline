@@ -18,6 +18,8 @@ export interface AutomationSummary extends AutomationRef {
   updatedAt: number;
   dueAt: number | null;
   projectName?: string | null;
+  workspaceId?: string | null;
+  shortlistCount?: number | null;
 }
 export type AutomationDetail =
   | { kind: "task"; run: TaskRun }
@@ -39,7 +41,14 @@ export const automationClient = {
   list: (
     view: string,
     offset = 0,
-    filters?: { query: string; project: string; kind: string; state: string },
+    filters?: {
+      query: string;
+      project: string;
+      kind: string;
+      state: string;
+      workspaceId?: string;
+      attentionOnly?: boolean;
+    },
   ) =>
     invoke<AutomationSummary[]>("automation_list", {
       view,

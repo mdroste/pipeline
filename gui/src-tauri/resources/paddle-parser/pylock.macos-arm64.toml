@@ -222,13 +222,11 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/9a/81/7e4e08678a1f985
 [[packages]]
 name = "modelscope"
 version = "1.39.1"
-marker = "python_full_version >= '3.9'"
 wheels = [{ url = "https://files.pythonhosted.org/packages/ee/c5/ff578b44a7ba5d86edfaae1ce7db9082f95477bd22ccb2514c1aee4636b7/modelscope-1.39.1-py3-none-any.whl", upload-time = 2026-08-04T08:27:01Z, size = 6038125, hashes = { sha256 = "c1567b9d319b11d815832d13c11f71a6413b19cf6374cef6937c54d830552a97" } }]
 
 [[packages]]
 name = "modelscope-hub"
 version = "0.2.0"
-marker = "python_full_version >= '3.9'"
 wheels = [{ url = "https://files.pythonhosted.org/packages/ab/be/3b0e14c296a622c920287fc6d2c1b5a8668c8e0d98662f7b2bd8f3fcc779/modelscope_hub-0.2.0-py3-none-any.whl", upload-time = 2026-08-01T15:00:07Z, size = 156023, hashes = { sha256 = "84668c80c1d36d1fb1ea1ce17b707d77e044b92255288618c3b7de5b13834418" } }]
 
 [[packages]]
@@ -287,8 +285,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/63/34/ba1c580383c9ead
 
 [[packages]]
 name = "paddleocr"
-version = "3.7.0"
-wheels = [{ url = "https://files.pythonhosted.org/packages/d2/79/2ade66cf72074a3d2a013e2ba1f256d6116fec797b908fc1b4f9c320d8c4/paddleocr-3.7.0-py3-none-any.whl", upload-time = 2026-06-11T12:09:51Z, size = 146750, hashes = { sha256 = "c0f0a81ad4112727f30c6fcf986ac0ef6a120d31ee0991a01fae0357ee32d338" } }]
+version = "3.8.0"
+wheels = [{ url = "https://files.pythonhosted.org/packages/72/73/3a8e166001abce9463426f6bff79d31398ad5a6a6f78eed3e471b0a76b9a/paddleocr-3.8.0-py3-none-any.whl", upload-time = 2026-12-03T06:06:52Z, size = 147595, hashes = { sha256 = "50d4411047876b10f082ab8e65c0401535fb9f85120b6b435587236421c58010" } }]
 
 [[packages]]
 name = "paddlepaddle"
@@ -297,8 +295,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/fc/d8/81076b4029e1196
 
 [[packages]]
 name = "paddlex"
-version = "3.7.2"
-wheels = [{ url = "https://files.pythonhosted.org/packages/40/52/9bbb9cd5f4fbbbefc7391c7d1ee61df8d511017a31e6933f6744b063fdab/paddlex-3.7.2-py3-none-any.whl", upload-time = 2026-06-25T05:50:51Z, size = 2239708, hashes = { sha256 = "f1678bf650bbaccfd8f0d4e49d0ae631b4685c829fdae6e802ccd90d4fcb9a7f" } }]
+version = "3.8.0"
+wheels = [{ url = "https://files.pythonhosted.org/packages/24/9b/8282f6d1258494bd1df5d09e68f5659d96234c87f2fdfea8382d721e2bd7/paddlex-3.8.0-py3-none-any.whl", upload-time = 2026-12-02T11:28:21Z, size = 2602306, hashes = { sha256 = "5320c0fa6a60eb70a2e50478ebc173162e9fa8158777858a6d6a2d79ed03e350" } }]
 
 [[packages]]
 name = "pandas"
@@ -383,6 +381,11 @@ version = "2.9.0.post0"
 wheels = [{ url = "https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl", upload-time = 2024-03-01T18:36:18Z, size = 229892, hashes = { sha256 = "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427" } }]
 
 [[packages]]
+name = "python-docx"
+version = "1.2.0"
+wheels = [{ url = "https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl", upload-time = 2025-06-16T20:46:22Z, size = 252987, hashes = { sha256 = "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7" } }]
+
+[[packages]]
 name = "pyyaml"
 version = "6.0.2"
 wheels = [{ url = "https://files.pythonhosted.org/packages/a8/0c/38374f5bb272c051e2a69281d71cba6fdb983413e6758b84482905e29a5d/PyYAML-6.0.2-cp312-cp312-macosx_11_0_arm64.whl", upload-time = 2024-08-06T20:32:26Z, size = 173302, hashes = { sha256 = "ce826d6ef20b1bc864f0a68340c8b3287705cae2f8b4b1d932177dcc76721725" } }]
@@ -431,7 +434,6 @@ wheels = [
 [[packages]]
 name = "setuptools"
 version = "84.0.0"
-marker = "python_full_version >= '3.9'"
 wheels = [{ url = "https://files.pythonhosted.org/packages/95/9c/c510029fc6ef33a6275cd2c5d3cecd6613dfd6aa401d57c54f1c18852ccf/setuptools-84.0.0-py3-none-any.whl", upload-time = 2026-08-08T18:27:56Z, size = 818216, hashes = { sha256 = "51a52592b3b99e102b609654876bd65f19f999935166d1352678931132b0c670" } }]
 
 [[packages]]

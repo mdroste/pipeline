@@ -37,6 +37,11 @@ fn evidence_citation(evidence: &serde_json::Value) -> Option<String> {
             parts.push(format!("{label} {id}"));
         }
     }
+    for key in ["url", "doi", "query_id", "call_id"] {
+        if let Some(locator) = text(key) {
+            parts.push(format!("{key} {locator}"));
+        }
+    }
     if let Some(quote) = text("quote") {
         let mut quote = quote.split_whitespace().collect::<Vec<_>>().join(" ");
         if quote.chars().count() > MAX_RENDERED_QUOTE_CHARS {
@@ -52,6 +57,10 @@ fn evidence_citation(evidence: &serde_json::Value) -> Option<String> {
 /// exact referee-report format the earlier Markdown prompts specified. Returns
 /// None when the value is not specialist-shaped.
 pub fn specialist_report_markdown(value: &serde_json::Value) -> Option<String> {
+    render_comments(value, None)
+}
+
+fn render_comments(value: &serde_json::Value, reviewer: Option<&str>) -> Option<String> {
     let findings = value.as_object()?.get("findings")?.as_array()?;
     if findings.is_empty() {
         return Some(SPECIALIST_EMPTY_REPORT.to_string());
@@ -74,6 +83,10 @@ pub fn specialist_report_markdown(value: &serde_json::Value) -> Option<String> {
         }
         if index > 0 {
             markdown.push('\n');
+        }
+        if let Some(step) = reviewer {
+            let id = crate::findings::paper::comment_id(step, index);
+            markdown.push_str(&format!("Comment id: {id}\n"));
         }
         markdown.push_str(&format!("**#{}. {}**\n\n", index + 1, field("title")));
         for (key, label) in [
@@ -107,9 +120,13 @@ pub fn specialist_report_markdown(value: &serde_json::Value) -> Option<String> {
 /// Render one specialist step output for downstream sequential context. The
 /// `Report id` line gives consolidation a stable identifier to carry into each
 /// finding's `sources`.
-pub fn specialist_context_text(step_id: &str, raw_text: &str) -> Option<String> {
+pub fn specialist_context_text(step_id: &str, raw_text: &str, tracked: bool) -> Option<String> {
     let value = serde_json::from_str::<serde_json::Value>(raw_text.trim()).ok()?;
-    let report = specialist_report_markdown(&value)?;
-    let base_id = step_id.split('/').next().unwrap_or(step_id);
+    let report = render_comments(&value, tracked.then_some(step_id))?;
+    let base_id = if tracked {
+        step_id
+    } else {
+        step_id.split('/').next().unwrap_or(step_id)
+    };
     Some(format!("Report id: {base_id}\n\n{report}"))
 }

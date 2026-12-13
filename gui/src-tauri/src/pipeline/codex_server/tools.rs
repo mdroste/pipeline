@@ -46,6 +46,20 @@ impl HostTools {
         })
     }
 
+    pub fn configure_reader(&mut self, overrides: &crate::pipeline::providers::LlmOverrides<'_>) {
+        if let Some(settings) = overrides.settings {
+            self.access = self
+                .access
+                .clone()
+                .with_reader(settings, overrides.output_schema);
+            self.budget = ToolBudget::for_access(&self.access);
+        }
+    }
+
+    pub fn max_calls(&self) -> usize {
+        self.budget.max_calls()
+    }
+
     pub fn declarations(&self) -> Vec<Value> {
         let mut definitions = vec![
             serde_json::to_value(api_common::ReadToolDef::default()).unwrap(),
@@ -53,7 +67,7 @@ impl HostTools {
             serde_json::to_value(api_common::DocumentAssetToolDef::default()).unwrap(),
             serde_json::to_value(api_common::DocumentAssetsBatchToolDef::default()).unwrap(),
             serde_json::to_value(api_common::WriteToolDef::default()).unwrap(),
-            json!({"name":"ReadPdfPage","description":"Read one numbered PDF page as an image. Start at page 1; the result says whether another page exists.","input_schema":{"type":"object","properties":{"file_path":{"type":"string"},"page":{"type":"integer","minimum":1}},"required":["file_path","page"],"additionalProperties":false}}),
+            json!({"name":"ReadPdfPage","description":"Read one numbered PDF page as an image. Go directly to the required page. The result says whether another page exists.","input_schema":{"type":"object","properties":{"file_path":{"type":"string"},"page":{"type":"integer","minimum":1}},"required":["file_path","page"],"additionalProperties":false}}),
         ];
         definitions.retain(|d| {
             self.enabled
@@ -121,6 +135,42 @@ mod tests {
         });
         assert_eq!(result["contentItems"][0]["type"], "inputImage");
     }
+    #[tokio::test]
+    async fn read_limit_follows_the_frozen_settings_and_validation_contract() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("proof.txt");
+        std::fs::write(&path, "proof").unwrap();
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let schema = crate::findings::paper::schema(true);
+        let defaults = crate::settings::Settings::default();
+        let custom = crate::settings::Settings {
+            review_max_reads: 2,
+            review_validation_max_reads: 3,
+            ..Default::default()
+        };
+        for (settings, output_schema, limit) in [
+            (&defaults, None, 128),
+            (&defaults, Some(&schema), 256),
+            (&custom, None, 2),
+            (&custom, Some(&schema), 3),
+        ] {
+            let mut tools =
+                HostTools::new(&["Read"], &[root.path().to_str().unwrap()], None).unwrap();
+            tools.configure_reader(&crate::pipeline::providers::LlmOverrides {
+                settings: Some(settings),
+                output_schema,
+                ..Default::default()
+            });
+            let args = json!({"file_path":path});
+            for _ in 0..limit {
+                assert_eq!(tools.execute(&app, "Read", &args).await["success"], true);
+            }
+            let refusal = tools.execute(&app, "Read", &args).await;
+            assert_eq!(refusal["success"], false);
+            assert!(refusal.to_string().contains(&format!("{limit} reads")));
+        }
+    }
+
     #[tokio::test]
     async fn host_reads_and_writes_cannot_cross_producers() {
         let own = tempfile::tempdir().unwrap();

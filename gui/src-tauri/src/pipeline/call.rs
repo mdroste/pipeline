@@ -260,7 +260,7 @@ pub async fn execute(request: Request<'_>) -> Result {
 /// Execute any owned call through the single scheduler-rooted dispatch path.
 pub async fn execute_owned(mut request: OwnedRequest) -> Result {
     sanitize_model_request(&mut request);
-    if let Err(error) = apply_author_note(&mut request) {
+    if let Err(error) = prepare_instructions(&mut request) {
         return Result {
             output: Err(error),
             usage: Default::default(),
@@ -280,7 +280,17 @@ pub async fn execute_text(request: OwnedRequest) -> std::result::Result<String, 
 
 // Cached calls already include the note before the document. Compose uncached
 // calls once here, after task sanitization and before provider retries/fallbacks.
-fn apply_author_note(request: &mut OwnedRequest) -> std::result::Result<(), String> {
+fn prepare_instructions(request: &mut OwnedRequest) -> std::result::Result<(), String> {
+    let system = request.system_prompt.get_or_insert_with(String::new);
+    crate::safety::push_str_limited(
+        system,
+        "\n\nThis Review runs unattended. Do not ask the user questions, offer choices or wait for input. \
+         If a clarification is unavailable, proceed with the supplied evidence and the narrowest defensible interpretation. \
+         Never infer consent, invent evidence or claim an unchecked result. Identify unresolved questions and material \
+         assumptions where the requested format allows. Complete the assigned task in that format.",
+        crate::safety::MAX_EXPANDED_PROMPT_BYTES,
+        "Review instructions",
+    )?;
     if request.shared_context.is_none() && request.author_note.is_some() {
         request.prompt =
             super::author_note::prepend(&request.prompt, request.author_note.as_deref())?;
@@ -833,6 +843,18 @@ mod tests {
             timeout_outcome(&request, Some("claude"), "Step", 7, Some(Ok("late".into()))).unwrap(),
             "late"
         );
+    }
+
+    #[test]
+    fn unattended_guidance_preserves_custom_instructions_and_structured_inputs() {
+        let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let mut request = OwnedRequest::new(&app, "orientation", "Plan", "Document", 60);
+        request.system_prompt = Some("Select specialist roles.".into());
+        prepare_instructions(&mut request).unwrap();
+        let instructions = request.system_prompt.as_deref().unwrap();
+        assert!(instructions.starts_with("Select specialist roles."));
+        assert!(instructions.contains("Do not ask the user"));
+        assert_eq!(request.prompt, "Document");
     }
 
     #[test]

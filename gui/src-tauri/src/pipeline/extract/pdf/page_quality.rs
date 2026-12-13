@@ -35,7 +35,8 @@ pub(in crate::pipeline::extract) struct PdfPageTextBaseline {
 
 /// A page's extraction is suspect when the pdftotext baseline has at least
 /// this many characters but the LLM produced less than a quarter of it.
-/// The floor keeps figure-heavy pages (thin text layer) from tripping it.
+/// The floor applies to the ratio test only. Even short pages with a
+/// nonempty text layer must have something after their page marker.
 pub(in crate::pipeline::extract) const SUSPECT_BASELINE_MIN_CHARS: usize = 200;
 
 /// Split pdftotext output on form feeds and count substantive characters.
@@ -150,8 +151,9 @@ pub(in crate::pipeline::extract) fn find_suspect_pages(
         match sections.get(&page) {
             None => suspects.push(page),
             Some(content) => {
-                if base_len >= SUSPECT_BASELINE_MIN_CHARS
-                    && substantive_chars(content) < base_len / 4
+                let chars = substantive_chars(content);
+                if (base_len > 0 && chars == 0)
+                    || (base_len >= SUSPECT_BASELINE_MIN_CHARS && chars < base_len / 4)
                 {
                     suspects.push(page);
                 }
@@ -258,6 +260,22 @@ pub(in crate::pipeline::extract) fn split_ranges(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_empty_text_layer_allows_an_empty_transcription() {
+        let baseline = baseline_page_lengths("7\x0cTable 1: Wages\x0c\x0cA\x0cB\x0c");
+        let (_, mut sections) = parse_page_sections(
+            "<!-- PAGE 1 -->\n<!-- PAGE 2 -->\n \t\n<!-- PAGE 3 -->\n<!-- PAGE 4 -->\nA",
+        )
+        .unwrap();
+        assert_eq!(find_suspect_pages(&sections, &baseline), [1, 2, 5]);
+        sections.insert(1, "7".into());
+        sections.insert(2, "Table 1: Wages".into());
+        sections.insert(5, "B".into());
+        let cached = rebuild_from_sections("", &sections);
+        let (_, restored) = parse_page_sections(&cached).unwrap();
+        assert!(find_suspect_pages(&restored, &baseline).is_empty());
+    }
 
     #[test]
     fn a_page_is_measured_in_the_baseline_unit() {

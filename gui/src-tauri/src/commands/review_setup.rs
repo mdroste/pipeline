@@ -2,9 +2,8 @@
 
 use super::run_context::{
     bind_author_note, bind_foreground_launch, bind_model_overrides, bind_runtime_snapshot,
-    bind_style_examples, check_snapshot_dependencies, load_run_snapshot,
-    resolved_input_interpretation, validate_named_input_paths, validate_primary_input_selection,
-    RunModelOverrides,
+    bind_style_examples, load_run_snapshot, probe_dependencies, resolved_input_interpretation,
+    validate_named_input_paths, validate_primary_input_selection, RunModelOverrides,
 };
 use crate::pipeline::executor;
 use crate::pipeline_config;
@@ -174,8 +173,13 @@ pub async fn get_execution_plan(
     // execution commands enforce that all required slots are present.
     validate_named_input_paths(&snapshot.config, &extra_inputs, false)?;
     let diff = diff.unwrap_or(false);
+    let scope = if readiness_only == Some(true) || paper_path.is_none() {
+        crate::deps::ProbeScope::Setup
+    } else {
+        crate::deps::ProbeScope::Review
+    };
     let readiness =
-        check_snapshot_dependencies(&snapshot, diff, paper_path.as_deref(), &extra_inputs).await?;
+        probe_dependencies(scope, &snapshot, diff, paper_path.as_deref(), &extra_inputs).await?;
     let backup_unavailable = crate::deps::unavailable_backup(&snapshot.settings, &readiness);
     let profile_config_snapshot_id = snapshot.config_fingerprint.clone();
     let resolved_interpretation = paper_path

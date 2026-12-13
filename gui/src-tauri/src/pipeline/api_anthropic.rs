@@ -277,7 +277,8 @@ pub async fn call_anthropic_api(
     }
 
     let client = &*super::api_common::HTTP_CLIENT;
-    let access = ToolAccess::new(read_dirs, overrides.write_dir);
+    let access = ToolAccess::new(read_dirs, overrides.write_dir)
+        .with_reader(settings, overrides.output_schema);
     let tools = build_tools(allowed_tools);
 
     // With a PDF attachment, the user message is [document, text] content

@@ -1,5 +1,5 @@
 //! One supervised unit call: retries, validation and response journaling.
-use super::findings::{check_finding_lineage, check_validation_dispositions, PreservedFinding};
+use super::findings::{validate_preserved_output, PreservedFinding};
 use crate::output::{extract_report_envelope, normalize_math_delimiters};
 use crate::pipeline::unit_files;
 use std::sync::Arc;
@@ -80,6 +80,8 @@ pub(super) struct StepCallRequest<'a> {
     pub(super) editorial_inputs: Option<crate::pipeline::editorial::Inputs>,
     pub(super) app: &'a crate::emit::EventBus,
     pub(super) pass_key: &'a str,
+    /// Distinct per batch even though all batches share one cancellation key.
+    pub(super) journal_key: &'a str,
     pub(super) log_label: &'a str,
     pub(super) prompt: &'a str,
     pub(super) system_prompt: Option<&'a str>,
@@ -98,6 +100,7 @@ pub(super) struct StepCallRequest<'a> {
     /// `x-pipeline-preserve-findings-from` marker. When present, the response
     /// must keep its findings' ids as an ordered subsequence of these.
     pub(super) preserved_finding_ids: Option<Vec<PreservedFinding>>,
+    pub(super) review_comments: Option<Vec<crate::findings::paper::Input>>,
     pub(super) command_model: Option<&'a str>,
     pub(super) display_model: &'a str,
     pub(super) model_policy: &'a str,
@@ -135,7 +138,7 @@ pub(super) async fn capture_response(
 ) -> Result<Option<crate::pipeline::response_journal::CapturedAttempt>, String> {
     crate::pipeline::response_journal::capture(
         request.run_artifact_dir,
-        request.pass_key,
+        request.journal_key,
         attempt,
         source,
         text,
@@ -169,6 +172,7 @@ pub(super) async fn finish_response_capture(
 /// Execute one logical step call, including retries, report-file handoff, and
 /// structured-output validation. Scheduling and terminal pass events remain
 /// with the parallel/sequential callers.
+#[cfg(test)]
 pub(super) async fn execute_step_call(
     request: StepCallRequest<'_>,
 ) -> Result<StepCallResult, String> {
@@ -177,7 +181,7 @@ pub(super) async fn execute_step_call(
         .map_err(|failure| failure.error)
 }
 
-/// [`execute_step_call`], keeping the usage of a call that fails.
+/// Execute a step call, keeping the usage of a call that fails.
 pub(super) async fn execute_metered_step_call(
     request: StepCallRequest<'_>,
 ) -> Result<StepCallResult, StepCallFailure> {
@@ -247,6 +251,14 @@ async fn run_step_call_attempts(
             &context.instruction(),
             crate::safety::MAX_EXPANDED_PROMPT_BYTES,
             "Editorial prompt",
+        )?;
+    }
+    if crate::pipeline::api_common::is_validation(request.output_schema) {
+        crate::safety::push_str_limited(
+            &mut editorial_prompt,
+            super::validation::EVIDENCE_RULE,
+            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
+            "Validation instructions",
         )?;
     }
     request.prompt = &editorial_prompt;
@@ -527,28 +539,20 @@ async fn run_step_call_attempts(
             }
         };
         let text = if let Some(schema) = request.output_schema {
-            let checked = crate::pipeline::structured::canonicalize(schema, &text)
-                .and_then(|canonical| match request.preserved_finding_ids.as_deref() {
-                    Some(expected)
-                        if schema
-                            .get(crate::pipeline::structured::VALIDATION_LEDGER_KEY)
-                            .is_some() =>
-                    {
-                        check_finding_lineage(expected, &canonical)?;
-                        check_validation_dispositions(expected, &canonical)
-                    }
-                    Some(expected) => {
-                        check_finding_lineage(expected, &canonical).map(|()| canonical)
-                    }
-                    None => Ok(canonical),
-                })
-                .and_then(|canonical| {
-                    spent.rendered_markdown = match &editorial {
-                        Some(context) => context.check(&canonical)?,
-                        None => None,
-                    };
-                    Ok(canonical)
-                });
+            let checked = match request.preserved_finding_ids.as_deref() {
+                Some(expected) => validate_preserved_output(schema, expected, &text),
+                None => crate::pipeline::structured::canonicalize(schema, &text),
+            }
+            .and_then(|canonical| {
+                if let Some(inputs) = &request.review_comments {
+                    crate::findings::paper::check_comments(inputs, &canonical)?;
+                }
+                spent.rendered_markdown = match &editorial {
+                    Some(context) => context.check(&canonical)?,
+                    None => None,
+                };
+                Ok(canonical)
+            });
             match checked {
                 Ok(canonical) => canonical,
                 Err(reason) => {

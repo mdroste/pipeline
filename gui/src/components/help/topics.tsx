@@ -257,7 +257,7 @@ function ProjectsBody() {
             title: "Create the project",
             body: (
               <>
-                Open <Label>Projects</Label> and choose{" "}
+                Choose <Path items={["Projects", "All projects"]} />, then{" "}
                 <Label>New project</Label>. To start from a research folder or
                 Git repository you already have, choose{" "}
                 <Label>Open folder</Label>.

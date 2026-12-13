@@ -23,13 +23,13 @@ use std::sync::{Mutex, OnceLock};
 // ── Pinned PaddleOCR-VL native stack ───────────────────────────────
 
 const LLAMA_CPP_VERSION: &str = "b9637";
-const PADDLE_MODEL_REVISION: &str = "511b09642bb324401f15f97cc23bc67e8f0a291d";
-const PADDLE_MODEL_FILE: &str = "PaddleOCR-VL-1.6-GGUF.gguf";
-const PADDLE_MMPROJ_FILE: &str = "PaddleOCR-VL-1.6-GGUF-mmproj.gguf";
+const PADDLE_MODEL_REVISION: &str = "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2";
+const PADDLE_MODEL_FILE: &str = "PaddleOCR-VL-1.8-GGUF.gguf";
+const PADDLE_MMPROJ_FILE: &str = "PaddleOCR-VL-1.8-GGUF-mmproj.gguf";
 const PADDLE_MODEL_SHA256: &str =
-    "f3ae46ec885050acf4b3d31944431e1fd90d50664fb09126af4a3c050ba14ee8";
+    "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac";
 const PADDLE_MMPROJ_SHA256: &str =
-    "204d757d7610d9b3faab10d506d69e5b244e32bf765e2bab2d0167e65e0a058a";
+    "7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567";
 const MAX_PADDLE_MODEL_BYTES: u64 = 1_100_000_000;
 const MAX_LLAMA_ARCHIVE_BYTES: u64 = 500_000_000;
 const MAX_LLAMA_EXTRACTED_BYTES: u64 = 1_000_000_000;
@@ -41,15 +41,15 @@ const MAX_LLAMA_ARCHIVE_ENTRIES: usize = 100_000;
 const UV_VERSION: &str = "0.11.26";
 const PYTHON_VERSION: &str = "3.12.13";
 const PYTHON_BUILD_RELEASE: &str = "20260623";
-const PADDLE_PARSER_VERSION: &str = "3.7.0";
+const PADDLE_PARSER_VERSION: &str = "3.8.0";
 const PADDLE_RUNTIME_VERSION: &str = "3.2.1";
-const PADDLE_PARSER_RELEASE: &str = "paddleocr-3.7.0-paddle-3.2.1-python-3.12.13-r2";
+const PADDLE_PARSER_RELEASE: &str = "paddleocr-3.8.0-paddle-3.2.1-python-3.12.13-r1";
 const PADDLE_PARSER_SCRIPT: &str = include_str!("paddle_parser_sidecar.py");
 const PADDLE_PARSER_RUNTIME_LOCK: &str =
     include_str!("../resources/paddle-parser/runtime-lock.json");
-const PADDLE_LAYOUT_MODEL_URL: &str = "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-DocLayoutV3_infer.tar";
+const PADDLE_LAYOUT_MODEL_URL: &str = "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-DocLayoutV4_infer.tar";
 const PADDLE_LAYOUT_MODEL_SHA256: &str =
-    "98b9bac88c80f6bc0fda7e0bfc2cae180020371c0b2edbb1eb498a70ace751b1";
+    "77ecec9d38126535936f73892fffd9dcc1c0a90ed86d8d1288c24c9017670618";
 const MAX_PYTHON_ARCHIVE_BYTES: u64 = 80_000_000;
 const MAX_PYTHON_EXTRACTED_BYTES: u64 = 1_500_000_000;
 const MAX_PYTHON_ARCHIVE_ENTRIES: usize = 100_000;
@@ -74,7 +74,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         target: "aarch64-apple-darwin",
         sha256: "41df7d3ae4757e84b97874f76d634268456aaa271740d33f968d826374998fb7",
         lock: include_str!("../resources/paddle-parser/pylock.macos-arm64.toml"),
-        lock_sha256: "316f4056bef3db53dcd445ded35f7bc34d0aedcf3a19243e32e7a02deae09260",
+        lock_sha256: "71abd70dd03c2546f235c3cd8949525fd3dd1fbbc5713df2cfe8d88b8ceb61c0",
     },
     PythonArtifact {
         os: "windows",
@@ -82,7 +82,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         target: "x86_64-pc-windows-msvc",
         sha256: "de3e362376859b060fa8b856c434efa81fcf6d4ede3d6e177c7e2169670cac50",
         lock: include_str!("../resources/paddle-parser/pylock.windows-x86_64.toml"),
-        lock_sha256: "3b8c4d52cb42020fd88ce84e214c16e7f17e8bb0492ada5b3b292b17391724e8",
+        lock_sha256: "a9239e0a646bfa896fa56af6d2de464fe919f86637d3963f615b14ff6a6444c1",
     },
     PythonArtifact {
         os: "linux",
@@ -90,7 +90,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         target: "x86_64-unknown-linux-gnu",
         sha256: "10a452caac7041357805f0c19a60576df53f1ab06d1abfc9200f1f0157cb3bd1",
         lock: include_str!("../resources/paddle-parser/pylock.linux-x86_64.toml"),
-        lock_sha256: "c9e07b1d352347c96403d2162b816b16e43715550db7354f3d61608c501bbcf6",
+        lock_sha256: "23584fd940f0919f7d52d3f5cde45ac1ce317693a5cf03363e762f9c66e35954",
     },
     PythonArtifact {
         os: "linux",
@@ -98,7 +98,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         target: "aarch64-unknown-linux-gnu",
         sha256: "b85154b9c7ca9de3f85f2c9f032d503151db16ef198de86b885fc61890c075ed",
         lock: include_str!("../resources/paddle-parser/pylock.linux-aarch64.toml"),
-        lock_sha256: "a17e105f50013713ebacb9a684be5672cf48f8dba625113db74fe429ef3342f3",
+        lock_sha256: "ea79df6b357226cb00ae406db1a5c7fc6f98bafa062732786259bbb022848e87",
     },
 ];
 
@@ -215,7 +215,7 @@ fn llama_download_url(artifact: &LlamaArtifact) -> String {
 
 fn paddle_model_url(filename: &str) -> String {
     format!(
-        "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF/resolve/{PADDLE_MODEL_REVISION}/{filename}?download=true"
+        "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/{PADDLE_MODEL_REVISION}/{filename}?download=true"
     )
 }
 
@@ -321,7 +321,7 @@ pub struct EngineSpec {
 
 const PADDLE_RECOGNITION_COMPONENT: EngineSpec = EngineSpec {
     id: "paddleocr-vl",
-    label: "PaddleOCR-VL 1.6 Q8 recognition component",
+    label: "PaddleOCR-VL 1.8 Q8 recognition component",
     description: "Internal recognition model and llama.cpp runtime used by the Full Parser.",
     est_download_mb: 1900,
     est_disk_mb: 2300,
@@ -330,7 +330,7 @@ const PADDLE_RECOGNITION_COMPONENT: EngineSpec = EngineSpec {
 pub const ENGINES: &[EngineSpec] = &[
     EngineSpec {
         id: "paddleocr-vl-parser",
-        label: "PaddleOCR-VL 1.6 Full Parser",
+        label: "PaddleOCR-VL Full Parser",
         description: "Reads PDFs on this computer. On supported Windows computers, graphics card recognition is set up automatically unless you turn it off (up to 2 GB extra).",
         est_download_mb: 2900,
         est_disk_mb: 3800,
@@ -489,7 +489,9 @@ pub struct PaddleFullParserPaths {
 }
 
 fn paddle_root() -> Result<PathBuf, String> {
-    Ok(pipeline_home()?.join("native").join("paddleocr-vl"))
+    Ok(pipeline_home()?
+        .join("native")
+        .join(CURRENT.recognition_root))
 }
 
 fn paddle_parser_root() -> Result<PathBuf, String> {
@@ -550,6 +552,7 @@ mod native_paths;
 mod native_recognition;
 mod operations;
 mod paddle_install;
+mod parser_release;
 mod process;
 mod rename;
 mod runtime;
@@ -572,6 +575,7 @@ use layout_model::*;
 use native_paths::ensure_native_path;
 use native_recognition::*;
 use paddle_install::*;
+use parser_release::*;
 use process::*;
 
 #[cfg(test)]

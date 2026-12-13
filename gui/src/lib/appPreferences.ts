@@ -16,7 +16,7 @@ export interface AppPreferences {
   answerBubbles: boolean;
   /** Separate composer selectors, or the earlier single settings menu. */
   composerControls: "separate" | "combined";
-  startup: "restore" | "home";
+  startup: "restore" | "home" | "dashboard";
   notifyCompletion: boolean;
   notifyFailure: boolean;
   notifyAttention: boolean;
@@ -78,7 +78,8 @@ export function parsePreferences(raw: string | null): AppPreferences {
   next.typeface = typefaceOption(value.typeface).value;
   if (value.sendShortcut === "mod-enter") next.sendShortcut = "mod-enter";
   if (value.composerControls === "combined") next.composerControls = "combined";
-  if (value.startup === "restore") next.startup = "restore";
+  if (value.startup === "restore" || value.startup === "dashboard")
+    next.startup = value.startup;
   return next;
 }
 
@@ -156,6 +157,6 @@ export function shouldSendMessage(
 
 export function startupRoute(storage: Pick<Storage, "getItem">): AppRoute {
   const preferences = parsePreferences(storage.getItem(PREFERENCES_KEY));
-  if (preferences.startup === "home") return { page: "home" };
+  if (preferences.startup !== "restore") return { page: preferences.startup };
   return restoreRoute(storage) ?? { page: "home" };
 }

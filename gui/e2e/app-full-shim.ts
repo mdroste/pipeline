@@ -655,6 +655,8 @@ const commandData: Record<string, unknown> = {
     deadlineAt: finishedTask.updatedAt + 86400,
   },
   task_events: [],
+  get_storage_settings: {activeDirectory:"/sample"},
+  dashboard_connections: [],
   task_schedules: [],
   task_storage_issues: [],
   task_delivered_files: { files: [], warning: null },

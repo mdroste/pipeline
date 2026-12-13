@@ -18,6 +18,11 @@ it("opens Home by default for missing or corrupt preferences", () => {
   localStorage.setItem("pipeline.ui.route", "#/project/monetary?surface=chat");
   expect(startupRoute(localStorage)).toEqual({ page: "home" });
 });
+it("allows Dashboard as a startup destination independent of the last route", () => {
+  localStorage.setItem("pipeline.ui.route", "#/project/p");
+  saveAppPreferences({ startup: "dashboard" });
+  expect(startupRoute(localStorage)).toEqual({ page: "dashboard" });
+});
 it("restores the last route when explicitly selected", () => {
   saveAppPreferences({ startup: "restore" });
   localStorage.setItem("pipeline.ui.page", "workspace");

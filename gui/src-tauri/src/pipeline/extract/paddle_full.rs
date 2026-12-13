@@ -91,10 +91,7 @@ pub(crate) async fn extract_paddle_full(
     // managed runtime: announce it, keep it off the async workers, and let
     // cancellation return immediately (the detached hash finishes in the
     // background and populates the session verification cache harmlessly).
-    extraction_log(
-        app,
-        "Verifying the PaddleOCR-VL runtime (the first use each session may take a while)…",
-    );
+    extraction_log(app, "Verifying the PaddleOCR-VL runtime…");
     let use_gpu = settings.paddle_use_gpu;
     let (paths, engine_lease) = crate::cancellation::await_or_cancel(
         crate::engines::acquire_waiting_on_engine_gate(

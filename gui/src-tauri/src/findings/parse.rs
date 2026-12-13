@@ -184,6 +184,7 @@ pub fn parse_value(
         source_step_label: bounded_text(source_step_label, MAX_TITLE_BYTES),
         taxonomy,
         findings,
+        paper_review: None,
     })
 }
 

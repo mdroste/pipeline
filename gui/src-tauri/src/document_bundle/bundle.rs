@@ -47,7 +47,7 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
             }
         }
     }
-    let mut text_pages: Vec<u32> = split_pages(&extraction.text)
+    let mut text_pages: Vec<u32> = page_sections(&extraction.text)
         .into_iter()
         .filter_map(|(page, _)| page)
         .collect();

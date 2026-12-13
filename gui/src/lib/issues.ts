@@ -362,10 +362,10 @@ function parseIssueCandidate(json: unknown): Issue[] | null {
   return issues;
 }
 
-function parseSources(value: unknown): string[] | undefined {
+function parseSources(value: unknown, limit = 8): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const sources = value
-    .slice(0, 8)
+    .slice(0, limit)
     .map((entry) => boundedString(entry, 500))
     .filter((entry): entry is string => !!entry);
   return sources.length ? sources : undefined;
@@ -404,6 +404,7 @@ export function detectReportIssues(report: PipelineReport): Issue[] | null {
       // findings carry sources.
       sources: parseSources(
         finding.reviewer_ids?.length ? finding.reviewer_ids : finding.sources,
+        100,
       )?.map((source) => stepLabels.get(source) || source),
       evidence: parseEvidence(finding.evidence ?? []),
     }));

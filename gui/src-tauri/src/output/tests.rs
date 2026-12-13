@@ -386,6 +386,7 @@ fn empty_published_findings_render_as_a_human_result_not_raw_json() {
             source_step_id: "Validate".into(),
             source_step_label: "Validate".into(),
             taxonomy: Vec::new(),
+            paper_review: None,
             findings: Vec::new(),
         }),
         validation_dispositions: Vec::new(),
@@ -414,6 +415,7 @@ fn a_separate_findings_product_does_not_replace_the_primary_report() {
             source_step_id: "findings".into(),
             source_step_label: "Findings".into(),
             taxonomy: Vec::new(),
+            paper_review: None,
             findings: vec![crate::models::Finding {
                 id: "finding".into(),
                 title: "Finding".into(),

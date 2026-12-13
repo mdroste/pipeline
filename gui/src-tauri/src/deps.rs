@@ -120,7 +120,8 @@ pub fn unavailable_backup(
 mod checks;
 mod command;
 
-pub use checks::{check_snapshot, run_providers};
+pub use checks::run_providers;
+pub(crate) use checks::{check_snapshot, ProbeScope};
 use command::{configure_probe_command, probe_resolved};
 pub(crate) use command::{
     find_on_path, find_working_git, resolve_command, resolve_command_at, ResolvedCommand,

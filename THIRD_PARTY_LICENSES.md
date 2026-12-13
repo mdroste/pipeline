@@ -91,18 +91,18 @@ does not install fonts on the operating system.
 ## Optional PDF parser
 
 These components aren't in the installer. Pipeline downloads them only when
-you choose **Install** in Settings, stores them in `~/.pipeline/`, and removes
+you install or update the parser in Settings, stores them in `~/.pipeline/`, and removes
 them when you uninstall the parser.
 
 | Component | Version | License |
 | --- | --- | --- |
-| PaddleOCR-VL 1.6 GGUF model and vision projector | Model revision `511b09642bb324401f15f97cc23bc67e8f0a291d` | Apache-2.0 |
-| PaddleOCR-VL 1.6 model, on new Windows installs | Model revision `c5630abae1d940eafe0697512a0325494b02ab42` | Apache-2.0 |
+| PaddleOCR-VL 1.8 GGUF model and vision projector | Model revision `160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2` | Apache-2.0 |
+| PaddleOCR-VL 1.8 model, on new Windows installs | Model revision `104b2c073daf3dd0fa96d2f1eca46c5002f0e6f5` | Apache-2.0 |
 | `llama.cpp` runtime, including optional signed Vulkan support on Windows | b9637 | MIT |
 | uv | 0.11.26 | MIT or Apache-2.0 |
 | CPython | 3.12.13 | Python Software Foundation License |
-| `paddleocr` and `paddlepaddle`, with their locked dependencies | 3.7.0 and 3.2.1 | Apache-2.0 |
-| PP-DocLayoutV3 layout model | Fixed Paddle model artifact | Apache-2.0 |
+| `paddleocr` and `paddlepaddle`, with their locked dependencies | 3.8.0 and 3.2.1 | Apache-2.0 |
+| PP-DocLayoutV4 layout model | Fixed Paddle model artifact | Apache-2.0 |
 
 Pipeline checks the SHA-256 of every download before using it. The Python
 packages are pinned by URL and hash in a PEP 751 lock file in this

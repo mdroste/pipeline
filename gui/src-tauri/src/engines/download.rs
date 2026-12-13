@@ -49,7 +49,7 @@ enum Failure {
 /// The staged file and the digest of exactly the bytes written to it.
 struct Transfer {
     file: std::fs::File,
-    hasher: Sha256,
+    hasher: ArtifactHash,
     bytes: u64,
     total_bytes: Option<u64>,
     meter: Meter,
@@ -98,7 +98,7 @@ impl Transfer {
             .open(destination)?;
         Ok(Self {
             file,
-            hasher: Sha256::new(),
+            hasher: ArtifactHash::new(),
             bytes: 0,
             total_bytes: None,
             meter: Meter::new(Instant::now(), 0),
@@ -124,7 +124,7 @@ impl Transfer {
             .read(true)
             .write(true)
             .open(destination)?;
-        let mut hasher = Sha256::new();
+        let mut hasher = ArtifactHash::new();
         let mut bytes = 0u64;
         if file.metadata()?.len() <= max_bytes {
             let mut chunk = vec![0u8; 1024 * 1024];
@@ -151,7 +151,7 @@ impl Transfer {
     fn restart(&mut self) -> std::io::Result<()> {
         self.file.set_len(0)?;
         self.file.seek(SeekFrom::Start(0))?;
-        self.hasher = Sha256::new();
+        self.hasher = ArtifactHash::new();
         self.bytes = 0;
         self.total_bytes = None;
         Ok(())
@@ -269,7 +269,7 @@ pub(super) async fn download_verified_resuming(
         .map_err(|error| format!("Failed to stage {label}: {error}"))?
         .map_err(|error| format!("Failed to stage {label}: {error}"))?;
     if transfer.bytes > 0 {
-        if format!("{:x}", transfer.hasher.clone().finalize()) == expected_sha256 {
+        if transfer.hasher.clone().finish() == expected_sha256 {
             log(app, format!("Using the {label} already downloaded"));
             return Ok(transfer.bytes);
         }
@@ -387,7 +387,7 @@ async fn fetch_source(
     }
     crate::safety::sync_file(&transfer.file)
         .map_err(|error| Failure::Stop(format!("Failed to sync {}: {error}", job.label)))?;
-    let actual = format!("{:x}", transfer.hasher.clone().finalize());
+    let actual = transfer.hasher.clone().finish();
     if actual != expected_sha256 {
         return Err(Failure::Mismatch(format!(
             "checksum mismatch from {host} (expected {expected_sha256}, got {actual}). \

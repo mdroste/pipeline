@@ -7,38 +7,8 @@ export function fmtBytes(n: number): string {
   return n + " B";
 }
 
-export function fmtTokens(n: number): string {
-  if (n >= 1_000_000)
-    return (n / 1_000_000).toFixed(1).replace(/\.0$/, "") + "M";
-  if (n >= 1_000) return (n / 1_000).toFixed(1).replace(/\.0$/, "") + "k";
-  return String(n);
-}
-
-export function freshInputTokens(run: RunSummary): number {
-  return Math.max(
-    0,
-    run.input_tokens -
-      (run.cached_input_tokens ?? 0) -
-      (run.cache_write_input_tokens ?? 0),
-  );
-}
-
 export function hasReportedUsage(run: RunSummary): boolean {
   return run.input_tokens + run.output_tokens > 0;
-}
-
-export function usageDescription(run: RunSummary): string {
-  const cacheRead = run.cached_input_tokens ?? 0;
-  const cacheWrite = run.cache_write_input_tokens ?? 0;
-  return [
-    `Token usage: ${run.input_tokens.toLocaleString()} logical input tokens equals ${freshInputTokens(run).toLocaleString()} fresh input tokens plus ${cacheRead.toLocaleString()} cache-read tokens plus ${cacheWrite.toLocaleString()} cache-write tokens; ${run.output_tokens.toLocaleString()} output tokens.`,
-    "Cache reads and cache writes are subsets of logical input, not additional tokens.",
-    "Fresh input equals logical input minus cache reads minus cache writes.",
-    "The completed report's summary prices these categories separately for a labelled API-equivalent estimate when the model is recognized.",
-    "Only providers that report usage are included.",
-  ]
-    .filter(Boolean)
-    .join(" ");
 }
 
 export function fmtDuration(secs: number): string {

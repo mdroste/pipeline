@@ -9,7 +9,8 @@ mod report;
 pub use calls::{StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
 pub use extraction::ExtractionResult;
 pub use findings::{
-    Finding, FindingEvidence, FindingSet, NamedRunProduct, RunProducts, ValidationDisposition,
+    Finding, FindingEvidence, FindingSet, NamedRunProduct, PaperReviewIndex, PaperTopic,
+    ReviewerComment, RunProducts, ValidationDisposition,
 };
 pub use orientation::{
     paper_view, survey_hint, ExtractionQualityNote, FormalResult, NotationEntry, OrientationMap,

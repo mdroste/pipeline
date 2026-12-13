@@ -21,7 +21,7 @@ type RichTarget =
   | ({ kind: "heading" } & RichTextSection);
 
 /** Headings, and the numbered finding cards a report draws as headings. */
-const HEADINGS = "h1, h2, h3, h4, h5, h6, .comment-header";
+const HEADINGS = "h1, h2, h3, h4, h5, h6, .comment-header, .reader-finding";
 
 /** An element's text as read, without KaTeX's hidden MathML copy. */
 function readableText(element: Element) {
@@ -94,7 +94,9 @@ export function useRichTextMenu(
     const section = anchor ? sections(anchor) : null;
     const text =
       section?.text ||
-      readableText(heading.querySelector(".comment-title") ?? heading);
+      readableText(
+        heading.querySelector(".comment-title, .reader-title") ?? heading,
+      );
     if (!text) return;
     event.preventDefault();
     menu.open(

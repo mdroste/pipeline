@@ -1,3 +1,4 @@
+import AddToDashboard from "./dashboard/AddToDashboard";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { MenuItem } from "../ui/Menu";
 import useTabList from "../hooks/useTabList";
@@ -63,6 +64,7 @@ export default function TasksPage({
   initialCreate?: boolean;
 }) {
   const { route } = useRouteSnapshot();
+  const investigationId = route.page === "tasks" ? route.investigationId : null;
   const [filters, setFilters] = useState({
     query: "",
     project: "",
@@ -104,9 +106,11 @@ export default function TasksPage({
   const selectedRef = useRef<AutomationRef | null>(
     initialDiscoveryId
       ? { kind: "discovery", id: initialDiscoveryId }
-      : initialTaskId
-        ? { kind: "task", id: initialTaskId }
-        : null,
+      : investigationId
+        ? { kind: "research", id: investigationId }
+        : initialTaskId
+          ? { kind: "task", id: initialTaskId }
+          : null,
   );
   const opensSetup = Boolean(
     initialCreate ||
@@ -184,9 +188,11 @@ export default function TasksPage({
     refreshVersion.current++;
     selectedRef.current = initialDiscoveryId
       ? { kind: "discovery", id: initialDiscoveryId }
-      : initialTaskId
-        ? { kind: "task", id: initialTaskId }
-        : null;
+      : investigationId
+        ? { kind: "research", id: investigationId }
+        : initialTaskId
+          ? { kind: "task", id: initialTaskId }
+          : null;
     setSelected(null);
     setCreating(opensSetup);
     showView(initialView ?? "active");
@@ -201,6 +207,7 @@ export default function TasksPage({
     initialSessionId,
     initialAutomatePath,
     initialDiscoveryId,
+    investigationId,
     initialView,
     initialCreate,
   ]);
@@ -365,6 +372,15 @@ export default function TasksPage({
             </button>
           ))}
         </div>
+        {!creating && view !== "scheduled" && (
+          <AddToDashboard
+            item={{
+              kind: filters.kind === "discovery" ? "discovery" : "runs",
+              scope: "all",
+              runFilter: { view, ...filters },
+            }}
+          />
+        )}
         <WorkspaceMenu
           label="Automation options"
           text="Options"

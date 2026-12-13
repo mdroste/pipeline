@@ -11,7 +11,8 @@ pub(super) const TOOL_BUDGET_EXHAUSTED: &str =
 /// Appended to the conversation before the final request.
 const FINAL_ANSWER_NOTE: &str =
     "The tool budget for this step is used up, so tools are now turned off. \
-Do not call any more tools. Write your final answer now from the evidence already gathered.";
+Do not call any more tools. Write your final answer now from the evidence already gathered. Do not ask the user. \
+Flag any findings still requiring visual checks for manual review.";
 
 /// Anthropic `pause_turn` continuations allowed in one call. They are not
 /// tool rounds, so they don't use up [`MAX_TOOL_ITERATIONS`].
@@ -25,7 +26,7 @@ pub(super) fn must_finalize(tool_rounds: usize, budget_exhausted: bool) -> bool 
 
 pub(super) fn kept_calling_tools(provider: &str, label: &str) -> String {
     format!(
-        "{provider} kept calling tools in {label} after the tool budget for this step was used up"
+        "{} {provider} kept calling tools in {label} after the tool budget for this step was used up", crate::pipeline::provider_error::TOOL_LIMIT_MARKER
     )
 }
 

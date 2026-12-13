@@ -266,6 +266,12 @@ pub struct Settings {
     #[serde(default)]
     pub review_max_minutes: u32,
 
+    /// Individual document reads per invocation of Pipeline's reader.
+    #[serde(default = "default_review_reads")]
+    pub review_max_reads: u32,
+    #[serde(default = "default_validation_reads")]
+    pub review_validation_max_reads: u32,
+
     /// Automatically compare a completed run with the newest prior run for
     /// the same input path or content hash. Disabled by default because it
     /// adds a niche, potentially costly LLM reconciliation call.
@@ -427,6 +433,19 @@ fn default_max_retries() -> u32 {
     1
 }
 
+fn default_review_reads() -> u32 {
+    Settings::DEFAULT_REVIEW_READS
+}
+
+fn default_validation_reads() -> u32 {
+    256
+}
+
+impl Settings {
+    pub(crate) const DEFAULT_REVIEW_READS: u32 = 128;
+    pub(crate) const MAX_DOCUMENT_READS: u32 = 512;
+}
+
 fn default_max_concurrent_reviews() -> u32 {
     2
 }
@@ -503,6 +522,8 @@ impl Default for Settings {
             review_max_cost_usd: 0.0,
             review_max_calls: 0,
             review_max_minutes: 0,
+            review_max_reads: default_review_reads(),
+            review_validation_max_reads: default_validation_reads(),
             auto_revision_reconciliation: false,
             max_saved_runs: 0,
             max_saved_run_bytes: default_max_saved_run_bytes(),

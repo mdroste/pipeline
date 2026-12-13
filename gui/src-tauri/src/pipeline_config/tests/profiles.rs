@@ -649,10 +649,18 @@ fn slide_review_reuses_the_paper_reviewers_with_a_pinned_slide_genre() {
     assert_eq!(profile.name, "Slide Review");
     assert!(profile.context_cache.enabled);
     let paper = auto_review_profile();
+    for (step, original) in profile.steps.iter().zip(crate::auto_review::steps()) {
+        assert_eq!(step.prompt, original.prompt);
+        assert_eq!(step.output_schema, original.output_schema);
+    }
     assert_eq!(
-        serde_json::to_value(&profile.steps).unwrap(),
-        serde_json::to_value(&paper.steps).unwrap()
+        serde_json::to_value(&profile.steps[..3]).unwrap(),
+        serde_json::to_value(&paper.steps[..3]).unwrap()
     );
+    assert!(!paper.merge.enabled);
+    assert!(crate::findings::paper::is_consolidation(
+        paper.steps[3].output_schema.as_ref().unwrap()
+    ));
     assert_eq!(profile.outputs, paper.outputs);
     assert_eq!(
         profile.orientation_prompt,

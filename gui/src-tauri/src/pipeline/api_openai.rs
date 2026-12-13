@@ -299,7 +299,8 @@ pub async fn call_openai_api(
     );
 
     let client = &*super::api_common::HTTP_CLIENT;
-    let access = ToolAccess::new(read_dirs, overrides.write_dir);
+    let access = ToolAccess::new(read_dirs, overrides.write_dir)
+        .with_reader(settings, overrides.output_schema);
     let tools = build_tools(allowed_tools);
     let shared_context = overrides.shared_context.as_deref();
     let messages = build_messages(
@@ -470,7 +471,8 @@ pub async fn call_local_api(
     );
 
     let client = super::api_common::custom_endpoint_client(&settings.local_base_url);
-    let access = ToolAccess::new(read_dirs, overrides.write_dir);
+    let access = ToolAccess::new(read_dirs, overrides.write_dir)
+        .with_reader(settings, overrides.output_schema);
     let request = OpenAIRequest {
         model,
         messages: build_messages(

@@ -98,7 +98,7 @@ describe("HistoryPage", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
 
-  it("decomposes tokens without showing detailed model activity in the run list", async () => {
+  it("counts new cache writes as uncached input and shows output separately", async () => {
     const cachedRun = run({
       input_tokens: 50_000,
       output_tokens: 2_000,
@@ -121,19 +121,84 @@ describe("HistoryPage", () => {
     });
     render(<HistoryPage onClose={vi.fn()} />);
 
-    const summary = await screen.findByLabelText(
-      /50,000 logical input tokens equals 2,000 fresh input tokens plus 40,000 cache-read tokens plus 8,000 cache-write tokens/,
-    );
-    expect(summary).not.toBeVisible();
-    fireEvent.click(screen.getByText("Usage details", { selector: "summary" }));
-    expect(summary).toBeVisible();
-    expect(summary).toHaveTextContent(
-      "50,000 logical input tokens equals 2,000 fresh input tokens plus 40,000 cache-read tokens plus 8,000 cache-write tokens",
-    );
-    expect(summary).toHaveTextContent(
-      "Cache reads and cache writes are subsets of logical input, not additional tokens.",
-    );
-    expect(summary).not.toHaveTextContent("reported tool calls");
+    const user = userEvent.setup();
+    const toggle = await screen.findByRole("button", {
+      name: "Usage for paper.pdf",
+      expanded: false,
+    });
+    expect(screen.queryByText("Total Input")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const input = screen.getByLabelText("Input tokens");
+    expect(
+      within(input)
+        .getAllByRole("term")
+        .map((term) => term.textContent),
+    ).toEqual(["Uncached Input", "Cached Input", "Total Input"]);
+    expect(
+      within(input)
+        .getAllByRole("definition")
+        .map((item) => item.textContent),
+    ).toEqual(["10,000", "+40,000", "=50,000"]);
+    expect(
+      screen.getByText("Total Output").nextElementSibling,
+    ).toHaveTextContent("2,000");
+    expect(
+      screen.getByText("Model calls").nextElementSibling,
+    ).toHaveTextContent("7");
+    expect(screen.queryByText(/tool calls/i)).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.queryByText("Total Input")).not.toBeInTheDocument();
+  });
+
+  it("shows only available usage and resets individual expansions from View options", async () => {
+    const noTokens = { input_tokens: 0, output_tokens: 0 };
+    const runs = [
+      run({ run_id: "tokens", title: "Tokens" }),
+      run({
+        run_id: "calls",
+        title: "Calls",
+        ...noTokens,
+        model_round_trips: 1,
+      }),
+      run({ run_id: "empty", title: "Empty", ...noTokens }),
+    ];
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "list_runs") return runs;
+      if (command === "runs_disk_usage") return { count: 3, bytes: 1024 };
+      return { projects: [] };
+    });
+    const user = userEvent.setup();
+    render(<HistoryPage onClose={vi.fn()} />);
+    const calls = await screen.findByRole("button", {
+      name: "Usage for Calls",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Usage for Empty" }),
+    ).toBeNull();
+    await user.click(calls);
+    expect(screen.getByText("Model calls")).toBeVisible();
+    expect(screen.queryByText("Total Input")).toBeNull();
+
+    const options = screen.getByRole("button", {
+      name: "History view options",
+    });
+    await user.click(options);
+    await user.click(screen.getByText("Show usage details"));
+    expect(
+      screen.getByText("Uncached Input").nextElementSibling,
+    ).toHaveTextContent("100");
+    expect(
+      screen.getByText("Cached Input").nextElementSibling,
+    ).toHaveTextContent("+0");
+    expect(
+      screen.getByText("Total Input").nextElementSibling,
+    ).toHaveTextContent("=100");
+    expect(screen.getByText("Model calls")).toBeVisible();
+    await user.click(options);
+    await user.click(screen.getByText("Reset view"));
+    expect(screen.queryByText("Total Input")).toBeNull();
+    expect(screen.queryByText("Model calls")).toBeNull();
   });
 
   it("offers Resume only for runs with a durable restart point", async () => {

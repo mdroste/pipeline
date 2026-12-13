@@ -50,7 +50,7 @@ fn preferred() -> bool {
 }
 
 fn should_prepare() -> bool {
-    if !gpu_recognition_listed() || !preferred() || paddle_full_parser_status().is_err() {
+    if !gpu_recognition_listed() || !preferred() || !current_parser_installed() {
         return false;
     }
     let Ok(native) = pipeline_home().map(|home| home.join("native")) else {

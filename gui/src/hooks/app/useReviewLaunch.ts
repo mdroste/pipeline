@@ -212,14 +212,14 @@ export function useReviewLaunch(
       // bind the immutable execution snapshot. If the active profile changed,
       // the expected fingerprint below rejects the launch rather than showing
       // a preview for mixed configurations.
-      const config = await workflowProfileClient.config();
-      // A fast preview can beat the inspector's initial settings read. Bind the
-      // same one-model default here, then freeze it with the execution preview.
-      const modelOverrides = needsReviewTeam(parallelOverrides)
-        ? primaryReview(
-            (await settingsClient.load()).settings,
-            parallelOverrides,
-          )
+      // A fast preview can beat the inspector's initial settings read. Fetch
+      // its default model alongside the editable profile when needed.
+      const [config, defaults] = await Promise.all([
+        workflowProfileClient.config(),
+        needsReviewTeam(parallelOverrides) ? settingsClient.load() : null,
+      ]);
+      const modelOverrides = defaults
+        ? primaryReview(defaults.settings, parallelOverrides)
         : withoutCombiningOverride(parallelOverrides);
       if (snapshot.inputSelection?.interpretation === "batch") {
         let paths = snapshot.inputSelection.paths;
@@ -245,7 +245,6 @@ export function useReviewLaunch(
           }),
         );
         const plan = batchDocuments[0].plan;
-        setDepsReport(plan.readiness);
         setRunPreview({
           snapshot,
           variables,
@@ -274,8 +273,10 @@ export function useReviewLaunch(
         inputInterpretation: snapshot.inputSelection?.interpretation ?? null,
         ...(modelOverrides ? { runParallelOverrides: modelOverrides } : {}),
       });
-      setDepsReport(plan.readiness);
+      // A launch probes only the selected providers. Keep the full setup
+      // report for the model picker unless we need to explain a blocker.
       if (!plan.readiness.ready) {
+        setDepsReport(plan.readiness);
         setDepsScope("review");
         setShowDeps(true);
         return;
@@ -320,7 +321,7 @@ export function useReviewLaunch(
     const prepared = runPreview;
     if (!prepared || launchActive.current) return;
     launchActive.current = true;
-    setRunPreview(null);
+    // Keep the preview visible in its queueing state until the run has a key.
     setPreparingRun(true);
     try {
       const overrides = prepared.parallelOverrides
@@ -368,11 +369,13 @@ export function useReviewLaunch(
         });
         return next;
       });
+      setRunPreview(null);
       // Open the new review unless the user moved on while it was queued.
       const current = router.route;
       if (queued[0] && current.page === "main" && !current.runKey)
         router.apply({ page: "main", runKey: queued[0].key });
     } catch (error) {
+      setRunPreview(null);
       await rejectLaunch(
         `The review could not be queued: ${workbenchErrorMessage(error)}`,
         prepared.snapshot,

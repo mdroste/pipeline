@@ -115,12 +115,15 @@ fn adaptive_review_profile(
 /// reviewers plus synthesis and validation; selected reviewers are
 /// materialized for the run.
 pub(super) fn auto_review_profile() -> ProfileData {
-    adaptive_review_profile(
+    let mut profile = adaptive_review_profile(
         "Paper Review",
-        crate::auto_review::steps(),
+        crate::auto_review::paper_steps(),
         crate::auto_review::orientation_prompt(),
         crate::auto_review::orientation_schema(),
-    )
+    );
+    // Consolidation must see every individual model's original comments.
+    profile.merge.enabled = false;
+    profile
 }
 
 /// Faster adaptive paper review: two core reviewers, 1–2 subject specialists,
@@ -238,7 +241,19 @@ pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData
     match (serde_json::to_value(profile), serde_json::to_value(stock)) {
         (Ok(mut saved), Ok(stock)) => {
             update_former_text(id, &mut saved);
+            // A pre-refresh Paper Review in a backup or an installation
+            // upgrading to read-only designs is still a shipped definition.
             saved == stock
+                || (id == PAPER_REVIEW_ID
+                    && serde_json::to_value(adaptive_review_profile(
+                        "Paper Review",
+                        crate::auto_review::steps(),
+                        crate::auto_review::orientation_prompt(),
+                        crate::auto_review::orientation_schema(),
+                    ))
+                    .as_ref()
+                    .ok()
+                        == Some(&saved))
         }
         _ => false,
     }

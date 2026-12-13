@@ -44,7 +44,8 @@ pub(in crate::pipeline::extract) fn extraction_requirements() -> &'static str {
      - Format tables using markdown table syntax\n\
      - Note figure/table captions and their numbers\n\
      - Preserve section numbering and hierarchy\n\
-     - Drop running headers, footers, and page numbers\n\
+     - Drop running headers, footers, and page numbers unless they are the only text on the page\n\
+     - For a page with no text, return its page marker alone\n\
      - Do not summarize or skip any content — output the complete text\n\
      - Do not add commentary, analysis, or annotations — just the extracted text"
 }

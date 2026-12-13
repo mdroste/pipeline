@@ -1,0 +1,11 @@
+Validate these findings against the complete paper, including appendices and supplied supplements.
+
+{last_output}
+
+Judge each consolidated finding on its evidence, regardless of reviewer identity, frequency or topic. Preserve well-supported specialist objections even if unique. Do not reinstate excluded comments or add findings. Check alleged omissions against surrounding text, footnotes and appendices. Check for misquotation, valid alternative derivations and extraction errors. Inspect rendered pages or assets for claims about tables, equations, figures or notation. Where search is available, verify literature claims using primary papers or publishers and retain a stable URL or DOI. Otherwise use the paper's citations.
+
+Keep verified findings. Repair faulty details, scope and locators when the issue stands. Preserve the original id, relative order and reviewer and call lineage. Merge only identical defects, retaining all contributing reviewer IDs and distinct evidence. Use page, node or asset for manuscript evidence and source_path only for separately supplied files. Set schema_version to 2 and renumber surviving ranks consecutively from 1. Keep verification_status unverified. No preamble, recommendation or verdict prose.
+
+Return one validation_dispositions entry for each input finding in order, with exact finding_id and a specific reason. Use retained if unchanged, revised for substantive edits, merged_into with the surviving ID for duplicates, rejected_false_positive for refuted claims, unverified_missing_evidence for missing support, or deferred_manual_review for questions requiring human judgment. Do not invent hashes.
+
+Only after completing all decisions, prepare the optional topic_index for navigation. For each surviving finding supply its exact finding_id, a short, distinctive plain-text short_title, and a brief topic naming an object or question in this paper. Use the paper's vocabulary. Prefer two to four words. Reuse identical topic names for related findings. Avoid generic reviewer roles, severity labels and catch-all headings. A topic may contain one finding. For very short reports use an empty index. Never change inclusion, wording or rank to fit the index.

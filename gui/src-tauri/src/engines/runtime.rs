@@ -1,10 +1,14 @@
 use super::*;
 
 pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
+    recognition_paths_at(root, CURRENT)
+}
+
+fn recognition_paths_at(root: &Path, pins: ParserRelease) -> Option<PaddleEnginePaths> {
     let artifact = llama_artifact().ok()?;
     let server = find_file_named(root, &exe("llama-server"))?;
-    let model = root.join("models").join(PADDLE_MODEL_FILE);
-    let mmproj = root.join("models").join(PADDLE_MMPROJ_FILE);
+    let model = root.join("models").join(pins.model_file);
+    let mmproj = root.join("models").join(pins.projector_file);
     let manifest_path = root.join("install.json");
     if !model.is_file() || !mmproj.is_file() || !manifest_path.is_file() {
         return None;
@@ -15,7 +19,7 @@ pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
         || manifest
             .get("model_version")
             .and_then(serde_json::Value::as_str)
-            != Some("1.6")
+            != Some(pins.model_version)
         || manifest
             .get("quantization")
             .and_then(serde_json::Value::as_str)
@@ -23,7 +27,7 @@ pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
         || manifest
             .get("model_revision")
             .and_then(serde_json::Value::as_str)
-            != Some(PADDLE_MODEL_REVISION)
+            != Some(pins.revision)
         || manifest
             .get("llama_cpp_version")
             .and_then(serde_json::Value::as_str)
@@ -39,11 +43,11 @@ pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
         || manifest
             .get("model_sha256")
             .and_then(serde_json::Value::as_str)
-            != Some(PADDLE_MODEL_SHA256)
+            != Some(pins.model_hash)
         || manifest
             .get("mmproj_sha256")
             .and_then(serde_json::Value::as_str)
-            != Some(PADDLE_MMPROJ_SHA256)
+            != Some(pins.projector_hash)
         || manifest
             .get("integrity_schema")
             .and_then(serde_json::Value::as_u64)
@@ -55,14 +59,14 @@ pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
         .get("integrity_sha256")
         .and_then(serde_json::Value::as_str)?
         .to_string();
-    let model_relative = format!("models/{PADDLE_MODEL_FILE}");
-    let mmproj_relative = format!("models/{PADDLE_MMPROJ_FILE}");
+    let model_relative = format!("models/{}", pins.model_file);
+    let mmproj_relative = format!("models/{}", pins.projector_file);
     verify_install_integrity(
         root,
         &integrity_sha256,
         &[
-            (model_relative.as_str(), PADDLE_MODEL_SHA256),
-            (mmproj_relative.as_str(), PADDLE_MMPROJ_SHA256),
+            (model_relative.as_str(), pins.model_hash),
+            (mmproj_relative.as_str(), pins.projector_hash),
         ],
     )
     .ok()?;
@@ -100,18 +104,18 @@ pub(super) fn bounded_regular_file(path: &Path, max_bytes: u64) -> bool {
     })
 }
 
-pub(super) fn paddle_install_committed(root: &Path) -> bool {
+pub(super) fn paddle_install_committed(root: &Path, pins: ParserRelease) -> bool {
     let Ok(artifact) = llama_artifact() else {
         return false;
     };
     let manifest_path = root.join("install.json");
     if !bounded_regular_file(&manifest_path, 2 * 1024 * 1024)
         || !bounded_regular_file(
-            &root.join("models").join(PADDLE_MODEL_FILE),
+            &root.join("models").join(pins.model_file),
             MAX_PADDLE_MODEL_BYTES,
         )
         || !bounded_regular_file(
-            &root.join("models").join(PADDLE_MMPROJ_FILE),
+            &root.join("models").join(pins.projector_file),
             MAX_PADDLE_MODEL_BYTES,
         )
         || find_file_named(root, &exe("llama-server")).is_none()
@@ -126,11 +130,11 @@ pub(super) fn paddle_install_committed(root: &Path) -> bool {
                 && manifest
                     .get("model_version")
                     .and_then(serde_json::Value::as_str)
-                    == Some("1.6")
+                    == Some(pins.model_version)
                 && manifest
                     .get("model_revision")
                     .and_then(serde_json::Value::as_str)
-                    == Some(PADDLE_MODEL_REVISION)
+                    == Some(pins.revision)
                 && manifest
                     .get("llama_cpp_version")
                     .and_then(serde_json::Value::as_str)
@@ -142,25 +146,26 @@ pub(super) fn paddle_install_committed(root: &Path) -> bool {
                 && manifest
                     .get("model_sha256")
                     .and_then(serde_json::Value::as_str)
-                    == Some(PADDLE_MODEL_SHA256)
+                    == Some(pins.model_hash)
                 && manifest
                     .get("mmproj_sha256")
                     .and_then(serde_json::Value::as_str)
-                    == Some(PADDLE_MMPROJ_SHA256)
+                    == Some(pins.projector_hash)
         })
 }
 
 pub(super) fn paddle_full_parser_status_at(native_root: &Path) -> Option<PaddleFullParserStatus> {
     let parser_root = native_root.join("paddleocr-parser");
-    let version_root = parser_root.join("versions").join(PADDLE_PARSER_RELEASE);
-    let layout_model = version_root.join("models").join("PP-DocLayoutV3_infer");
+    let pins = active_release(&parser_root);
+    let version_root = parser_root.join("versions").join(pins.release);
+    let layout_model = version_root.join("models").join(pins.layout);
     let script = version_root.join("paddle_parser_sidecar.py");
     let recognition_committed = match installed_recognition_backend(&version_root) {
-        Some(RecognitionBackend::BuiltIn) => native_model_committed(&version_root),
-        _ => paddle_install_committed(&native_root.join("paddleocr-vl")),
+        Some(RecognitionBackend::BuiltIn) => native_model_committed(&version_root, pins),
+        _ => paddle_install_committed(&native_root.join(pins.recognition_root), pins),
     };
     if !recognition_committed
-        || !parser_install_committed(&parser_root)
+        || !release_committed(&parser_root, pins)
         || !venv_python(&version_root.join("venv")).is_file()
         || !bounded_regular_file(&script, 2 * 1024 * 1024)
         || !bounded_regular_file(&version_root.join("packages.txt"), 2 * 1024 * 1024)
@@ -181,7 +186,7 @@ pub(super) fn paddle_full_parser_status_at(native_root: &Path) -> Option<PaddleF
     }
     Some(PaddleFullParserStatus {
         script,
-        release: PADDLE_PARSER_RELEASE.to_string(),
+        release: pins.release.to_string(),
     })
 }
 
@@ -209,6 +214,7 @@ pub(super) fn installed_recognition_backend(version_root: &Path) -> Option<Recog
 }
 
 pub(super) struct VerifiedParserRuntime {
+    pins: ParserRelease,
     pub(super) version_root: PathBuf,
     pub(super) manifest: serde_json::Value,
     pub(super) integrity_sha256: String,
@@ -216,7 +222,7 @@ pub(super) struct VerifiedParserRuntime {
 
 /// Verify the installed parser runtime against its own install-time record.
 ///
-/// The release identity — engine, `PADDLE_PARSER_RELEASE`, and the
+/// The release identity — engine, selected release, and the
 /// PaddleOCR/PaddlePaddle/Python versions it encodes — must match this
 /// binary: the release name is the compatibility contract, and any material
 /// runtime change must bump it. Provisioning provenance (`pylock.toml`,
@@ -226,15 +232,18 @@ pub(super) struct VerifiedParserRuntime {
 /// a runtime installed by an older app build keeps verifying after the app
 /// updates. The sidecar script is deliberately not checked here; callers pin
 /// or refresh it against the binary's bundled copy.
-pub(super) fn verified_parser_runtime_at(root: &Path) -> Option<VerifiedParserRuntime> {
-    let version_root = root.join("versions").join(PADDLE_PARSER_RELEASE);
+pub(super) fn verified_parser_runtime_at(
+    root: &Path,
+    pins: ParserRelease,
+) -> Option<VerifiedParserRuntime> {
+    let version_root = root.join("versions").join(pins.release);
     let python = venv_python(&version_root.join("venv"));
     let manifest_path = version_root.join("install.json");
     let packages = version_root.join("packages.txt");
     let lock = version_root.join("pylock.toml");
     let runtime_lock = version_root.join("runtime-lock.json");
     let integrity = version_root.join("integrity.json");
-    let layout_model = version_root.join("models").join("PP-DocLayoutV3_infer");
+    let layout_model = version_root.join("models").join(pins.layout);
     if !python.is_file()
         || !manifest_path.is_file()
         || !packages.is_file()
@@ -255,12 +264,11 @@ pub(super) fn verified_parser_runtime_at(root: &Path) -> Option<VerifiedParserRu
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).ok()?).ok()?;
     if manifest.get("engine").and_then(serde_json::Value::as_str) != Some("paddleocr-vl-parser")
-        || manifest.get("release").and_then(serde_json::Value::as_str)
-            != Some(PADDLE_PARSER_RELEASE)
+        || manifest.get("release").and_then(serde_json::Value::as_str) != Some(pins.release)
         || manifest
             .get("paddleocr")
             .and_then(serde_json::Value::as_str)
-            != Some(PADDLE_PARSER_VERSION)
+            != Some(pins.package)
         || manifest
             .get("paddlepaddle")
             .and_then(serde_json::Value::as_str)
@@ -313,6 +321,7 @@ pub(super) fn verified_parser_runtime_at(root: &Path) -> Option<VerifiedParserRu
         .to_string();
     verify_install_integrity(&version_root, &integrity_sha256, &[]).ok()?;
     Some(VerifiedParserRuntime {
+        pins,
         version_root,
         manifest,
         integrity_sha256,
@@ -324,7 +333,7 @@ pub(super) fn verified_parser_runtime_at(root: &Path) -> Option<VerifiedParserRu
 pub(super) fn verified_parser_sidecar_at(
     root: &Path,
 ) -> Option<(VerifiedParserRuntime, PathBuf, String)> {
-    let verified = verified_parser_runtime_at(root)?;
+    let verified = verified_parser_runtime_at(root, CURRENT)?;
     let (script, script_digest) = current_parser_sidecar(&verified)?;
     Some((verified, script, script_digest))
 }
@@ -370,27 +379,34 @@ fn full_parser_paths(
     script: PathBuf,
     script_digest: String,
 ) -> Option<PaddleFullParserPaths> {
+    let pins = verified.pins;
     let version_root = verified.version_root;
     let recognition = match RecognitionBackend::from_manifest(&verified.manifest)? {
-        RecognitionBackend::ManagedLlama => PaddleRecognition::Llama(paddle_engine_paths().ok()?),
+        RecognitionBackend::ManagedLlama => PaddleRecognition::Llama(recognition_paths_at(
+            &pipeline_home()
+                .ok()?
+                .join("native")
+                .join(pins.recognition_root),
+            pins,
+        )?),
         RecognitionBackend::BuiltIn => PaddleRecognition::BuiltIn {
-            model_dir: native_model_dir(&version_root),
+            model_dir: version_root.join("models").join(pins.native_model),
         },
     };
     Some(PaddleFullParserPaths {
         python: venv_python(&version_root.join("venv")),
         script,
         model_cache: version_root.join("cache"),
-        layout_model: version_root.join("models").join("PP-DocLayoutV3_infer"),
+        layout_model: version_root.join("models").join(pins.layout),
         recognition,
-        release: PADDLE_PARSER_RELEASE.to_string(),
+        release: pins.release.to_string(),
         integrity_sha256: verified.integrity_sha256,
         sidecar_sha256: script_digest,
     })
 }
 
 pub(super) fn parser_runtime_reusable_for_sidecar_refresh(root: &Path) -> bool {
-    verified_parser_runtime_at(root).is_some()
+    verified_parser_runtime_at(root, CURRENT).is_some()
 }
 
 fn atomic_replace_runtime_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -429,30 +445,26 @@ pub(super) enum SidecarRefresh {
 }
 
 pub(super) fn refresh_paddle_parser_sidecar_locked(root: &Path) -> Result<SidecarRefresh, String> {
-    if !parser_runtime_reusable_for_sidecar_refresh(root) {
+    let Some(verified) = verified_parser_runtime_at(root, CURRENT) else {
         return Ok(SidecarRefresh::NotReusable);
+    };
+    if current_parser_sidecar(&verified).is_some() {
+        return Ok(SidecarRefresh::AlreadyCurrent);
     }
-    let version_root = root.join("versions").join(PADDLE_PARSER_RELEASE);
+    refresh_verified_sidecar(verified)?;
+    Ok(SidecarRefresh::Refreshed)
+}
+
+/// Only the two files outside the integrity inventory change. Keep the
+/// verified tree under the same engine guard and read both replacements back.
+fn refresh_verified_sidecar(
+    mut verified: VerifiedParserRuntime,
+) -> Result<(VerifiedParserRuntime, PathBuf, String), String> {
+    let version_root = &verified.version_root;
     let script = version_root.join("paddle_parser_sidecar.py");
     let manifest_path = version_root.join("install.json");
     let expected_digest = format!("{:x}", Sha256::digest(PADDLE_PARSER_SCRIPT.as_bytes()));
-    let installed_digest = std::fs::read(&script)
-        .ok()
-        .map(|bytes| format!("{:x}", Sha256::digest(&bytes)));
-    let mut manifest: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(&manifest_path)
-            .map_err(|error| format!("Failed to read parser manifest: {error}"))?,
-    )
-    .map_err(|error| format!("Failed to parse parser manifest: {error}"))?;
-    if installed_digest.as_deref() == Some(expected_digest.as_str())
-        && manifest
-            .get("sidecar_sha256")
-            .and_then(serde_json::Value::as_str)
-            == Some(expected_digest.as_str())
-    {
-        return Ok(SidecarRefresh::AlreadyCurrent);
-    }
-
+    let manifest = &mut verified.manifest;
     atomic_replace_runtime_file(&script, PADDLE_PARSER_SCRIPT.as_bytes())?;
     manifest["sidecar_sha256"] = serde_json::Value::String(expected_digest);
     manifest["sidecar_contract"] = serde_json::Value::from(2);
@@ -461,10 +473,18 @@ pub(super) fn refresh_paddle_parser_sidecar_locked(root: &Path) -> Result<Sideca
         &serde_json::to_vec_pretty(&manifest)
             .map_err(|error| format!("Failed to serialize parser manifest: {error}"))?,
     )?;
-    if verified_parser_sidecar_at(root).is_none() {
-        return Err("The refreshed parser sidecar failed its integrity check".to_string());
+    let error = "The refreshed parser sidecar failed its integrity check";
+    if !bounded_regular_file(&manifest_path, 2 * 1024 * 1024)
+        || std::fs::read(&manifest_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .as_ref()
+            != Some(&verified.manifest)
+    {
+        return Err(error.into());
     }
-    Ok(SidecarRefresh::Refreshed)
+    let (script, digest) = current_parser_sidecar(&verified).ok_or(error)?;
+    Ok((verified, script, digest))
 }
 
 /// Resolve the managed full parser and the native VLM stack it depends on.
@@ -493,7 +513,12 @@ pub(crate) fn paddle_full_parser_lease(
             .to_string()
     })?;
     if use_gpu {
-        if let Some(engine) = resolve_gpu_recognition()? {
+        let pins = if paths.release == LEGACY.release {
+            LEGACY
+        } else {
+            CURRENT
+        };
+        if let Some(engine) = resolve_gpu_recognition(pins)? {
             paths.recognition = PaddleRecognition::Llama(engine);
         }
     }
@@ -508,24 +533,20 @@ pub(crate) fn paddle_full_parser_lease(
 pub(super) fn resolve_full_parser_locked(
     root: &Path,
 ) -> Result<Option<PaddleFullParserPaths>, String> {
-    let Some(verified) = verified_parser_runtime_at(root) else {
+    let pins = active_release(root);
+    let Some(verified) = verified_parser_runtime_at(root, pins) else {
         return Ok(None);
     };
-    let resolved = match current_parser_sidecar(&verified) {
-        Some((script, script_digest)) => Some((verified, script, script_digest)),
+    let (verified, script, digest) = match current_parser_sidecar(&verified) {
+        Some((script, digest)) => (verified, script, digest),
         // An app update may bundle a newer sidecar than the one on disk. The
         // pinned runtime verified, so refresh the sidecar in place and installs
         // provisioned by older app builds keep working without a reinstall. A
         // failure is surfaced instead of being collapsed into a generic "not
-        // installed" message. Refreshing writes files, so verify again after.
-        None => {
-            refresh_paddle_parser_sidecar_locked(root)?;
-            verified_parser_sidecar_at(root)
-        }
+        // installed" message.
+        None => refresh_verified_sidecar(verified)?,
     };
-    Ok(resolved.and_then(|(verified, script, script_digest)| {
-        full_parser_paths(verified, script, script_digest)
-    }))
+    Ok(full_parser_paths(verified, script, digest))
 }
 
 /// Runtime environment for the private parser process. Model weights and

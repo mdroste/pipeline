@@ -14,8 +14,8 @@ pub use models::{ReviewLimitOverrides, ReviewModelChoice, RunModelOverrides};
 #[cfg(test)]
 pub(super) use preflight::{apply_workflow_codex_status, validate_primary_input_path};
 pub(super) use preflight::{
-    check_snapshot_dependencies, require_snapshot_dependencies, resolved_input_interpretation,
-    validate_named_input_paths, validate_primary_input_selection,
+    check_snapshot_dependencies, probe_dependencies, require_snapshot_dependencies,
+    resolved_input_interpretation, validate_named_input_paths, validate_primary_input_selection,
 };
 #[cfg(test)]
 pub(super) use snapshot::bind_style_examples_from;

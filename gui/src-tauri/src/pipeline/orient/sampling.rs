@@ -2,9 +2,9 @@
 
 const MAX_PAPER_TEXT: usize = 250_000;
 pub(crate) const ORIENTATION_EXCERPTS_NOTICE: &str =
-    "Orientation used excerpts to plan the review because the full document text exceeded this step’s length limit.";
+    "Because the document is long, Pipeline used excerpts to plan the review. Reviewers could still read the full text.";
 pub(crate) const INDEXED_ORIENTATION_NOTICE: &str =
-    "Orientation indexed the whole document and read selected passages in detail to plan the review.";
+    "Because the document is long, Pipeline used an overview and selected passages to plan the review. Reviewers could still read the full text.";
 pub(crate) const ORIENTATION_SAMPLING_PATH: &str = "context/orientation_sampling.json";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]

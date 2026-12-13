@@ -23,7 +23,6 @@ use std::time::Duration;
 use tokio::sync::{broadcast, OwnedRwLockReadGuard};
 
 const MAX_OUTPUT: usize = 50 * 1024 * 1024;
-const MAX_TOOL_CALLS: usize = 64;
 const UNKNOWN: &str = "[codex-outcome-unknown]";
 
 struct Attempt {
@@ -326,6 +325,7 @@ pub(super) async fn run_connected(
         return Err("[codex-capability] Expanded Workflow prompt exceeds the App Server 2 MiB submission limit".into());
     }
     let mut tools = HostTools::new(allowed_tools, roots, overrides.write_dir)?;
+    tools.configure_reader(overrides);
     let schema = overrides
         .output_schema
         .map(crate::pipeline::structured::codex_schema)
@@ -520,6 +520,17 @@ pub(super) async fn run_connected(
                 params,
                 ..
             }) if params["threadId"] == thread => {
+                // Skip questions on this exact turn. An empty response makes no
+                // choice and cannot grant an approval or expand tool access.
+                if params["turnId"] == turn && method == "item/tool/requestUserInput" {
+                    if attempt.record.get("clarification_skipped").is_none() {
+                        attempt.record["clarification_skipped"] = json!(true);
+                        logging::emit(app, format!("{label}: Continuing without user input. Unresolved questions should be noted in the result."));
+                    }
+                    c.native.client.respond_to_server_request(request_id, Ok(json!({"answers":{}}))).await
+                        .map_err(|e| format!("{UNKNOWN} {e}"))?;
+                    continue;
+                }
                 if params["turnId"] != turn || method != "item/tool/call" {
                     let _ = c.native.client.respond_to_server_request(request_id, Err(crate::agent_runtime::codex::RequestError::invalid("Unattended Workflow cannot approve native actions or answer questions"))).await;
                     return Err(
@@ -538,8 +549,9 @@ pub(super) async fn run_connected(
                     }
                     result.clone()
                 } else {
-                    if tool_results.len() >= MAX_TOOL_CALLS {
-                        return Err("[codex-capability] Workflow tool budget exhausted".into());
+                    // Allow a bounded final turn of explicit refusals before stopping a runaway tool loop.
+                    if tool_results.len() >= tools.max_calls() + 8 {
+                        return Err(format!("{} Workflow tool budget exhausted", crate::pipeline::provider_error::TOOL_LIMIT_MARKER));
                     }
                     let name = params["tool"].as_str().unwrap_or_default();
                     let result = tools.execute(app, name, &params["arguments"]).await;

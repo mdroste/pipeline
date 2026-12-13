@@ -12,6 +12,7 @@ your previous sidebar preference.
 | General | Theme, text size, spacing, editor font and wrapping, startup page, and guided setup |
 | About you | Your background, which assistants receive in every project, your past writing, and style notes |
 | Models | Your default model, review-stage models, backup provider, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
+| Connections | [Dashboard calendars and GitHub issues](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
 | Conversations | Answer bubbles, send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
 | Reviews | Parallel calls, simultaneous reviews, review limits, timeouts, retries, and PDF extraction |
 | Data & Storage | Dropbox sync, research data folder, disk use, retention, cleanup, backups, and Trash |
@@ -151,6 +152,11 @@ minutes. **Reviews → PDF extraction → Extraction time limit** separately
 controls PDF reading, including retries, and defaults to 45 minutes. Choose
 a limit from 5 to 120 minutes. Saved limits are preserved when you upgrade.
 
+Under **Settings → Reviews → Document read limits**, set **Reads per call**
+and **Reads per validation call** separately. These allowances apply to
+Pipeline's reader. See [Estimated use and limits](reviews.md#estimated-use-and-limits)
+for how the reader counts pages and how to check unresolved findings.
+
 ## Appearance and keyboard
 
 By default, Pipeline follows your system theme, uses 100% text size and
@@ -187,7 +193,10 @@ width you choose. Double-click the edge to restore the compact default width.
 Enter sends a message. If you prefer, choose Command+Enter on macOS or
 Ctrl+Enter on Windows and Linux.
 
-At startup, Pipeline opens **Home** by default. To reopen your last project,
+### Startup
+
+At startup, Pipeline opens **Home** by default. Choose **General → Startup →
+Show Dashboard** to start with your last [Dashboard](projects.md#dashboard) view. To reopen your last project,
 conversation, or review, choose **Continue where I left off** under
 **General → Startup**. With that setting, **Settings** and **Help** still return
 to **Home** on the next launch.
@@ -201,7 +210,12 @@ settings.
 ## Local PDF parser and graphics cards
 
 In **Reviews → PDF extraction**, install the **PaddleOCR-VL Full Parser** to
-read PDFs on this computer. On supported 64-bit Windows systems, Pipeline
+read PDFs on this computer. PaddleOCR-VL 1.8 uses PP-DocLayoutV4 to detect page layout.
+
+If you have 1.6, you can keep using it, choose **Remove**, or select **Update to 1.8.0**.
+Pipeline keeps 1.6 until it verifies the new installation.
+
+On supported 64-bit Windows systems, Pipeline
 automatically downloads graphics card support and its recognition model after
 the parser is installed. This can add up to 2 GB to the download. Existing
 parser users receive the same setup after upgrading Pipeline.

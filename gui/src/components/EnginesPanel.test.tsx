@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 function engine(overrides: Partial<EngineStatus> = {}): EngineStatus {
   return {
     id: "paddleocr-vl-parser",
-    label: "PaddleOCR-VL 1.6 Full Parser",
+    label: "PaddleOCR-VL 1.8 Full Parser",
     description: "Layout-aware local extraction.",
     installed: false,
     version: "",
@@ -50,7 +50,7 @@ describe("EnginesPanel", () => {
     invoke.mockResolvedValue([engine()]);
     render(<EnginesPanel />);
     expect(
-      await screen.findByText("PaddleOCR-VL 1.6 Full Parser"),
+      await screen.findByText("PaddleOCR-VL 1.8 Full Parser"),
     ).toBeInTheDocument();
     expect(screen.getByText("not installed")).toBeInTheDocument();
     expect(
@@ -62,7 +62,7 @@ describe("EnginesPanel", () => {
     invoke.mockResolvedValue([
       engine({
         id: "paddleocr-vl-parser",
-        label: "PaddleOCR-VL 1.6 Full Parser",
+        label: "PaddleOCR-VL 1.8 Full Parser",
         available: false,
         unavailable_reason: "The official runtime has no Intel macOS wheel.",
       }),
@@ -75,20 +75,74 @@ describe("EnginesPanel", () => {
 
   it("shows installed state with version, disk usage, and Uninstall", async () => {
     invoke.mockResolvedValue([
-      engine({ installed: true, version: "3.7.0", managed_stack_mb: 3800 }),
+      engine({ installed: true, version: "3.8.0", managed_stack_mb: 3800 }),
     ]);
     render(<EnginesPanel />);
-    expect(await screen.findByText("installed v3.7.0")).toBeInTheDocument();
+    expect(await screen.findByText("installed v3.8.0")).toBeInTheDocument();
     expect(screen.getByText(/Disk usage: 3\.8 GB/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Uninstall" }),
     ).toBeInTheDocument();
   });
 
+  it("offers an in-place legacy update and refreshes the installed model", async () => {
+    let status = engine({
+      label: "PaddleOCR-VL 1.6 Full Parser (legacy)",
+      installed: true,
+      update_version: "1.8.0",
+    });
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_engines") return [status];
+      if (cmd === "install_engine") status = engine({ installed: true });
+    });
+    render(<EnginesPanel />);
+    expect(await screen.findByText(/1.6 Full Parser .legacy/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Update to 1.8.0" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("install_engine", {
+      engineId: status.id,
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      "uninstall_engine",
+      expect.anything(),
+    );
+    expect(
+      await screen.findByText("PaddleOCR-VL 1.8 Full Parser"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Repair" })).toBeVisible();
+  });
+
+  it("keeps the legacy parser removable after a failed update", async () => {
+    const legacy = engine({
+      installed: true,
+      label: "PaddleOCR-VL 1.6 Full Parser (legacy)",
+      update_version: "1.8.0",
+    });
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_engines") return [legacy];
+      if (cmd === "install_engine") throw new Error("Download interrupted");
+    });
+    confirmDialog.mockResolvedValueOnce(true);
+    render(<EnginesPanel />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Update to 1.8.0" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Download interrupted",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(confirmDialog).toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("uninstall_engine", {
+      engineId: legacy.id,
+    });
+  });
+
   it("offers Repair but not Uninstall where removal is not allowed", async () => {
-    invoke.mockResolvedValue([engine({ installed: true, version: "3.7.0" })]);
+    invoke.mockResolvedValue([engine({ installed: true, version: "3.8.0" })]);
     render(<EnginesPanel allowUninstall={false} />);
-    expect(await screen.findByText("installed v3.7.0")).toBeInTheDocument();
+    expect(await screen.findByText("installed v3.8.0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Repair" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Uninstall" }),
@@ -144,7 +198,7 @@ describe("EnginesPanel", () => {
     await user.click(screen.getByRole("button", { name: "Retry status" }));
 
     expect(
-      await screen.findByText("PaddleOCR-VL 1.6 Full Parser"),
+      await screen.findByText("PaddleOCR-VL 1.8 Full Parser"),
     ).toBeVisible();
     await waitFor(() =>
       expect(
@@ -164,7 +218,7 @@ describe("EnginesPanel", () => {
     const user = userEvent.setup();
     render(<EnginesPanel />);
 
-    await screen.findByText("PaddleOCR-VL 1.6 Full Parser");
+    await screen.findByText("PaddleOCR-VL 1.8 Full Parser");
     await user.click(
       screen.getByRole("button", {
         name: "More information about Local parser",
@@ -401,10 +455,10 @@ describe("EnginesPanel", () => {
         await screen.findByRole("button", { name: "Cancel" }),
       ).toBeEnabled();
 
-      status = engine({ installed: true, version: "3.7.0" });
+      status = engine({ installed: true, version: "3.8.0" });
       await act(() => vi.advanceTimersByTimeAsync(2500));
 
-      expect(await screen.findByText("installed v3.7.0")).toBeVisible();
+      expect(await screen.findByText("installed v3.8.0")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
       expect(onSystemChange).toHaveBeenCalledTimes(1);
       expect(onEngineStatusChange).toHaveBeenLastCalledWith([status]);
@@ -428,7 +482,7 @@ describe("EnginesPanel", () => {
       status = engine();
       await act(() => vi.advanceTimersByTimeAsync(2500));
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "PaddleOCR-VL 1.6 Full Parser didn’t finish installing.",
+        "PaddleOCR-VL 1.8 Full Parser didn’t finish installing.",
       );
       expect(
         screen.getByRole("button", { name: /Install \(~2\.9 GB\)/ }),
@@ -538,7 +592,7 @@ describe("EnginesPanel", () => {
     );
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Removing PaddleOCR-VL 1.6 Full Parser…",
+      "Removing PaddleOCR-VL 1.8 Full Parser…",
     );
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
@@ -595,7 +649,7 @@ describe("EnginesPanel", () => {
   });
 
   it("uninstall asks for confirmation and skips when declined", async () => {
-    invoke.mockResolvedValue([engine({ installed: true, version: "3.7.0" })]);
+    invoke.mockResolvedValue([engine({ installed: true, version: "3.8.0" })]);
     confirmDialog.mockResolvedValueOnce(false);
     render(<EnginesPanel />);
     await userEvent.click(

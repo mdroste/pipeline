@@ -44,6 +44,7 @@ import {
   ReviewRunView,
   SettingsPage,
   HomeRoute,
+  DashboardPage,
   TasksPage,
   ProjectIndexPage,
   AppSearch,
@@ -468,7 +469,8 @@ function AppShell() {
               runPreview.snapshot.matchWriting === true &&
               runPreview.plan.matchWritingAvailable === true
             }
-            onEditAuthorNote={editPreviewAuthorNote}
+            busy={preparingRun}
+            onEditAuthorNote={preparingRun ? undefined : editPreviewAuthorNote}
             extraInputs={runPreview.extraInputs}
             plan={runPreview.plan}
             config={runPreview.config}
@@ -688,6 +690,8 @@ function AppShell() {
                     onExampleReview={() => openGetStarted("example")}
                     onExampleProject={() => openGetStarted("project-example")}
                   />
+                ) : page === "dashboard" ? (
+                  <DashboardPage onConversation={openConversation} />
                 ) : page === "project-index" ? (
                   <ProjectIndexPage
                     onOpenProject={openWorkspaceProject}

@@ -64,6 +64,9 @@ pub fn build_run_products(config: &PipelineConfig, outputs: &[StepOutput]) -> Ru
     let validation_dispositions = findings_output
         .map(parse_validation_dispositions)
         .unwrap_or_default();
+    if let (Some(set), Some(output)) = (&mut findings, findings_output) {
+        super::paper::attach_index(config, outputs, output, set, &validation_dispositions);
+    }
     let named = config
         .outputs
         .named

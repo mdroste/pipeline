@@ -864,7 +864,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         // Staging copies files, so it runs on a blocking worker. A staging
         // failure fails this step like a provider error; only stopping the
         // Review ends the run.
-        let prepared = SequentialArtifacts {
+        let artifacts = SequentialArtifacts {
             orientation_path: orientation_path.to_string(),
             orientation_value: orientation_value.clone(),
             paper_text_path: paper_text_path.to_string(),
@@ -876,31 +876,26 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
             write_dir: write_dir.map(str::to_string),
             context_cache_enabled: config.context_cache.enabled,
             context_pool: shared_context_pool.clone(),
-        }
-        .prepare(app, step)
-        .await;
-        let outcome = match prepared {
-            Ok((mut resolved, shared_context)) => {
-                let includes_survey = resolved.includes_survey;
-                run_sequential_step(
-                    app,
-                    step,
-                    &mut resolved,
-                    if includes_survey { survey_hint } else { "" },
-                    variables,
-                    write_dir,
-                    settings,
-                    shared_context,
-                    &specialist_steps,
-                    author_note,
-                )
-                .await
-            }
-            Err(error) if is_cancellation_error(&error) && crate::cancellation::is_cancelled() => {
-                return Err(error)
-            }
-            Err(error) => Err(error),
         };
+        let outcome = run_sequential_step(
+            app,
+            step,
+            artifacts,
+            survey_hint,
+            variables,
+            write_dir,
+            settings,
+            &specialist_steps,
+            author_note,
+        )
+        .await;
+        if outcome
+            .as_ref()
+            .is_err_and(|error| is_cancellation_error(error))
+            && crate::cancellation::is_cancelled()
+        {
+            return Err("Pipeline cancelled".into());
+        }
         match outcome {
             Ok(output) => {
                 output_budget.reserve(&output)?;

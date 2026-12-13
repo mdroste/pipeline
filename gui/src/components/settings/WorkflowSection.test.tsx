@@ -24,6 +24,30 @@ describe("WorkflowSection", () => {
     );
   });
 
+  it("saves separate read allowances and bounds validation reads", async () => {
+    const user = userEvent.setup();
+    const setSettings = vi.fn();
+    render(
+      <WorkflowSection settings={makeSettings()} setSettings={setSettings} />,
+    );
+    const reads = screen.getByLabelText("Reads per call");
+    const validation = screen.getByLabelText("Reads per validation call");
+    expect(reads).toHaveValue(128);
+    expect(validation).toHaveValue(256);
+    await user.clear(reads);
+    await user.type(reads, "96");
+    await user.tab();
+    expect(setSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ review_max_reads: 96 }),
+    );
+    await user.clear(validation);
+    await user.type(validation, "999");
+    await user.tab();
+    expect(setSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ review_validation_max_reads: 512 }),
+    );
+  });
+
   describe("review limits", () => {
     function Limits() {
       const [settings, setSettings] = useState(makeSettings());

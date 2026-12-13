@@ -11,9 +11,8 @@ use super::*;
 
 const MANAGED_LLAMA_BACKEND: &str = "managed llama.cpp";
 const BUILT_IN_BACKEND: &str = "built-in PaddlePaddle";
-const NATIVE_MODEL_DIR: &str = "PaddleOCR-VL-1.6-0.9B";
 const NATIVE_MODEL_WEIGHTS: &str = "model.safetensors";
-pub(super) const NATIVE_MODEL_REVISION: &str = "c5630abae1d940eafe0697512a0325494b02ab42";
+pub(super) const NATIVE_MODEL_REVISION: &str = "104b2c073daf3dd0fa96d2f1eca46c5002f0e6f5";
 
 pub(super) struct NativeModelFile {
     pub(super) name: &'static str,
@@ -24,14 +23,9 @@ pub(super) struct NativeModelFile {
 // PaddleX loads these directly, so the repository's Python files are excluded.
 pub(super) const NATIVE_MODEL_FILES: &[NativeModelFile] = &[
     NativeModelFile {
-        name: "LICENSE",
-        bytes: 11_376,
-        sha256: "b8c4d7deccd236af023af1c88c4d4e8f0fc2f41914e0fb23a3ec9678fb5a8456",
-    },
-    NativeModelFile {
         name: "added_tokens.json",
-        bytes: 25_381,
-        sha256: "f59f889088e0fe21c523e7cf121bb6dca3b0bb148cb7159fbb4572c74dfc5644",
+        bytes: 25_435,
+        sha256: "d6c4f5455c5a5f4fe27fc12fcb48e1823829ace3cf43c64fd9f08199e0c91a73",
     },
     NativeModelFile {
         name: "chat_template.jinja",
@@ -40,23 +34,23 @@ pub(super) const NATIVE_MODEL_FILES: &[NativeModelFile] = &[
     },
     NativeModelFile {
         name: "config.json",
-        bytes: 2_059,
-        sha256: "ce7f4565f8b1db78532ad5d1b9ebe55c2139d49bd4cb04778b580a08a598f171",
+        bytes: 2_155,
+        sha256: "7dc0128ff592e66934f0894d894fef61a960a9446995801ff98c895b77c0c7f3",
     },
     NativeModelFile {
         name: "generation_config.json",
         bytes: 133,
-        sha256: "a6701d78ab3b4d972307cdec3b69d4c13f46e0d5140514f50ab7d84259324b94",
+        sha256: "f688e88f7f102d267e2d4b774b521f019f92ad279ad4b9cfbf7d1fd9f6abd28c",
     },
     NativeModelFile {
         name: "inference.yml",
         bytes: 43,
-        sha256: "1587aece2d6442366efce34161d5f7d5f67f09ebfbf043168e5fade892c2780e",
+        sha256: "3e94fc4aa69fefdab01d6b7c42dc6e36826650de362354583c7d24f3d56477f8",
     },
     NativeModelFile {
         name: NATIVE_MODEL_WEIGHTS,
         bytes: 1_917_255_968,
-        sha256: "85a479d506a11e724e7285d395c551be69f41dbc16b6342d3cacfb189aed71db",
+        sha256: "f81de9c1db9fa5efcc0e7b330ae139303293706c071bbaeea2b0e8cd21c66b61",
     },
     NativeModelFile {
         name: "preprocessor_config.json",
@@ -70,8 +64,8 @@ pub(super) const NATIVE_MODEL_FILES: &[NativeModelFile] = &[
     },
     NativeModelFile {
         name: "special_tokens_map.json",
-        bytes: 1_151,
-        sha256: "d3a125c03103deb2acaf7730791bdbbf196f620e5a2213b664511ff9b4b25bab",
+        bytes: 1_152,
+        sha256: "215bf3a1b155fafe3497f8790bedf280af92d29c2f0286c2f87a5c78baff8f7c",
     },
     NativeModelFile {
         name: "tokenizer.json",
@@ -85,8 +79,8 @@ pub(super) const NATIVE_MODEL_FILES: &[NativeModelFile] = &[
     },
     NativeModelFile {
         name: "tokenizer_config.json",
-        bytes: 186_947,
-        sha256: "1f979337347cc0cb72a6282d8a23ed183539aa81a87a906f022aee2bab83c7c5",
+        bytes: 186_948,
+        sha256: "60a639c9e6933f4b4f14fa53a57bc15eb3d14ea6909637577582c27975d37c23",
     },
 ];
 
@@ -130,11 +124,11 @@ pub(super) fn new_install_recognition_backend() -> RecognitionBackend {
 }
 
 pub(super) fn native_model_dir(version_root: &Path) -> PathBuf {
-    version_root.join("models").join(NATIVE_MODEL_DIR)
+    version_root.join("models").join(CURRENT.native_model)
 }
 
-pub(super) fn native_model_committed(version_root: &Path) -> bool {
-    let model = native_model_dir(version_root);
+pub(super) fn native_model_committed(version_root: &Path, pins: ParserRelease) -> bool {
+    let model = version_root.join("models").join(pins.native_model);
     NATIVE_MODEL_FILES
         .iter()
         .all(|file| bounded_regular_file(&model.join(file.name), file.bytes))
@@ -142,7 +136,7 @@ pub(super) fn native_model_committed(version_root: &Path) -> bool {
 
 fn native_model_url(filename: &str) -> String {
     format!(
-        "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6/resolve/{NATIVE_MODEL_REVISION}/{filename}?download=true"
+        "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/resolve/{NATIVE_MODEL_REVISION}/{filename}?download=true"
     )
 }
 

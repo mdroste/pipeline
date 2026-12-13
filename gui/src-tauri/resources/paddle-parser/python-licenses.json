@@ -269,7 +269,7 @@
     },
     {
       "name": "paddleocr",
-      "version": "3.7.0",
+      "version": "3.8.0",
       "declaredLicense": "Apache License 2.0"
     },
     {
@@ -279,7 +279,7 @@
     },
     {
       "name": "paddlex",
-      "version": "3.7.2",
+      "version": "3.8.0",
       "declaredLicense": "Apache-2.0"
     },
     {
@@ -356,6 +356,11 @@
       "name": "python-dateutil",
       "version": "2.9.0.post0",
       "declaredLicense": "Dual License"
+    },
+    {
+      "name": "python-docx",
+      "version": "1.2.0",
+      "declaredLicense": "MIT"
     },
     {
       "name": "PyYAML",

@@ -42,6 +42,29 @@ describe("SettingsPage navigation", () => {
     openUrl.mockResolvedValue(undefined);
   });
 
+  it("finds Connections from search and protects an unsaved link on navigation", async () => {
+    const user = userEvent.setup();
+    mockLoad(makeSettings());
+    render(
+      <SettingsPage
+        onClose={() => {}}
+        theme="light"
+        onThemeChange={() => {}}
+      />,
+    );
+    await user.type(await screen.findByLabelText("Search settings"), "Trello");
+    await user.click(
+      screen.getByRole("button", { name: /Connections.*Manage/ }),
+    );
+    const input = await screen.findByLabelText("Source link");
+    expect(screen.getByLabelText("Remember on this computer")).toBeChecked();
+    await user.type(input, "example");
+    confirmDialog.mockResolvedValue(false);
+    await user.click(screen.getByRole("button", { name: "General" }));
+    expect(confirmDialog).toHaveBeenCalled();
+    expect(input).toBeVisible();
+  });
+
   it("keeps all model defaults in Models and execution controls in Reviews", async () => {
     mockLoad(makeSettings());
     render(
@@ -107,7 +130,7 @@ describe("SettingsPage navigation", () => {
     const navigation = screen.getByRole("navigation", {
       name: "Settings categories",
     });
-    expect(within(navigation).getAllByRole("button")).toHaveLength(8);
+    expect(within(navigation).getAllByRole("button")).toHaveLength(9);
     expect(
       within(navigation)
         .getAllByRole("button")
@@ -281,6 +304,7 @@ describe("SettingsPage navigation", () => {
     const sections: Section[] = [
       "general",
       "providers",
+      "connections",
       "conversations",
       "workflow",
       "storage",

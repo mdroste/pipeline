@@ -54,6 +54,7 @@ export function SettingsNavigation({
             "general",
             "about",
             "providers",
+            "connections",
             "conversations",
             "workflow",
             "storage",

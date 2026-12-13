@@ -956,6 +956,8 @@ pub fn canonicalize(schema: &serde_json::Value, text: &str) -> Result<String, St
     let mut value = serde_json::from_str::<serde_json::Value>(text.trim())
         .map_err(|error| format!("output is not one complete JSON value: {error}"))?;
     strip_optional_nulls(schema, &mut value);
+    crate::findings::strip_blank_evidence_strings(schema, &mut value);
+    crate::findings::paper::discard_invalid_index(schema, &mut value);
     validate(schema, &value)?;
     serde_json::to_string_pretty(&value)
         .map_err(|error| format!("failed to canonicalize structured output: {error}"))

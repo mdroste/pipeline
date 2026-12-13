@@ -46,16 +46,13 @@ pub(super) fn gpu_recognition_support_for(
         return Err("Graphics card recognition requires 64-bit Windows.".to_string());
     }
     if !parser_installed {
-        return Err("Install PaddleOCR-VL 1.6 Full Parser first.".to_string());
+        return Err("Install PaddleOCR-VL 1.8 Full Parser first.".to_string());
     }
     Ok(())
 }
 
 pub(super) fn gpu_recognition_support() -> Result<(), String> {
-    gpu_recognition_support_for(
-        gpu_recognition_listed(),
-        paddle_full_parser_status().is_ok(),
-    )
+    gpu_recognition_support_for(gpu_recognition_listed(), current_parser_installed())
 }
 
 /// The Vulkan devices `llama-server --list-devices` printed. An empty list
@@ -90,12 +87,12 @@ pub(super) fn probe_devices(server: &Path) -> Result<Vec<String>, String> {
     Ok(vulkan_devices(&String::from_utf8_lossy(&output.stdout)))
 }
 
-fn gpu_manifest_matches(manifest: &serde_json::Value) -> bool {
+fn gpu_manifest_matches(manifest: &serde_json::Value, pins: ParserRelease) -> bool {
     let text = |key: &str| manifest.get(key).and_then(serde_json::Value::as_str);
     text("engine") == Some(GPU_MANIFEST_ENGINE)
-        && text("model_revision") == Some(PADDLE_MODEL_REVISION)
-        && text("model_sha256") == Some(PADDLE_MODEL_SHA256)
-        && text("mmproj_sha256") == Some(PADDLE_MMPROJ_SHA256)
+        && text("model_revision") == Some(pins.revision)
+        && text("model_sha256") == Some(pins.model_hash)
+        && text("mmproj_sha256") == Some(pins.projector_hash)
         && manifest
             .get("integrity_schema")
             .and_then(serde_json::Value::as_u64)
@@ -105,42 +102,53 @@ fn gpu_manifest_matches(manifest: &serde_json::Value) -> bool {
 /// Cheap commit-marker check. Only a directory the installer finished has a
 /// readable manifest.
 pub(super) fn gpu_install_committed(root: &Path) -> bool {
+    gpu_release_committed(root, CURRENT)
+}
+
+pub(super) fn gpu_release_committed(root: &Path, pins: ParserRelease) -> bool {
     let manifest = root.join("install.json");
     bounded_regular_file(&manifest, 2 * 1024 * 1024)
         && bounded_regular_file(
-            &root.join("models").join(PADDLE_MODEL_FILE),
+            &root.join("models").join(pins.model_file),
             MAX_PADDLE_MODEL_BYTES,
         )
         && bounded_regular_file(
-            &root.join("models").join(PADDLE_MMPROJ_FILE),
+            &root.join("models").join(pins.projector_file),
             MAX_PADDLE_MODEL_BYTES,
         )
         && std::fs::read(&manifest)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-            .is_some_and(|manifest| gpu_manifest_matches(&manifest))
+            .is_some_and(|manifest| gpu_manifest_matches(&manifest, pins))
 }
 
 pub(super) fn gpu_paths_at(root: &Path, server: &Path) -> Option<PaddleEnginePaths> {
-    gpu_paths_pinned_at(root, server, PADDLE_MODEL_SHA256, PADDLE_MMPROJ_SHA256)
+    gpu_paths_pinned_at(
+        root,
+        server,
+        CURRENT,
+        CURRENT.model_hash,
+        CURRENT.projector_hash,
+    )
 }
 
 fn gpu_paths_pinned_at(
     root: &Path,
     server: &Path,
+    pins: ParserRelease,
     model_sha256: &str,
     mmproj_sha256: &str,
 ) -> Option<PaddleEnginePaths> {
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("install.json")).ok()?).ok()?;
-    if !gpu_manifest_matches(&manifest) {
+    if !gpu_manifest_matches(&manifest, pins) {
         return None;
     }
     let models_integrity = manifest
         .get("integrity_sha256")
         .and_then(serde_json::Value::as_str)?;
-    let model_relative = format!("models/{PADDLE_MODEL_FILE}");
-    let mmproj_relative = format!("models/{PADDLE_MMPROJ_FILE}");
+    let model_relative = format!("models/{}", pins.model_file);
+    let mmproj_relative = format!("models/{}", pins.projector_file);
     verify_install_integrity(
         root,
         models_integrity,
@@ -160,8 +168,8 @@ fn gpu_paths_pinned_at(
     );
     Some(PaddleEnginePaths {
         server: server.to_path_buf(),
-        model: root.join("models").join(PADDLE_MODEL_FILE),
-        mmproj: root.join("models").join(PADDLE_MMPROJ_FILE),
+        model: root.join("models").join(pins.model_file),
+        mmproj: root.join("models").join(pins.projector_file),
         integrity_sha256,
         gpu: true,
     })
@@ -179,7 +187,7 @@ fn gpu_models_outdated_at(root: &Path) -> bool {
             .is_some_and(|manifest| {
                 manifest.get("engine").and_then(serde_json::Value::as_str)
                     == Some(GPU_MANIFEST_ENGINE)
-                    && !gpu_manifest_matches(&manifest)
+                    && !gpu_manifest_matches(&manifest, CURRENT)
             })
 }
 
@@ -218,7 +226,9 @@ pub(super) fn resolve_gpu_recognition_at(
         })
 }
 
-pub(super) fn resolve_gpu_recognition() -> Result<Option<PaddleEnginePaths>, String> {
+pub(super) fn resolve_gpu_recognition(
+    pins: ParserRelease,
+) -> Result<Option<PaddleEnginePaths>, String> {
     if !gpu_recognition_listed() {
         return Ok(None);
     }
@@ -232,8 +242,16 @@ pub(super) fn resolve_gpu_recognition() -> Result<Option<PaddleEnginePaths>, Str
         Err(_) if gpu_runtime_outdated() => return Ok(None),
         Err(error) => return Err(error),
     };
-    let paths =
-        resolve_gpu_recognition_at(&root, server.as_ref().map(|server| server.path.as_path()))?;
+    let binary = server.as_ref().map(|server| server.path.as_path());
+    let paths = if pins.release == LEGACY.release {
+        let Some(binary) = binary else {
+            return Ok(None);
+        };
+        Some(gpu_paths_pinned_at(&root, binary, pins, pins.model_hash, pins.projector_hash)
+            .ok_or("Legacy graphics card recognition failed verification. Update the parser or turn off Use graphics card in Settings → PDF extraction.")?)
+    } else {
+        resolve_gpu_recognition_at(&root, binary)?
+    };
     Ok(paths
         .zip(server)
         .map(|(paths, server)| bind_gpu_runtime(paths, &server)))
@@ -241,7 +259,8 @@ pub(super) fn resolve_gpu_recognition() -> Result<Option<PaddleEnginePaths>, Str
 
 pub(super) fn gpu_recognition_status() -> Option<PathBuf> {
     let root = gpu_recognition_root().ok()?;
-    (gpu_install_committed(&root) && gpu_runtime_committed()).then_some(root)
+    let pins = active_release(&paddle_parser_root().ok()?);
+    (gpu_release_committed(&root, pins) && gpu_runtime_committed()).then_some(root)
 }
 
 /// Whether the installed component passes full verification. Repair is
@@ -442,7 +461,7 @@ async fn download_gpu_stage(
             .map_err(|error| format!("Graphics card check failed: {error}"))??;
     let manifest = serde_json::json!({
         "engine": GPU_MANIFEST_ENGINE,
-        "model_version": "1.6",
+        "model_version": "1.8",
         "quantization": "Q8",
         "model_revision": PADDLE_MODEL_REVISION,
         "model_sha256": PADDLE_MODEL_SHA256,
@@ -567,7 +586,7 @@ mod tests {
             .contains("64-bit Windows"));
         assert!(gpu_recognition_support_for(true, false)
             .unwrap_err()
-            .contains("Install PaddleOCR-VL 1.6 Full Parser first"));
+            .contains("Install PaddleOCR-VL 1.8 Full Parser first"));
     }
 
     #[test]
@@ -600,9 +619,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let models_integrity = committed_component(root.path());
         let server = root.path().join("llama-server.exe");
-        let resolved =
-            gpu_paths_pinned_at(root.path(), &server, &sha256("model"), &sha256("projector"))
-                .unwrap();
+        let resolved = gpu_paths_pinned_at(
+            root.path(),
+            &server,
+            CURRENT,
+            &sha256("model"),
+            &sha256("projector"),
+        )
+        .unwrap();
         assert!(resolved.gpu);
         assert_eq!(resolved.server, server);
         assert_ne!(resolved.integrity_sha256, models_integrity);
@@ -615,10 +639,14 @@ mod tests {
         committed_component(root.path());
         std::fs::write(root.path().join("models").join(PADDLE_MODEL_FILE), "other").unwrap();
         let server = root.path().join("llama-server.exe");
-        assert!(
-            gpu_paths_pinned_at(root.path(), &server, &sha256("model"), &sha256("projector"))
-                .is_none()
-        );
+        assert!(gpu_paths_pinned_at(
+            root.path(),
+            &server,
+            CURRENT,
+            &sha256("model"),
+            &sha256("projector")
+        )
+        .is_none());
         let error = resolve_gpu_recognition_at(root.path(), Some(&server)).unwrap_err();
         assert!(error.contains("turn off Use graphics card"));
     }

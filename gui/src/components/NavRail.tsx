@@ -265,8 +265,16 @@ export default function NavRail({
     ) : (
       <p className="nav-empty">Your projects will appear here.</p>
     );
-  const projectChildren =
-    transientProjectNavigation ?? (workspace ? slot : recentProjectChildren);
+  const projectChildren = (
+    <>
+      <NavChild
+        label="All projects"
+        current={activePage === "project-index"}
+        onClick={pick(() => onNavigate("project-index"))}
+      />
+      {transientProjectNavigation ?? (workspace ? slot : recentProjectChildren)}
+    </>
+  );
   const reviewChildren = (
     <>
       <NavChild
@@ -338,8 +346,6 @@ export default function NavRail({
     {
       label: string;
       icon: "assistant" | "project" | "review" | "tasks";
-      onOpenPage?: () => void;
-      current: boolean;
       suffix?: ReactNode;
       children: ReactNode;
     }
@@ -347,24 +353,18 @@ export default function NavRail({
     projects: {
       label: "Projects",
       icon: "project",
-      onOpenPage: () => onNavigate("project-index"),
-      current: activePage === "project-index",
       suffix: projectStatus,
       children: projectChildren,
     },
     reviews: {
       label: workspace?.projectId ? "All reviews" : "Reviews",
-      onOpenPage: () => onNavigate("history"),
       icon: "review",
-      current: false,
       suffix: reviewStatus,
       children: reviewChildren,
     },
     automations: {
       label: "Automations",
-      onOpenPage: () => openAutomationView("active"),
       icon: "tasks",
-      current: false,
       suffix: automationStatus,
       children: automationChildren,
     },
@@ -375,11 +375,9 @@ export default function NavRail({
       <NavGroup
         icon={entry.icon}
         label={entry.label}
-        current={entry.current}
         active={section === id}
         open={isOpen(id)}
         onToggle={() => toggle(id)}
-        onOpenPage={entry.onOpenPage}
         suffix={entry.suffix}
       >
         {entry.children}
@@ -504,6 +502,12 @@ export default function NavRail({
             current={activePage === "home"}
             onClick={() => onNavigate("home")}
           />
+          <NavIcon
+            icon="grid"
+            label="Dashboard"
+            current={activePage === "dashboard"}
+            onClick={() => onNavigate("dashboard")}
+          />
           {groupIcon("projects")}
           {workspace?.projectId && <ProjectShortcuts workspace={workspace} />}
           {groupIcon("reviews")}
@@ -530,9 +534,6 @@ export default function NavRail({
             label={flyoutEntry.label}
             anchorRef={flyoutAnchors[flyout]}
             onClose={() => setFlyout(null)}
-            onOpenPage={
-              flyoutEntry.onOpenPage ? pick(flyoutEntry.onOpenPage) : undefined
-            }
           >
             {flyoutEntry.children}
           </NavFlyout>
@@ -575,6 +576,12 @@ export default function NavRail({
           data-review-tour="sidebar-home"
           current={activePage === "home"}
           onClick={() => onNavigate("home")}
+        />
+        <NavRow
+          icon="grid"
+          label="Dashboard"
+          current={activePage === "dashboard"}
+          onClick={() => onNavigate("dashboard")}
         />
         {group("projects")}
         {group("reviews")}

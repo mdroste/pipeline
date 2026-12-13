@@ -22,7 +22,9 @@ pub(super) async fn cmd_engines(args: EnginesArgs) -> i32 {
                 }
                 eprintln!(
                     "{} {} (about {} MB download, {} MB installed)",
-                    if status.installed {
+                    if status.update_version.is_some() {
+                        "Updating"
+                    } else if status.installed {
                         "Repairing"
                     } else {
                         "Installing"

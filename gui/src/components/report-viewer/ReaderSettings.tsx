@@ -9,6 +9,8 @@ export interface ReaderSettings {
   /** The text size in percent: the override, else the app's report size. */
   fontScale: number;
   setFontScale: (next: number | null) => void;
+  serifReading?: boolean;
+  setSerifReading: (next: boolean) => void;
   wideReading: boolean;
   setWideReading: (next: boolean) => void;
   relaxedLeading: boolean;
@@ -25,8 +27,12 @@ export interface ReaderSettings {
  */
 export const ReaderSettingsContext = createContext<ReaderSettings | null>(null);
 
-export function useReaderSettingsState(): ReaderSettings {
-  const { reportScale } = useAppPreferences();
+export function useReaderSettingsState(review = false): ReaderSettings {
+  const { reportScale, typeface } = useAppPreferences();
+  const [serifOverride, setSerifReading] = useState<boolean>();
+  const serifReading = review
+    ? (serifOverride ?? (typeface === "inter" || typeface === "source"))
+    : undefined;
   const [fontOverride, setFontScale] = useState<number | null>(null);
   const [wideReading, setWideReading] = useState(false);
   const [relaxedLeading, setRelaxedLeading] = useState(true);
@@ -36,6 +42,8 @@ export function useReaderSettingsState(): ReaderSettings {
     () => ({
       fontScale,
       setFontScale,
+      serifReading,
+      setSerifReading,
       wideReading,
       setWideReading,
       relaxedLeading,
@@ -43,7 +51,7 @@ export function useReaderSettingsState(): ReaderSettings {
       findRequest,
       requestFind: () => setFindRequest((count) => count + 1),
     }),
-    [fontScale, wideReading, relaxedLeading, findRequest],
+    [fontScale, serifReading, wideReading, relaxedLeading, findRequest],
   );
 }
 
@@ -81,6 +89,15 @@ export function ReaderSettingsControls({
       >
         A+
       </button>
+      {settings.serifReading !== undefined && (
+        <button
+          aria-pressed={settings.serifReading}
+          onClick={() => settings.setSerifReading(!settings.serifReading)}
+          className="rounded px-2 py-1 text-ink-muted hover:bg-sunken aria-pressed:bg-sunken"
+        >
+          Serif text
+        </button>
+      )}
       <button
         aria-pressed={wideReading}
         onClick={() => settings.setWideReading(!wideReading)}

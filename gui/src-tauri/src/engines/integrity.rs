@@ -1,5 +1,35 @@
 use super::*;
 
+/// Use the hardware-accelerated SHA-256 implementation already used by TLS.
+/// Unoptimized software SHA-256 can take over a minute on the model weights.
+#[derive(Clone)]
+pub(super) struct ArtifactHash(ring::digest::Context);
+
+impl ArtifactHash {
+    pub(super) fn new() -> Self {
+        Self(ring::digest::Context::new(&ring::digest::SHA256))
+    }
+
+    fn digest(bytes: &[u8]) -> String {
+        let mut hash = Self::new();
+        hash.update(bytes);
+        hash.finish()
+    }
+
+    pub(super) fn update(&mut self, bytes: impl AsRef<[u8]>) {
+        self.0.update(bytes.as_ref());
+    }
+
+    pub(super) fn finish(self) -> String {
+        use std::fmt::Write as _;
+        let mut hex = String::with_capacity(64);
+        for byte in self.0.finish().as_ref() {
+            write!(hex, "{byte:02x}").expect("writing to a String");
+        }
+        hex
+    }
+}
+
 pub(super) const INSTALL_INTEGRITY_SCHEMA: u32 = 1;
 pub(super) const MAX_INTEGRITY_ENTRIES: usize = 200_000;
 pub(super) const MAX_INTEGRITY_MANIFEST_BYTES: u64 = 32 * 1024 * 1024;
@@ -151,7 +181,7 @@ pub(super) fn collect_integrity_entries(
                 path: relative,
                 kind: IntegrityEntryKind::Symlink,
                 size: bytes.len() as u64,
-                sha256: format!("{:x}", Sha256::digest(bytes)),
+                sha256: ArtifactHash::digest(&bytes),
                 permissions,
             });
         } else if metadata.is_file() {
@@ -249,7 +279,7 @@ pub(super) fn write_install_integrity(root: &Path, scopes: &[&str]) -> Result<St
     }
     std::fs::write(root.join("integrity.json"), &bytes)
         .map_err(|error| format!("Failed to write runtime integrity manifest: {error}"))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(ArtifactHash::digest(&bytes))
 }
 
 pub(super) fn metadata_time_nanos(value: std::io::Result<std::time::SystemTime>) -> u128 {
@@ -264,7 +294,7 @@ pub(super) fn integrity_metadata_digest(
     root: &Path,
     entries: &[IntegrityEntry],
 ) -> Result<String, String> {
-    let mut digest = Sha256::new();
+    let mut digest = ArtifactHash::new();
     for entry in entries {
         let path = root.join(&entry.path);
         if path_has_symlink_component(root, path.parent().unwrap_or(root)) {
@@ -309,7 +339,7 @@ pub(super) fn integrity_metadata_digest(
             digest.update(info.nFileIndexLow.to_le_bytes());
         }
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(digest.finish())
 }
 
 #[cfg(test)]
@@ -339,7 +369,7 @@ pub(super) fn verify_install_integrity(
     let bytes = std::fs::read(&manifest_path)
         .map_err(|error| format!("Failed to read runtime integrity manifest: {error}"))?;
     if bytes.len() as u64 > MAX_INTEGRITY_MANIFEST_BYTES
-        || format!("{:x}", Sha256::digest(&bytes)) != expected_manifest_sha256
+        || ArtifactHash::digest(&bytes) != expected_manifest_sha256
     {
         return Err("Runtime integrity manifest does not match install.json".to_string());
     }
@@ -417,7 +447,7 @@ pub(super) fn verify_install_integrity(
                 sha256_regular_file(&path, MAX_INTEGRITY_FILE_BYTES)?
             }
             IntegrityEntryKind::Symlink if metadata.file_type().is_symlink() => {
-                format!("{:x}", Sha256::digest(symlink_target_bytes(&path)?))
+                ArtifactHash::digest(&symlink_target_bytes(&path)?)
             }
             _ => {
                 return Err(format!(

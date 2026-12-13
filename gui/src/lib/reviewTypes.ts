@@ -144,7 +144,22 @@ export interface Finding {
   evidence?: FindingEvidence[];
 }
 
+export interface ReviewerComment {
+  comment_id: string;
+  reviewer: string;
+  title: string;
+  disposition: "included" | "excluded" | "deferred" | "overflow";
+  reason: string;
+  finding_ids: string[];
+}
+
+export interface PaperReviewIndex {
+  topics: { finding_id: string; topic: string; short_title: string }[];
+  comments: ReviewerComment[] | null;
+}
+
 export interface FindingSet {
+  paper_review?: PaperReviewIndex;
   schema_version: number;
   source_step_id: string;
   source_step_label: string;

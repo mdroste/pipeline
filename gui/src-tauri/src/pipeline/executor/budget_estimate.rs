@@ -195,6 +195,8 @@ pub fn estimate_usage(
             step.for_each
                 .as_ref()
                 .map_or(1, |fan_out| u64::from(fan_out.max.max(1)))
+        } else if super::super::validation::batches_enabled(step) {
+            super::super::validation::MAX_BATCHES as u64
         } else {
             1
         };
@@ -368,6 +370,16 @@ pub async fn preview_estimate(
     };
     let mut resolved = Vec::new();
     for (provider, selection) in selections {
+        // Subscription and local estimates count calls only. Resolving a
+        // model for them can start a catalog refresh with no effect on cost.
+        let unpriced = provider_pricing(&provider, settings, String::new());
+        if !unpriced.api
+            || crate::connections::ConnectionId::for_review(&provider, settings).ok()
+                == Some(crate::connections::ConnectionId::ClaudeCodeApi)
+        {
+            resolved.push((provider, selection, unpriced));
+            continue;
+        }
         let model = tokio::time::timeout(
             std::time::Duration::from_secs(3),
             crate::model_catalog::resolve(&provider, settings, selection.as_ref()),

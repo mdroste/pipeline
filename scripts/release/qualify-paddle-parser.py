@@ -109,10 +109,10 @@ def extract_tar(archive_path: Path, destination: Path, mode: str) -> None:
 
 def provision_layout_model(model_lock: dict[str, object], workspace: Path) -> Path:
     """Fetch in the app's order: Hugging Face files, then Paddle's archive."""
-    model_archive = workspace / "PP-DocLayoutV3_infer.tar"
+    model_archive = workspace / "PP-DocLayoutV4_infer.tar"
     models = workspace / "models"
     models.mkdir()
-    model = models / "PP-DocLayoutV3_infer"
+    model = models / "PP-DocLayoutV4_infer"
     pinned = model_lock.get("qualificationFallback")
     if isinstance(pinned, dict):
         base_url = str(pinned["baseUrl"]).rstrip("/")
@@ -163,7 +163,7 @@ class RecognitionHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler contract
         if self.path.rstrip("/").endswith("/models"):
             self.respond(
-                {"object": "list", "data": [{"id": "paddleocr-vl-1.6", "object": "model"}]}
+                {"object": "list", "data": [{"id": "paddleocr-vl-1.8", "object": "model"}]}
             )
         else:
             self.send_error(404)
@@ -180,7 +180,7 @@ class RecognitionHandler(http.server.BaseHTTPRequestHandler):
                 "id": "qualification",
                 "object": "chat.completion",
                 "created": int(time.time()),
-                "model": "paddleocr-vl-1.6",
+                "model": "paddleocr-vl-1.8",
                 "choices": [
                     {
                         "index": 0,
@@ -368,7 +368,7 @@ def qualify(workspace: Path) -> None:
                 "--server-url",
                 f"http://127.0.0.1:{server.server_port}/v1",
                 "--server-model",
-                "paddleocr-vl-1.6",
+                "paddleocr-vl-1.8",
                 "--api-key",
                 "qualification-only",
                 "--baseline-chars",

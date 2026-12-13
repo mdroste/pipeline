@@ -85,6 +85,27 @@ pub fn steps() -> Vec<StepConfig> {
     steps
 }
 
+/// Only Paper Review uses a ranked report and accounts for every reviewer
+/// comment. Slide Review and older saved designs keep the category contract.
+pub fn paper_steps() -> Vec<StepConfig> {
+    let mut steps = steps();
+    for step in &mut steps {
+        let validation = match step.id.as_str() {
+            "auto_synthesis" => false,
+            "auto_validate" => true,
+            _ => continue,
+        };
+        step.prompt = if validation {
+            include_str!("../../prompts/auto_review/paper_validate.md")
+        } else {
+            include_str!("../../prompts/auto_review/paper_synthesis.md")
+        }
+        .to_owned();
+        step.output_schema = Some(crate::findings::paper::schema(validation));
+    }
+    steps
+}
+
 /// Quick keeps the Full workflow's consistency, exposition, consolidation,
 /// and validation passes while omitting the contribution/literature pass.
 pub fn quick_steps() -> Vec<StepConfig> {

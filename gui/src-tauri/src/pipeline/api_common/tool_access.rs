@@ -5,10 +5,26 @@
 #[derive(Debug, Clone, Default)]
 pub struct ToolAccess {
     read_roots: Vec<std::path::PathBuf>,
+    pub(super) read_limit: Option<usize>,
     pub(super) write_root: Option<std::path::PathBuf>,
 }
 
 impl ToolAccess {
+    pub(crate) fn with_reader(
+        mut self,
+        settings: &crate::settings::Settings,
+        schema: Option<&serde_json::Value>,
+    ) -> Self {
+        let limit = if super::is_validation(schema) {
+            settings.review_validation_max_reads
+        } else {
+            settings.review_max_reads
+        };
+        self.read_limit =
+            Some(limit.clamp(1, crate::settings::Settings::MAX_DOCUMENT_READS) as usize);
+        self
+    }
+
     pub fn new(read_roots: &[&str], write_root: Option<&str>) -> Self {
         let write_root = write_root
             .filter(|root| !root.trim().is_empty())
@@ -23,6 +39,7 @@ impl ToolAccess {
         }
         Self {
             read_roots: readable,
+            read_limit: None,
             write_root,
         }
     }

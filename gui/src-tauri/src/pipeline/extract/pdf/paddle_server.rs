@@ -11,7 +11,7 @@ use std::process::Command as StdCommand;
 /// lines meant for the console.
 pub(in crate::pipeline::extract) const PADDLE_PROGRESS_PREFIX: &str = "pipeline-progress: ";
 
-pub(in crate::pipeline::extract) const PADDLE_MODEL_ALIAS: &str = "paddleocr-vl-1.6";
+pub(in crate::pipeline::extract) const PADDLE_MODEL_ALIAS: &str = "paddleocr-vl";
 pub(in crate::pipeline::extract) const MAX_PADDLE_MODEL_LIST_BYTES: usize = 1024 * 1024;
 pub(in crate::pipeline::extract) const PADDLE_READINESS_POLL_INTERVAL: std::time::Duration =
     std::time::Duration::from_millis(250);

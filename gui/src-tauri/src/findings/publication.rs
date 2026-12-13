@@ -102,6 +102,14 @@ pub(crate) fn check_publication(
     if products.findings.is_none() {
         missing(&config.outputs.findings_step, "findings");
     }
+    if products
+        .findings
+        .as_ref()
+        .and_then(|set| set.paper_review.as_ref())
+        .is_some_and(|paper| paper.comments.is_none())
+    {
+        missing(&config.outputs.findings_step, "reviewer comment decisions");
+    }
     for spec in &config.outputs.named {
         // Conditional named products have historically been optional when
         // their producer is skipped. A producer that ran must publish valid data.

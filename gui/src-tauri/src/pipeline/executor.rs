@@ -23,6 +23,7 @@ mod schedule;
 mod sequential;
 mod step_call;
 mod units;
+mod validation;
 
 pub(crate) use analyzer_step::fan_out_limit;
 pub(crate) use artifact_context::SelectedOutputs;

@@ -12,9 +12,11 @@ pub(in crate::pipeline) async fn server(
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
         let mut requests = Vec::new();
-        for (status, body) in responses {
+        let mut responses = responses.into_iter().peekable();
+        while responses.peek().is_some() {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut bytes = Vec::new();
+            let mut discovery = false;
             loop {
                 let mut buffer = [0u8; 4096];
                 let count = socket.read(&mut buffer).await.unwrap();
@@ -23,6 +25,10 @@ pub(in crate::pipeline) async fn server(
                 assert!(bytes.len() < 2 * 1024 * 1024);
                 let text = String::from_utf8_lossy(&bytes);
                 if let Some((headers, body)) = text.split_once("\r\n\r\n") {
+                    if headers.starts_with("GET /v1/models ") {
+                        discovery = true;
+                        break;
+                    }
                     let length = headers
                         .lines()
                         .find_map(|line| {
@@ -37,6 +43,11 @@ pub(in crate::pipeline) async fn server(
                     }
                 }
             }
+            let (status, body) = if discovery {
+                (200, json!({"data":[{"id":"fixture"}]}))
+            } else {
+                responses.next().unwrap()
+            };
             let body = body.to_string();
             socket.write_all(format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         }

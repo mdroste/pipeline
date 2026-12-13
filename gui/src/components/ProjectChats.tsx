@@ -1,3 +1,4 @@
+import AddToDashboard from "./dashboard/AddToDashboard";
 import SegmentedControl from "../ui/SegmentedControl";
 import { useState } from "react";
 import type { IndexedConversation } from "../hooks/useConversationIndex";
@@ -92,6 +93,14 @@ export default function ProjectChats({
     <section className="project-index-chats" aria-label="Conversations">
       <div className="project-index-section-heading">
         <h2>Conversations</h2>
+        <AddToDashboard
+          item={{
+            kind: "chats",
+            scope: filter === "unfiled" ? "unfiled" : "all",
+            archived: filter === "archived",
+            query: search.trim(),
+          }}
+        />
       </div>
       <SegmentedControl
         label="Show conversations"

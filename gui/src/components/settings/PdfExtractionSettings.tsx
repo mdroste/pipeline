@@ -36,7 +36,7 @@ export function ExtractionSection({
   const manualMethods = [
     {
       value: "paddleocr-vl-full",
-      label: "Local parser: PaddleOCR-VL 1.6 Full Parser",
+      label: "Local parser: PaddleOCR-VL Full Parser",
       quality: "Best quality",
       qualityClass:
         "bg-gray-800 text-white dark:bg-neutral-300 dark:text-neutral-900",

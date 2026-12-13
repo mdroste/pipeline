@@ -144,7 +144,7 @@ pub(super) async fn install_paddle_engine(
 
     let manifest = serde_json::json!({
         "engine": "paddleocr-vl",
-        "model_version": "1.6",
+        "model_version": "1.8",
         "quantization": "Q8",
         "model_revision": PADDLE_MODEL_REVISION,
         "llama_cpp_version": LLAMA_CPP_VERSION,
@@ -172,7 +172,7 @@ pub(super) async fn install_paddle_engine(
     // Swap only after every checksum and executable check succeeds. If a prior
     // install exists, retain it as a same-filesystem backup until the rename.
     let target = paddle_root()?;
-    let backup = native_dir.join(".paddleocr-vl-backup");
+    let backup = native_dir.join(format!(".{}-backup", CURRENT.recognition_root));
     if backup.exists() {
         std::fs::remove_dir_all(&backup)
             .map_err(|error| format!("Failed to clean an old engine backup: {error}"))?;
@@ -481,7 +481,7 @@ Path(sys.argv[1]).write_text("\n".join(items) + "\n", encoding="utf-8")"#;
             "sidecar_sha256": format!("{:x}", Sha256::digest(PADDLE_PARSER_SCRIPT.as_bytes())),
             "sidecar_contract": 2,
             "packages_sha256": inventory_sha256,
-            "layout_model": "PP-DocLayoutV3",
+            "layout_model": "PP-DocLayoutV4",
             "layout_model_artifact_sha256": PADDLE_LAYOUT_MODEL_SHA256,
             "layout_ready": true,
             "offline_model_runtime": true,

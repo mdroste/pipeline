@@ -1,6 +1,4 @@
 {
   "description": "Current accepted source/test size debt; values are [physical lines, UTF-8 bytes]. Do not refresh merely to hide growth.",
-  "files": {
-    "gui/src-tauri/src/paddle_parser_sidecar.py": [1229, 47486]
-  }
+  "files": {}
 }

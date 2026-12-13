@@ -52,7 +52,7 @@ function renderRail(overrides: Partial<ComponentProps<typeof NavRail>> = {}) {
 }
 
 const expand = (user: ReturnType<typeof userEvent.setup>, section: string) =>
-  user.click(screen.getByRole("button", { name: `Expand ${section}` }));
+  user.click(screen.getByRole("button", { name: section, expanded: false }));
 
 describe("NavRail", () => {
   beforeEach(() => localStorage.clear());
@@ -109,7 +109,38 @@ describe("NavRail", () => {
     vi.unstubAllGlobals();
   });
 
-  it("starts with the destinations and opens what each one holds", async () => {
+  it.each(["Projects", "Reviews", "Automations"])(
+    "toggles %s without leaving the current page",
+    async (name) => {
+      const user = userEvent.setup();
+      const props = renderRail({ onOpenAutomationView: vi.fn() });
+      const toggle = screen.getByRole("button", { name, expanded: false });
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("group", { name })).toBeVisible();
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("group", { name })).toBeNull();
+      expect(props.onNavigate).not.toHaveBeenCalled();
+      expect(props.onOpenAutomationView).not.toHaveBeenCalled();
+      expect(props.onNewRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
+    "opens Dashboard directly with collapsed=%s",
+    async (collapsed) => {
+      const props = renderRail({ collapsed, activePage: "dashboard" });
+      const dashboard = screen.getByRole("button", { name: "Dashboard" });
+      expect(dashboard).toHaveAttribute("aria-current", "page");
+      await userEvent.click(dashboard);
+      expect(props.onNavigate).toHaveBeenCalledWith("dashboard");
+    },
+  );
+
+  it("opens the project index and review pages from their sections", async () => {
     const user = userEvent.setup();
     const props = renderRail();
 
@@ -121,19 +152,14 @@ describe("NavRail", () => {
     expect(screen.getByRole("button", { name: "System ready" })).toBeVisible();
 
     expect(screen.queryByRole("button", { name: "Conversations" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Projects" }));
+    await expand(user, "Projects");
+    await user.click(screen.getByRole("button", { name: "All projects" }));
     expect(props.onNavigate).toHaveBeenCalledWith("project-index");
-    const reviewsToggle = screen.getByRole("button", {
-      name: "Expand Reviews",
-      expanded: false,
-    });
-    await user.click(reviewsToggle);
-    expect(reviewsToggle).toHaveAttribute("aria-expanded", "true");
-    expect(props.onNavigate).toHaveBeenCalledOnce();
 
-    await user.click(screen.getByRole("button", { name: "Reviews" }));
-    expect(props.onNavigate).toHaveBeenLastCalledWith("history");
+    await expand(user, "Reviews");
     const reviews = within(screen.getByRole("group", { name: "Reviews" }));
+    await user.click(reviews.getByRole("button", { name: "History" }));
+    expect(props.onNavigate).toHaveBeenLastCalledWith("history");
     await user.click(reviews.getByRole("button", { name: "Designer" }));
     expect(props.onNavigate).toHaveBeenCalledWith("pipeline");
     await user.click(reviews.getByRole("button", { name: "New review" }));
@@ -148,18 +174,9 @@ describe("NavRail", () => {
     const user = userEvent.setup();
     const onNewAutomation = vi.fn();
     const onOpenAutomationView = vi.fn();
-    const props = renderRail({ onNewAutomation, onOpenAutomationView });
+    renderRail({ onNewAutomation, onOpenAutomationView });
 
-    const toggle = screen.getByRole("button", {
-      name: "Expand Automations",
-      expanded: false,
-    });
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(props.onNavigate).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Automations" }));
-    expect(onOpenAutomationView).toHaveBeenCalledWith("active");
+    await expand(user, "Automations");
     const automations = within(
       screen.getByRole("group", { name: "Automations" }),
     );
@@ -214,7 +231,10 @@ describe("NavRail", () => {
     rerender(<NavRail {...railProps({ activePage: "home" })} />);
     expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
 
-    const reviews = screen.getByRole("button", { name: "Expand Reviews" });
+    const reviews = screen.getByRole("button", {
+      name: "Reviews",
+      expanded: false,
+    });
     await user.click(reviews);
     rerender(<NavRail {...railProps({ activePage: "tasks" })} />);
     expect(screen.getByRole("button", { name: "Designer" })).toBeVisible();
@@ -277,10 +297,12 @@ describe("NavRail", () => {
 
   it("shows project activity and attention on the Projects row", () => {
     renderRail({ activePage: "project-index", workspaceActive: true });
-    expect(screen.getByRole("button", { name: /^Projects/ })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    const projects = screen.getByRole("button", { name: /^Projects/ });
+    expect(projects).toHaveAttribute("data-active", "true");
+    expect(projects).not.toHaveAttribute("aria-current");
+    expect(
+      screen.getByRole("button", { name: "All projects" }),
+    ).toHaveAttribute("aria-current", "page");
     expect(screen.getByLabelText("running")).toBeVisible();
 
     renderRail({ workspaceAttention: true });
@@ -449,7 +471,7 @@ describe("NavRail", () => {
 
     await user.click(screen.getByRole("button", { name: "Reviews" }));
     const flyout = within(screen.getByRole("dialog", { name: "Reviews" }));
-    expect(flyout.getByRole("button", { name: "Open" })).toBeVisible();
+    expect(flyout.queryByRole("button", { name: "Open" })).toBeNull();
     expect(props.onNavigate).toHaveBeenCalledOnce();
     await user.click(flyout.getByRole("button", { name: "History" }));
     expect(props.onNavigate).toHaveBeenCalledWith("history");
@@ -470,6 +492,12 @@ describe("NavRail", () => {
     await user.click(automations.getByRole("button", { name: "Scheduled" }));
     expect(props.onNavigate).toHaveBeenLastCalledWith("tasks");
     expect(screen.queryByRole("dialog", { name: "Automations" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Projects" }));
+    const projects = within(screen.getByRole("dialog", { name: "Projects" }));
+    await user.click(projects.getByRole("button", { name: "All projects" }));
+    expect(props.onNavigate).toHaveBeenLastCalledWith("project-index");
+    expect(screen.queryByRole("dialog", { name: "Projects" })).toBeNull();
 
     expect(
       screen.queryByRole("separator", { name: "Resize primary navigation" }),
@@ -546,6 +574,9 @@ describe("Workspace navigation in the sidebar", () => {
     renderWorkspace("monetary");
 
     const projects = within(screen.getByRole("group", { name: "Projects" }));
+    expect(
+      projects.getByRole("button", { name: "All projects" }),
+    ).toBeVisible();
     expect(
       await projects.findByRole("button", { name: "Project tree" }),
     ).toBeVisible();

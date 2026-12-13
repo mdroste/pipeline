@@ -1,4 +1,4 @@
-//! The PP-DocLayoutV3 layout model for the Full Parser.
+//! The PP-DocLayoutV4 layout model for the Full Parser.
 //!
 //! Hugging Face serves the model's files at a pinned revision, and Paddle's own
 //! archive holds the same bytes. Paddle's host is in Beijing, and a connection
@@ -11,31 +11,31 @@
 use super::*;
 use std::future::Future;
 
-const LAYOUT_MODEL_DIR: &str = "PP-DocLayoutV3_infer";
-const LAYOUT_MODEL_LABEL: &str = "PP-DocLayoutV3 model";
-const LAYOUT_MODEL_REVISION: &str = "7b48a7566925fa464281f930c58eee04fe2c862a";
+const LAYOUT_MODEL_DIR: &str = "PP-DocLayoutV4_infer";
+const LAYOUT_MODEL_LABEL: &str = "PP-DocLayoutV4 model";
+const LAYOUT_MODEL_REVISION: &str = "d77d29861881a39d6ca2585a586c34d8e0caffb1";
 
 pub(super) const LAYOUT_MODEL_FILES: &[NativeModelFile] = &[
     NativeModelFile {
         name: "inference.json",
-        bytes: 1_196_890,
-        sha256: "2b68367c5b312a03de5a6e1642c597c8f95165a7e40cd59c6700cf4a5042f4fd",
+        bytes: 1_277_796,
+        sha256: "9c4cdcecfee996d8c3f209b896ed10171e5e82821e8de5fdeecdef8769a3793b",
     },
     NativeModelFile {
         name: "inference.yml",
         bytes: 1_482,
-        sha256: "506fcfac13b3b546ae40d7886b44126420f392adb694e3f8bb6a6286a1f90fdc",
+        sha256: "12073ce49d0f7c96fc5ad5ebda2098267913b6b4a21fe453a9085765034ee408",
     },
     NativeModelFile {
         name: "inference.pdiparams",
-        bytes: 130_806_572,
-        sha256: "70bd316b0582769ec968829fd1feb1a6a58b7c941b938327e551b6b12b45c137",
+        bytes: 135_557_882,
+        sha256: "7d05848c1c8639b11c550b3579c46050079489d1dceb236e84c373ba29cbcc8b",
     },
 ];
 
 pub(super) fn layout_model_url(filename: &str) -> String {
     format!(
-        "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3/resolve/{LAYOUT_MODEL_REVISION}/{filename}?download=true"
+        "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4/resolve/{LAYOUT_MODEL_REVISION}/{filename}?download=true"
     )
 }
 
@@ -112,7 +112,7 @@ async fn install_layout_model_archive(
     app: &crate::emit::EventBus,
     version_root: &Path,
 ) -> Result<(), String> {
-    let model_archive = version_root.join("PP-DocLayoutV3_infer.tar");
+    let model_archive = version_root.join("PP-DocLayoutV4_infer.tar");
     download_verified(
         app,
         &[PADDLE_LAYOUT_MODEL_URL.to_string()],

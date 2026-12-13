@@ -96,5 +96,6 @@ pub(super) fn parse_legacy_markdown_output(output: &StepOutput) -> Option<Findin
         source_step_label: output.step_label.clone(),
         taxonomy: Vec::new(),
         findings,
+        paper_review: None,
     })
 }

@@ -44,6 +44,35 @@ fn combines_owners_without_listing_their_child_tasks() {
 }
 
 #[test]
+fn dashboard_scope_is_exact_and_applied_before_pagination() {
+    let root = tempfile::tempdir().unwrap();
+    let s = Store::open(root.path()).unwrap();
+    for n in 0..55 {
+        insert(&s, "task", &format!("new-{n}"), "attention", 30 + n);
+    }
+    insert(&s, "discovery", "choice", "awaitingSelection", 20);
+    insert(&s, "research", "study", "running", 10);
+    insert(&s, "task", "waiting", "attention", 1);
+    let db = s.connection().unwrap();
+    db.execute("UPDATE runs SET body=json_set(body,'$.scope.workspaceId',CASE WHEN id='waiting' THEN 'project' ELSE 'project-2' END,'$.scope.projectName','Same title')", []).unwrap();
+    db.execute(
+        "UPDATE discovery_runs SET body=json_set(body,'$.selection.shortlist',json_array(1,2,3))",
+        [],
+    )
+    .unwrap();
+    let filters = AutomationFilters {
+        workspace_id: "project".into(),
+        attention_only: true,
+        ..Default::default()
+    };
+    let rows = s.filtered_automations("active", 0, &filters).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].shortlist_count, Some(3));
+    assert_eq!(rows[1].id, "waiting");
+    assert_eq!(rows[1].workspace_id.as_deref(), Some("project"));
+}
+
+#[test]
 fn terminal_states_go_to_history_and_attention_stays_active() {
     let root = tempfile::tempdir().unwrap();
     let s = Store::open(root.path()).unwrap();
@@ -196,6 +225,7 @@ fn user_filters_find_older_rows_before_paging_and_match_project_literally() {
         project: "%_a".into(),
         kind: "research".into(),
         state: "paused".into(),
+        ..Default::default()
     };
     let rows = store.filtered_automations("active", 0, &filters).unwrap();
     assert_eq!(rows.len(), 1);

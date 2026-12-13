@@ -92,8 +92,10 @@ pub(super) fn append_evidence_retrieval_guidance(
     crate::safety::push_str_limited(
         &mut prompt,
         "\nIf batching or parallel calls are unavailable, or any item is missing, truncated, or \
-         fails, continue sequentially until every item required by the review instructions has \
-         been checked. Batching is only an efficiency optimization: never omit evidence.",
+         fails, continue sequentially while the reader remains available. Batching saves time, \
+         but never omit evidence for convenience. If a read, media or tool limit is reached, \
+         stop requesting unavailable items. Finish without asking the user and identify any \
+         required checks you could not perform.",
         crate::safety::MAX_EXPANDED_PROMPT_BYTES,
         "Evidence-retrieval prompt",
     )?;
@@ -497,14 +499,17 @@ pub(super) fn substitute_run_context(
 pub(super) fn specialist_context_outputs<'a>(
     outputs: &'a [StepOutput],
     specialist_steps: &std::collections::HashSet<String>,
+    tracked: bool,
 ) -> std::borrow::Cow<'a, [StepOutput]> {
     let mut result = std::borrow::Cow::Borrowed(outputs);
     for (index, output) in outputs.iter().enumerate() {
         let base_id = output.step_id.split('/').next().unwrap_or(&output.step_id);
         if !output.skipped && specialist_steps.contains(base_id) {
-            if let Some(rendered) =
-                crate::auto_review::specialist_context_text(&output.step_id, &output.raw_text)
-            {
+            if let Some(rendered) = crate::auto_review::specialist_context_text(
+                &output.step_id,
+                &output.raw_text,
+                tracked,
+            ) {
                 result.to_mut()[index].raw_text = rendered;
             }
         }

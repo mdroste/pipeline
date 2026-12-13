@@ -45,6 +45,7 @@ export default function PagedReport({
     findRequest?: { key: number; query: string },
     /** The shown part, already prepared for the contents. */
     prepared?: PreparedReport,
+    allIssues?: PreparedReport["index"]["issues"],
   ) => ReactNode;
 }) {
   const chunks = useMemo(() => splitReport(markdown), [markdown]);
@@ -73,6 +74,12 @@ export default function PagedReport({
           ? document.index.entries.map((entry) => ({ entry, page }))
           : [],
       ),
+    [documents],
+  );
+  // Ranked Paper Review numbers are unique across parts. Its outline can
+  // use the existing cross-part anchor handler without rendering other parts.
+  const allIssues = useMemo(
+    () => documents.flatMap((document) => document?.index.issues ?? []),
     [documents],
   );
   const matches = useMemo(
@@ -255,6 +262,7 @@ export default function PagedReport({
             target,
             findRequest,
             documents[selected] ?? undefined,
+            allIssues,
           )
         )}
       </div>

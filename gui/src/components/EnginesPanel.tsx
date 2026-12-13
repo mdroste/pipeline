@@ -333,7 +333,7 @@ export default function EnginesPanel({
               key={engine.id}
               className="rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3"
             >
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                     {engine.label}
@@ -344,7 +344,11 @@ export default function EnginesPanel({
                     </span>
                   ) : engine.installed ? (
                     <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-success-soft text-success">
-                      installed{engine.version ? ` v${engine.version}` : ""}
+                      installed
+                      {engine.version &&
+                      !engine.version.startsWith("paddleocr-")
+                        ? ` v${engine.version}`
+                        : ""}
                     </span>
                   ) : (
                     <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
@@ -361,15 +365,22 @@ export default function EnginesPanel({
                     >
                       Cancel
                     </button>
-                  ) : engine.installed ? (
+                  ) : engine.installed || engine.update_version ? (
                     <>
                       <button
                         type="button"
-                        onClick={() => install(engine.id, engine.label)}
+                        onClick={() =>
+                          install(
+                            engine.id,
+                            engine.update_version ? undefined : engine.label,
+                          )
+                        }
                         disabled={actionBlocked || !available}
                         className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                       >
-                        Repair
+                        {engine.update_version
+                          ? `Update to ${engine.update_version}`
+                          : "Repair"}
                       </button>
                       {allowUninstall && (
                         <button
@@ -378,7 +389,7 @@ export default function EnginesPanel({
                           disabled={actionBlocked}
                           className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                         >
-                          Uninstall
+                          {engine.update_version ? "Remove" : "Uninstall"}
                         </button>
                       )}
                     </>

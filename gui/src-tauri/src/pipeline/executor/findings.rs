@@ -183,6 +183,7 @@ pub(super) fn check_finding_lineage(
 }
 
 pub(super) fn check_validation_dispositions(
+    schema: &serde_json::Value,
     expected: &[PreservedFinding],
     canonical: &str,
 ) -> Result<String, String> {
@@ -208,6 +209,7 @@ pub(super) fn check_validation_dispositions(
         ));
     }
 
+    let paper_review = crate::findings::paper::is_validation(schema);
     let mut seen = std::collections::HashSet::new();
     for (index, (entry, input)) in dispositions.iter_mut().zip(expected).enumerate() {
         let entry = entry
@@ -237,12 +239,21 @@ pub(super) fn check_validation_dispositions(
                     format!("finding '{id}' is marked {disposition} but is absent from findings")
                 })?;
                 let after_hash = normalized_finding_hash(output)?;
-                if disposition == "retained" && after_hash != input.before_hash {
+                // Paper Review can edit citations while keeping the same objection.
+                // The model decides whether it survives. The host records whether
+                // its content changed, ignoring rank renumbering.
+                if paper_review {
+                    let actual = if after_hash == input.before_hash {
+                        "retained"
+                    } else {
+                        "revised"
+                    };
+                    entry.insert("disposition".into(), actual.into());
+                } else if disposition == "retained" && after_hash != input.before_hash {
                     return Err(format!(
                         "finding '{id}' changed but is marked retained; use revised"
                     ));
-                }
-                if disposition == "revised" && after_hash == input.before_hash {
+                } else if disposition == "revised" && after_hash == input.before_hash {
                     return Err(format!(
                         "finding '{id}' is unchanged but is marked revised; use retained"
                     ));
@@ -484,21 +495,7 @@ pub(super) fn collapse_findings_fan_out(
             ..Default::default()
         };
         for unit in &units {
-            assembled.duration_secs = assembled.duration_secs.saturating_add(unit.duration_secs);
-            assembled.input_tokens = assembled.input_tokens.saturating_add(unit.input_tokens);
-            assembled.output_tokens = assembled.output_tokens.saturating_add(unit.output_tokens);
-            assembled.cached_input_tokens = assembled
-                .cached_input_tokens
-                .saturating_add(unit.cached_input_tokens);
-            assembled.cache_write_input_tokens = assembled
-                .cache_write_input_tokens
-                .saturating_add(unit.cache_write_input_tokens);
-            assembled.model_round_trips = assembled
-                .model_round_trips
-                .saturating_add(unit.model_round_trips);
-            assembled.tool_calls.add_counts(unit.tool_calls);
-            assembled.attempt_count = assembled.attempt_count.saturating_add(unit.attempt_count);
-            assembled.calls.extend(unit.calls.iter().cloned());
+            add_usage(&mut assembled, unit);
         }
         if let Some(first) = units.first() {
             assembled.agent = first.agent.clone();
@@ -548,8 +545,27 @@ pub(super) fn validate_preserved_output(
         .get(crate::pipeline::structured::VALIDATION_LEDGER_KEY)
         .is_some()
     {
-        check_validation_dispositions(expected, &canonical)
+        check_validation_dispositions(schema, expected, &canonical)
     } else {
         Ok(canonical)
     }
+}
+
+/// Include all provider records, including retries and usage-limit backups.
+pub(super) fn add_usage(assembled: &mut StepOutput, unit: &StepOutput) {
+    assembled.duration_secs = assembled.duration_secs.saturating_add(unit.duration_secs);
+    assembled.input_tokens = assembled.input_tokens.saturating_add(unit.input_tokens);
+    assembled.output_tokens = assembled.output_tokens.saturating_add(unit.output_tokens);
+    assembled.cached_input_tokens = assembled
+        .cached_input_tokens
+        .saturating_add(unit.cached_input_tokens);
+    assembled.cache_write_input_tokens = assembled
+        .cache_write_input_tokens
+        .saturating_add(unit.cache_write_input_tokens);
+    assembled.model_round_trips = assembled
+        .model_round_trips
+        .saturating_add(unit.model_round_trips);
+    assembled.tool_calls.add_counts(unit.tool_calls);
+    assembled.attempt_count = assembled.attempt_count.saturating_add(unit.attempt_count);
+    assembled.calls.extend(unit.calls.iter().cloned());
 }

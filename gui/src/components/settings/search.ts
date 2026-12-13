@@ -36,6 +36,8 @@ const SEARCH_DESCRIPTIONS: Record<string, string> = {
   "sidebar-mode": "Choose how the sidebar expands.",
   "startup-page": "Choose where to start when Pipeline opens.",
   "guided-setup": "Connect your accounts and try an example review.",
+  "dashboard-connections":
+    "Manage read-only calendars and issue lists for Dashboard.",
   "about-you-background": "Set the context assistants know about you.",
   "about-you-writing": "Add examples of your writing.",
   "about-you-style": "Set your writing style preferences.",
@@ -105,6 +107,13 @@ export function settingsSearchEntries(
           : String(value ?? "Default"),
     });
   add(
+    "connections",
+    "dashboard-connections",
+    "Connections",
+    "Google Calendar, Trello, iCalendar, GitHub issues, private repositories, fine-grained token, sign-in, Dashboard sources",
+    "Manage",
+  );
+  add(
     "general",
     "general-preferences",
     "Appearance",
@@ -164,8 +173,12 @@ export function settingsSearchEntries(
     "general",
     "startup-page",
     "When Pipeline opens",
-    "Startup, restore last project or conversation, Home overview",
-    p.startup === "restore" ? "Continue where I left off" : "Home overview",
+    "Startup, restore last project or conversation, Home overview, Dashboard",
+    p.startup === "restore"
+      ? "Continue where I left off"
+      : p.startup === "dashboard"
+        ? "Dashboard"
+        : "Home overview",
   );
   add(
     "general",
@@ -369,6 +382,13 @@ export function settingsSearchEntries(
     ]
       .filter(Boolean)
       .join(" · ") || "No limits",
+  );
+  add(
+    "workflow",
+    "review-reader",
+    "Document read limits",
+    "Advanced reader settings, validation, pages, equations, images",
+    `${s.review_max_reads ?? 128} per call · ${s.review_validation_max_reads ?? 256} for validation`,
   );
   add(
     "workflow",

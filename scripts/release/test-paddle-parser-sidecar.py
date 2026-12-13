@@ -66,8 +66,11 @@ class StubPaddleOCRVL:
     native = False
 
     def __init__(self, **kwargs: object) -> None:
+        self.paddlex_pipeline = self
         model_dir = Path(str(kwargs["layout_detection_model_dir"]))
-        assert model_dir.name == "PP-DocLayoutV3_infer"
+        self.legacy = sys.modules["paddleocr"].__version__ == "3.7.0"
+        assert model_dir.name == ("PP-DocLayoutV3_infer" if self.legacy else "PP-DocLayoutV4_infer")
+        assert kwargs["pipeline_version"] == ("v1.6" if self.legacy else "v1.8")
         StubPaddleOCRVL.native = "vl_rec_model_dir" in kwargs
         if StubPaddleOCRVL.native:
             assert Path(str(kwargs["vl_rec_model_dir"])).is_dir()
@@ -84,7 +87,11 @@ class StubPaddleOCRVL:
         assert kwargs["temperature"] == (None if StubPaddleOCRVL.native else 0.0)
         yield StubResult()
 
-    def restructure_pages(self, pages, **_: object):
+    def restructure_pages(self, pages, **options: object):
+        if self.legacy:
+            assert "use_doc_postprocess" not in options
+        else:
+            assert options["use_doc_postprocess"] is False
         return pages
 
 
@@ -341,7 +348,7 @@ def invoke(sidecar, arguments: list[str]) -> tuple[int, str, str]:
 
 def main() -> int:
     paddleocr = types.ModuleType("paddleocr")
-    paddleocr.__version__ = "3.7.0"
+    paddleocr.__version__ = "3.8.0"
     paddleocr.PaddleOCRVL = StubPaddleOCRVL
     sys.modules["paddleocr"] = paddleocr
 
@@ -357,11 +364,11 @@ def main() -> int:
 
     code, stdout, stderr = invoke(sidecar, ["--probe"])
     assert code == 0 and not stderr
-    assert json.loads(stdout)["paddleocr"] == "3.7.0"
+    assert json.loads(stdout)["paddleocr"] == "3.8.0"
 
     with tempfile.TemporaryDirectory(prefix="pipeline-parser-contract-") as temp:
         root = Path(temp)
-        model = root / "PP-DocLayoutV3_infer"
+        model = root / "PP-DocLayoutV4_infer"
         model.mkdir()
         for name in ("inference.json", "inference.yml", "inference.pdiparams"):
             (model / name).write_bytes(b"contract fixture")
@@ -415,6 +422,19 @@ def main() -> int:
         assert document["parser"] == "paddleocr-vl-full"
         assert StubPaddleOCRVL.merge_mode == {0: "large", 1: "union", 2: "union"}
         assert document["settings"]["layout_merge_bboxes_mode"] == "large"
+
+        # A 1.6 install receives this same sidecar on its first review.
+        legacy = root / "PP-DocLayoutV3_infer"
+        model.rename(legacy)
+        paddleocr.__version__ = "3.7.0"
+        code, _, stderr = invoke(sidecar, [
+            "--input", str(input_path), "--output", str(root / "legacy.json"),
+            "--assets-dir", str(root / "legacy-assets"),
+            "--layout-model-dir", str(legacy), *common[2:],
+        ])
+        assert code == 0 and not stderr, stderr
+        paddleocr.__version__ = "3.8.0"
+        legacy.rename(model)
 
         native_model = root / "native-model"
         native_model.mkdir()

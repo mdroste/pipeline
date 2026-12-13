@@ -27,7 +27,7 @@ function readChoices(): Choices {
 
 /**
  * Which sidebar sections are open. The section holding the current page opens
- * by itself; the chevrons record a choice that outlasts the visit. Arriving in
+ * by itself. Toggling a section saves that choice across visits. Arriving in
  * a section clears a choice to keep it shut, so a click never lands on a
  * closed section.
  */

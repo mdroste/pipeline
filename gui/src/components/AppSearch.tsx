@@ -56,6 +56,7 @@ const contentTarget = (route: AppRoute) =>
 const PAGES: SearchEntry[] = (
   [
     ["Home", { page: "home" }],
+    ["Dashboard", { page: "dashboard" }],
     ["Projects", { page: "project-index" }],
     ["New review", { page: "main" }],
     ["Review history", { page: "history" }],

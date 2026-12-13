@@ -377,6 +377,22 @@ fn adaptive_estimate_counts_the_configured_specialists_on_each_provider() {
 }
 
 #[test]
+fn validation_estimate_allows_one_to_five_calls_for_a_full_report() {
+    let step = crate::auto_review::paper_steps().pop().unwrap();
+    let workflow = config(vec![step]);
+    let estimate = estimate_usage(
+        &workflow,
+        1_000,
+        &Settings::default(),
+        &priced,
+        RunBudget::default(),
+        None,
+    );
+    // One orientation call and one to five validation groups.
+    assert_eq!((estimate.calls_low, estimate.calls_high), (2, 6));
+}
+
+#[test]
 fn document_estimate_uses_pages_for_pdfs_and_size_for_text() {
     assert_eq!(document_token_estimate("paper.pdf", Some(30)), 21_000);
     let dir = tempfile::tempdir().unwrap();

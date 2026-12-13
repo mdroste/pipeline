@@ -1,7 +1,7 @@
 //! The format-neutral view of one Review that every export renders.
 
 use super::text::{markdown_to_plain, one_line, truncate_chars};
-use crate::models::{Finding, FindingEvidence, PipelineReport, ReportQuality};
+use crate::models::{FindingEvidence, FindingSet, PipelineReport, ReportQuality};
 
 /// Host evidence-verification states as researchers read them. Unknown or
 /// empty statuses are shown as "Not checked"; nothing is promoted.
@@ -195,8 +195,7 @@ pub(super) fn severity_label(severity: &str) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct ReportExport {
     pub meta: ReportMetadata,
-    /// Findings in report order (grouped by category, numbered as in the
-    /// Markdown report). Empty when the run has no structured findings.
+    /// Findings in report order, numbered as in the Markdown report. Empty when the run has no structured findings.
     pub findings: Vec<ExportFinding>,
     /// The saved report Markdown with UI-only run details removed.
     pub report_markdown: String,
@@ -206,7 +205,7 @@ pub struct ReportExport {
 impl ReportExport {
     pub fn from_report(report: &PipelineReport, markdown: &str, meta: ReportMetadata) -> Self {
         let findings = crate::findings::canonical_findings(report)
-            .map(|set| ordered_findings(&set.findings))
+            .map(|set| ordered_findings(&set))
             .unwrap_or_default();
         Self {
             meta,
@@ -230,45 +229,23 @@ impl ReportExport {
     }
 }
 
-/// Mirror `findings::render_markdown`: group by first-appearing category and
-/// number sequentially, so "#7" means the same finding in every format.
-fn ordered_findings(findings: &[Finding]) -> Vec<ExportFinding> {
-    fn category_of(finding: &Finding) -> &str {
-        let category = finding.category.trim();
-        if category.is_empty() {
-            "Findings"
-        } else {
-            category
-        }
-    }
-    let mut categories: Vec<&str> = Vec::new();
-    for finding in findings {
-        let category = category_of(finding);
-        if !categories.contains(&category) {
-            categories.push(category);
-        }
-    }
-    let mut ordered = Vec::with_capacity(findings.len());
-    for category in categories {
-        for finding in findings
-            .iter()
-            .filter(|finding| category_of(finding) == category)
-        {
-            ordered.push(ExportFinding {
-                number: ordered.len() + 1,
-                title: one_line(&finding.title),
-                category: one_line(category),
-                severity: finding.priority.trim().to_ascii_lowercase(),
-                confidence: one_line(&finding.confidence),
-                problem: finding.problem.trim().to_string(),
-                consequence: finding.consequence.trim().to_string(),
-                recommended_action: finding.recommended_action.trim().to_string(),
-                body: finding.body.trim().to_string(),
-                evidence: finding.evidence.iter().map(export_evidence).collect(),
-            });
-        }
-    }
-    ordered
+fn ordered_findings(set: &FindingSet) -> Vec<ExportFinding> {
+    crate::findings::display_order(set)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (category, finding))| ExportFinding {
+            number: i + 1,
+            title: one_line(&finding.title),
+            category: one_line(category),
+            severity: finding.priority.trim().to_ascii_lowercase(),
+            confidence: one_line(&finding.confidence),
+            problem: finding.problem.trim().to_string(),
+            consequence: finding.consequence.trim().to_string(),
+            recommended_action: finding.recommended_action.trim().to_string(),
+            body: finding.body.trim().to_string(),
+            evidence: finding.evidence.iter().map(export_evidence).collect(),
+        })
+        .collect()
 }
 
 fn export_evidence(evidence: &FindingEvidence) -> ExportEvidence {

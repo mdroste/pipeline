@@ -20,7 +20,7 @@ pub(super) static CACHED_KEY: std::sync::Mutex<Option<[u8; KEY_SIZE]>> =
 /// Load the encryption key from ~/.pipeline/keyfile, creating it on first use.
 /// Uses an in-memory cache to prevent race conditions when multiple async
 /// tasks call load() or save() concurrently.
-pub(super) fn load_or_create_key() -> Result<[u8; KEY_SIZE], String> {
+pub(crate) fn load_or_create_key() -> Result<[u8; KEY_SIZE], String> {
     let mut cached = CACHED_KEY
         .lock()
         .map_err(|_| "Encryption key mutex poisoned".to_string())?;
@@ -165,7 +165,7 @@ pub(super) fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
 
 /// Encrypt a string with AES-256-GCM. Returns "enc:<base64(nonce+ciphertext)>".
 /// Empty strings pass through unchanged.
-pub(super) fn encrypt_string(plaintext: &str, key: &[u8; KEY_SIZE]) -> Result<String, String> {
+pub(crate) fn encrypt_string(plaintext: &str, key: &[u8; KEY_SIZE]) -> Result<String, String> {
     if plaintext.is_empty() {
         return Ok(String::new());
     }
@@ -186,7 +186,7 @@ pub(super) fn encrypt_string(plaintext: &str, key: &[u8; KEY_SIZE]) -> Result<St
 
 /// Decrypt an "enc:..." string. Plaintext strings (no prefix) pass through
 /// unchanged, providing backward compatibility with existing settings files.
-pub(super) fn decrypt_string(stored: &str, key: &[u8; KEY_SIZE]) -> Result<String, String> {
+pub(crate) fn decrypt_string(stored: &str, key: &[u8; KEY_SIZE]) -> Result<String, String> {
     if stored.is_empty() {
         return Ok(String::new());
     }
@@ -222,7 +222,7 @@ pub(super) fn decrypt_string(stored: &str, key: &[u8; KEY_SIZE]) -> Result<Strin
 /// corrupt the file and concurrent writers can't step on each other's temp file.
 /// On Unix, tempfile creates the file with 0o600 by default (owner-only), which
 /// is what we want since settings may contain encrypted API keys.
-pub(super) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), String> {
     use std::io::Write as _;
     let dir = path
         .parent()

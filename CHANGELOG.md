@@ -3,6 +3,21 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## 1.8.1 — 2026-12-13
+
+- Add **Dashboard** with saved views of projects, conversations, action items,
+  and automations. Connect calendars and GitHub issues for a read-only view
+  of meetings and open issues alongside project work.
+- Browse Paper Review findings by priority or topic. Open **Evidence** to
+  see sources and contributing reviewers. **Reviewer comments** shows how
+  the review combined, revised, or excluded individual comments.
+- Raise document read limits and let researchers adjust them in **Settings →
+  Reviews**. Check long lists of findings in smaller groups and flag missing
+  visual checks for manual review. Reviews continue through clarification
+  requests without choosing an answer for the researcher.
+- Offer an update to PaddleOCR-VL 1.8 for the **Full Parser**. Pipeline
+  keeps version 1.6 until it verifies the new installation.
+
 ## 1.8.0 — 2026-12-12
 
 - Add **Voice chat** to conversations on macOS. Speak a question, hear the

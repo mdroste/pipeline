@@ -11,13 +11,11 @@ export default function NavFlyout({
   label,
   anchorRef,
   onClose,
-  onOpenPage,
   children,
 }: {
   label: string;
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onOpenPage?: () => void;
   children: ReactNode;
 }) {
   const body = useRef<HTMLDivElement>(null);
@@ -60,14 +58,7 @@ export default function NavFlyout({
       className="p-1.5"
     >
       <div ref={body}>
-        <div className="nav-flyout-heading">
-          <span>{label}</span>
-          {onOpenPage && (
-            <button type="button" onClick={onOpenPage}>
-              Open
-            </button>
-          )}
-        </div>
+        <div className="nav-flyout-heading">{label}</div>
         <div className="nav-flyout-body">{children}</div>
       </div>
     </Popover>

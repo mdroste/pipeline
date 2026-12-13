@@ -4,6 +4,7 @@
 //! conservative legacy findings feed the same durable report product.
 
 mod legacy;
+pub(crate) mod paper;
 mod parse;
 mod products;
 mod render;
@@ -11,7 +12,9 @@ mod schema;
 
 pub use parse::parse_value;
 pub use products::{build_run_products, canonical_findings, ensure_legacy_products};
+pub(crate) use render::display_order;
 pub use render::render_markdown;
+pub(crate) use schema::strip_blank_evidence_strings;
 pub use schema::{
     evidence_schema, legacy_evidence_schema, legacy_output_schema, output_schema,
     output_schema_for_taxonomy, validate_v2_semantics, validation_output_schema_for_taxonomy,

@@ -17,6 +17,11 @@ with each reviewer's latest log line, and what the review detected about the
 paper. Stop a single running step there with **Stop this step**; **Cancel
 review** at the top stops the whole review.
 
+Reviews run unattended. If a reviewer needs clarification, Pipeline leaves
+the question unanswered. Reviewers should use the evidence they have and
+flag any uncertainty that affects a conclusion. Pipeline does not choose
+an option or grant permission on your behalf.
+
 Click any step that has started to open it:
 
 - **Output** shows its response as it arrives. Markdown is formatted and JSON
@@ -221,6 +226,12 @@ When Paper Review recognizes the document, it runs:
 That makes 7 to 11 review steps. Slide Review picks reviewers the same way,
 with instructions for slide decks.
 
+In Paper Review, each model sends its comments directly to the step that
+combines the reports. A single specialist can identify a finding. Reviewers
+can disagree, and several comments can support the same finding. The review
+ranks findings by the strength of the evidence and how much the issue
+matters to the paper’s claims.
+
 **Document bundle preparation** reads the document and supporting inputs,
 records their structure, and chooses reviewers. The planner starts with a
 small set of relevant candidates from the reviewer registry. It can look up
@@ -363,6 +374,23 @@ the specialists Paper Review picks change the actual use. The estimate uses
 each agent's selected model, including the model that combines results. Each
 repeated item includes its own combine call when several agents review it.
 
+Paper Review checks up to eight consolidated findings per validation call.
+Each group can consult the whole paper and gets a fresh reading allowance.
+Pipeline combines the decisions in the original order. A longer list of
+findings can therefore take more time and cost more to check.
+
+**Settings → Reviews → Document read limits** controls how often a model
+can use Pipeline's reader in one call. Each page image, text range or other
+asset counts separately, even when requested together. The defaults are
+128 reads for ordinary calls and 256 for validation. You can set either
+allowance from 1 to 512. Large images can fill a provider's request before
+the reader reaches that number. Claude Code uses its own reader.
+
+If a limit prevents a required visual check, the validator should retain
+independently supported findings and flag unresolved ones for manual review.
+Open **Details → Manual review** to see which checks remain. Inspect the
+cited pages in **Sources**.
+
 **Settings → Reviews → Review limits** sets a cost, call, or time limit for
 each review. Enter 0 for no limit. When a review reaches a limit:
 
@@ -409,6 +437,20 @@ it as Markdown with its evidence quote. With several findings selected, the
 menu decides on all of them. Right-click a heading in the report or its
 contents to copy the heading or its section.
 
+In a new Paper Review, **Contents** lists findings **By priority**. When the
+review provides topics, choose **By topic** to group the links by questions
+specific to the paper. Expand a topic to see its findings. The numbers and
+report order stay the same. Short reports and reports without a complete
+topic list keep a single list. Earlier reports keep their saved headings and
+numbers.
+
+Choose **Evidence** beside a finding to see citations and contributing
+reviewers. Select a saved page or file to open it in **Sources**. Under
+**Details**, expand **Reviewer comments** to see how the review combined,
+revised, or excluded each comment. You can show only comments that didn't
+reach the final report, including those left for manual review or beyond
+the finding limit.
+
 If two windows edit different findings, Pipeline saves both changes. If both
 change the same finding, Pipeline keeps the first save and shows the other
 edit in its window. Copy any text you want to keep before choosing
@@ -420,7 +462,8 @@ a step that didn't complete keeps these notes in view above the tabs.
 **Details** lists the models, usage, and quality checks. **Run log** shows what
 each step did and how long it took, and filters the log by step, level, or
 text. Find and **Aa** at the end of the tab row search the report and change
-its text size, width, and line spacing.
+its text size, width, and line spacing. In Paper Review, **Serif text** in
+**Aa** switches the report between serif and sans serif.
 
 The reader typesets equations and recognizes common Greek letters, accents,
 and subscripts in older reports. Ambiguous notation stays as written. Saved

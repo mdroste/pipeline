@@ -44,14 +44,14 @@ test("managed Paddle parser inputs are complete checksum locks", () => {
   assert.equal(runtime.python.version, "3.12.13");
   assert.equal(runtime.uv.version, "0.11.26");
   assert.deepEqual(runtime.packages, {
-    paddleocr: "3.7.0",
+    paddleocr: "3.8.0",
     paddlepaddle: "3.2.1",
   });
   assert.match(runtime.layoutModel.url, /^https:\/\/paddle-model-ecology\.bj\.bcebos\.com\//);
   assert.match(runtime.layoutModel.sha256, /^[a-f0-9]{64}$/);
   assert.equal(
     runtime.layoutModel.qualificationFallback.baseUrl,
-    "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3/resolve",
+    "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4/resolve",
   );
   assert.match(runtime.layoutModel.qualificationFallback.revision, /^[a-f0-9]{40}$/);
   assert.deepEqual(
@@ -80,7 +80,7 @@ test("managed Paddle parser inputs are complete checksum locks", () => {
     assert.equal(sha256(lock), artifact.lockSha256, `${platform} lock checksum drifted`);
     assert.match(lock, /^lock-version = "1\.0"$/m);
     assert.match(lock, /^requires-python = ">=3\.12\.13"$/m);
-    assert.match(lock, /name = "paddleocr"\nversion = "3\.7\.0"/);
+    assert.match(lock, /name = "paddleocr"\nversion = "3\.8\.0"/);
     assert.match(lock, /name = "paddlepaddle"\nversion = "3\.2\.1"/);
     assert.doesNotMatch(lock, /^sdist\s*=/m, `${platform} permits a source build`);
     const packages = lock.split("[[packages]]").slice(1);
@@ -115,7 +115,7 @@ test("parser lock metadata is bound into runtime and separate manual qualificati
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#"));
   assert.deepEqual(requirements, [
-    "paddleocr[doc-parser]==3.7.0",
+    "paddleocr[doc-parser]==3.8.0",
     "paddlepaddle==3.2.1",
   ]);
 

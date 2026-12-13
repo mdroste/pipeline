@@ -5,6 +5,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 
 #[derive(Default)]
 pub(crate) struct ToolBudget {
+    read_limit: Option<usize>,
     pub(super) read_calls: usize,
     pub(super) read_bytes: usize,
     tool_calls: usize,
@@ -27,6 +28,26 @@ const MAX_STAGED_PDFS: usize = 4;
 const MAX_PDF_PAGE_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 
 impl ToolBudget {
+    pub(crate) fn for_access(access: &ToolAccess) -> Self {
+        Self {
+            read_limit: access.read_limit,
+            ..Self::default()
+        }
+    }
+
+    fn max_reads(&self) -> usize {
+        self.read_limit
+            .unwrap_or(crate::settings::Settings::DEFAULT_REVIEW_READS as usize)
+    }
+
+    pub(crate) fn max_calls(&self) -> usize {
+        (self.max_reads() + OTHER_TOOL_ALLOWANCE).max(64)
+    }
+
+    pub(super) fn reader_spent(&self) -> bool {
+        self.read_calls >= self.max_reads() || self.read_bytes >= MAX_TOOL_READ_BYTES
+    }
+
     /// [`Self::reserve_tool_call`] for a provider tool loop: a used-up call
     /// count or cumulative argument budget returns `Ok(false)` so the loop can
     /// ask for a final answer. An oversized single call stays an error.
@@ -48,9 +69,10 @@ impl ToolBudget {
             .tool_calls
             .checked_add(1)
             .ok_or("Tool-call count overflowed")?;
-        if next_calls > MAX_TOOL_CALLS {
+        let max_calls = self.max_calls();
+        if next_calls > max_calls {
             return Err(format!(
-                "Tool-call count exceeded the {MAX_TOOL_CALLS}-call safety limit"
+                "Tool-call count exceeded the {max_calls}-call safety limit. Stop using tools and submit your final answer now. Flag unresolved checks for manual review."
             ));
         }
         let next_bytes = self
@@ -69,15 +91,16 @@ impl ToolBudget {
     }
 
     fn reserve_read(&mut self) -> Result<usize, String> {
-        if self.read_calls >= MAX_TOOL_READ_CALLS {
+        let limit = self.max_reads();
+        if self.read_calls >= limit {
             return Err(format!(
-                "Read limit reached ({MAX_TOOL_READ_CALLS} calls per model invocation)"
+                "Read limit reached ({limit} reads per model invocation). Stop reading. Finish without asking the user. Flag findings that still require visual verification for manual review."
             ));
         }
         let remaining = MAX_TOOL_READ_BYTES.saturating_sub(self.read_bytes);
         if remaining == 0 {
             return Err(format!(
-                "Read byte budget reached ({} MB per model invocation)",
+                "Read byte budget reached ({} MB per model invocation). Stop reading and finish without asking the user.",
                 MAX_TOOL_READ_BYTES / 1024 / 1024
             ));
         }
@@ -121,7 +144,7 @@ fn media_raw_left(budget: &ToolBudget, media: &MediaPolicy, pending_encoded: usi
 }
 
 const MEDIA_BUDGET_USED_UP: &str =
-    "The image/PDF budget for this request is used up. Reason from the images already provided.";
+    "The image/PDF budget for this request is used up. Use the images already provided. Flag any remaining visual checks for manual review without asking the user.";
 
 /// Point an oversized media read at the request's media budget when that,
 /// rather than the file-size or read limits, is what refused it.
@@ -771,7 +794,7 @@ pub(crate) async fn execute_native_tool(
                 }
                 if bytes > remaining {
                     return ToolResult::Error(format!(
-                        "PDF page read budget exhausted for this invocation ({} MB of page images). Reason from the pages already viewed.",
+                        "PDF page read budget exhausted for this invocation ({} MB of page images). Flag unchecked pages for manual review and finish without asking the user.",
                         MAX_TOOL_READ_BYTES / 1024 / 1024
                     ));
                 }

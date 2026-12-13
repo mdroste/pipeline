@@ -20,7 +20,7 @@ pub(crate) use full_structure::is_informational_extraction_note;
 pub(super) use full_structure::{full_parser_extraction_from_structure, full_parser_page_limit};
 pub(super) use llm::extract_llm;
 pub(crate) use native::extract_pdftotext;
-pub(super) use native::{find_command, pdftotext_page_metrics};
+pub(super) use native::{extract_pdftotext_pages, find_command, pdftotext_page_metrics};
 pub(super) use paddle_server::{run_paddle_full_sidecar, start_paddle_server, SidecarRecognition};
 
 #[cfg(test)]

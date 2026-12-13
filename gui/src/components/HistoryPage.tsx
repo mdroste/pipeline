@@ -15,7 +15,6 @@ import {
   RUNNING_TITLE,
   fmtBytes,
   hasReportedUsage,
-  usageDescription,
   fmtDuration,
   fmtDate,
 } from "./history-page/presentation";
@@ -31,6 +30,7 @@ import { confirmDialog, notify } from "./DialogService";
 import ErrorBoundary from "./ErrorBoundary";
 import ReportWorkspace from "./ReportWorkspace";
 import useListScrollMemory from "./history-page/useListScrollMemory";
+import UsageDetails from "./history-page/UsageDetails";
 import ReviewHistoryTrash from "./history-page/ReviewHistoryTrash";
 import { useHistoryData } from "./history-page/useHistoryData";
 import useRefreshWhenRunsFinish from "./history-page/useRefreshWhenRunsFinish";
@@ -63,6 +63,23 @@ export default function HistoryPage({
   const [usageVisible, setUsageVisible] = useState(
     () => readOptionalPreference("pipeline.history.usage") === "true",
   );
+  const [usageOverrides, setUsageOverrides] = useState(
+    () => new Map<string, boolean>(),
+  );
+  const usageOpen = (id: string) => usageOverrides.get(id) ?? usageVisible;
+  const toggleUsage = (id: string) => {
+    setUsageOverrides((previous) => {
+      const next = new Map(previous);
+      if (next.has(id)) next.delete(id);
+      else next.set(id, !usageVisible);
+      return next;
+    });
+  };
+  const showAllUsage = (visible: boolean) => {
+    setUsageVisible(visible);
+    setUsageOverrides(new Map());
+    writeOptionalPreference("pipeline.history.usage", String(visible));
+  };
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -442,22 +459,11 @@ export default function HistoryPage({
             <WorkspaceMenu label="History view options" text="View options">
               <MenuItem
                 checked={usageVisible}
-                onSelect={() => {
-                  setUsageVisible(!usageVisible);
-                  writeOptionalPreference(
-                    "pipeline.history.usage",
-                    String(!usageVisible),
-                  );
-                }}
+                onSelect={() => showAllUsage(!usageVisible)}
               >
                 Show usage details
               </MenuItem>
-              <MenuItem
-                onSelect={() => {
-                  setUsageVisible(false);
-                  writeOptionalPreference("pipeline.history.usage", "false");
-                }}
-              >
+              <MenuItem onSelect={() => showAllUsage(false)}>
                 Reset view
               </MenuItem>
             </WorkspaceMenu>
@@ -802,7 +808,7 @@ export default function HistoryPage({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start gap-3">
+                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                     {compareMode && (
                       <input
                         type="checkbox"
@@ -862,23 +868,6 @@ export default function HistoryPage({
                         <span>{fmtDate(r.created)}</span>
                         <span>{r.profile_name || r.profile_id}</span>
                         <span>{fmtDuration(r.duration_secs)}</span>
-                        {(hasReportedUsage(r) ||
-                          (r.model_round_trips ?? 0) > 0) && (
-                          <details open={usageVisible}>
-                            <summary className="cursor-pointer text-ui-label">
-                              Usage details
-                            </summary>
-                            <p
-                              className="max-w-xl whitespace-normal py-2"
-                              aria-label={usageDescription(r)}
-                            >
-                              {usageDescription(r)}
-                            </p>
-                            {(r.model_round_trips ?? 0) > 0 && (
-                              <p>{r.model_round_trips} model calls</p>
-                            )}
-                          </details>
-                        )}
                         {r.failed_steps.length > 0 && (
                           <span className="text-warning">
                             {r.failed_steps.length} failed
@@ -887,6 +876,22 @@ export default function HistoryPage({
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
+                      {(hasReportedUsage(r) ||
+                        (r.model_round_trips ?? 0) > 0) && (
+                        <button
+                          type="button"
+                          className="ui-button ui-button--sm ui-button--quiet gap-1"
+                          aria-label={`Usage for ${r.title || r.input_name}`}
+                          aria-expanded={usageOpen(r.run_id)}
+                          onClick={() => toggleUsage(r.run_id)}
+                        >
+                          Usage
+                          <Icon
+                            name="chevron-down"
+                            className={`h-3.5 w-3.5 ${usageOpen(r.run_id) ? "rotate-180" : ""}`}
+                          />
+                        </button>
+                      )}
                       {/* A running review cannot be resumed, regenerated,
                           renamed or moved to Trash until it finishes. */}
                       {!isRunning(r) && onRerun && r.resumable && (
@@ -911,6 +916,7 @@ export default function HistoryPage({
                         </WorkspaceMenu>
                       )}
                     </div>
+                    {usageOpen(r.run_id) && <UsageDetails run={r} />}
                   </div>
                 )}
               </div>

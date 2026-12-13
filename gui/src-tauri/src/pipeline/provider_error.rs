@@ -66,6 +66,9 @@ pub const ARTIFACT_LIMIT_PREFIX: &str = "Stopped at the artifact safety limit:";
 /// Marks a request a direct API provider cannot complete as sent, such as one
 /// that fills the model's context window. Retrying it would fail the same way.
 pub const API_CAPABILITY_MARKER: &str = "[api-capability]";
+/// The model continued requesting tools after the host disabled them.
+pub(crate) const TOOL_LIMIT_MARKER: &str = "[review-tool-limit]";
+
 /// Marks a provider refusal. The same prompt would be refused again.
 pub const API_REFUSAL_MARKER: &str = "[api-refusal]";
 
@@ -79,6 +82,7 @@ pub fn is_non_retryable_error(error: &str) -> bool {
         "[claude-auth]",
         API_CAPABILITY_MARKER,
         API_REFUSAL_MARKER,
+        TOOL_LIMIT_MARKER,
         ARTIFACT_LIMIT_PREFIX,
         super::executor::budget::BUDGET_STOP_PREFIX,
     ]

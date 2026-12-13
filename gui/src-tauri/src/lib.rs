@@ -8,6 +8,7 @@ pub mod cli;
 pub mod cli_tools;
 pub mod commands;
 pub mod connections;
+mod dashboard;
 pub mod deps;
 mod disk_space;
 pub mod document_bundle;
@@ -529,6 +530,10 @@ pub fn run() {
             commands::maintenance::update_running_automations,
             commands::maintenance::update_has_local_jobs,
             commands::maintenance::open_pipeline_dir,
+            dashboard::auth::dashboard_sign_in,
+            dashboard::auth::dashboard_cancel_sign_in,
+            dashboard::connections::dashboard_connections,
+            dashboard::dashboard_feed,
             commands::maintenance::get_storage_settings,
             commands::maintenance::set_storage_directory,
             researcher::commands::researcher_profile,

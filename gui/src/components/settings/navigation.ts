@@ -2,6 +2,7 @@ export type Section =
   | "general"
   | "about"
   | "providers"
+  | "connections"
   | "conversations"
   | "workflow"
   | "storage"
@@ -34,6 +35,7 @@ export const SECTION_INFO: Record<
     description:
       "Choose default models and connect Claude, ChatGPT, Gemini, or a local server.",
   },
+  connections: { title: "Connections" },
   workflow: {
     title: "Reviews",
     description:

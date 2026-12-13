@@ -7,7 +7,8 @@ import {
   type RunProvenance,
 } from "../../lib/runProvenance";
 import { reportStatusDisplay } from "../../lib/reportPresentation";
-import type { ReportQuality } from "../../lib/reviewTypes";
+import ReviewerDecisions from "./ReviewerDecisions";
+import type { PipelineReport, ReportQuality } from "../../lib/reviewTypes";
 
 const METADATA_LABEL =
   "text-ui-meta font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400";
@@ -15,11 +16,13 @@ const METADATA_VALUE =
   "mt-1 break-words text-sm text-gray-800 dark:text-gray-200";
 
 export default function ProvenancePanel({
+  report,
   provenance,
   authorNote,
   quality,
   status,
 }: {
+  report?: PipelineReport;
   provenance: RunProvenance;
   authorNote?: string | null;
   quality?: ReportQuality;
@@ -35,6 +38,9 @@ export default function ProvenancePanel({
   ];
   const showCacheWrite = provenance.totals.cache_write_input_tokens > 0;
   const display = reportStatusDisplay(status, quality);
+  const manualChecks = report?.products?.validation_dispositions?.filter(
+    (decision) => decision.disposition === "deferred_manual_review",
+  );
 
   return (
     <div className="h-full overflow-y-auto">
@@ -94,6 +100,29 @@ export default function ProvenancePanel({
             Report ID: {provenance.run_id || "Unsaved"}
           </p>
         </div>
+
+        {!!manualChecks?.length && (
+          <section
+            aria-labelledby="manual-review-heading"
+            className="mt-6 rounded-xl border border-warning bg-warning-soft px-5 py-4"
+          >
+            <h3
+              id="manual-review-heading"
+              className="text-sm font-semibold text-warning"
+            >
+              Manual review ({manualChecks.length})
+            </h3>
+            <ul className="mt-2 list-disc space-y-2 pl-5 text-sm text-ink">
+              {manualChecks.map((decision) => (
+                <li className="break-words" key={decision.finding_id}>
+                  {decision.reason}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {report && <ReviewerDecisions report={report} />}
 
         {authorNote && (
           <div className="mt-6">

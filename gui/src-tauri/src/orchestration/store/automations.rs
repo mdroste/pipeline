@@ -15,6 +15,8 @@ pub struct AutomationSummary {
     pub updated_at: i64,
     pub due_at: Option<i64>,
     pub project_name: Option<String>,
+    pub workspace_id: Option<String>,
+    pub shortlist_count: Option<u32>,
 }
 
 /// One page of top-level automations, newest first. Each kind reads its
@@ -44,7 +46,9 @@ pub(super) const PAGE: &str = "WITH candidates AS (
                 json_extract(COALESCE(r.body,m.body,d.body),'$.reason'),
                 page.updated_at,
                 CASE page.kind WHEN 'task' THEN r.due_at ELSE NULL END,
-                COALESCE(json_extract(COALESCE(r.body,m.body,d.body),'$.scope.projectName'),json_extract(d.body,'$.sourceScope.projectName'))
+                COALESCE(json_extract(COALESCE(r.body,m.body,d.body),'$.scope.projectName'),json_extract(d.body,'$.sourceScope.projectName')),
+                COALESCE(json_extract(r.body,'$.scope.workspaceId'),m.workspace_id,d.workspace_id),
+                json_array_length(d.body,'$.selection.shortlist')
             FROM page
             LEFT JOIN runs r ON page.kind='task' AND r.id=page.id
             LEFT JOIN missions m ON page.kind='research' AND m.id=page.id
@@ -56,6 +60,8 @@ pub(super) const PAGE: &str = "WITH candidates AS (
 pub struct AutomationFilters {
     pub query: String,
     pub project: String,
+    pub workspace_id: String,
+    pub attention_only: bool,
     pub kind: String,
     pub state: String,
 }
@@ -82,12 +88,18 @@ impl Store {
         let predicate = "AND json_valid(body)
             AND (?3='' OR instr(lower(COALESCE(json_extract(body,'$.name'),json_extract(body,'$.definition.name'),json_extract(body,'$.definition.prompt'),'')),lower(?3))>0)
             AND (?4='' OR instr(lower(COALESCE(json_extract(body,'$.scope.projectName'),json_extract(body,'$.sourceScope.projectName'),'')),lower(?4))>0)
-            AND (?6='' OR state=?6)";
+            AND (?6='' OR state=?6)
+            AND (NOT ?8 OR state IN ('attention','awaitingSelection','awaitingApproval','waitingForApproval','interrupted','blocked'))";
         let mut sql = PAGE.replace("AND json_valid(body)", predicate);
         for kind in ["task", "research", "discovery"] {
+            let project = if kind == "task" {
+                "CASE WHEN json_valid(body) THEN json_extract(body,'$.scope.workspaceId') END"
+            } else {
+                "workspace_id"
+            };
             sql = sql.replacen(
                 "WHERE (state",
-                &format!("WHERE (?5='' OR ?5='{kind}') AND (state"),
+                &format!("WHERE (?5='' OR ?5='{kind}') AND (?7='' OR {project}=?7) AND (state"),
                 1,
             );
         }
@@ -100,7 +112,9 @@ impl Store {
                     filters.query.trim(),
                     filters.project.trim(),
                     filters.kind,
-                    filters.state
+                    filters.state,
+                    filters.workspace_id,
+                    filters.attention_only
                 ],
                 |r| {
                     Ok(AutomationSummary {
@@ -112,6 +126,8 @@ impl Store {
                         updated_at: r.get(5)?,
                         due_at: r.get(6)?,
                         project_name: r.get(7)?,
+                        workspace_id: r.get(8)?,
+                        shortlist_count: r.get(9)?,
                     })
                 },
             )

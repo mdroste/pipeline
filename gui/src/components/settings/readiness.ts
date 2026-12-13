@@ -17,6 +17,8 @@ const NOT_READINESS = new Set<string>([
   "review_max_cost_usd",
   "review_max_calls",
   "review_max_minutes",
+  "review_max_reads",
+  "review_validation_max_reads",
   "max_saved_runs",
   "max_saved_run_bytes",
 ]);

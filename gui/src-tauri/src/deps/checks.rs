@@ -384,10 +384,30 @@ pub fn run_providers(
     providers
 }
 
+/// Settings and setup need every connection. Preview and launch only need
+/// providers this review can use, including the optional usage-limit backup.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbeScope {
+    Setup,
+    Review,
+}
+
+impl ProbeScope {
+    fn includes(
+        self,
+        provider: &str,
+        required: &std::collections::HashSet<String>,
+        backup: Option<&str>,
+    ) -> bool {
+        self == Self::Setup || required.contains(provider) || backup == Some(provider)
+    }
+}
+
 /// Run all dependency checks against one already-loaded settings/profile
 /// snapshot. Codex CLI sign-in is consulted only for the advanced legacy
 /// subscription connection; the managed account is checked by run preflight.
 fn check_all_for(
+    scope: ProbeScope,
     settings: &crate::settings::Settings,
     config: Option<&crate::pipeline_config::PipelineConfig>,
     diff: bool,
@@ -409,11 +429,27 @@ fn check_all_for(
     let local_base_url = settings.local_base_url.clone();
     let local_api_key = settings.local_api_key.clone();
 
+    let includes = |provider| {
+        scope.includes(
+            provider,
+            &required_providers,
+            settings.usage_limit_fallback_agent(),
+        )
+    };
+    let check_claude = includes("claude") && (scope == ProbeScope::Setup || !claude_api_mode);
+    // The managed account handshake supplies its own version and login state.
+    let check_codex =
+        includes("codex") && !codex_api_mode && settings.codex_backend != "app_server";
+    let check_local = includes("local");
+
     // Run all independent probes in parallel.
     std::thread::scope(|s| {
         // Claude still reports its CLI state independently of API readiness.
         // Codex consults CLI login only for the legacy subscription backend.
         let claude_h = s.spawn(move || {
+            if !check_claude {
+                return (false, String::new(), String::new(), None);
+            }
             let ProbeResult {
                 command,
                 version,
@@ -426,6 +462,9 @@ fn check_all_for(
         });
 
         let codex_h = s.spawn(move || {
+            if !check_codex {
+                return (false, String::new(), String::new(), None);
+            }
             let ProbeResult {
                 command,
                 version,
@@ -452,7 +491,13 @@ fn check_all_for(
         // Local OpenAI-compatible server: TCP reachability of the configured
         // base URL (fast, no HTTP parse — a listener there is a good signal).
         let local_url = local_base_url.clone();
-        let local_h = s.spawn(move || probe_local_server(&local_url, &local_api_key));
+        let local_h = s.spawn(move || {
+            if check_local {
+                probe_local_server(&local_url, &local_api_key)
+            } else {
+                (false, String::new())
+            }
+        });
 
         // Collect results
         let (found, ver, path, claude_auth) = claude_h
@@ -728,33 +773,52 @@ fn check_all_for(
             .into_iter()
             .all(dependency_ready);
         let ready = model_access_ready && pdf_dependencies_ready;
-        let deps = vec![
-            claude,
-            codex,
-            google,
-            local,
-            pdftoppm,
-            pdftotext,
-            paddle_full,
-            extractor,
-        ];
+        // Omit unprobed connections instead of reporting them as missing.
+        let mut deps = Vec::new();
+        for (provider, dep) in [
+            ("claude", claude),
+            ("codex", codex),
+            ("antigravity", google),
+            ("local", local),
+        ] {
+            if includes(provider) {
+                deps.push(dep);
+            }
+        }
+        deps.extend([pdftoppm, pdftotext, paddle_full, extractor]);
         DepsReport { deps, ready }
     })
 }
 
-pub fn check_snapshot(
+pub(crate) fn check_snapshot(
+    scope: ProbeScope,
     settings: crate::settings::Settings,
     config: crate::pipeline_config::PipelineConfig,
     diff: bool,
     input_path: Option<String>,
     extra_inputs: std::collections::HashMap<String, String>,
 ) -> DepsReport {
-    crate::env::refresh_path();
+    // Launch uses the same session PATH as provider execution. A setup
+    // recheck still discovers PATH changes after a tool is installed.
+    if scope == ProbeScope::Setup {
+        crate::env::refresh_path();
+    }
     check_all_for(
+        scope,
         &settings,
         Some(&config),
         diff,
         input_path.as_deref(),
         Some(&extra_inputs),
     )
+}
+
+#[test]
+fn review_probes_include_the_backup_but_skip_unrelated_connections() {
+    let required = std::collections::HashSet::from(["codex".to_string()]);
+    let backup = Some("claude");
+    assert!(ProbeScope::Review.includes("codex", &required, backup));
+    assert!(ProbeScope::Review.includes("claude", &required, backup));
+    assert!(!ProbeScope::Review.includes("local", &required, backup));
+    assert!(ProbeScope::Setup.includes("local", &required, backup));
 }

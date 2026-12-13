@@ -278,7 +278,7 @@ fn built_in_parser_status_needs_no_llama_component() {
     let native = tempfile::tempdir().unwrap();
     let parser = native.path().join("paddleocr-parser");
     let version = parser.join("versions").join(PADDLE_PARSER_RELEASE);
-    let layout = version.join("models/PP-DocLayoutV3_infer");
+    let layout = version.join("models/PP-DocLayoutV4_infer");
     let python = venv_python(&version.join("venv"));
     std::fs::create_dir_all(python.parent().unwrap()).unwrap();
     std::fs::create_dir_all(&layout).unwrap();
@@ -314,13 +314,13 @@ fn built_in_parser_status_needs_no_llama_component() {
         std::fs::write(model.join(file.name), b"x").unwrap();
     }
     assert!(paddle_full_parser_status_at(native.path()).is_some());
-    assert!(!native.path().join("paddleocr-vl").exists());
+    assert!(!native.path().join(CURRENT.recognition_root).exists());
 }
 
 #[test]
 fn parser_status_probe_uses_committed_file_shapes() {
     let native = tempfile::tempdir().unwrap();
-    let base = native.path().join("paddleocr-vl");
+    let base = native.path().join(CURRENT.recognition_root);
     let base_models = base.join("models");
     let base_runtime = base.join("runtime");
     std::fs::create_dir_all(&base_models).unwrap();
@@ -333,7 +333,7 @@ fn parser_status_probe_uses_committed_file_shapes() {
         base.join("install.json"),
         serde_json::to_vec(&serde_json::json!({
             "engine": "paddleocr-vl",
-            "model_version": "1.6",
+            "model_version": "1.8",
             "model_revision": PADDLE_MODEL_REVISION,
             "llama_cpp_version": LLAMA_CPP_VERSION,
             "runtime_sha256": llama.sha256,
@@ -346,7 +346,7 @@ fn parser_status_probe_uses_committed_file_shapes() {
 
     let parser = native.path().join("paddleocr-parser");
     let version = parser.join("versions").join(PADDLE_PARSER_RELEASE);
-    let layout = version.join("models/PP-DocLayoutV3_infer");
+    let layout = version.join("models/PP-DocLayoutV4_infer");
     let python = venv_python(&version.join("venv"));
     std::fs::create_dir_all(python.parent().unwrap()).unwrap();
     std::fs::create_dir_all(&layout).unwrap();
@@ -483,7 +483,7 @@ fn python_artifacts_and_locks_cover_supported_full_parser_platforms() {
         assert!(artifact.lock.contains("requires-python = \">=3.12.13\""));
         assert!(artifact
             .lock
-            .contains("name = \"paddleocr\"\nversion = \"3.7.0\""));
+            .contains("name = \"paddleocr\"\nversion = \"3.8.0\""));
         assert!(artifact
             .lock
             .contains("name = \"paddlepaddle\"\nversion = \"3.2.1\""));
@@ -524,7 +524,7 @@ fn parser_sidecar_refresh_reuses_only_a_verified_pinned_runtime() {
     let python = venv_python(&version_root.join("venv"));
     std::fs::create_dir_all(python.parent().unwrap()).unwrap();
     std::fs::write(&python, b"managed python fixture").unwrap();
-    let packages = b"paddleocr==3.7.0\npaddlepaddle==3.2.1\n";
+    let packages = b"paddleocr==3.8.0\npaddlepaddle==3.2.1\n";
     std::fs::write(version_root.join("packages.txt"), packages).unwrap();
     let artifact = python_artifact().unwrap();
     std::fs::write(version_root.join("pylock.toml"), artifact.lock).unwrap();
@@ -533,7 +533,7 @@ fn parser_sidecar_refresh_reuses_only_a_verified_pinned_runtime() {
         PADDLE_PARSER_RUNTIME_LOCK,
     )
     .unwrap();
-    let layout_model = version_root.join("models").join("PP-DocLayoutV3_infer");
+    let layout_model = version_root.join("models").join("PP-DocLayoutV4_infer");
     std::fs::create_dir_all(&layout_model).unwrap();
     for name in ["inference.json", "inference.yml", "inference.pdiparams"] {
         std::fs::write(layout_model.join(name), b"fixture").unwrap();
@@ -598,7 +598,7 @@ fn full_parser_lease_verifies_the_runtime_once() {
     let python = venv_python(&version_root.join("venv"));
     std::fs::create_dir_all(python.parent().unwrap()).unwrap();
     std::fs::write(&python, b"managed python fixture").unwrap();
-    let packages = b"paddleocr==3.7.0\npaddlepaddle==3.2.1\n";
+    let packages = b"paddleocr==3.8.0\npaddlepaddle==3.2.1\n";
     std::fs::write(version_root.join("packages.txt"), packages).unwrap();
     let artifact = python_artifact().unwrap();
     std::fs::write(version_root.join("pylock.toml"), artifact.lock).unwrap();
@@ -607,7 +607,7 @@ fn full_parser_lease_verifies_the_runtime_once() {
         PADDLE_PARSER_RUNTIME_LOCK,
     )
     .unwrap();
-    let layout_model = version_root.join("models").join("PP-DocLayoutV3_infer");
+    let layout_model = version_root.join("models").join("PP-DocLayoutV4_infer");
     std::fs::create_dir_all(&layout_model).unwrap();
     for name in ["inference.json", "inference.yml", "inference.pdiparams"] {
         std::fs::write(layout_model.join(name), b"fixture").unwrap();
@@ -691,13 +691,13 @@ fn parser_runtime_provisioned_by_an_older_app_build_still_verifies() {
     let python = venv_python(&version_root.join("venv"));
     std::fs::create_dir_all(python.parent().unwrap()).unwrap();
     std::fs::write(&python, b"managed python fixture").unwrap();
-    let packages = b"paddleocr==3.7.0\npaddlepaddle==3.2.1\n";
+    let packages = b"paddleocr==3.8.0\npaddlepaddle==3.2.1\n";
     std::fs::write(version_root.join("packages.txt"), packages).unwrap();
     let legacy_lock = b"# pylock written by an older app build\n";
     std::fs::write(version_root.join("pylock.toml"), legacy_lock).unwrap();
     let legacy_runtime_lock = br#"{"note": "runtime lock from an older app build"}"#;
     std::fs::write(version_root.join("runtime-lock.json"), legacy_runtime_lock).unwrap();
-    let layout_model = version_root.join("models").join("PP-DocLayoutV3_infer");
+    let layout_model = version_root.join("models").join("PP-DocLayoutV4_infer");
     std::fs::create_dir_all(&layout_model).unwrap();
     for name in ["inference.json", "inference.yml", "inference.pdiparams"] {
         std::fs::write(layout_model.join(name), b"fixture").unwrap();

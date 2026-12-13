@@ -81,6 +81,12 @@ pub async fn install_engine(app: &crate::emit::EventBus, engine_id: &str) -> Res
 
     let result = install_paddle_full_parser(app, spec).await;
     if result.is_ok() {
+        // The complete new stack has verified. A failed or cancelled install
+        // leaves the existing release and its recognition files in place.
+        let native = home.join("native");
+        if let Err(error) = off_async_worker(move || remove_legacy_at(&native)).await? {
+            log(app, format!("Could not remove the old parser: {error}"));
+        }
         prepare_default_gpu_locked(app, engine_id).await;
         match cleanup_managed_engine_storage_locked() {
             Ok(removed) if removed > 0 => log(
@@ -121,6 +127,9 @@ pub async fn uninstall_engine(app: &crate::emit::EventBus, engine_id: &str) -> R
     let roots = [
         paddle_parser_root()?,
         paddle_root()?,
+        pipeline_home()?
+            .join("native")
+            .join(LEGACY.recognition_root),
         gpu_recognition_root_at(&pipeline_home()?.join("native")),
         pipeline_home()?.join("native").join(GPU_RUNTIME_DIR),
     ];

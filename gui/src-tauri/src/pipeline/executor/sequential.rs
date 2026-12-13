@@ -10,16 +10,80 @@ use super::prompts::{
     append_evidence_retrieval_guidance, append_shared_context_note, expand_template_with_context,
     output_format_block, specialist_context_outputs, tools_with_write,
 };
-use super::step_call::{execute_step_call, StepCallRequest};
+use super::step_call::{execute_metered_step_call, StepCallRequest};
+use super::validation;
 use crate::models::StepOutput;
 use crate::output::new_report_nonce;
 use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
 use crate::pipeline_config::StepConfig;
 use std::sync::Arc;
 
-/// Run a single sequential step.
+/// Each validation group has a private artifact view and journal identity.
+/// Keep the original pass key for cancellation and checkpoint the assembled
+/// step only after checking it against the entire synthesis.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_sequential_step(
+    app: &crate::emit::EventBus,
+    step: &StepConfig,
+    artifacts: SequentialArtifacts,
+    survey_hint: &str,
+    variables: &std::collections::HashMap<String, String>,
+    write_dir: Option<&str>,
+    settings: &crate::settings::Settings,
+    specialist_steps: &std::collections::HashSet<String>,
+    author_note: Option<&str>,
+) -> Result<StepOutput, String> {
+    let schema = effective_output_schema(step)?;
+    let plan = validation::Plan::new(step, schema.as_ref(), &artifacts.outputs)?;
+    let count = plan.as_ref().map_or(1, |p| p.groups.len());
+    let mut results = Vec::with_capacity(count);
+    for index in 0..count {
+        if let Some(error) = super::step_call::cancellation_error(&step.id) {
+            return Err(error);
+        }
+        let mut inputs = artifacts.clone();
+        let mut unit = step.id.clone();
+        let mut label = format!("Step: {}", step.label);
+        if let Some(plan) = &plan {
+            inputs.outputs = Arc::new(vec![plan.groups[index].clone()]);
+            unit = format!("{}/batch_{}", step.id, index + 1);
+            label.push_str(&format!(" (batch {} of {count})", index + 1));
+            crate::pipeline::logging::emit(app, label.clone());
+        }
+        crate::pipeline::review_budget::check()?;
+        let (mut resolved, shared_context) = inputs.prepare(app, step).await?;
+        let hint = if resolved.includes_survey {
+            survey_hint
+        } else {
+            ""
+        };
+        let output = run_sequential_call(
+            app,
+            step,
+            &mut resolved,
+            hint,
+            variables,
+            write_dir,
+            settings,
+            shared_context,
+            specialist_steps,
+            author_note,
+            &unit,
+            &label,
+            schema.as_ref(),
+        )
+        .await?;
+        results.push(output);
+    }
+    match plan {
+        Some(plan) => plan.assemble(results),
+        None => Ok(results.pop().expect("one sequential call")),
+    }
+}
+
+/// Run a single sequential call.
+#[allow(clippy::too_many_arguments)]
+async fn run_sequential_call(
     app: &crate::emit::EventBus,
     step: &StepConfig,
     artifacts: &mut ResolvedArtifactContext,
@@ -30,6 +94,9 @@ pub(super) async fn run_sequential_step(
     shared_context: Option<Arc<crate::pipeline::context_cache::PreparedContext>>,
     specialist_steps: &std::collections::HashSet<String>,
     author_note: Option<&str>,
+    unit: &str,
+    log_label: &str,
+    output_schema: Option<&serde_json::Value>,
 ) -> Result<StepOutput, String> {
     let _ = app.emit_event(
         "pipeline:pass",
@@ -39,14 +106,17 @@ pub(super) async fn run_sequential_step(
         }),
     );
 
-    let output_schema = effective_output_schema(step)?;
-
     // The lineage baseline reads the untransformed upstream artifact; the
     // prompt context below may render specialist JSON into readable reports.
     let preserved_finding_ids =
-        preserved_finding_ids(&step.id, output_schema.as_ref(), &artifacts.prior_outputs)?;
+        preserved_finding_ids(&step.id, output_schema, &artifacts.prior_outputs)?;
 
-    let prior_outputs = specialist_context_outputs(&artifacts.prior_outputs, specialist_steps);
+    let tracked = output_schema.is_some_and(crate::findings::paper::is_consolidation);
+    let review_comments = tracked
+        .then(|| crate::findings::paper::inputs(artifacts.prior_outputs.iter(), specialist_steps))
+        .transpose()?;
+    let prior_outputs =
+        specialist_context_outputs(&artifacts.prior_outputs, specialist_steps, tracked);
     let base_prompt = expand_template_with_context(
         &step.prompt,
         &artifacts.orientation_path,
@@ -58,7 +128,7 @@ pub(super) async fn run_sequential_step(
         variables,
         &artifacts.extra_inputs,
     )?;
-    let task_write_dir = step_write_dir(write_dir, &step.id)?;
+    let task_write_dir = step_write_dir(write_dir, unit)?;
     let tools = tools_with_write(
         &step.tools,
         !artifacts.read_dirs.is_empty(),
@@ -68,6 +138,13 @@ pub(super) async fn run_sequential_step(
     let report_rel = "report.md";
     let report_nonce = new_report_nonce()?;
     let mut prompt = base_prompt;
+    if unit != step.id {
+        crate::safety::push_str_limited(
+            &mut prompt,
+            "\n\nThis is one independent validation batch. Judge only the findings supplied here. Merge only within this batch. Start ranks at 1. If the schema includes topic_index, supply a label for each survivor even in a short batch.",
+            crate::safety::MAX_EXPANDED_PROMPT_BYTES, "Validation batch",
+        )?;
+    }
     if !artifacts.document_bundle_path.is_empty() {
         let artifact_root = artifacts
             .artifact_root
@@ -108,11 +185,7 @@ pub(super) async fn run_sequential_step(
     prompt = append_evidence_retrieval_guidance(prompt, &tools)?;
     crate::safety::push_str_limited(
         &mut prompt,
-        &output_format_block(
-            task_write_dir.as_deref(),
-            &report_nonce,
-            output_schema.as_ref(),
-        ),
+        &output_format_block(task_write_dir.as_deref(), &report_nonce, output_schema),
         crate::safety::MAX_EXPANDED_PROMPT_BYTES,
         "Sequential prompt",
     )?;
@@ -120,7 +193,7 @@ pub(super) async fn run_sequential_step(
     let agent = step.agents.first().map(|s| s.as_str());
     if step.agents.len() > 1 {
         // Multi-agent execution (and its merge) exists only for Parallel
-        // steps; a Sequential step runs exactly one call. Say so instead of
+        // steps. Each sequential call uses the first agent. Say so instead of
         // silently ignoring the extra agents.
         let _ = app.emit_event(
             "pipeline:log",
@@ -132,7 +205,6 @@ pub(super) async fn run_sequential_step(
             ) }),
         );
     }
-    let log_label = format!("Step: {}", step.label);
 
     // Use the paper's parent directory as CWD for steps with Read access
     let source = std::path::Path::new(&artifacts.source_path);
@@ -155,7 +227,6 @@ pub(super) async fn run_sequential_step(
     let effort = step.effort_for(settings, &provider);
     let model_policy = resolution.selection.label();
     let editorial_inputs = output_schema
-        .as_ref()
         .and_then(crate::pipeline::editorial::stage)
         .map(|_| crate::pipeline::editorial::Inputs {
             paper_path: artifacts.paper_text_path.clone(),
@@ -163,12 +234,13 @@ pub(super) async fn run_sequential_step(
             prior_outputs: std::mem::take(&mut artifacts.prior_outputs),
             view_dir: artifacts._view.path().to_path_buf(),
         });
-    let call = execute_step_call(StepCallRequest {
+    let call = execute_metered_step_call(StepCallRequest {
         editorial_inputs,
         author_note,
         app,
         pass_key: &step.id,
-        log_label: &log_label,
+        journal_key: unit,
+        log_label,
         prompt: &prompt,
         system_prompt: (!step.system_prompt.is_empty()).then_some(step.system_prompt.as_str()),
         tools: &tools,
@@ -179,8 +251,9 @@ pub(super) async fn run_sequential_step(
         write_dir: task_write_dir.as_deref(),
         report_rel,
         report_nonce: &report_nonce,
-        output_schema: output_schema.as_ref(),
-        preserved_finding_ids,
+        output_schema,
+        preserved_finding_ids: preserved_finding_ids.clone(),
+        review_comments,
         command_model: resolution.command_model.as_deref(),
         display_model: &resolution.resolved_model,
         model_policy: &model_policy,
@@ -188,7 +261,16 @@ pub(super) async fn run_sequential_step(
         settings,
         shared_context,
     })
-    .await?;
+    .await
+    .or_else(|failure| {
+        validation::handle_exhaustion(
+            app,
+            output_schema,
+            preserved_finding_ids.as_deref(),
+            &artifacts.prior_outputs,
+            failure,
+        )
+    })?;
 
     Ok(step_output(
         &step.id,
@@ -205,6 +287,7 @@ pub(super) async fn run_sequential_step(
 
 /// Owned inputs for resolving and staging a sequential step's selected
 /// artifacts on a blocking worker, as parallel units do.
+#[derive(Clone)]
 pub(super) struct SequentialArtifacts {
     pub orientation_path: String,
     pub orientation_value: serde_json::Value,

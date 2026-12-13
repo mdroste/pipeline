@@ -1,0 +1,430 @@
+/** Upcoming occurrences and user-planned time. A brief is read only on
+ * demand and uses an explicit cutoff independent of last project visits. */
+import { useState } from "react";
+import Select from "../../ui/Select";
+import { taskClient } from "../../lib/taskClient";
+import { router } from "../../lib/router";
+import { projectMapClient } from "../../lib/project-map/client";
+import { actions, useRows, useSource, type Project } from "./data";
+import { date, List, primary, project, quiet, Row, type Props } from "./Rows";
+import { type Planning, taskKey } from "./plan";
+import type { Connections } from "./feeds";
+import { Commit } from "./commit";
+import { conversationClient } from "../../lib/workbench/conversationClient";
+
+type Slot = {
+  id: string;
+  title: string;
+  start: number;
+  end?: number;
+  projectId?: string;
+  previous?: number;
+  source: string;
+  allDay?: boolean;
+  block?: boolean;
+  scheduled?: boolean;
+  deadline?: boolean;
+  link?: (id: string) => void;
+  seriesLinked?: boolean;
+};
+function Brief({
+  slot,
+  projects,
+  onConversation,
+}: {
+  slot: Slot;
+  projects: Project[];
+  onConversation: (id: string) => void;
+}) {
+  const [id, setId] = useState(
+    slot.projectId === "all" ? "" : (slot.projectId ?? ""),
+  );
+  const p = projects.find((p) => p.id === id);
+  const [since] = useState(() =>
+    slot.previous && slot.previous < Date.now()
+      ? slot.previous
+      : Date.now() - 7 * 86400000,
+  );
+  return (
+    <div className="dash-detail">
+      <span>
+        {slot.title} · {date(slot.start)}
+        {slot.end && slot.end > slot.start && !slot.allDay
+          ? " – " + date(slot.end)
+          : ""}
+      </span>
+      <Select
+        label="Prepare for meeting"
+        placeholder="Choose a project for meeting prep"
+        value={id}
+        options={projects.map((p) => ({ label: p.name, value: p.id }))}
+        onChange={setId}
+      />
+      {slot.link && p && id !== slot.projectId && (
+        <button className={quiet} onClick={() => slot.link?.(id)}>
+          Link this series to {p.name}
+        </button>
+      )}
+      {slot.seriesLinked && slot.link && (
+        <button className={quiet} onClick={() => slot.link?.("")}>
+          Remove series link
+        </button>
+      )}
+      {p && (
+        <Context
+          key={p.id}
+          p={p}
+          since={since}
+          onConversation={onConversation}
+        />
+      )}
+    </div>
+  );
+}
+function Context({
+  p,
+  since,
+  onConversation,
+}: {
+  p: Project;
+  since: number;
+  onConversation: (id: string) => void;
+}) {
+  const changes = useSource(
+    "brief-history:" + p.id + ":" + since,
+    0,
+    async () => {
+      if (!p.root) return { commits: [], more: false };
+      const result = await projectMapClient.since(
+        p.id,
+        new Date(since).toISOString(),
+      );
+      return { commits: result.commits, more: result.truncated };
+    },
+  );
+  const tasks = useSource("brief-actions:" + p.id, 0, () => actions(p.id));
+  const chat = useSource("brief-chat:" + p.id, 0, () =>
+    conversationClient.index(false, false, "", false, null, p.id, 1),
+  );
+  const entries = changes.data?.commits;
+  const last = chat.data?.items[0]?.session;
+  return (
+    <>
+      <strong>Changes since {date(since)}</strong>
+      {changes.pending
+        ? "Loading…"
+        : (changes.error ??
+          (!entries?.length
+            ? "No recent commits."
+            : entries
+                .slice(0, 5)
+                .map((commit) => (
+                  <Commit key={commit.sha} commit={commit} projects={[p]} />
+                ))))}
+      {(changes.data?.more || (entries?.length ?? 0) > 5) && (
+        <button className={quiet} onClick={() => project(p.id, "journal")}>
+          Open full journal
+        </button>
+      )}
+      <strong>Open action items</strong>
+      {tasks.pending
+        ? "Loading…"
+        : (tasks.error ??
+          (tasks.data?.records.length
+            ? tasks.data.records.slice(0, 3).map((t) => (
+                <button
+                  className="dash-path"
+                  key={t.id}
+                  onClick={() => project(p.id, "tasks")}
+                >
+                  {t.body.objective}
+                </button>
+              ))
+            : "No open items."))}
+      {last && (
+        <Row
+          title={last.title}
+          meta="Last conversation"
+          icon="assistant"
+          onClick={() => onConversation(last.id)}
+        />
+      )}
+      {chat.error}
+    </>
+  );
+}
+export default function Schedule({
+  planning,
+  projects,
+  ids,
+  tile,
+  revision,
+  autoRevision,
+  connections,
+  onConversation,
+}: Props & {
+  planning: Planning;
+  connections: Connections;
+  onConversation: (id: string) => void;
+}) {
+  const { plan, update } = planning;
+  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState("");
+  const [id, select] = useState("");
+  const now = Date.now();
+  const schedules = useSource("schedules", autoRevision, () =>
+    taskClient.schedules(),
+  );
+  const due = useRows(
+    "actions",
+    Object.keys(plan.due).length
+      ? projects.filter((p) => p.nextTask !== null).map((p) => p.id)
+      : [],
+    revision,
+    actions,
+  );
+  function inScope(p?: string | null) {
+    return ids.includes("all") || (!!p && ids.includes(p));
+  }
+  const slots: Slot[] = plan.blocks
+    .filter((b) => inScope(b.projectId) && b.end >= now)
+    .map((b) => ({
+      ...b,
+      source: b.taskId ? "Work block" : "Meeting",
+      block: true,
+    }));
+  for (const s of schedules.data ?? [])
+    if (
+      s.enabled &&
+      s.nextDueAt != null &&
+      s.trigger.kind !== "event" &&
+      inScope(s.scope.workspaceId)
+    ) {
+      slots.push({
+        id: "run" + s.id,
+        source: s.blockingRun ? "Waiting for previous run" : "Automation",
+        title: s.name,
+        start: s.nextDueAt * 1000,
+        projectId: s.scope.workspaceId ?? undefined,
+        scheduled: true,
+      });
+    }
+  for (const feed of connections.feeds)
+    for (const event of feed.events) {
+      const seriesLinked = Object.prototype.hasOwnProperty.call(
+        feed.projects,
+        event.series,
+      );
+      const projectId = seriesLinked
+        ? feed.projects[event.series]
+        : feed.projectId;
+      if (inScope(projectId) && Math.max(event.start, event.end) >= now)
+        slots.push({
+          ...event,
+          id: feed.id + event.id,
+          projectId,
+          seriesLinked,
+          link: connections.saving
+            ? undefined
+            : (id) => connections.assign(feed.id, event.series, id),
+          source: feed.label,
+        });
+    }
+  for (const [p, r] of due.rows)
+    for (const t of r.data?.records ?? []) {
+      const start = plan.due[taskKey(p, t.id)];
+      if (start)
+        slots.push({
+          id: "due" + t.id,
+          title: t.body.objective,
+          projectId: p,
+          start,
+          source: start < now ? "Overdue" : "Due",
+          deadline: true,
+        });
+    }
+  const target =
+    projects.length === 1
+      ? projects[0].id
+      : id === "all" || projects.some((p) => p.id === id)
+        ? id
+        : "";
+  const local = new Date(now).toDateString();
+  return (
+    <>
+      {adding && (
+        <form
+          className="dash-detail"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget),
+              start = Date.parse(String(data.get("start"))),
+              title = String(data.get("title")).trim();
+            if (
+              title &&
+              Number.isFinite(start) &&
+              update({
+                ...plan,
+                blocks: [
+                  ...plan.blocks,
+                  {
+                    id: crypto.randomUUID(),
+                    title,
+                    start,
+                    end: start + Number(data.get("duration")) * 60000,
+                    projectId: target || "all",
+                  },
+                ],
+              })
+            )
+              setAdding(false);
+          }}
+        >
+          <input
+            className="ui-input"
+            name="title"
+            placeholder="Meeting title"
+            aria-label="Meeting title"
+            required
+            maxLength={240}
+          />
+          {projects.length !== 1 && (
+            <Select
+              label="Meeting project"
+              placeholder="Choose a project"
+              value={id}
+              options={[
+                ...(ids.includes("all")
+                  ? [{ label: "No project", value: "all" }]
+                  : []),
+                ...projects.map((p) => ({ label: p.name, value: p.id })),
+              ]}
+              onChange={select}
+            />
+          )}
+          <label>
+            Starts{" "}
+            <input
+              className="ui-input"
+              name="start"
+              type="datetime-local"
+              required
+            />
+          </label>
+          <label>
+            Minutes{" "}
+            <input
+              className="ui-input"
+              name="duration"
+              type="number"
+              min={1}
+              max={1440}
+              defaultValue={30}
+              required
+            />
+          </label>
+          <div className="dash-tools">
+            <button
+              className={primary}
+              disabled={!target && !ids.includes("all")}
+            >
+              Add meeting
+            </button>
+            <button
+              type="button"
+              className={quiet}
+              onClick={() => setAdding(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <List
+        limit={tile.rows}
+        pending={schedules.pending || due.pending}
+        projects={projects}
+        errors={[
+          ...due.errors,
+          ...(schedules.error
+            ? [{ id: "schedule", message: schedules.error }]
+            : []),
+        ]}
+        empty="No upcoming meetings or scheduled work."
+        rows={slots
+          .sort((a, b) => a.start - b.start)
+          .map((slot) => {
+            const d = new Date(slot.start);
+            const today = d.toDateString() === local;
+            const day = d.toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+            });
+            const time = slot.allDay
+              ? "All day"
+              : d.toLocaleTimeString(undefined, {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+            const p = projects.find((p) => p.id === slot.projectId);
+            return (
+              <div key={slot.id} className="dash-slot">
+                <Row
+                  title={slot.title}
+                  lead={
+                    <time dateTime={d.toISOString()}>
+                      {!today && <span>{day}</span>}
+                      {time}
+                    </time>
+                  }
+                  meta={[p?.name, slot.source].filter(Boolean).join(" · ")}
+                  onClick={() => {
+                    if (slot.scheduled)
+                      void router.navigate({
+                        page: "tasks",
+                        view: "scheduled",
+                      });
+                    else if (slot.deadline && p) project(p.id, "tasks");
+                    else setOpen(open === slot.id ? "" : slot.id);
+                  }}
+                />
+                {open === slot.id && (
+                  <>
+                    <Brief
+                      key={revision + ":" + slot.projectId}
+                      slot={slot}
+                      projects={projects}
+                      onConversation={onConversation}
+                    />
+                    {slot.block && (
+                      <button
+                        className={quiet}
+                        onClick={() => {
+                          if (
+                            update({
+                              ...plan,
+                              blocks: plan.blocks.filter(
+                                (b) => b.id !== slot.id,
+                              ),
+                            })
+                          )
+                            setOpen("");
+                        }}
+                      >
+                        Remove from schedule
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+      />
+      {!adding && (
+        <button className={quiet} onClick={() => setAdding(true)}>
+          ＋ Add meeting
+        </button>
+      )}
+    </>
+  );
+}

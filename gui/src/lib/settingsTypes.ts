@@ -86,6 +86,9 @@ export interface Settings {
   review_max_cost_usd?: number;
   review_max_calls?: number;
   review_max_minutes?: number;
+  /** Per model invocation, including individual items in a batch. */
+  review_max_reads?: number;
+  review_validation_max_reads?: number;
   /** Add an LLM revision reconciliation when a matching prior run exists. */
   auto_revision_reconciliation: boolean;
   /** Max past runs to keep on disk; 0 = keep all. */

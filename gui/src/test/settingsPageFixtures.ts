@@ -10,6 +10,8 @@ export function mockSettingsLoad(
 ) {
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "get_settings") return Promise.resolve({ settings, warnings });
+    if (cmd === "dashboard_connections" || cmd === "workbench_project_index")
+      return Promise.resolve([]);
     if (cmd === "get_storage_settings")
       return Promise.resolve({
         activeDirectory: "/home/researcher/.pipeline",

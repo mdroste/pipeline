@@ -24,7 +24,7 @@ const EXTRACTION_METHODS: { value: string; label: string; hint: string }[] = [
   },
   {
     value: "paddleocr-vl-full",
-    label: "Local engine: PaddleOCR-VL 1.6 Full Parser",
+    label: "Local engine: PaddleOCR-VL Full Parser",
     hint: "Read the PDF locally, preserving reading order, headings, equations, and tables that span pages. Uses Pipeline’s installed parser.",
   },
   {

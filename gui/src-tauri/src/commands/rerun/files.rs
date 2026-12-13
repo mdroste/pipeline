@@ -127,12 +127,54 @@ pub(in crate::commands) fn load_run_report_in(
     let mut report: PipelineReport =
         serde_json::from_str(&json).map_err(|e| format!("Invalid report.json: {e}"))?;
     crate::findings::ensure_legacy_products(&mut report);
+    refresh_planning_notices(&mut report.quality.limitations);
     Ok(report)
+}
+
+/// Show current wording for Pipeline's own notices without rewriting saved reports.
+fn refresh_planning_notices(limitations: &mut [String]) {
+    use crate::pipeline::orient::{INDEXED_ORIENTATION_NOTICE, ORIENTATION_EXCERPTS_NOTICE};
+    use std::sync::LazyLock;
+
+    static BYTE_NOTICE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^Orientation used [0-9]+ of [0-9]+ extracted bytes; [0-9]+ bytes were outside the deterministic routing sample\.$")
+            .expect("valid legacy planning notice")
+    });
+    for notice in limitations {
+        let replacement = match notice.as_str() {
+            "Orientation used excerpts to plan the review because the full document text exceeded this step’s length limit." => ORIENTATION_EXCERPTS_NOTICE,
+            "Orientation indexed the whole document and read selected passages in detail to plan the review." => INDEXED_ORIENTATION_NOTICE,
+            text if BYTE_NOTICE.is_match(text) => ORIENTATION_EXCERPTS_NOTICE,
+            _ => continue,
+        };
+        *notice = replacement.to_owned();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_reports_explain_planning_without_changing_other_limitations() {
+        let run = tempfile::tempdir().unwrap();
+        let path = run.path().join("report.json");
+        let saved = serde_json::json!({"quality": {"limitations": [
+            "Orientation used 183774 of 300786 extracted bytes; 117012 bytes were outside the deterministic routing sample.",
+            "Page 4 was unreadable."
+        ]}}).to_string();
+        std::fs::write(&path, &saved).unwrap();
+
+        let report = load_run_report_in(run.path()).unwrap();
+        assert_eq!(
+            report.quality.limitations,
+            [
+                crate::pipeline::orient::ORIENTATION_EXCERPTS_NOTICE,
+                "Page 4 was unreadable.",
+            ]
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
+    }
 
     #[test]
     fn a_parent_report_read_failure_keeps_its_real_error() {

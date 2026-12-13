@@ -3,6 +3,7 @@ import { lazy } from "react";
 export const ReviewRunView = lazy(() => import("../ReviewRunView"));
 export const SettingsPage = lazy(() => import("../SettingsPage"));
 export const HomeRoute = lazy(() => import("../HomeRoute"));
+export const DashboardPage = lazy(() => import("../dashboard/DashboardPage"));
 export const TasksPage = lazy(() => import("../TasksPage"));
 export const ProjectIndexPage = lazy(() => import("../ProjectIndexPage"));
 export const AppSearch = lazy(() => import("../AppSearch"));

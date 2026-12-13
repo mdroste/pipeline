@@ -1016,7 +1016,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--layout-model-dir")
     parser.add_argument("--native-model-dir", default="")
     parser.add_argument("--server-url", default="http://127.0.0.1:9/v1")
-    parser.add_argument("--server-model", default="paddleocr-vl-1.6")
+    parser.add_argument("--server-model", default="paddleocr-vl-1.8")
     parser.add_argument("--api-key", default=os.environ.get("PIPELINE_PADDLE_API_KEY", ""))
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--max-new-tokens", type=int, default=4096)
@@ -1034,6 +1034,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--relevel-titles", type=_bool, default=True)
     parser.add_argument("--show-formula-numbers", type=_bool, default=True)
     return parser
+
+
+def _baseline_counts(raw: str) -> list[int]:
+    try:
+        values = json.loads(raw)
+        return [int(value) for value in values] if isinstance(values, list) else []
+    except (TypeError, ValueError):
+        return []
 
 
 def main() -> int:
@@ -1057,7 +1065,7 @@ def main() -> int:
     if not layout_model_dir.is_dir() or any(
         not (layout_model_dir / name).is_file() for name in required_model_files
     ):
-        print("The managed PP-DocLayoutV3 model is incomplete", file=sys.stderr)
+        print("The managed layout model is incomplete", file=sys.stderr)
         return 2
     if args.native_model_dir and not Path(args.native_model_dir).is_dir():
         print("The managed recognition model is incomplete", file=sys.stderr)
@@ -1066,8 +1074,9 @@ def main() -> int:
     args.resolved_layout_merge_mode = _layout_merge_mode(
         args.layout_merge_bboxes_mode, _layout_labels(layout_model_dir)
     )
+    legacy = version == "3.7.0"
     pipeline = PaddleOCRVL(
-        pipeline_version="v1.6",
+        pipeline_version="v1.6" if legacy else "v1.8",
         device="cpu",
         **_recognition_options(args),
         layout_detection_model_dir=str(layout_model_dir),
@@ -1092,24 +1101,8 @@ def main() -> int:
     assets_dir = Path(args.assets_dir)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     assets_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        parsed_baselines = json.loads(args.baseline_chars)
-        baselines = (
-            [int(value) for value in parsed_baselines]
-            if isinstance(parsed_baselines, list)
-            else []
-        )
-    except (TypeError, ValueError, json.JSONDecodeError):
-        baselines = []
-    try:
-        parsed_prose_baselines = json.loads(args.baseline_prose_chars)
-        prose_baselines = (
-            [int(value) for value in parsed_prose_baselines]
-            if isinstance(parsed_prose_baselines, list)
-            else []
-        )
-    except (TypeError, ValueError, json.JSONDecodeError):
-        prose_baselines = []
+    baselines = _baseline_counts(args.baseline_chars)
+    prose_baselines = _baseline_counts(args.baseline_prose_chars)
     _report_progress("parser ready, reading the PDF")
     progress = _PageProgress(len(baselines))
     _watch_recognition(pipeline, progress)
@@ -1138,12 +1131,16 @@ def main() -> int:
         if chars == 0 and _page_is_blank(_page_image(page))
     }
     _report_progress("assembling the document")
+    # PaddleOCR 3.8's wrapper omits the option to disable a separate, lazy
+    # model download on multi-page PDFs. Keep restructuring entirely offline.
+    processor = pipeline if legacy else pipeline.paddlex_pipeline
     pages = list(
-        pipeline.restructure_pages(
+        processor.restructure_pages(
             pages,
             merge_tables=args.merge_tables,
             relevel_titles=args.relevel_titles,
             concatenate_pages=False,
+            **({} if legacy else {"use_doc_postprocess": False}),
         )
     )
     normalized = [

@@ -6,6 +6,7 @@
 
 export type AppPage =
   | "home"
+  | "dashboard"
   | "main"
   | "workspace"
   | "project-index"
@@ -26,6 +27,7 @@ export type AutomationView = "active" | "scheduled" | "history";
 
 export type AppRoute =
   | { page: "home" }
+  | { page: "dashboard" }
   | {
       page: "main";
       /** A queued, running, or finished review; omitted = new review setup. */
@@ -60,6 +62,7 @@ export type AppRoute =
       projectId?: string;
       taskSessionId?: string;
       discoveryId?: string;
+      investigationId?: string;
       /** Prefill the automation builder with this input file. */
       automatePath?: string;
       /** Open on this tab; omitted = Active. */
@@ -84,6 +87,7 @@ export type AppRoute =
 // (see "Names in the app and in the code" in docs/architecture.md).
 const PAGE_TO_PATH: Record<AppPage, string> = {
   home: "/home",
+  dashboard: "/dashboard",
   main: "/reviews/new",
   "project-index": "/projects",
   workspace: "/project",
@@ -150,6 +154,8 @@ export function serializeRoute(route: AppRoute): string {
       if (route.projectId) query.set("project", route.projectId);
       if (route.taskId) query.set("task", route.taskId);
       if (route.taskSessionId) query.set("session", route.taskSessionId);
+      if (route.investigationId)
+        query.set("investigation", route.investigationId);
       if (route.discoveryId) query.set("discovery", route.discoveryId);
       if (route.automatePath) query.set("automate", route.automatePath);
       if (route.view && route.view !== "active") query.set("view", route.view);
@@ -261,6 +267,9 @@ export function parseRoute(
           ...(query.get("task") ? { taskId: query.get("task")! } : {}),
           ...(query.get("session")
             ? { taskSessionId: query.get("session")! }
+            : {}),
+          ...(query.get("investigation")
+            ? { investigationId: query.get("investigation")! }
             : {}),
           ...(query.get("discovery")
             ? { discoveryId: query.get("discovery")! }

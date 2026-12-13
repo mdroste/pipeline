@@ -136,6 +136,16 @@ async fn scenario(mode: &'static str) {
                     if mode == "disconnect" {
                         return;
                     }
+                    if mode == "success" {
+                        // A non-validation step may ask for clarification. No
+                        // answer is invented and the same turn can keep working.
+                        send(&mut write, json!({"id":"question-1","method":"item/tool/requestUserInput","params":{
+                            "threadId":"thread-1","turnId":"turn-1","questions":[{"id":"scope","question":"Which interpretation?"}]
+                        }})).await;
+                        let reply = receive_reply(&mut read, &mut write).await;
+                        assert_eq!(reply["id"], "question-1");
+                        assert_eq!(reply["result"], json!({"answers":{}}));
+                    }
                     if mode == "denied" {
                         // Tokens spent before a refused approval still count.
                         send(&mut write, json!({"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","turnId":"turn-1","tokenUsage":{"total":{"inputTokens":70,"outputTokens":5,"cachedInputTokens":0}}}})).await;
@@ -353,6 +363,7 @@ async fn scenario(mode: &'static str) {
                 .contains("WRONG")));
         assert_eq!(record["output"], "Report");
         assert_eq!(record["usage"]["input_tokens"], 100);
+        assert_eq!(record["clarification_skipped"], true);
     } else if mode == "lagged_failed" {
         assert_eq!(record["state"], "failed");
         assert_eq!(

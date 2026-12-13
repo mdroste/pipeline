@@ -1,10 +1,13 @@
 import { Icon } from "../../ui/icons";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { ReaderFinding } from "./ReviewReader";
 import ResizeHandle from "../ResizeHandle";
 import type { ReportNavigationEntry } from "../../lib/reportNavigation";
 import { copyText } from "../../lib/clipboard";
 import { ContextMenu, MenuItem, useContextMenu } from "../../ui";
 interface Props {
+  index: Map<string, ReaderFinding>;
+  topicOrder: [boolean, Dispatch<SetStateAction<boolean>>];
   compact: boolean;
   contents: ReportNavigationEntry[];
   contentsToggle: RefObject<HTMLButtonElement | null>;
@@ -20,6 +23,8 @@ interface Props {
   setContentsOpen: Dispatch<SetStateAction<boolean>>;
 }
 export default function ReportContents({
+  index,
+  topicOrder,
   compact,
   contents,
   contentsToggle,
@@ -36,6 +41,46 @@ export default function ReportContents({
 }: Props) {
   const entryMenu = useContextMenu<ReportNavigationEntry>();
   const menuEntry = entryMenu.target;
+  const [byTopic, setByTopic] = topicOrder;
+  const topics = new Map<string, ReportNavigationEntry[]>();
+  const entries = contents.filter((entry) => entry.kind === "issue");
+  const canGroup =
+    entries.length > 0 &&
+    entries.every((entry) => index.get(anchorPrefix + entry.id)?.topic);
+  if (canGroup)
+    for (const entry of entries) {
+      const topic = index.get(anchorPrefix + entry.id)!.topic!;
+      if (!topics.has(topic)) topics.set(topic, []);
+      topics.get(topic)!.push(entry);
+    }
+  function link(entry: ReportNavigationEntry) {
+    const label = index.get(anchorPrefix + entry.id)?.shortTitle;
+    return (
+      <li key={entry.id}>
+        <a
+          href={`#${anchorPrefix}${entry.id}`}
+          title={label ? entry.text : undefined}
+          onContextMenu={entryMenu.onContextMenu(entry)}
+          onKeyDown={(event) => entryMenu.onMenuKey(entry, event)}
+          aria-current={
+            activeAnchor === anchorPrefix + entry.id ? "location" : undefined
+          }
+          className={`toc-link ${
+            entry.kind === "issue"
+              ? "toc-issue"
+              : entry.level === 1
+                ? "toc-h1"
+                : "toc-h2"
+          }`}
+        >
+          {entry.kind === "issue" && (
+            <span className="toc-issue-number">#{entry.number}</span>
+          )}
+          <span>{label || entry.text}</span>
+        </a>
+      </li>
+    );
+  }
   return (
     <>
       {/* Table of contents */}
@@ -73,34 +118,46 @@ export default function ReportContents({
               <Icon name="chevron-right" className="h-3.5 w-3.5" />
             </button>
           </div>
-          <ul className="space-y-0.5">
-            {contents.map((entry) => (
-              <li key={entry.id}>
-                <a
-                  href={`#${anchorPrefix}${entry.id}`}
-                  onContextMenu={entryMenu.onContextMenu(entry)}
-                  onKeyDown={(event) => entryMenu.onMenuKey(entry, event)}
-                  aria-current={
-                    activeAnchor === anchorPrefix + entry.id
-                      ? "location"
-                      : undefined
-                  }
-                  className={`toc-link ${
-                    entry.kind === "issue"
-                      ? "toc-issue"
-                      : entry.level === 1
-                        ? "toc-h1"
-                        : "toc-h2"
-                  }`}
-                >
-                  {entry.kind === "issue" && (
-                    <span className="toc-issue-number">#{entry.number}</span>
-                  )}
-                  <span>{entry.text}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+          {canGroup && (
+            <div
+              role="group"
+              aria-label="Group contents"
+              className="reader-order"
+            >
+              <button
+                type="button"
+                aria-pressed={!byTopic}
+                onClick={() => setByTopic(false)}
+              >
+                By priority
+              </button>
+              <button
+                type="button"
+                aria-pressed={byTopic}
+                onClick={() => setByTopic(true)}
+              >
+                By topic
+              </button>
+            </div>
+          )}
+          {canGroup && byTopic ? (
+            <>
+              {Array.from(topics, ([topic, items]) => (
+                <details className="reader-group" key={topic} open>
+                  <summary>
+                    <span>{topic}</span>
+                    <span>{items.length}</span>
+                  </summary>
+                  <ul>{items.map(link)}</ul>
+                </details>
+              ))}
+              <ul>
+                {contents.filter((entry) => entry.kind !== "issue").map(link)}
+              </ul>
+            </>
+          ) : (
+            <ul className="space-y-0.5">{contents.map(link)}</ul>
+          )}
           <ContextMenu menu={entryMenu} label="Contents entry actions">
             {menuEntry && (
               <>

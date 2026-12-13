@@ -20,6 +20,7 @@ export interface EngineStatus {
   description: string;
   installed: boolean;
   version: string;
+  update_version?: string | null;
   entry_path: string;
   system_path: string;
   est_download_mb: number;

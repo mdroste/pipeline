@@ -172,7 +172,7 @@ it("keeps conversations out of the sidebar's Projects section", async () => {
       onDependencies={vi.fn()}
     />,
   );
-  await user.click(screen.getByRole("button", { name: "Expand Projects" }));
+  await user.click(screen.getByRole("button", { name: "Projects" }));
   const projects = screen.getByRole("group", { name: "Projects" });
   expect(within(projects).queryByText("Recent conversations")).toBeNull();
   expect(index).not.toHaveBeenCalled();
@@ -204,7 +204,7 @@ it("gives a recent project in the sidebar the project's actions", async () => {
       ]}
     />,
   );
-  await user.click(screen.getByRole("button", { name: "Expand Projects" }));
+  await user.click(screen.getByRole("button", { name: "Projects" }));
   fireEvent.contextMenu(
     screen.getByRole("button", { name: "Monetary policy" }),
   );

@@ -97,7 +97,7 @@ function TabButton({
       {label}
       {count !== undefined && (
         <span
-          className={`ml-1.5 text-xs tabular-nums ${active ? "text-ink" : "text-ink-muted"}`}
+          className={`ml-1.5 rounded bg-sunken px-1.5 text-xs tabular-nums ${active ? "text-ink" : "text-ink-muted"}`}
         >
           {count}
         </span>
@@ -146,7 +146,6 @@ export default function ReportWorkspace({
     );
 
   const [outputView, setOutputView] = useState<OutputView>("clean");
-  const readerSettings = useReaderSettingsState();
   const {
     report,
     markdown,
@@ -182,16 +181,45 @@ export default function ReportWorkspace({
     !!runManifest &&
     !runManifest.page_artifacts &&
     !runManifest.artifacts.some((artifact) => artifact.group === "pages");
-  const openEvidence = (evidence: IssueEvidence) => {
-    if (!evidence.page && !evidence.artifactPath) return;
-    setSourceRequest({
-      key: Date.now(),
-      page: evidence.page,
-      relPath: evidence.artifactPath,
-      line: evidence.lineStart,
-    });
-    setTab("sources");
-  };
+  const openEvidence = useCallback(
+    (evidence: IssueEvidence) => {
+      if (!evidence.page && !evidence.artifactPath) return;
+      setSourceRequest({
+        key: Date.now(),
+        page: evidence.page,
+        relPath: evidence.artifactPath,
+        line: evidence.lineStart,
+      });
+      setTab("sources");
+    },
+    [setTab],
+  );
+  const set = report?.products?.findings;
+  const review = useMemo(() => {
+    if (!issues || !set || outputView !== "clean") return;
+    const source = set.source_step_id?.split("/")[0];
+    if (
+      !source ||
+      report?.products?.primary_step_id !== source ||
+      (!set.paper_review && source !== "auto_validate")
+    )
+      return;
+    return {
+      findings: set,
+      issues,
+      pagesUnavailable,
+      onOpenEvidence: canOpenEvidence ? openEvidence : undefined,
+    };
+  }, [
+    issues,
+    set,
+    outputView,
+    report?.products?.primary_step_id,
+    pagesUnavailable,
+    canOpenEvidence,
+    openEvidence,
+  ]);
+  const readerSettings = useReaderSettingsState(!!review);
   const paperTitle =
     report && isPaperOrientation(report.orientation)
       ? (report.orientation.metadata?.title ?? "")
@@ -323,6 +351,7 @@ export default function ReportWorkspace({
     <ReaderSettingsContext.Provider value={readerSettings}>
       <ReportViewer
         markdown={visibleMarkdown}
+        review={review}
         hideLeadingTitle={outputView === "clean"}
       />
     </ReaderSettingsContext.Provider>
@@ -351,6 +380,7 @@ export default function ReportWorkspace({
         provenance && (
           <div className="h-full">
             <ProvenancePanel
+              report={report ?? undefined}
               authorNote={runManifest?.author_note}
               provenance={provenance}
               quality={report?.quality}
@@ -592,7 +622,7 @@ export default function ReportWorkspace({
           onSources={runId ? openAgentReports : undefined}
         />
       )}
-      <div className="flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface py-1 pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
+      <div className="report-tab-row flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
         <div
           role="tablist"
           aria-label="Report workspace"

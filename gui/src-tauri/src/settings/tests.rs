@@ -10,6 +10,31 @@ use super::*;
 use std::fs;
 
 #[test]
+fn document_read_limits_are_bounded_and_backward_compatible() {
+    let mut settings: Settings = serde_json::from_str("{}").unwrap();
+    assert_eq!(
+        (
+            settings.review_max_reads,
+            settings.review_validation_max_reads
+        ),
+        (128, 256)
+    );
+    settings.review_max_reads = 1;
+    settings.review_validation_max_reads = 512;
+    assert!(settings.validate().is_ok());
+    let saved: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+    assert_eq!(
+        (saved.review_max_reads, saved.review_validation_max_reads),
+        (1, 512)
+    );
+    settings.review_validation_max_reads = 513;
+    assert!(settings.validate().is_err());
+    settings.review_validation_max_reads = 256;
+    settings.review_max_reads = 0;
+    assert!(settings.validate().is_err());
+}
+
+#[test]
 fn step_timeout_defaults_to_forty_five_minutes_and_preserves_saved_limits() {
     assert_eq!(Settings::default().step_timeout_secs, 2700);
     let missing: Settings = serde_json::from_str("{}").unwrap();

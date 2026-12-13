@@ -14,6 +14,13 @@ import {
   ReportRenderErrorBoundary,
   MathErrorBoundary,
 } from "./report-viewer/RenderBoundaries";
+import {
+  ReviewContext,
+  FindingHeading,
+  EvidencePanel,
+  buildReaderIndex,
+  type ReviewReaderData,
+} from "./report-viewer/ReviewReader";
 import ReportContents from "./report-viewer/ReportContents";
 import {
   ReaderSettingsContext,
@@ -53,6 +60,7 @@ import { useRichTextMenu } from "./RichTextMenu";
 
 interface Props {
   markdown: string;
+  review?: ReviewReaderData;
   initialContentsOpen?: boolean;
   /** Scrolls to the heading with this text; a new key repeats the request. */
   scrollRequest?: { key: number; heading: string } | null;
@@ -110,14 +118,25 @@ const MARKDOWN_COMPONENTS: Components = {
       const split = splitCommentPrefix(child.props?.children);
       if (split) {
         return (
-          <div {...props} className="comment-header">
-            <span className="comment-num">{split.num}</span>
-            <span className="comment-title">{split.rest}</span>
-          </div>
+          <FindingHeading {...props} number={split.num}>
+            {split.rest}
+          </FindingHeading>
         );
       }
     }
-    return <p {...props}>{children}</p>;
+    const lead = childArray[0];
+    const action =
+      React.isValidElement<{ children?: React.ReactNode }>(lead) &&
+      lead.type === "strong" &&
+      lead.props.children === "Recommended action.";
+    return (
+      <p
+        {...props}
+        className={action ? "reader-recommendation" : props.className}
+      >
+        {children}
+      </p>
+    );
   },
 };
 
@@ -210,12 +229,18 @@ export const ReportMarkdownBlock = memo(function ReportMarkdownBlock({
 
 function ReportViewerContent({
   markdown,
+  review,
   initialContentsOpen = true,
   scrollRequest = null,
   truncationNotice,
   findRequest,
   prepared,
-}: Props) {
+  allIssues,
+  topicOrder,
+}: Props & {
+  allIssues?: PreparedReport["index"]["issues"];
+  topicOrder: [boolean, React.Dispatch<React.SetStateAction<boolean>>];
+}) {
   const contentRef = useRef<HTMLDivElement>(null);
   const instanceId = useId();
   const anchorPrefix = `report-${instanceId.replace(/[^a-zA-Z0-9_-]/g, "")}-`;
@@ -226,15 +251,16 @@ function ReportViewerContent({
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
   const [contentsOpen, setContentsOpen] = useState(initialContentsOpen);
   const [readerRef, readerWidth] = useContainerWidth<HTMLDivElement>();
-  const compact = readerWidth !== null && readerWidth < 760;
-  const [compactContentsOpen, setCompactContentsOpen] = useState(false);
-  const outlineVisible = compact ? compactContentsOpen : contentsOpen;
-  const contentsToggle = useRef<HTMLButtonElement>(null);
-  const hideContents = () => {
-    if (compact) setCompactContentsOpen(false);
-    else setContentsOpen(false);
-    requestAnimationFrame(() => contentsToggle.current?.focus());
+  const [selectedId, setSelectedId] = useState<string>();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const closeEvidence = () => {
+    setSelectedId(undefined);
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
+  const [compactContentsOpen, setCompactContentsOpen] = useState(false);
+
+  const contentsToggle = useRef<HTMLButtonElement>(null);
+
   const outlineId = `${instanceId}-contents`;
   // A host that draws the reading controls itself shares its settings;
   // otherwise this reader keeps its own and shows its own toolbar.
@@ -299,6 +325,28 @@ function ReportViewerContent({
         : buildNavigationIndex(normalizedMarkdown),
     [normalizedMarkdown, prepared],
   );
+  const published =
+    review?.findings.paper_review && allIssues?.length === review.issues.length
+      ? allIssues
+      : undefined;
+  const indexedIssues = published ?? navigationIndex.issues;
+  const index = useMemo(
+    () => buildReaderIndex(review, indexedIssues, anchorPrefix),
+    [review, indexedIssues, anchorPrefix],
+  );
+  const firstHere = navigationIndex.issues.find((entry) =>
+    index.has(anchorPrefix + entry.id),
+  );
+  const firstAnchor = firstHere ? anchorPrefix + firstHere.id : null;
+  const selected = selectedId ? index.get(selectedId) : undefined;
+  const onlyEvidence = !!selected && readerWidth !== null && readerWidth < 840;
+  const compact = readerWidth !== null && readerWidth < (selected ? 1100 : 760);
+  const outlineVisible = compact ? compactContentsOpen : contentsOpen;
+  const hideContents = () => {
+    if (compact) setCompactContentsOpen(false);
+    else setContentsOpen(false);
+    requestAnimationFrame(() => contentsToggle.current?.focus());
+  };
   // A heading's text, and its section, from the Markdown on screen.
   const richText = useRichTextMenu((anchor) => {
     const entry = navigationIndex.entries.find((item) => item.id === anchor);
@@ -355,7 +403,7 @@ function ReportViewerContent({
   return (
     <div
       ref={readerRef}
-      className={`report-reader flex h-full min-h-0 min-w-0 relative ${compact ? "reader-compact flex-col" : ""}`}
+      className={`report-reader ${index.size ? "review-reader" : ""} flex h-full min-h-0 min-w-0 relative ${compact ? "reader-compact flex-col" : ""}`}
       onClickCapture={(event) => {
         const link =
           event.target instanceof Element
@@ -376,6 +424,10 @@ function ReportViewerContent({
         ).find((node) => node.id === id);
         if (!target) return;
         setActiveAnchor(id);
+        if (selected && index.has(id)) {
+          setSelectedId(id);
+          opener.current = target.querySelector("button");
+        }
         if (compact) setCompactContentsOpen(false);
         target.scrollIntoView({ block: "start" });
         if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
@@ -432,58 +484,125 @@ function ReportViewerContent({
           </IconButton>
         </div>
       )}
-      <ReportContents
-        compact={compact}
-        contents={contents}
-        contentsToggle={contentsToggle}
-        outlineVisible={outlineVisible}
-        outlineId={outlineId}
-        setCompactContentsOpen={setCompactContentsOpen}
-        contentsWidth={contentsWidth}
-        hideContents={hideContents}
-        anchorPrefix={anchorPrefix}
-        activeAnchor={activeAnchor}
-        setContentsWidth={setContentsWidth}
-        contentsOpen={contentsOpen}
-        setContentsOpen={setContentsOpen}
-      />
+      {!onlyEvidence && (
+        <ReportContents
+          index={index}
+          topicOrder={topicOrder}
+          compact={compact}
+          contents={
+            published && index.size === published.length ? published : contents
+          }
+          contentsToggle={contentsToggle}
+          outlineVisible={outlineVisible}
+          outlineId={outlineId}
+          setCompactContentsOpen={setCompactContentsOpen}
+          contentsWidth={contentsWidth}
+          hideContents={hideContents}
+          anchorPrefix={anchorPrefix}
+          activeAnchor={activeAnchor ?? firstAnchor}
+          setContentsWidth={setContentsWidth}
+          contentsOpen={contentsOpen}
+          setContentsOpen={setContentsOpen}
+        />
+      )}
 
       {/* Report content */}
-      <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {!sharedSettings && (
-          <ReaderSettingsControls
-            settings={localSettings}
-            className="sticky right-3 top-2 z-10 ml-auto mr-3 w-fit rounded-lg border border-gray-200 bg-white/95 p-1 shadow-sm backdrop-blur dark:border-gray-700 dark:bg-gray-900/95"
-          />
-        )}
-        {/* A new key remounts this subtree after a find-bar mutation; see
-            contentKey above. */}
+      <div className="flex min-h-0 min-w-0 flex-1">
         <div
-          key={contentKey}
-          className="report-content"
-          ref={contentRef}
-          onContextMenu={richText.onContextMenu}
-          style={
-            {
-              fontSize: `${(16 * fontScale) / 100}px`,
-              "--report-unit": `${fontScale / 100}px`,
-              lineHeight: relaxedLeading ? 1.75 : 1.5,
-              maxWidth: wideReading ? "68em" : "52em",
-            } as React.CSSProperties
+          hidden={onlyEvidence}
+          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"
+          onScroll={
+            index.size
+              ? (event) => {
+                  const viewport = event.currentTarget;
+                  const top =
+                    viewport.getBoundingClientRect().top +
+                    Math.min(96, viewport.clientHeight / 4);
+                  let current = firstAnchor;
+                  const atEnd =
+                    viewport.scrollTop > 0 &&
+                    viewport.scrollHeight -
+                      viewport.scrollTop -
+                      viewport.clientHeight <
+                      1;
+                  for (const header of viewport.querySelectorAll<HTMLElement>(
+                    ".reader-finding",
+                  )) {
+                    if (!atEnd && header.getBoundingClientRect().top > top)
+                      break;
+                    current = header.id;
+                  }
+                  if (current) setActiveAnchor(current);
+                }
+              : undefined
           }
         >
-          {truncationNotice && (
-            <div className="mb-4 rounded border border-warning bg-warning-soft px-3 py-2 text-sm text-warning">
-              {truncationNotice}
-            </div>
+          {!sharedSettings && (
+            <ReaderSettingsControls
+              settings={localSettings}
+              className="sticky right-3 top-2 z-10 ml-auto mr-3 w-fit rounded-lg border border-gray-200 bg-white/95 p-1 shadow-sm backdrop-blur dark:border-gray-700 dark:bg-gray-900/95"
+            />
           )}
-          <ReportMarkdown
-            markdown={normalizedMarkdown}
-            remarkNavigationIds={remarkNavigationIds}
-            rehypeAnchors={rehypeAnchors}
-          />
+          {/* A new key remounts this subtree after a find-bar mutation; see
+            contentKey above. */}
+          <div
+            key={contentKey}
+            className="report-content"
+            ref={contentRef}
+            onContextMenu={richText.onContextMenu}
+            style={
+              {
+                fontSize: `${(16 * fontScale) / 100}px`,
+                fontFamily:
+                  index.size && sharedSettings?.serifReading !== undefined
+                    ? sharedSettings.serifReading
+                      ? '"Source Serif 4", Georgia, serif'
+                      : "var(--ui-font-sans)"
+                    : undefined,
+                "--report-unit": `${fontScale / 100}px`,
+                lineHeight: relaxedLeading ? 1.75 : 1.5,
+                maxWidth: wideReading ? "68em" : "52em",
+              } as React.CSSProperties
+            }
+          >
+            {truncationNotice && (
+              <div className="mb-4 rounded border border-warning bg-warning-soft px-3 py-2 text-sm text-warning">
+                {truncationNotice}
+              </div>
+            )}
+            <ReviewContext.Provider
+              value={
+                review
+                  ? {
+                      index,
+                      selected,
+                      total: review.issues.length,
+                      show: (item, trigger) => {
+                        if (item === selected) return closeEvidence();
+                        opener.current = trigger;
+                        setSelectedId(anchorPrefix + item.entry.id);
+                        setCompactContentsOpen(false);
+                      },
+                    }
+                  : null
+              }
+            >
+              <ReportMarkdown
+                markdown={normalizedMarkdown}
+                remarkNavigationIds={remarkNavigationIds}
+                rehypeAnchors={rehypeAnchors}
+              />
+            </ReviewContext.Provider>
+          </div>
+          {richText.menu}
         </div>
-        {richText.menu}
+        {review && selected && (
+          <EvidencePanel
+            item={selected}
+            close={closeEvidence}
+            review={review}
+          />
+        )}
       </div>
     </div>
   );
@@ -497,20 +616,28 @@ function ReportViewer({ hideLeadingTitle, ...rest }: Props) {
         : rest.markdown,
     [hideLeadingTitle, rest.markdown],
   );
-  const props = { ...rest, markdown };
+  const topicOrder = useState(false);
+  const props = { ...rest, markdown, topicOrder };
   return (
     <ReportRenderErrorBoundary markdown={props.markdown}>
       {props.markdown.length > REPORT_CHUNK_CHARS ? (
         <PagedReport
           markdown={props.markdown}
           scrollRequest={props.scrollRequest}
-          render={(markdown, scrollRequest, findRequest, prepared) => (
+          render={(
+            markdown,
+            scrollRequest,
+            findRequest,
+            prepared,
+            allIssues,
+          ) => (
             <ReportViewerContent
               {...props}
               markdown={markdown}
               scrollRequest={scrollRequest}
               findRequest={findRequest}
               prepared={prepared}
+              allIssues={allIssues}
             />
           )}
         />

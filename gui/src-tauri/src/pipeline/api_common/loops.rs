@@ -133,7 +133,7 @@ pub async fn anthropic_tool_loop(
         app,
         usage: Usage::default(),
     };
-    let mut tool_budget = ToolBudget::default();
+    let mut tool_budget = ToolBudget::for_access(access);
     let mut requests_sent = 0usize;
     let mut tool_rounds = 0usize;
     let mut pauses = 0usize;
@@ -322,7 +322,7 @@ pub async fn anthropic_tool_loop(
             content: serde_json::Value::Array(tool_results),
         });
         tool_rounds += 1;
-        if must_finalize(tool_rounds, !budget_left) {
+        if must_finalize(tool_rounds, !budget_left || tool_budget.reader_spent()) {
             finalizing = true;
             anthropic_append_final_note(&mut request.messages);
             log_finalizing(app, label);
@@ -356,7 +356,7 @@ pub async fn openai_tool_loop(
         app,
         usage: Usage::default(),
     };
-    let mut tool_budget = ToolBudget::default();
+    let mut tool_budget = ToolBudget::for_access(access);
     let mut web_budget = web::Budget::default();
     let provider = super::retry::provider_label(identity);
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
@@ -567,7 +567,7 @@ pub async fn openai_tool_loop(
                 // the assistant tool-call message before any new user content.
                 append_openai_image_message(&mut request.messages, pending_images);
                 tool_rounds += 1;
-                if must_finalize(tool_rounds, !budget_left) {
+                if must_finalize(tool_rounds, !budget_left || tool_budget.reader_spent()) {
                     finalizing = true;
                     openai_append_final_note(&mut request.messages);
                     log_finalizing(app, label);
@@ -621,7 +621,7 @@ pub async fn google_tool_loop(
         app,
         usage: Usage::default(),
     };
-    let mut tool_budget = ToolBudget::default();
+    let mut tool_budget = ToolBudget::for_access(access);
     let mut requests_sent = 0usize;
     let mut tool_rounds = 0usize;
     let mut finalizing = false;
@@ -809,7 +809,7 @@ pub async fn google_tool_loop(
                 parts: response_parts,
             });
             tool_rounds += 1;
-            if must_finalize(tool_rounds, !budget_left) {
+            if must_finalize(tool_rounds, !budget_left || tool_budget.reader_spent()) {
                 finalizing = true;
                 google_finalize(&mut request);
                 log_finalizing(app, label);

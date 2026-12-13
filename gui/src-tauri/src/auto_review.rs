@@ -21,7 +21,7 @@ pub use catalog::{
     RESEARCH_ARTICLE_GENRE, SLIDE_DECK_GENRE, SUBJECTS,
 };
 pub use materialize::{
-    copyable_specialist_step, materialize_config, quick_steps, steps,
+    copyable_specialist_step, materialize_config, paper_steps, quick_steps, steps,
     validate_auto_review_preflight,
 };
 pub(crate) use materialize::{specialist_donor, uses_auto_review_contract};

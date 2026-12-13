@@ -186,7 +186,8 @@ pub async fn call_google_api(
     );
 
     let client = &*super::api_common::HTTP_CLIENT;
-    let access = ToolAccess::new(read_dirs, overrides.write_dir);
+    let access = ToolAccess::new(read_dirs, overrides.write_dir)
+        .with_reader(settings, overrides.output_schema);
     let tools = build_tools(allowed_tools);
 
     let system_instruction = system_prompt.map(|s| GoogleContent {

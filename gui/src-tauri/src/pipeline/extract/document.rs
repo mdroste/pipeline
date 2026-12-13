@@ -18,7 +18,7 @@ pub(super) fn extract_pdf_native(
             return Err("PDF extractor is set to 'pdftotext' but pdftotext is not installed. \
                         Install poppler (brew install poppler on macOS, or poppler-utils on Linux) or change the setting.".to_string());
         }
-        let text = extract_pdftotext(path)?;
+        let text = extract_pdftotext_pages(path)?;
         let mut quality_notes = vec!["Text extracted via pdftotext. Equations will be garbled. \
              Technical findings should be verified against the original PDF."
             .to_string()];

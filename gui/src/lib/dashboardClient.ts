@@ -1,0 +1,54 @@
+/** Dashboard source commands. Sign-in prompts travel on a channel scoped
+ * to one attempt. Saved connections and credentials remain in Rust. */
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+export type Prompt = { url: string; userCode?: string };
+export type Catalog = {
+  account: string;
+  resources: { name: string; private: boolean }[];
+};
+export type Login =
+  | { method: "google"; clientId: string; clientSecret: string }
+  | { method: "github"; clientId: string }
+  | { method: "token"; token: string }
+  | { method: "existing"; id: string };
+
+type Preferences = {
+  projectId: string;
+  busy: boolean;
+  label: string;
+  minutes: number;
+  remember: boolean;
+};
+export type Selection = { login: string; index: number };
+export type Connection = Preferences & {
+  account?: string | null;
+  resource?: string | null;
+  private?: boolean;
+  id: string;
+  provider: "Google Calendar" | "Trello" | "GitHub";
+  projects: Record<string, string>;
+};
+export type Change =
+  | { action: "list" }
+  | ({
+      action: "save";
+      id?: string;
+      address?: string;
+      selection?: Selection;
+    } & Preferences)
+  | { action: "assign"; id: string; series: string; projectId: string }
+  | { action: "remove"; id: string };
+
+export const dashboardClient = {
+  feed: (id: string) => invoke<string>("dashboard_feed", { id }),
+  connections: (change: Change) =>
+    invoke<Connection[]>("dashboard_connections", { change }),
+  cancelSignIn: (attempt: string) =>
+    invoke<void>("dashboard_cancel_sign_in", { attempt }),
+  signIn(attempt: string, login: Login, onPrompt: (message: Prompt) => void) {
+    const prompt = new Channel<Prompt>();
+    prompt.onmessage = onPrompt;
+    return invoke<Catalog>("dashboard_sign_in", { attempt, login, prompt });
+  },
+};

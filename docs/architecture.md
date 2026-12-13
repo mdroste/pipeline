@@ -176,6 +176,7 @@ Each module's header comment has the details.
 | `gui/src/lib/project-overview/` | Project source selection, changes since the last visit, and related work |
 | `gui/src/components/project-surface/overview/` | The four Overview layouts share one set of folder, status and history readers. Switching layouts preserves the readers, navigation handlers and open drafts. |
 | `gui/src/hooks/workspace/` | Conversation runtime in the UI |
+| [Dashboard](../gui/src/components/dashboard/DashboardPage.tsx), [external sources](../gui/src-tauri/src/dashboard.rs) | The shell combines project, conversation, Review usage, and automation summaries on demand. Writes go through the original feature. View layouts and planning dates are local to the active research folder. Settings and Dashboard share [connections](../gui/src-tauri/src/dashboard/connections.rs) scoped to the active research folder. The [account flow](../gui/src-tauri/src/dashboard/auth.rs) keeps OAuth tokens in Rust. Remembered credentials, links and project assignments are encrypted on the device. Session links and feed results stay in memory. |
 | `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections. WorkspacePage supplies project navigation through a slot and owns the save and busy checks. TasksPage reports its open tab there so the Automations section can mark it |
 | `gui/src/components/pipeline-editor/` | **Review designer** |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
@@ -609,6 +610,7 @@ The coordinator journals that result before developing the proposals.
   settings.json, keyfile   device settings; encrypted API keys
   storage.json             research folder choice
   updates.json             update-check state
+  providers/dashboard-*.enc  calendar and repository connections
   providers/chatgpt/       shared ChatGPT account
   providers/workflows/     review Codex home and receipts
   workbench/codex/         conversation Codex home

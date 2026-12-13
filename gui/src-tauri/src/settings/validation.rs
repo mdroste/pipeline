@@ -71,6 +71,15 @@ impl Settings {
         if !(60..=7200).contains(&self.step_timeout_secs) {
             return Err("Step timeout must be between 60 and 7200 seconds".to_string());
         }
+        if [self.review_max_reads, self.review_validation_max_reads]
+            .iter()
+            .any(|limit| !(1..=Self::MAX_DOCUMENT_READS).contains(limit))
+        {
+            return Err(format!(
+                "Document read limits must be between 1 and {}.",
+                Self::MAX_DOCUMENT_READS
+            ));
+        }
         if self.max_retries > 10 {
             return Err("Step retries must be between 0 and 10".to_string());
         }

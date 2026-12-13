@@ -36,7 +36,7 @@ async function openTools(user: {
   click: (element: Element) => Promise<unknown>;
 }) {
   const expand = screen.queryByRole("button", {
-    name: "Expand Reviews",
+    name: "Reviews",
     expanded: false,
   });
   if (expand) await user.click(expand);

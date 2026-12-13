@@ -30,6 +30,7 @@ pub struct EngineStatus {
     pub description: String,
     pub installed: bool,
     pub version: String,
+    pub update_version: Option<String>,
     pub entry_path: String,
     /// Reserved for status-compatible system engine reporting. Native managed
     /// engines leave this empty.
@@ -154,9 +155,13 @@ pub(super) fn collect_owned_removal(path: &Path, removed: &mut usize, errors: &m
 /// manifest only after the complete runtime and integrity inventory exist;
 /// normal engine resolution performs the full cryptographic verification.
 pub(super) fn parser_install_committed(parser_root: &Path) -> bool {
+    release_committed(parser_root, CURRENT)
+}
+
+pub(super) fn release_committed(parser_root: &Path, pins: ParserRelease) -> bool {
     let manifest = parser_root
         .join("versions")
-        .join(PADDLE_PARSER_RELEASE)
+        .join(pins.release)
         .join("install.json");
     match std::fs::symlink_metadata(&manifest) {
         Ok(metadata)
@@ -170,8 +175,7 @@ pub(super) fn parser_install_committed(parser_root: &Path) -> bool {
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
         .is_some_and(|value| {
             value.get("engine").and_then(serde_json::Value::as_str) == Some("paddleocr-vl-parser")
-                && value.get("release").and_then(serde_json::Value::as_str)
-                    == Some(PADDLE_PARSER_RELEASE)
+                && value.get("release").and_then(serde_json::Value::as_str) == Some(pins.release)
                 && value
                     .get("integrity_sha256")
                     .and_then(serde_json::Value::as_str)
@@ -196,16 +200,18 @@ pub(super) fn cleanup_managed_engine_storage_at(
         Ok(count) => removed += count,
         Err(error) => errors.push(error),
     }
-    let paddle_target = native_root.join("paddleocr-vl");
-    let paddle_backup = native_root.join(".paddleocr-vl-backup");
-    if path_present(&paddle_backup) {
-        if path_present(&paddle_target) {
-            collect_owned_removal(&paddle_backup, &mut removed, &mut errors);
-        } else {
-            match restore_owned_directory(&paddle_backup, &paddle_target) {
-                Ok(true) => {}
-                Ok(false) => removed += 1,
-                Err(error) => errors.push(error),
+    for pins in [CURRENT, LEGACY] {
+        let paddle_target = native_root.join(pins.recognition_root);
+        let paddle_backup = native_root.join(format!(".{}-backup", pins.recognition_root));
+        if path_present(&paddle_backup) {
+            if path_present(&paddle_target) {
+                collect_owned_removal(&paddle_backup, &mut removed, &mut errors);
+            } else {
+                match restore_owned_directory(&paddle_backup, &paddle_target) {
+                    Ok(true) => {}
+                    Ok(false) => removed += 1,
+                    Err(error) => errors.push(error),
+                }
             }
         }
     }
@@ -258,12 +264,25 @@ pub(super) fn cleanup_managed_engine_storage_at(
         collect_owned_removal(&parser_target, &mut removed, &mut errors);
     }
 
-    // Older releases are never executable by this build. Preserve arbitrary
-    // user files in `versions`; remove only the installer's release namespace.
+    // A previous build may have stopped between staging a repair and
+    // publishing its replacement. Preserve a committed legacy installation.
+    let legacy_backup_name = format!(".{}-backup", LEGACY.release);
+    let legacy_backup = versions.join(&legacy_backup_name);
+    let legacy_target = versions.join(LEGACY.release);
+    if path_present(&legacy_backup) && !path_present(&legacy_target) {
+        if let Err(error) = restore_owned_directory(&legacy_backup, &legacy_target) {
+            errors.push(error);
+        }
+    }
+    // Only remove abandoned installer directories. A different build may
+    // own a complete release, even if this build cannot execute it.
     let current_backup_name = format!(".{PADDLE_PARSER_RELEASE}-backup");
     match remove_children_matching(&versions, |name| {
         name != PADDLE_PARSER_RELEASE
+            && name != LEGACY.release
             && name != current_backup_name
+            && name != legacy_backup_name
+            && !path_present(&versions.join(name).join("install.json"))
             && (name.starts_with("paddleocr-")
                 || (name.starts_with(".paddleocr-") && name.ends_with("-backup")))
     }) {
@@ -422,10 +441,31 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
                 _ => (None, String::new(), Err("Unknown engine".to_string())),
             };
             let unavailable_reason = support.as_ref().err().cloned().unwrap_or_default();
+            let parser = spec.id == "paddleocr-vl-parser";
+            let legacy = parser && (version == LEGACY.release || (entry.is_none()
+                && paddle_parser_root().is_ok_and(|root| {
+                    !parser_install_committed(&root)
+                        && path_present(&root.join("versions").join(LEGACY.release))
+                })));
+            let label = if legacy {
+                "PaddleOCR-VL 1.6 Full Parser (legacy)"
+            } else if parser {
+                "PaddleOCR-VL 1.8 Full Parser"
+            } else {
+                spec.label
+            };
+            let description = if legacy && entry.is_none() {
+                "This 1.6 installation is incomplete. Update to install PaddleOCR-VL 1.8 with PP-DocLayoutV4, or remove the remaining files."
+            } else if legacy {
+                "You can keep using this version. Updating installs PaddleOCR-VL 1.8 with PP-DocLayoutV4 and removes 1.6 after verification."
+            } else {
+                spec.description
+            };
             EngineStatus {
                 id: spec.id.to_string(),
-                label: spec.label.to_string(),
-                description: spec.description.to_string(),
+                label: label.to_string(),
+                update_version: legacy.then(|| "1.8.0".into()),
+                description: description.to_string(),
                 installed: entry.is_some(),
                 version,
                 entry_path: entry

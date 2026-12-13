@@ -537,7 +537,7 @@ pub(super) fn unpack_layout_model_archive(
         std::io::copy(&mut entry, &mut output)
             .map_err(|error| format!("Failed to extract layout model: {error}"))?;
     }
-    let model = destination.join("PP-DocLayoutV3_infer");
+    let model = destination.join("PP-DocLayoutV4_infer");
     for required in ["inference.json", "inference.yml", "inference.pdiparams"] {
         if !model.join(required).is_file() {
             return Err(format!("Layout-model archive is missing {required}"));
@@ -805,7 +805,7 @@ pub(super) fn sha256_regular_file(path: &Path, max_bytes: u64) -> Result<String,
     if length > max_bytes {
         return Err(format!("{} exceeds its verification limit", path.display()));
     }
-    let mut hasher = Sha256::new();
+    let mut hasher = ArtifactHash::new();
     let mut bytes = 0u64;
     let mut chunk = [0u8; 64 * 1024];
     loop {
@@ -823,7 +823,7 @@ pub(super) fn sha256_regular_file(path: &Path, max_bytes: u64) -> Result<String,
         }
         hasher.update(&chunk[..count]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hasher.finish())
 }
 
 pub(super) fn managed_path() -> std::ffi::OsString {

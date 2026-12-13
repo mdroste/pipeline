@@ -244,11 +244,11 @@ describe("SettingsPage workflow", () => {
     );
     expect(
       screen.getByRole("radio", {
-        name: /Local parser: PaddleOCR-VL 1\.6 Full Parser/,
+        name: /Local parser: PaddleOCR-VL Full Parser/,
       }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("radio", { name: /PaddleOCR-VL 1\.6 Q8/ }),
+      screen.queryByRole("radio", { name: /PaddleOCR-VL.*Q8/ }),
     ).not.toBeInTheDocument();
     const engineHeading = screen.getByRole("heading", {
       name: "Local parser",
@@ -281,7 +281,7 @@ describe("SettingsPage workflow", () => {
     );
 
     const paddle = screen.getByRole("radio", {
-      name: /Local parser: PaddleOCR-VL 1\.6 Full Parser/,
+      name: /Local parser: PaddleOCR-VL Full Parser/,
     });
     const llm = screen.getByRole("radio", { name: /^Selected model\b/ });
     const pdftotext = screen.getByRole("radio", { name: /^pdftotext\b/ });
@@ -373,7 +373,7 @@ describe("SettingsPage workflow", () => {
     await userEvent.click(await screen.findByText("PaddleOCR settings"));
     await user.click(
       screen.getByRole("radio", {
-        name: /Local parser: PaddleOCR-VL 1\.6 Full Parser/,
+        name: /Local parser: PaddleOCR-VL Full Parser/,
       }),
     );
 
@@ -428,7 +428,7 @@ describe("SettingsPage workflow", () => {
     await userEvent.click(await screen.findByText("PaddleOCR settings"));
     await user.click(
       screen.getByRole("radio", {
-        name: /Local parser: PaddleOCR-VL 1\.6 Full Parser/,
+        name: /Local parser: PaddleOCR-VL Full Parser/,
       }),
     );
     const layoutThreshold = screen.getByLabelText(

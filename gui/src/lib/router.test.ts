@@ -16,6 +16,8 @@ beforeEach(() => {
 it("serializes and parses every destination round-trip", () => {
   const routes: AppRoute[] = [
     { page: "home" },
+    { page: "dashboard" },
+    { page: "tasks", investigationId: "study", view: "history" },
     { page: "main" },
     { page: "main", runKey: "run-1730000000000-3" },
     { page: "project-index" },
