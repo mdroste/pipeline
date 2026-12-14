@@ -60,6 +60,7 @@ test("Intel Poppler recovery verifies the published bundle before saving only th
   assert.match(commands, /poppler-inventory\.mjs --verify/);
   assert.match(commands, /--expected-arch x86_64 .*--require-developer-id/);
   assert.match(commands, /smoke-poppler\.mjs/);
+  assert.match(commands, /--verify[\s\S]*cmp - "\$root\/\.gitkeep"[\s\S]*poppler-inventory\.mjs macos-x64[\s\S]*--verify/);
 });
 
 test("CI and release use the repository's exact toolchains", () => {

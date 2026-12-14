@@ -51,13 +51,24 @@ jobs:
           JS
           source_dir=Pipeline.app/Contents/Resources/resources/poppler
           tar -xzf "$archive" -C "$RUNNER_TEMP" "$source_dir/*"
-          root=gui/src-tauri/resources/poppler
-          mv "$root" "$RUNNER_TEMP/empty-poppler"
-          mv "$RUNNER_TEMP/$source_dir" "$root"
+          root="$RUNNER_TEMP/$source_dir"
           node scripts/release/poppler-inventory.mjs --verify "$root"
           bash scripts/release/validate-macos-machos.sh --root "$root" \
             --expected-arch x86_64 --max-minos 15.0 --poppler-layout --require-developer-id
           node scripts/release/smoke-poppler.mjs "$root"
+
+      - name: Include the checkout placeholder in the cached inventory
+        run: |
+          set -euo pipefail
+          # Actions restores over a clean checkout, which retains .gitkeep.
+          # Check the exact placeholder before adding it to the verified files.
+          root=gui/src-tauri/resources/poppler
+          printf '\n' | cmp - "$root/.gitkeep"
+          mv "$root" "$RUNNER_TEMP/empty-poppler"
+          mv "$RUNNER_TEMP/Pipeline.app/Contents/Resources/resources/poppler" "$root"
+          cp "$RUNNER_TEMP/empty-poppler/.gitkeep" "$root/"
+          node scripts/release/poppler-inventory.mjs macos-x64
+          node scripts/release/poppler-inventory.mjs --verify "$root"
 
       - name: Save verified Intel PDF tools for the release retry
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
