@@ -76,6 +76,10 @@ impl Navigation {
         pages: &BTreeMap<u32, ObjectId>,
     ) -> lopdf::Result<Self> {
         let mut findings = BTreeMap::<usize, Finding>::new();
+        // Marker annotations leave every page. A tagged PDF (WebView2) still
+        // refers to them from its structure tree, so pruning keeps them;
+        // drop their actions so no internal URI survives in the file.
+        let mut markers = Vec::new();
         for (&number, &page) in pages {
             let Ok(annotations) = pdf
                 .get_dictionary(page)?
@@ -91,6 +95,9 @@ impl Navigation {
                     keep.push(item.clone());
                     continue;
                 };
+                if let Object::Reference(id) = item {
+                    markers.push(*id);
+                }
                 let Some(pos) = position(pdf, annotation, page, number) else {
                     continue;
                 };
@@ -112,6 +119,11 @@ impl Navigation {
             }
             if keep.len() != annotations.len() {
                 pdf.get_dictionary_mut(page)?.set("Annots", keep);
+            }
+        }
+        for id in markers {
+            if let Ok(annotation) = pdf.get_object_mut(id).and_then(Object::as_dict_mut) {
+                annotation.remove(b"A");
             }
         }
         let mut result = Self::default();
@@ -271,5 +283,45 @@ mod tests {
             let dest = annotation.get(b"Dest").unwrap().as_array().unwrap();
             assert_eq!(dest[0].as_reference().unwrap(), contents);
         }
+    }
+    #[test]
+    fn a_marker_the_structure_tree_keeps_loses_its_internal_uri() {
+        let mut pdf = Document::with_version("1.5");
+        let pages = pdf.new_object_id();
+        let marker = |uri: &str| {
+            Object::Dictionary(dictionary! {
+                "Subtype" => "Link",
+                "Rect" => vec![60.into(), 600.into(), 550.into(), 614.into()],
+                "A" => dictionary! {"S" => "URI", "URI" => Object::string_literal(uri)}
+            })
+        };
+        let row = pdf.add_object(marker("pipeline-pdf://contents/0?title=01%20Scope"));
+        let heading = pdf.add_object(marker("pipeline-pdf://finding/0"));
+        let page = pdf.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages, "Annots" => vec![row.into(), heading.into()]
+        });
+        pdf.objects.insert(
+            pages,
+            dictionary! {"Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1}.into(),
+        );
+        // WebView2 tags its PDFs: Link elements refer to each annotation.
+        let tree = pdf.add_object(dictionary! {
+            "Type" => "StructTreeRoot",
+            "K" => vec![
+                dictionary! {"Type" => "OBJR", "Obj" => row}.into(),
+                dictionary! {"Type" => "OBJR", "Obj" => heading}.into(),
+            ]
+        });
+        let root = pdf.add_object(dictionary! {
+            "Type" => "Catalog", "Pages" => pages, "StructTreeRoot" => tree
+        });
+        pdf.trailer.set("Root", root);
+        let ids = pdf.get_pages();
+        Navigation::collect(&mut pdf, &ids).unwrap();
+        let mut bytes = Vec::new();
+        pdf.save_to(&mut bytes).unwrap();
+        assert!(!bytes
+            .windows(b"pipeline-pdf://".len())
+            .any(|s| s == b"pipeline-pdf://"));
     }
 }

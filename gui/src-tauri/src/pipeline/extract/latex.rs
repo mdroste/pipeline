@@ -688,11 +688,14 @@ fn stage_latex_closure(
                         including_imported,
                         &path,
                     ) {
+                        // The same slashes on every platform, as TeX writes them.
                         let relative = |file: &Path| {
                             file.strip_prefix(&project_root)
                                 .unwrap_or(file)
-                                .display()
-                                .to_string()
+                                .components()
+                                .map(|part| part.as_os_str().to_string_lossy())
+                                .collect::<Vec<_>>()
+                                .join("/")
                         };
                         push_warning(
                             &mut skipped,

@@ -236,14 +236,35 @@ fn native_renderer_exports_a_readable_multipage_pdf() {
             page.words.iter().map(|word| &word.text).collect::<Vec<_>>()
         );
     }
+    assert!(!bytes
+        .windows(b"pipeline-pdf://".len())
+        .any(|s| s == b"pipeline-pdf://"));
+    for (index, page) in layout.iter().enumerate() {
+        let footer = page
+            .words
+            .iter()
+            .filter(|word| word.y_min > 760.)
+            .map(|word| word.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(footer, format!("{} / {}", index + 1, layout.len()));
+    }
+    for word in layout.iter().flat_map(|page| &page.words) {
+        assert!(
+            word.x_min >= 0. && word.x_max <= 612. && word.y_min >= 0. && word.y_max <= 792.,
+            "Word falls off the page: {word:?}"
+        );
+    }
+    // WebKitGTK's print output keeps no link annotations, so a Linux PDF has
+    // no contents links, bookmarks or contents page numbers to check.
+    if cfg!(target_os = "linux") {
+        return;
+    }
     let toc = pdf.get_toc().unwrap();
     assert_eq!(toc.toc.len(), 41);
     assert_eq!(toc.toc[0].title, "Contents");
     assert_eq!(toc.toc[1].title, "01  Identification and interpretation");
     assert_eq!(toc.toc[40].title, "40  Identification and interpretation");
-    assert!(!bytes
-        .windows(b"pipeline-pdf://".len())
-        .any(|s| s == b"pipeline-pdf://"));
     // Locate the headings by the actual destinations so the same text in
     // the contents (possibly on the same page) cannot satisfy this check.
     let mut headings = 0;
@@ -289,20 +310,4 @@ fn native_renderer_exports_a_readable_multipage_pdf() {
         }
     }
     assert_eq!(headings, 40);
-    for (index, page) in layout.iter().enumerate() {
-        let footer = page
-            .words
-            .iter()
-            .filter(|word| word.y_min > 760.)
-            .map(|word| word.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert_eq!(footer, format!("{} / {}", index + 1, layout.len()));
-    }
-    for word in layout.iter().flat_map(|page| &page.words) {
-        assert!(
-            word.x_min >= 0. && word.x_max <= 612. && word.y_min >= 0. && word.y_max <= 792.,
-            "Word falls off the page: {word:?}"
-        );
-    }
 }

@@ -645,7 +645,8 @@ name, such as `draft review.pdf` and `draft findings.md`.
 
 **PDF…** lists numbered findings in report order. Select a title in
 **Contents** or a PDF bookmark to jump to a finding. Select its blue number
-to return to the list. Shaded blocks identify recommended actions.
+to return to the list. On Linux, the PDF has no links, bookmarks or page
+numbers in **Contents**. Shaded blocks identify recommended actions.
 
 The report ends with **Quality and limitations** and the recorded model and
 token usage, when available. Currency amounts stay as text. Wide equations

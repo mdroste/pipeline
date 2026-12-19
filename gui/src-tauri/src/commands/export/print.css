@@ -67,7 +67,7 @@ blockquote { margin: 10pt 0; padding-left: 11pt; border-left: 2pt solid var(--ru
 .finding { padding: 8pt 0; break-inside: avoid; }
 .finding > :last-child, .quality > :last-child { margin-bottom: 0; }
 .comment-header { display: flex; align-items: baseline; gap: 9pt; margin-bottom: 8pt; font: 650 12.5pt/1.22 var(--sans); letter-spacing: -0.012em; }
-.comment-num { white-space: nowrap; flex: none; color: var(--blue); font-variant-numeric: tabular-nums; font-weight: 650; text-decoration: none; min-width: 18pt; }
+.comment-num { white-space: nowrap; flex: none; color: var(--blue); font-weight: 650; text-decoration: none; min-width: 18pt; }
 .comment-title { min-width: 0; }
 .finding .label { font: 640 9.25pt/1.25 var(--sans); margin-right: 3pt; }
 .finding .action { padding: 7pt 10pt; border-left: 2pt solid var(--blue); background: #eff5ff; break-inside: avoid; }
@@ -79,7 +79,9 @@ blockquote { margin: 10pt 0; padding-left: 11pt; border-left: 2pt solid var(--ru
 .run-details p { margin-bottom: 3pt; }
 code { background: #f3f5f8; font: 0.83em ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 pre { padding: 12pt; background: #f3f5f8; white-space: pre-wrap; break-inside: avoid; }
-table { width: 100%; margin: 12pt 0 14pt; border-collapse: collapse; font: 400 9.5pt/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+/* No tabular figures: Chromium's PDF output on Linux maps Inter's tabular digits
+   to no text, so they vanish from copied or extracted text. */
+table { width: 100%; margin: 12pt 0 14pt; border-collapse: collapse; font: 400 9.5pt/1.4 var(--sans); }
 th, td { padding: 5pt; border-bottom: .5pt solid var(--rule); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 th { border-top: .9pt solid var(--muted); color: var(--muted); font-size: 8pt; font-weight: 650; text-transform: uppercase; }
 th[align="right"], td[align="right"] { text-align: right; }
